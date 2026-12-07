@@ -1,0 +1,804 @@
+import React, { useMemo, useState } from 'react';
+import { CareerSave, Position } from '../../types/career';
+import { PlayerAccount } from '../../services/accountService';
+import {
+  advanceTournamentRound,
+  AsyncWeeklyMatchup,
+  buildDefaultMemberSnapshot,
+  buildWeeklyLeagueMatchups,
+  canCreateLeague,
+  canJoinLeague,
+  CustomLeague,
+  generateTournament,
+  joinTournament,
+  loadLeagues,
+  loadTournaments,
+  recordAsyncLeagueMatchResult,
+  resolveExpiredLeagueWindows,
+  saveLeagues,
+  saveTournaments,
+  TournamentEntry,
+  TournamentFormat,
+} from '../../services/leaguesService';
+import { getTeamById, NFL_TEAMS } from '../../data/teams';
+import { buildDefaultFieldConfig } from '../../engine/fieldDesigner';
+import {
+  prepareRetroBowlExhibitionMatch,
+  RetroBowlSaveSnapshot,
+} from '../../engine/retroBowlBridge';
+import { RetroBowlEngineFrame } from '../game/RetroBowlEngineFrame';
+import { WireBox } from '../shared/RetroUi';
+import { retroAudio } from '../../audio/retroAudio';
+
+interface LeaguesTourneysViewProps {
+  account: PlayerAccount;
+  activeSave: CareerSave | null;
+  onBack: () => void;
+}
+
+function formatRemainingWindow(endsAt: number): string {
+  const diffMs = Math.max(0, endsAt - Date.now());
+  const totalMins = Math.floor(diffMs / 60000);
+  const hrs = Math.floor(totalMins / 60);
+  const mins = totalMins % 60;
+  if (hrs <= 0 && mins <= 0) return 'CLOSING';
+  return `${hrs}H ${mins}M`;
+}
+
+export const LeaguesTourneysView: React.FC<LeaguesTourneysViewProps> = ({
+  account,
+  activeSave,
+  onBack,
+}) => {
+  const [tab, setTab] = useState<'LEAGUES' | 'TOURNEYS'>('LEAGUES');
+  const [leagues, setLeagues] = useState<CustomLeague[]>(() => loadLeagues());
+  const [tourneys, setTourneys] = useState<TournamentEntry[]>(() => loadTournaments());
+
+  const [leagueName, setLeagueName] = useState('');
+  const [leagueCodeInput, setLeagueCodeInput] = useState('');
+  const [leagueStake, setLeagueStake] = useState(25);
+  const [leagueWindowHours, setLeagueWindowHours] = useState<24 | 48>(48);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const [tourName, setTourName] = useState('Retro Bowl 32-Team Cup');
+  const [tourFormat, setTourFormat] = useState<TournamentFormat>('SINGLE_ELIM');
+  const [tourSize, setTourSize] = useState<number>(32);
+  const [tourEra, setTourEra] = useState<'HIGH_SCHOOL' | 'COLLEGE' | 'NFL'>('NFL');
+  const [tourStake, setTourStake] = useState(50);
+  const [activeTourId, setActiveTourId] = useState<string | null>(
+    () => loadTournaments()[0]?.id ?? null
+  );
+
+  const [playingTour, setPlayingTour] = useState<TournamentEntry | null>(null);
+  const [playingLeagueMatch, setPlayingLeagueMatch] = useState<{
+    league: CustomLeague;
+    matchup: AsyncWeeklyMatchup;
+    oppTeamId: string;
+    myTeamId: string;
+  } | null>(null);
+  const [liveSnapshot, setLiveSnapshot] = useState<RetroBowlSaveSnapshot | null>(null);
+  const [playPos, setPlayPos] = useState<Position>(activeSave?.player.position ?? 'QB');
+
+  const completedGamesCount =
+    account.onlineWins + account.onlineLosses + (activeSave?.careerStats.games ?? 0);
+
+  const activeTour = useMemo(
+    () => tourneys.find((t) => t.id === activeTourId) ?? tourneys[0] ?? null,
+    [tourneys, activeTourId]
+  );
+
+  const buildMySnapshot = () => {
+    const teamId = activeSave?.teamId || account.favoriteTeamId || 'nfl_kc';
+    const team = getTeamById(teamId);
+    return buildDefaultMemberSnapshot({
+      teamId,
+      position: playPos,
+      offenseRating: Math.round((team.offense || 6) * 10),
+      defenseRating: Math.round((team.defense || 6) * 10),
+    });
+  };
+
+  const handleCreateLeague = (e: React.FormEvent) => {
+    e.preventDefault();
+    const check = canCreateLeague(leagues, account.id, completedGamesCount);
+    if (!check.ok) {
+      retroAudio.play('error');
+      setNotice((check.reason ?? 'CANNOT CREATE LEAGUE').toUpperCase());
+      return;
+    }
+    const clean = leagueName.trim();
+    if (clean.length < 3) {
+      setNotice('LEAGUE NAME MUST BE 3+ CHARS.');
+      return;
+    }
+    const code = Math.random().toString(36).slice(2, 8).toUpperCase();
+    const created: CustomLeague = {
+      id: `lg_${Date.now()}`,
+      code,
+      name: clean,
+      creatorId: account.id,
+      creatorHandle: account.username,
+      era: tourEra,
+      stakedElo: leagueStake,
+      maxMembers: 16,
+      windowHours: leagueWindowHours,
+      currentWeek: 1,
+      weekWindowEndsAt: Date.now() + leagueWindowHours * 3600 * 1000,
+      weeklyMatchups: [],
+      members: [
+        {
+          accountId: account.id,
+          handle: account.username,
+          elo: account.onlineElo,
+          wins: 0,
+          losses: 0,
+          points: 0,
+          snapshot: buildMySnapshot(),
+        },
+      ],
+      createdAt: Date.now(),
+    };
+    const next = [created, ...leagues];
+    setLeagues(next);
+    saveLeagues(next);
+    setLeagueName('');
+    setNotice(`CREATED "${created.name.toUpperCase()}" (${leagueWindowHours}H) · CODE: ${code}`);
+    retroAudio.play('success');
+  };
+
+  const handleJoinLeague = (code: string) => {
+    const check = canJoinLeague(leagues, account.id);
+    if (!check.ok) {
+      retroAudio.play('error');
+      setNotice((check.reason ?? 'LEAGUE CAP REACHED.').toUpperCase());
+      return;
+    }
+    const target = leagues.find((l) => l.code === code.trim().toUpperCase());
+    if (!target) {
+      setNotice('INVITE CODE NOT FOUND.');
+      return;
+    }
+    if (target.members.some((m) => m.accountId === account.id)) {
+      setNotice('ALREADY A MEMBER OF THIS LEAGUE.');
+      return;
+    }
+    const updated = leagues.map((l) => {
+      if (l.id !== target.id) return l;
+      const nextMembers = [
+        ...l.members,
+        {
+          accountId: account.id,
+          handle: account.username,
+          elo: account.onlineElo,
+          wins: 0,
+          losses: 0,
+          points: 0,
+          snapshot: buildMySnapshot(),
+        },
+      ];
+      const existingWeekGames = l.weeklyMatchups.filter((m) => m.week === l.currentWeek);
+      const refreshedMatchups =
+        existingWeekGames.length === 0 && nextMembers.length >= 2
+          ? [...l.weeklyMatchups, ...buildWeeklyLeagueMatchups(nextMembers, l.currentWeek)]
+          : l.weeklyMatchups;
+      return {
+        ...l,
+        members: nextMembers,
+        weeklyMatchups: refreshedMatchups,
+      };
+    });
+    setLeagues(updated);
+    saveLeagues(updated);
+    setNotice(`JOINED ${target.name.toUpperCase()}!`);
+    retroAudio.play('success');
+  };
+
+  const handlePlayLeagueMatch = (league: CustomLeague, matchup: AsyncWeeklyMatchup) => {
+    const isHome = matchup.homeId === account.id;
+    const myMember = league.members.find((m) => m.accountId === account.id);
+    const oppId = isHome ? matchup.awayId : matchup.homeId;
+    const oppMember = league.members.find((m) => m.accountId === oppId);
+    if (!myMember || !oppMember) return;
+
+    const prep = prepareRetroBowlExhibitionMatch({
+      teamAId: myMember.snapshot.teamId,
+      teamBId: oppMember.snapshot.teamId,
+      position: myMember.snapshot.position || playPos,
+      quarterLength: 2,
+      opponentTendencies: {
+        runRate: oppMember.snapshot.runRate,
+        passAggression: oppMember.snapshot.passAggression,
+        defAggression: oppMember.snapshot.defAggression,
+      },
+    });
+    setLiveSnapshot(prep.snapshot);
+    setPlayingLeagueMatch({
+      league,
+      matchup,
+      myTeamId: myMember.snapshot.teamId,
+      oppTeamId: oppMember.snapshot.teamId,
+    });
+  };
+
+  const handleCreateTourney = (e: React.FormEvent) => {
+    e.preventDefault();
+    const created = generateTournament({
+      name: tourName,
+      creatorHandle: account.username,
+      format: tourFormat,
+      size: tourSize,
+      era: tourEra,
+      stakedElo: tourStake,
+    });
+    const next = [created, ...tourneys];
+    setTourneys(next);
+    saveTournaments(next);
+    setActiveTourId(created.id);
+    retroAudio.play('success');
+    setNotice(`${created.name.toUpperCase()} (${created.size}-TEAM BRACKET) CREATED!`);
+  };
+
+  const handlePlayBracketMatch = (tour: TournamentEntry) => {
+    const teamA = NFL_TEAMS[0];
+    const teamB = NFL_TEAMS[1];
+    const prep = prepareRetroBowlExhibitionMatch({
+      teamAId: teamA.id,
+      teamBId: teamB.id,
+      position: playPos,
+      quarterLength: 2,
+    });
+    setLiveSnapshot(prep.snapshot);
+    setPlayingTour(tour);
+  };
+
+  if (playingLeagueMatch && liveSnapshot) {
+    const myTeam = getTeamById(playingLeagueMatch.myTeamId);
+    const oppTeam = getTeamById(playingLeagueMatch.oppTeamId);
+    const isHome = playingLeagueMatch.matchup.homeId === account.id;
+    return (
+      <RetroBowlEngineFrame
+        era={playingLeagueMatch.league.era}
+        title={`${playingLeagueMatch.league.name} · WK ${playingLeagueMatch.league.currentWeek}`}
+        eraLabel={`ASYNC LEAGUE · W${playingLeagueMatch.league.currentWeek}`}
+        myTeam={myTeam}
+        oppTeam={oppTeam}
+        isHome={isHome}
+        uniformChoice={isHome ? 'home' : 'away'}
+        playerName={account.username}
+        jersey={activeSave?.player.jersey ?? 7}
+        position={playPos}
+        starRating={activeSave?.player.starRating ?? 4.0}
+        quarterMinutes={2}
+        weatherLabel="CLEAR"
+        difficultyLabel="COMPETITIVE"
+        quarterLengthLabel="2:00"
+        customField={buildDefaultFieldConfig(isHome ? myTeam : oppTeam, 'SUN')}
+        preferredNetwork="AUTO"
+        onChangeNetwork={() => {}}
+        initialSnapshot={liveSnapshot}
+        onSyncCompletedMatch={(myScore, oppScore) => {
+          const updatedLeague = recordAsyncLeagueMatchResult(
+            playingLeagueMatch.league,
+            account.id,
+            playingLeagueMatch.matchup.id,
+            myScore,
+            oppScore
+          );
+          const nextList = leagues.map((l) => (l.id === updatedLeague.id ? updatedLeague : l));
+          setLeagues(nextList);
+          saveLeagues(nextList);
+          setNotice(
+            `WEEK ${playingLeagueMatch.league.currentWeek} RECORDED (${myScore}-${oppScore}).`
+          );
+          setPlayingLeagueMatch(null);
+          setLiveSnapshot(null);
+        }}
+        onAbort={() => {
+          setPlayingLeagueMatch(null);
+          setLiveSnapshot(null);
+        }}
+      />
+    );
+  }
+
+  if (playingTour && liveSnapshot) {
+    const teamA = NFL_TEAMS[0];
+    const teamB = NFL_TEAMS[1];
+    return (
+      <RetroBowlEngineFrame
+        era={playingTour.era}
+        title={`${playingTour.name} · RD ${playingTour.currentRound}`}
+        eraLabel={`TOURNEY ${playingTour.format}`}
+        myTeam={teamA}
+        oppTeam={teamB}
+        isHome={true}
+        uniformChoice="home"
+        playerName={account.username}
+        jersey={7}
+        position={playPos}
+        starRating={4.0}
+        quarterMinutes={2}
+        weatherLabel="CLEAR"
+        difficultyLabel="HARD"
+        quarterLengthLabel="2:00"
+        customField={buildDefaultFieldConfig(teamA, 'SUN')}
+        preferredNetwork="AUTO"
+        onChangeNetwork={() => {}}
+        initialSnapshot={liveSnapshot}
+        onSyncCompletedMatch={(myScore, oppScore) => {
+          const updated = advanceTournamentRound(playingTour, account.username, {
+            myScore,
+            oppScore,
+          });
+          const nextList = tourneys.map((t) => (t.id === updated.id ? updated : t));
+          setTourneys(nextList);
+          saveTournaments(nextList);
+          setPlayingTour(null);
+          setLiveSnapshot(null);
+        }}
+        onAbort={() => {
+          setPlayingTour(null);
+          setLiveSnapshot(null);
+        }}
+      />
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-[#2855FF] text-white p-4 sm:p-6 select-none">
+      <div className="max-w-6xl mx-auto space-y-5">
+        <div className="bg-[#062B66] border-2 border-white shadow-[4px_4px_0_#000] p-4 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div className="text-[9px] text-[#E8C14B]">ASYNC LEAGUES &amp; BRACKETS</div>
+            <h1 className="text-sm sm:text-lg text-white rb-shadow mt-1.5">
+              LEAGUES &amp; TOURNEYS (2-256)
+            </h1>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                retroAudio.play('click');
+                setTab('LEAGUES');
+              }}
+              className={`rb-pixel-btn px-3.5 py-2 text-[9px] ${
+                tab === 'LEAGUES' ? 'bg-[#E8C14B] text-black' : 'bg-[#041D48] text-white'
+              }`}
+            >
+              ASYNC LEAGUES
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                retroAudio.play('click');
+                setTab('TOURNEYS');
+              }}
+              className={`rb-pixel-btn px-3.5 py-2 text-[9px] ${
+                tab === 'TOURNEYS' ? 'bg-[#E8C14B] text-black' : 'bg-[#041D48] text-white'
+              }`}
+            >
+              TOURNAMENTS
+            </button>
+            <button
+              type="button"
+              onClick={onBack}
+              className="rb-pixel-btn bg-[#041D48] text-white px-3.5 py-2 text-[9px]"
+            >
+              ◀ BACK
+            </button>
+          </div>
+        </div>
+
+        {notice && (
+          <div className="bg-[#062B66] border-2 border-[#E8C14B] px-4 py-2.5 text-[9px] text-[#E8C14B]">
+            {notice}
+          </div>
+        )}
+
+        {tab === 'TOURNEYS' ? (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+            <form
+              onSubmit={handleCreateTourney}
+              className="lg:col-span-5 bg-[#062B66] border-2 border-white p-5 shadow-[4px_4px_0_#000] space-y-4"
+            >
+              <div className="text-[10px] text-[#E8C14B]">CREATE BRACKET</div>
+              <label className="block space-y-1.5">
+                <span className="text-[8px] text-white/75">TOURNAMENT NAME</span>
+                <input
+                  type="text"
+                  maxLength={32}
+                  value={tourName}
+                  onChange={(e) => setTourName(e.target.value)}
+                  className="w-full bg-[#041D48] border-2 border-white px-3 py-2 text-[10px] text-white"
+                />
+              </label>
+
+              <div>
+                <span className="text-[8px] text-white/75 block mb-1.5">FORMAT</span>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {(
+                    [
+                      { id: 'SINGLE_ELIM', label: 'SINGLE ELIM' },
+                      { id: 'DOUBLE_ELIM', label: 'DOUBLE ELIM' },
+                      { id: 'ROUND_ROBIN', label: 'ROUND-ROBIN' },
+                      { id: 'SWISS', label: 'SWISS' },
+                    ] as { id: TournamentFormat; label: string }[]
+                  ).map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => setTourFormat(f.id)}
+                      className={`rb-pixel-btn py-2 text-[8px] ${
+                        tourFormat === f.id ? 'bg-[#E8C14B] text-black' : 'bg-[#041D48] text-white'
+                      }`}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <label className="block space-y-1">
+                  <span className="text-[8px] text-white/75">SIZE (2-256)</span>
+                  <input
+                    type="number"
+                    min={2}
+                    max={256}
+                    value={tourSize}
+                    onChange={(e) =>
+                      setTourSize(Math.max(2, Math.min(256, Number(e.target.value) || 8)))
+                    }
+                    className="w-full bg-[#041D48] border-2 border-white px-3 py-2 text-[10px] text-[#E8C14B]"
+                  />
+                </label>
+                <label className="block space-y-1">
+                  <span className="text-[8px] text-white/75">STAKED ELO</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={250}
+                    step={5}
+                    value={tourStake}
+                    onChange={(e) => setTourStake(Math.max(0, Number(e.target.value) || 0))}
+                    className="w-full bg-[#041D48] border-2 border-white px-3 py-2 text-[10px] text-[#4ADE80]"
+                  />
+                </label>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3 min-w-0">
+                <select
+                  value={tourEra}
+                  onChange={(e) => setTourEra(e.target.value as 'HIGH_SCHOOL' | 'COLLEGE' | 'NFL')}
+                  className="w-full max-w-full min-w-0 truncate bg-[#041D48] border-2 border-white px-2.5 py-2 text-[9px] text-white"
+                >
+                  <option value="HIGH_SCHOOL">HIGH SCHOOL</option>
+                  <option value="COLLEGE">COLLEGE</option>
+                  <option value="NFL">PRO</option>
+                </select>
+                <select
+                  value={playPos}
+                  onChange={(e) => setPlayPos(e.target.value as Position)}
+                  className="w-full max-w-full min-w-0 truncate bg-[#041D48] border-2 border-white px-2.5 py-2 text-[9px] text-[#E8C14B]"
+                >
+                  {(
+                    ['QB', 'RB', 'WR', 'TE', 'OL', 'DL', 'LB', 'DB', 'K', 'P', 'KR', 'PR'] as Position[]
+                  ).map((p) => (
+                    <option key={p} value={p}>
+                      POS: {p}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <button
+                type="submit"
+                className="rb-pixel-btn w-full py-3 bg-[#16A34A] text-[#E8C14B] text-[9px]"
+              >
+                GENERATE BRACKET ({tourSize}) ▶
+              </button>
+            </form>
+
+            <div className="lg:col-span-7 bg-[#062B66] border-2 border-white p-5 shadow-[4px_4px_0_#000] space-y-4">
+              {!activeTour ? (
+                <div className="text-center py-12 text-[9px] text-white/75 leading-relaxed">
+                  CREATE A TOURNAMENT BRACKET ON THE LEFT!
+                </div>
+              ) : (
+                <>
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-white/25 pb-3">
+                    <div>
+                      <div className="text-[10px] text-[#E8C14B]">
+                        {activeTour.name.toUpperCase()}
+                      </div>
+                      <div className="text-[8px] text-white/80 mt-1">
+                        {activeTour.participants.length}/{activeTour.size} · {activeTour.format} · RD{' '}
+                        {activeTour.currentRound} · {activeTour.stakedElo} ELO
+                      </div>
+                    </div>
+                    {!activeTour.champion ? (
+                      <div className="flex flex-wrap gap-2">
+                        {!activeTour.participants.includes(account.username) &&
+                          activeTour.participants.length < activeTour.size && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const updated = joinTournament(activeTour, account.username);
+                                const nextList = tourneys.map((t) =>
+                                  t.id === updated.id ? updated : t
+                                );
+                                setTourneys(nextList);
+                                saveTournaments(nextList);
+                                setNotice(`JOINED ${activeTour.name.toUpperCase()}!`);
+                              }}
+                              className="rb-pixel-btn px-3 py-2 bg-[#E8C14B] text-black text-[8px]"
+                            >
+                              JOIN
+                            </button>
+                          )}
+                        <button
+                          type="button"
+                          onClick={() => handlePlayBracketMatch(activeTour)}
+                          className="rb-pixel-btn px-3 py-2 bg-[#16A34A] text-[#E8C14B] text-[8px]"
+                        >
+                          PLAY MATCH ▶
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const updated = advanceTournamentRound(activeTour, account.username);
+                            const nextList = tourneys.map((t) =>
+                              t.id === updated.id ? updated : t
+                            );
+                            setTourneys(nextList);
+                            saveTournaments(nextList);
+                            retroAudio.play('click');
+                          }}
+                          className="rb-pixel-btn px-3 py-2 bg-[#2855FF] text-white text-[8px]"
+                        >
+                          ADVANCE BYES
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="px-3 py-1.5 bg-[#E8C14B] text-black border-2 border-white text-[9px]">
+                        CHAMP: {activeTour.champion.toUpperCase()}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="max-h-[420px] overflow-y-auto space-y-2 pr-1">
+                    {activeTour.matches
+                      .filter((m) => m.round === activeTour.currentRound || activeTour.champion)
+                      .slice(0, 32)
+                      .map((m) => (
+                        <div
+                          key={m.id}
+                          className="bg-[#041D48] border-2 border-white/40 px-3 py-2 flex items-center justify-between text-[8px]"
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className="text-[#E8C14B]">R{m.round}</span>
+                            <span
+                              className={
+                                m.winner === m.playerA ? 'text-[#4ADE80]' : 'text-white'
+                              }
+                            >
+                              {m.playerA.toUpperCase()}
+                            </span>
+                            <span className="text-white/50">VS</span>
+                            <span
+                              className={
+                                m.winner === m.playerB ? 'text-[#4ADE80]' : 'text-white'
+                              }
+                            >
+                              {m.playerB.toUpperCase()}
+                            </span>
+                          </div>
+                          <span className="text-[#E8C14B] tabular-nums shrink-0">
+                            {m.winner ? `${m.scoreA}-${m.scoreB}` : 'OPEN'}
+                          </span>
+                        </div>
+                      ))}
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+            <div className="lg:col-span-5 space-y-4">
+              <form
+                onSubmit={handleCreateLeague}
+                className="bg-[#062B66] border-2 border-white p-5 shadow-[4px_4px_0_#000] space-y-3"
+              >
+                <div className="text-[10px] text-[#E8C14B]">HOST ASYNC WEEKLY LEAGUE</div>
+                <p className="text-[8px] text-white/80 leading-relaxed">
+                  24H OR 48H MATCH WINDOWS. NO OFFLINE FORFEITS. MAX 1 CREATED / 3 JOINED.
+                </p>
+                <input
+                  type="text"
+                  maxLength={28}
+                  placeholder="LEAGUE NAME..."
+                  value={leagueName}
+                  onChange={(e) => setLeagueName(e.target.value)}
+                  className="w-full bg-[#041D48] border-2 border-white px-3 py-2 text-[9px] text-white"
+                />
+                <div className="grid grid-cols-2 gap-2 min-w-0">
+                  <select
+                    value={leagueWindowHours}
+                    onChange={(e) => setLeagueWindowHours(Number(e.target.value) === 24 ? 24 : 48)}
+                    className="w-full max-w-full min-w-0 truncate bg-[#041D48] border-2 border-white px-2.5 py-2 text-[8px] text-white"
+                  >
+                    <option value={24}>24H WINDOW</option>
+                    <option value={48}>48H WINDOW</option>
+                  </select>
+                  <select
+                    value={playPos}
+                    onChange={(e) => setPlayPos(e.target.value as Position)}
+                    className="w-full max-w-full min-w-0 truncate bg-[#041D48] border-2 border-white px-2.5 py-2 text-[8px] text-[#E8C14B]"
+                  >
+                    {(
+                      ['QB', 'RB', 'WR', 'TE', 'OL', 'DL', 'LB', 'DB', 'K', 'P', 'KR', 'PR'] as Position[]
+                    ).map((p) => (
+                      <option key={p} value={p}>
+                        POS: {p}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="flex gap-2">
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    value={leagueStake}
+                    onChange={(e) => setLeagueStake(Math.max(0, Number(e.target.value) || 0))}
+                    className="w-24 bg-[#041D48] border-2 border-white px-3 py-2 text-[9px] text-[#E8C14B]"
+                    title="Staked ELO per match"
+                  />
+                  <button
+                    type="submit"
+                    className="rb-pixel-btn flex-1 py-2.5 bg-[#16A34A] text-white text-[9px]"
+                  >
+                    CREATE LEAGUE
+                  </button>
+                </div>
+              </form>
+
+              <WireBox title="JOIN BY INVITE CODE" stageBg="#2855FF">
+                <div className="flex gap-2 pt-1">
+                  <input
+                    type="text"
+                    maxLength={8}
+                    placeholder="INVITE CODE"
+                    value={leagueCodeInput}
+                    onChange={(e) => setLeagueCodeInput(e.target.value.toUpperCase())}
+                    className="flex-1 bg-[#062B66] border-2 border-white px-3 py-2 text-[10px] text-white uppercase"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => handleJoinLeague(leagueCodeInput)}
+                    className="rb-pixel-btn px-4 py-2 bg-[#E8C14B] text-black text-[9px]"
+                  >
+                    JOIN
+                  </button>
+                </div>
+              </WireBox>
+            </div>
+
+            <div className="lg:col-span-7 space-y-3">
+              {leagues.length === 0 ? (
+                <div className="bg-[#062B66] border-2 border-white p-8 text-center text-[9px] text-white/80 leading-relaxed">
+                  NO ACTIVE CUSTOM LEAGUES YET — CREATE ONE OR ENTER AN INVITE CODE!
+                </div>
+              ) : (
+                leagues.map((lg) => {
+                  const myCurMatchup = lg.weeklyMatchups.find(
+                    (m) =>
+                      m.week === lg.currentWeek &&
+                      !m.winnerId &&
+                      (m.homeId === account.id || m.awayId === account.id)
+                  );
+                  const isMember = lg.members.some((m) => m.accountId === account.id);
+                  return (
+                    <div
+                      key={lg.id}
+                      className="bg-[#062B66] border-2 border-white p-4 shadow-[4px_4px_0_#000] space-y-3"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-white/25 pb-2">
+                        <div>
+                          <div className="text-[10px] text-[#E8C14B]">{lg.name.toUpperCase()}</div>
+                          <div className="text-[8px] text-white/80 mt-1">
+                            CODE: {lg.code} · WK {lg.currentWeek} · {lg.windowHours}H (
+                            {formatRemainingWindow(lg.weekWindowEndsAt)}) · {lg.members.length}/
+                            {lg.maxMembers}
+                          </div>
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                          {myCurMatchup && myCurMatchup.awayId !== 'BYE' && (
+                            <button
+                              type="button"
+                              onClick={() => handlePlayLeagueMatch(lg, myCurMatchup)}
+                              className="rb-pixel-btn px-3 py-1.5 bg-[#16A34A] text-[#E8C14B] text-[8px]"
+                            >
+                              PLAY WK {lg.currentWeek} ▶
+                            </button>
+                          )}
+                          {!isMember && (
+                            <button
+                              type="button"
+                              onClick={() => handleJoinLeague(lg.code)}
+                              className="rb-pixel-btn px-3 py-1.5 bg-[#E8C14B] text-black text-[8px]"
+                            >
+                              JOIN
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const checked = resolveExpiredLeagueWindows(leagues);
+                              setLeagues(checked.leagues);
+                              if (checked.changed) saveLeagues(checked.leagues);
+                            }}
+                            className="rb-pixel-btn px-2.5 py-1.5 bg-[#041D48] text-white text-[8px]"
+                          >
+                            REFRESH
+                          </button>
+                        </div>
+                      </div>
+
+                      {lg.weeklyMatchups.filter((m) => m.week === lg.currentWeek).length > 0 && (
+                        <div className="bg-[#041D48] border-2 border-white/30 p-2.5 space-y-1.5">
+                          <div className="text-[8px] text-[#E8C14B]">
+                            WK {lg.currentWeek} SCHEDULE
+                          </div>
+                          {lg.weeklyMatchups
+                            .filter((m) => m.week === lg.currentWeek)
+                            .map((m) => (
+                              <div
+                                key={m.id}
+                                className="flex items-center justify-between text-[8px]"
+                              >
+                                <span className="text-white">
+                                  {m.homeHandle.toUpperCase()}{' '}
+                                  <span className="text-white/50">VS</span>{' '}
+                                  {m.awayHandle.toUpperCase()}
+                                </span>
+                                <span className="text-[#E8C14B] tabular-nums">
+                                  {m.winnerId
+                                    ? `${m.homeScore ?? 0}-${m.awayScore ?? 0}`
+                                    : 'OPEN'}
+                                </span>
+                              </div>
+                            ))}
+                        </div>
+                      )}
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                        {[...lg.members]
+                          .sort((a, b) => b.points - a.points || b.wins - a.wins)
+                          .map((m) => (
+                            <div
+                              key={m.accountId}
+                              className="bg-[#041D48] border border-white/30 px-2.5 py-1.5 flex items-center justify-between text-[8px]"
+                            >
+                              <span className="text-white truncate">
+                                {m.handle.toUpperCase()} ({getTeamById(m.snapshot.teamId).shortName} ·{' '}
+                                {m.snapshot.position})
+                              </span>
+                              <span className="text-[#E8C14B] tabular-nums shrink-0">
+                                {m.wins}-{m.losses} ({m.points}P)
+                              </span>
+                            </div>
+                          ))}
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};

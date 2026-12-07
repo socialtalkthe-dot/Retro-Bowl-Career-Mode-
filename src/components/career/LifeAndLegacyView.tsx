@@ -3,8 +3,8 @@ import { CareerSave, StatLine } from '../../types/career';
 import { SHOPPING_CATALOG, getLifestylePerks } from '../../data/shopping';
 import { getPlayerLegacyScore, getPlayerRank, getTeamRank } from '../../engine/careerEngine';
 import { RetroSprite } from '../shared/RetroSprite';
+import { WireBox } from '../shared/RetroUi';
 import { retroAudio } from '../../audio/retroAudio';
-import { ShoppingBag } from 'lucide-react';
 
 interface LifeAndLegacyViewProps {
   save: CareerSave;
@@ -19,90 +19,91 @@ export const LifeAndLegacyView: React.FC<LifeAndLegacyViewProps> = ({
   const [shopCat, setShopCat] = useState<'ITEMS' | 'VEHICLES' | 'PROPERTY'>('ITEMS');
   const [notice, setNotice] = useState<string | null>(null);
 
+  const ownedIds = save.player.ownedItemIds ?? [];
+
   const handleBuyItem = (itemId: number) => {
     const item = SHOPPING_CATALOG.find((i) => i.id === itemId);
     if (!item) return;
-    if (save.player.ownedItemIds.includes(itemId)) return;
-    if (save.player.cash < item.price) {
+    if (ownedIds.includes(itemId)) return;
+    if ((Number(save.player.cash) || 0) < item.price) {
       retroAudio.play('error');
-      setNotice(`Need $${item.price.toLocaleString()} to purchase ${item.name}.`);
+      setNotice(`NEED $${item.price.toLocaleString()} TO BUY ${item.name.toUpperCase()}.`);
       return;
     }
     retroAudio.play('purchase');
     const next: CareerSave = JSON.parse(JSON.stringify(save));
-    next.player.cash -= item.price;
-    next.player.ownedItemIds.push(itemId);
-    next.player.morale = Math.min(100, next.player.morale + item.happinessBoost);
-    setNotice(`Purchased ${item.name}! Morale boosted +${item.happinessBoost}%.`);
+    next.player.cash = Math.max(0, (Number(next.player.cash) || 0) - item.price);
+    next.player.ownedItemIds = [...(next.player.ownedItemIds ?? []), itemId];
+    next.player.morale = Math.min(100, (Number(next.player.morale) || 70) + item.happinessBoost);
+    setNotice(`PURCHASED ${item.name.toUpperCase()}! MORALE +${item.happinessBoost}%.`);
     onUpdateSave(next);
   };
 
   const playerRank = getPlayerRank(save);
   const myTeamRank = getTeamRank(save, save.teamId);
-  const perks = getLifestylePerks(save.player.ownedItemIds ?? []);
+  const perks = getLifestylePerks(ownedIds);
   const legacyScore = getPlayerLegacyScore(save);
   const pos = save.player.position;
   const st = save.careerStats;
-  const games = Math.max(1, st.games);
+  const games = Math.max(1, Number(st.games) || 0);
 
   const summaryCards: { label: string; value: string; sub: string }[] = (() => {
     if (pos === 'QB') {
       const compPct = st.passAtt > 0 ? Math.round((st.passComp / st.passAtt) * 100) : 0;
       return [
-        { label: 'Pass Yards', value: `${st.passYards.toLocaleString()}`, sub: `${Math.round(st.passYards / games)} yds/game` },
-        { label: 'Pass TD / INT', value: `${st.passTD} / ${st.interceptions}`, sub: `${compPct}% Completion` },
-        { label: 'Rush Yards / TD', value: `${st.rushYards} / ${st.rushTD}`, sub: `${st.rushAtt} rush attempts` },
-        { label: playerRank.label, value: `#${playerRank.rank}`, sub: `Team Rank #${myTeamRank.rank} (${myTeamRank.wins}-${myTeamRank.losses})` },
+        { label: 'PASS YDS', value: `${Math.round(st.passYards || 0).toLocaleString()}`, sub: `${Math.round((st.passYards || 0) / games)} YDS/G` },
+        { label: 'PASS TD / INT', value: `${Math.round(st.passTD || 0)} / ${Math.round(st.interceptions || 0)}`, sub: `${compPct}% COMP` },
+        { label: 'RUSH YDS / TD', value: `${Math.round(st.rushYards || 0)} / ${Math.round(st.rushTD || 0)}`, sub: `${Math.round(st.rushAtt || 0)} ATT` },
+        { label: playerRank.label.toUpperCase(), value: `#${playerRank.rank}`, sub: `TEAM #${myTeamRank.rank} (${myTeamRank.wins}-${myTeamRank.losses})` },
       ];
     }
-    if (pos === 'RB' || pos === 'WR' || pos === 'TE') {
-      const scrim = st.rushYards + st.recYards;
-      const totalTd = st.rushTD + st.recTD;
+    if (pos === 'RB' || pos === 'WR' || pos === 'TE' || pos === 'KR' || pos === 'PR') {
+      const scrim = Math.round((st.rushYards || 0) + (st.recYards || 0));
+      const totalTd = Math.round((st.rushTD || 0) + (st.recTD || 0));
       return [
-        { label: 'Scrimmage Yards', value: `${scrim.toLocaleString()}`, sub: `${Math.round(scrim / games)} yds/game` },
-        { label: 'Total Touchdowns', value: `${totalTd}`, sub: `${st.rushTD} rush · ${st.recTD} rec` },
-        { label: 'Receptions / Long', value: `${st.receptions} / ${st.longestPlay}y`, sub: `${st.blocks} key blocks` },
-        { label: playerRank.label, value: `#${playerRank.rank}`, sub: `Team Rank #${myTeamRank.rank} (${myTeamRank.wins}-${myTeamRank.losses})` },
+        { label: pos === 'KR' || pos === 'PR' ? 'ALL-PURPOSE' : 'SCRIMMAGE', value: `${scrim.toLocaleString()}`, sub: `${Math.round(scrim / games)} YDS/G` },
+        { label: 'TOTAL TDS', value: `${totalTd}`, sub: `${Math.round(st.rushTD || 0)} RUSH · ${Math.round(st.recTD || 0)} REC` },
+        { label: 'REC / LONG', value: `${Math.round(st.receptions || 0)} / ${Math.round(st.longestPlay || 0)}Y`, sub: `${Math.round(st.blocks || 0)} BLOCKS` },
+        { label: playerRank.label.toUpperCase(), value: `#${playerRank.rank}`, sub: `TEAM #${myTeamRank.rank} (${myTeamRank.wins}-${myTeamRank.losses})` },
       ];
     }
     if (pos === 'OL') {
       return [
-        { label: 'Key Blocks', value: `${st.blocks}`, sub: `${(st.blocks / games).toFixed(1)} per game` },
-        { label: 'Pancakes', value: `${st.pancakes}`, sub: `Dominant finishes` },
-        { label: 'Sacks Allowed', value: `${st.sacksAllowed}`, sub: `${st.games} career games` },
-        { label: playerRank.label, value: `#${playerRank.rank}`, sub: `Team Rank #${myTeamRank.rank} (${myTeamRank.wins}-${myTeamRank.losses})` },
+        { label: 'KEY BLOCKS', value: `${Math.round(st.blocks || 0)}`, sub: `${Math.round((st.blocks || 0) / games)} PER GAME` },
+        { label: 'PANCAKES', value: `${Math.round(st.pancakes || 0)}`, sub: 'DOMINANT BLOCKS' },
+        { label: 'SACKS ALLOWED', value: `${Math.round(st.sacksAllowed || 0)}`, sub: `${Math.round(st.games || 0)} GAMES` },
+        { label: playerRank.label.toUpperCase(), value: `#${playerRank.rank}`, sub: `TEAM #${myTeamRank.rank} (${myTeamRank.wins}-${myTeamRank.losses})` },
       ];
     }
-    if (pos === 'K') {
+    if (pos === 'K' || pos === 'P') {
       const fgPct = st.fgAtt > 0 ? Math.round((st.fgMade / st.fgAtt) * 100) : 0;
       return [
-        { label: 'FG Made / Att', value: `${st.fgMade} / ${st.fgAtt}`, sub: `${fgPct}% Accuracy` },
-        { label: 'Career Long', value: `${st.fgLong} yds`, sub: `${st.xpMade}/${st.xpAtt} Extra Points` },
-        { label: 'Total Points', value: `${st.fgMade * 3 + st.xpMade}`, sub: `${st.games} career games` },
-        { label: playerRank.label, value: `#${playerRank.rank}`, sub: `Team Rank #${myTeamRank.rank} (${myTeamRank.wins}-${myTeamRank.losses})` },
+        { label: pos === 'P' ? 'PUNTS' : 'FG MADE / ATT', value: `${Math.round(st.fgMade || 0)} / ${Math.round(st.fgAtt || 0)}`, sub: `${fgPct}% ACC` },
+        { label: 'CAREER LONG', value: `${Math.round(st.fgLong || 0)} YD`, sub: `${Math.round(st.xpMade || 0)}/${Math.round(st.xpAtt || 0)} PAT` },
+        { label: 'TOTAL PTS', value: `${Math.round((st.fgMade || 0) * 3 + (st.xpMade || 0))}`, sub: `${Math.round(st.games || 0)} GAMES` },
+        { label: playerRank.label.toUpperCase(), value: `#${playerRank.rank}`, sub: `TEAM #${myTeamRank.rank} (${myTeamRank.wins}-${myTeamRank.losses})` },
       ];
     }
     return [
-      { label: 'Total Tackles', value: `${st.tackles}`, sub: `${(st.tackles / games).toFixed(1)} per game (${st.tfl} TFL)` },
-      { label: 'Sacks', value: `${st.sacks}`, sub: `Backfield disruption` },
-      { label: 'INT / Deflections', value: `${st.defInt} / ${st.passDeflections}`, sub: `${st.games} career games` },
-      { label: playerRank.label, value: `#${playerRank.rank}`, sub: `Team Rank #${myTeamRank.rank} (${myTeamRank.wins}-${myTeamRank.losses})` },
+      { label: 'TACKLES', value: `${Math.round(st.tackles || 0)}`, sub: `${Math.round((st.tackles || 0) / games)}/G (${Math.round(st.tfl || 0)} TFL)` },
+      { label: 'SACKS', value: `${Math.round(st.sacks || 0)}`, sub: 'BACKFIELD PRESS' },
+      { label: 'INT / PD', value: `${Math.round(st.defInt || 0)} / ${Math.round(st.passDeflections || 0)}`, sub: `${Math.round(st.games || 0)} GAMES` },
+      { label: playerRank.label.toUpperCase(), value: `#${playerRank.rank}`, sub: `TEAM #${myTeamRank.rank} (${myTeamRank.wins}-${myTeamRank.losses})` },
     ];
   })();
 
   return (
-    <div className="max-w-[1200px] mx-auto px-4 py-6 flex flex-col gap-6">
-      <div className="flex flex-wrap items-center justify-between gap-4 border-b-2 border-[#24344d] pb-4">
+    <div className="max-w-[1200px] w-full mx-auto px-4 py-6 flex flex-col gap-5 select-none">
+      {/* Header Banner */}
+      <div className="bg-[#062B66] border-2 border-white shadow-[4px_4px_0_#000] p-4 flex flex-wrap items-center justify-between gap-4">
         <div>
-          <div className="font-pixel text-[10px] text-[#fde047]">
-            STATS · LIFESTYLE · TROPHY CASE
-          </div>
-          <h1 className="font-display text-3xl font-extrabold text-white mt-1">
-            {save.player.firstName} {save.player.lastName} — #{playerRank.rank} {pos}
+          <div className="text-[9px] text-[#E8C14B]">STATS · LIFESTYLE · TROPHIES</div>
+          <h1 className="text-sm sm:text-lg text-white rb-shadow mt-1.5">
+            {save.player.firstName.toUpperCase()} {save.player.lastName.toUpperCase()} — #{playerRank.rank} {pos}
           </h1>
         </div>
 
-        <div className="flex items-center gap-1 p-1 bg-[#0e1624] border-2 border-[#2e405d]">
+        <div className="flex flex-wrap items-center gap-1.5">
           {(['STATS', 'SHOP', 'LEGACY'] as const).map((t) => (
             <button
               key={t}
@@ -111,11 +112,11 @@ export const LifeAndLegacyView: React.FC<LifeAndLegacyViewProps> = ({
                 retroAudio.play('click');
                 setTab(t);
               }}
-              className={`px-4 py-1.5 font-pixel text-[9px] transition-colors whitespace-nowrap ${
-                tab === t ? 'bg-[#eab308] text-slate-950' : 'text-slate-300 hover:text-white'
+              className={`rb-pixel-btn px-3.5 py-2 text-[9px] ${
+                tab === t ? 'bg-[#E8C14B] text-black' : 'bg-[#041D48] text-white'
               }`}
             >
-              {t === 'STATS' ? 'STATS & SPLITS' : t === 'SHOP' ? 'LIFESTYLE' : 'TROPHIES'}
+              {t === 'STATS' ? 'STATS' : t === 'SHOP' ? 'LIFESTYLE' : 'TROPHIES'}
             </button>
           ))}
         </div>
@@ -125,122 +126,125 @@ export const LifeAndLegacyView: React.FC<LifeAndLegacyViewProps> = ({
         <div className="flex flex-col gap-5">
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
             {summaryCards.map((c) => (
-              <div key={c.label} className="rb-panel p-4">
-                <div className="font-pixel text-[8px] text-[#fde047]">{c.label.toUpperCase()}</div>
-                <div className="font-mono-num text-2xl font-bold text-white mt-1.5">{c.value}</div>
-                <div className="text-xs text-slate-400 mt-0.5">{c.sub}</div>
+              <div
+                key={c.label}
+                className="bg-[#062B66] border-2 border-white shadow-[3px_3px_0_#000] p-4"
+              >
+                <div className="text-[8px] text-[#E8C14B]">{c.label}</div>
+                <div className="text-base sm:text-xl text-white mt-2 tabular-nums">{c.value}</div>
+                <div className="text-[8px] text-white/75 mt-1.5">{c.sub}</div>
               </div>
             ))}
           </div>
 
-          <div className="rb-panel overflow-x-auto">
-            <div className="px-5 py-3 border-b-2 border-[#24344d] font-pixel text-[10px] text-[#fde047]">
-              STAT SPLITS BY CAREER STAGE
+          <WireBox title="CAREER STAT SPLITS">
+            <div className="bg-[#062B66] border-2 border-white/60 overflow-x-auto">
+              <table className="w-full text-left text-[9px]">
+                <thead className="border-b-2 border-white text-[#E8C14B] bg-[#041D48]">
+                  <tr>
+                    <th className="py-3 px-3">SPLIT</th>
+                    <th className="py-3 px-3 text-right">G</th>
+                    <th className="py-3 px-3 text-right">PASS YD/TD</th>
+                    <th className="py-3 px-3 text-right">RUSH YD/TD</th>
+                    <th className="py-3 px-3 text-right">REC/YD/TD</th>
+                    <th className="py-3 px-3 text-right">TCK/SCK/INT</th>
+                    <th className="py-3 px-3 text-right">FG/LNG</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-white/20 tabular-nums">
+                  <StatRow label="THIS SEASON" st={save.seasonStats} highlight />
+                  <StatRow label="HIGH SCHOOL" st={save.careerByEra.HIGH_SCHOOL} />
+                  <StatRow label="COLLEGE" st={save.careerByEra.COLLEGE} />
+                  <StatRow label="PRO" st={save.careerByEra.NFL} />
+                  <StatRow label="CAREER TOTAL" st={save.careerStats} highlight />
+                </tbody>
+              </table>
             </div>
-            <table className="w-full text-left text-sm">
-              <thead className="border-b-2 border-[#24344d] font-pixel text-[8px] text-slate-400 bg-[#0e1624]">
-                <tr>
-                  <th className="py-3 px-4">SPLIT</th>
-                  <th className="py-3 px-4 text-right">G</th>
-                  <th className="py-3 px-4 text-right">PASS YDS / TD</th>
-                  <th className="py-3 px-4 text-right">RUSH YDS / TD</th>
-                  <th className="py-3 px-4 text-right">REC / YDS / TD</th>
-                  <th className="py-3 px-4 text-right">TCK / SCK / INT</th>
-                  <th className="py-3 px-4 text-right">FG / LNG</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#24344d] font-mono-num">
-                <StatRow label="This Season" st={save.seasonStats} highlight />
-                <StatRow label="High School Total" st={save.careerByEra.HIGH_SCHOOL} />
-                <StatRow label="College Total" st={save.careerByEra.COLLEGE} />
-                <StatRow label="NFL Total" st={save.careerByEra.NFL} />
-                <StatRow label="Career Combined" st={save.careerStats} highlight />
-              </tbody>
-            </table>
-          </div>
+          </WireBox>
         </div>
       )}
 
       {tab === 'SHOP' && (
         <div className="flex flex-col gap-5">
-          <div className="rb-panel flex flex-wrap items-center justify-between gap-4 px-5 py-4">
-            <div className="flex items-center gap-3">
-              <ShoppingBag className="w-5 h-5 text-[#fde047]" />
-              <div>
-                <div className="text-xs text-slate-400">Available Cash</div>
-                <div className="font-mono-num text-2xl font-bold text-[#4ade80]">
-                  ${save.player.cash.toLocaleString()}
-                </div>
+          <div className="bg-[#062B66] border-2 border-white shadow-[4px_4px_0_#000] flex flex-wrap items-center justify-between gap-4 px-5 py-4">
+            <div>
+              <div className="text-[8px] text-white/75">AVAILABLE CASH</div>
+              <div className="text-lg sm:text-2xl text-[#4ADE80] mt-1 tabular-nums">
+                ${(Number(save.player.cash) || 0).toLocaleString()}
               </div>
             </div>
 
-            <div className="flex gap-1 p-1 bg-[#0e1624] border-2 border-[#2e405d]">
+            <div className="flex flex-wrap gap-1.5">
               {(['ITEMS', 'VEHICLES', 'PROPERTY'] as const).map((cat) => (
                 <button
                   key={cat}
                   type="button"
-                  onClick={() => setShopCat(cat)}
-                  className={`px-3 py-1.5 text-xs font-bold ${
-                    shopCat === cat ? 'bg-white text-slate-950' : 'text-slate-300 hover:text-white'
+                  onClick={() => {
+                    retroAudio.play('click');
+                    setShopCat(cat);
+                  }}
+                  className={`rb-pixel-btn px-3 py-2 text-[8px] ${
+                    shopCat === cat ? 'bg-[#E8C14B] text-black' : 'bg-[#041D48] text-white'
                   }`}
                 >
-                  {cat === 'ITEMS' ? 'Items & Gear' : cat === 'VEHICLES' ? 'Vehicles' : 'Property'}
+                  {cat}
                 </button>
               ))}
             </div>
           </div>
 
           {notice && (
-            <div className="rb-panel-inset px-4 py-2.5 text-xs text-[#fde047]">
+            <div className="bg-[#062B66] border-2 border-[#E8C14B] px-4 py-2.5 text-[9px] text-[#E8C14B]">
               {notice}
             </div>
           )}
 
-          {/* Active Lifestyle Micro-Boosts & Outside-Life Summary */}
-          <div className="rb-panel-inset px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 border-[#38bdf8]/40">
-            <div className="font-pixel text-[9px] text-[#38bdf8]">
-              ACTIVE LIFESTYLE &amp; OUTSIDE-LIFE PERKS ({save.player.ownedItemIds.length} OWNED)
+          <div className="bg-[#062B66] border-2 border-white px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+            <div className="text-[8px] text-[#38BDF8]">
+              LIFESTYLE PERKS ({ownedIds.length} OWNED)
             </div>
-            <div className="flex flex-wrap gap-3 text-xs font-mono-num">
-              <span className="text-emerald-300">
-                +{perks.attrBoost.speed} SPD · +{perks.attrBoost.strength} STR · +{perks.attrBoost.stamina} STA · +{perks.attrBoost.skill} SKL
+            <div className="flex flex-wrap gap-3 text-[8px] tabular-nums">
+              <span className="text-[#4ADE80]">
+                +{perks.attrBoost.speed} SPD · +{perks.attrBoost.strength} STR · +{perks.attrBoost.stamina} STA · +{perks.attrBoost.skill} SKL · +{perks.attrBoost.footballIq} IQ · +{perks.attrBoost.clutch} CLT
               </span>
-              <span className="text-[#fde047]">+{perks.xpBonusPct}% XP</span>
-              <span className="text-sky-300">+{perks.conditionRegenBonus}% Recov</span>
-              <span className={perks.weeklyNetUpkeep <= 0 ? 'text-[#4ade80]' : 'text-amber-300'}>
+              <span className="text-[#E8C14B]">+{perks.xpBonusPct}% XP</span>
+              <span className="text-[#38BDF8]">+{perks.conditionRegenBonus}% RECOV</span>
+              <span className={perks.weeklyNetUpkeep <= 0 ? 'text-[#4ADE80]' : 'text-[#E8C14B]'}>
                 {perks.weeklyNetUpkeep <= 0
-                  ? `+$${Math.abs(perks.weeklyNetUpkeep).toLocaleString()}/wk Passive`
-                  : `-$${perks.weeklyNetUpkeep.toLocaleString()}/wk Upkeep`}
+                  ? `+$${Math.abs(perks.weeklyNetUpkeep).toLocaleString()}/WK`
+                  : `-$${perks.weeklyNetUpkeep.toLocaleString()}/WK`}
               </span>
             </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             {SHOPPING_CATALOG.filter((i) => i.category === shopCat).map((item) => {
-              const owned = save.player.ownedItemIds.includes(item.id);
+              const owned = ownedIds.includes(item.id);
               return (
                 <div
                   key={item.id}
-                  className="rb-panel p-4 flex flex-col justify-between gap-3"
+                  className="bg-[#062B66] border-2 border-white shadow-[3px_3px_0_#000] p-4 flex flex-col justify-between gap-3"
                 >
                   <div>
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-display text-xl font-bold text-white">{item.name}</span>
-                      <span className="font-mono-num text-sm font-bold text-[#4ade80]">
+                    <div className="flex items-start justify-between gap-2">
+                      <span className="text-[10px] text-white leading-snug">
+                        {item.name.toUpperCase()}
+                      </span>
+                      <span className="text-[10px] text-[#4ADE80] shrink-0 tabular-nums">
                         ${item.price.toLocaleString()}
                       </span>
                     </div>
-                    <div className="text-xs text-slate-400 mt-1">
-                      +{item.happinessBoost}% Morale Boost
+                    <div className="text-[8px] text-white/75 mt-2 leading-relaxed">
+                      +{item.happinessBoost}% MORALE
                       {item.upkeep < 0
-                        ? ` · Earns $${Math.abs(item.upkeep).toLocaleString()}/yr`
+                        ? ` · +$${Math.abs(item.upkeep).toLocaleString()}/YR`
                         : item.upkeep > 0
-                          ? ` · $${item.upkeep.toLocaleString()}/yr upkeep`
+                          ? ` · -$${item.upkeep.toLocaleString()}/YR`
                           : ''}
                     </div>
                     {item.perkLabel && (
-                      <div className="mt-1.5 inline-block px-2 py-0.5 bg-[#0e1624] border border-[#38bdf8]/40 text-[11px] font-semibold text-[#7dd3fc]">
-                        {item.perkLabel}
+                      <div className="mt-2 inline-block px-2 py-1 bg-[#041D48] border border-[#38BDF8] text-[7px] text-[#38BDF8]">
+                        {item.perkLabel.toUpperCase()}
                       </div>
                     )}
                   </div>
@@ -248,8 +252,8 @@ export const LifeAndLegacyView: React.FC<LifeAndLegacyViewProps> = ({
                     type="button"
                     disabled={owned}
                     onClick={() => handleBuyItem(item.id)}
-                    className={`w-full py-2 text-xs font-bold ${
-                      owned ? 'rb-btn-green opacity-80' : 'rb-btn-gold'
+                    className={`rb-pixel-btn w-full py-2.5 text-[9px] ${
+                      owned ? 'bg-[#16A34A] text-white opacity-80' : 'bg-[#E8C14B] text-black'
                     }`}
                   >
                     {owned ? 'OWNED' : 'PURCHASE'}
@@ -262,83 +266,96 @@ export const LifeAndLegacyView: React.FC<LifeAndLegacyViewProps> = ({
       )}
 
       {tab === 'LEGACY' && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
           <div className="lg:col-span-5 flex flex-col gap-4">
-            <div className="rb-panel p-5 flex items-center justify-between gap-4 border-[#eab308]/50">
-              <div>
-                <div className="font-pixel text-[9px] text-[#fde047]">CAREER LEGACY SCORE</div>
-                <div className="font-display text-4xl font-extrabold text-white mt-1 tabular-nums">
-                  {legacyScore.toLocaleString()} <span className="text-xs font-pixel text-[#4ade80]">PTS</span>
-                </div>
-                <div className="text-xs text-slate-400 mt-1">
-                  Syncs to Global Career Rankings when signed in.
-                </div>
+            <div className="bg-[#062B66] border-2 border-[#E8C14B] shadow-[4px_4px_0_#000] p-5">
+              <div className="text-[8px] text-[#E8C14B]">CAREER LEGACY SCORE</div>
+              <div className="text-2xl text-white mt-2 tabular-nums">
+                {legacyScore.toLocaleString()} <span className="text-[10px] text-[#4ADE80]">PTS</span>
+              </div>
+              <div className="text-[8px] text-white/75 mt-2">
+                POSTED AUTOMATICALLY TO RANKINGS.
               </div>
             </div>
 
-            <div className="rb-panel p-5">
-              <div className="flex items-center gap-3 mb-3">
-                <RetroSprite name="spr_trophy" frame={0} scale={1} alt="Trophy" />
-                <h2 className="font-pixel text-[10px] text-[#fde047]">CHAMPIONSHIPS & RINGS</h2>
-              </div>
-              {save.trophies.length === 0 ? (
-                <p className="text-xs text-slate-400">No championships won yet. Win the State Title, CFP National Championship, or Retro Bowl!</p>
-              ) : (
-                <ul className="flex flex-col gap-2 text-sm text-[#fde047]">
-                  {save.trophies.map((t, i) => (
-                    <li key={i} className="border-b border-[#24344d] pb-1.5 flex items-center gap-2">
-                      <RetroSprite name="spr_sb_ring" frame={0} scale={2} />
-                      <span>{t}</span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-
-            <div className="rb-panel p-5">
-              <div className="flex items-center gap-3 mb-3">
-                <RetroSprite name="spr_medals" frame={0} scale={2} alt="Medals" />
-                <h2 className="font-pixel text-[10px] text-[#4ade80]">MILESTONES & TRAITS</h2>
-              </div>
-              <div className="text-xs text-slate-300 mb-3">
-                Unlocked Traits: {save.player.traits.length > 0 ? save.player.traits.join(' · ') : 'Reach Level 4 to unlock your first Trait'}
-              </div>
-              {save.achievements.length === 0 ? (
-                <p className="text-xs text-slate-400">Keep playing games to unlock career achievements.</p>
-              ) : (
-                <div className="flex flex-col gap-1.5 text-xs text-emerald-300">
-                  {save.achievements.map((a) => (
-                    <div key={a}>✓ {a}</div>
-                  ))}
+            <WireBox title="CHAMPIONSHIPS & RINGS">
+              <div className="bg-[#062B66] border-2 border-white/60 p-4">
+                <div className="flex items-center gap-3 mb-3">
+                  <RetroSprite name="spr_trophy" frame={0} scale={1} alt="Trophy" />
+                  <span className="text-[9px] text-[#E8C14B]">TITLES</span>
                 </div>
-              )}
-            </div>
+                {save.trophies.length === 0 ? (
+                  <p className="text-[8px] text-white/75 leading-relaxed">
+                    NO CHAMPIONSHIPS WON YET. WIN STATE, CFP BOWL, OR RETRO BOWL!
+                  </p>
+                ) : (
+                  <ul className="flex flex-col gap-2 text-[9px] text-[#E8C14B]">
+                    {save.trophies.map((t, i) => (
+                      <li key={i} className="border-b border-white/20 pb-1.5 flex items-center gap-2">
+                        <RetroSprite name="spr_sb_ring" frame={0} scale={2} />
+                        <span>{t.toUpperCase()}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </WireBox>
+
+            <WireBox title="MILESTONES & TRAITS">
+              <div className="bg-[#062B66] border-2 border-white/60 p-4 space-y-2">
+                <div className="flex items-center gap-3">
+                  <RetroSprite name="spr_medals" frame={0} scale={2} alt="Medals" />
+                  <span className="text-[9px] text-[#4ADE80]">TRAITS</span>
+                </div>
+                <div className="text-[8px] text-white/85 leading-relaxed">
+                  {save.player.traits.length > 0
+                    ? save.player.traits.join(' · ').toUpperCase()
+                    : 'REACH LEVEL 4 TO UNLOCK TRAIT'}
+                </div>
+                {save.achievements.length === 0 ? (
+                  <p className="text-[8px] text-white/65">PLAY GAMES TO UNLOCK ACHIEVEMENTS.</p>
+                ) : (
+                  <div className="flex flex-col gap-1 text-[8px] text-[#4ADE80]">
+                    {save.achievements.map((a) => (
+                      <div key={a}>✓ {a.toUpperCase()}</div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </WireBox>
           </div>
 
-          <div className="lg:col-span-7 rb-panel p-5">
-            <h2 className="font-pixel text-[10px] text-[#fde047] mb-4">SEASON-BY-SEASON TIMELINE</h2>
-            {save.history.length === 0 ? (
-              <p className="text-xs text-slate-400">Your completed seasons across High School, College, and NFL will appear here.</p>
-            ) : (
-              <div className="flex flex-col gap-3">
-                {save.history.map((h) => (
-                  <div key={h.season} className="border-b border-[#24344d] pb-3 last:border-b-0">
-                    <div className="flex items-center justify-between">
-                      <span className="font-display text-lg font-bold text-white">
-                        S{h.season} · {h.teamName} ({h.record})
-                      </span>
-                      <span className="text-xs font-mono-num text-[#fde047]">{h.finish}</span>
-                    </div>
-                    <div className="text-xs text-slate-400 mt-0.5">
-                      {h.era.replace('_', ' ')} · {h.highlights}
-                    </div>
-                    {h.awards.length > 0 && (
-                      <div className="text-xs text-emerald-300 mt-1">Awards: {h.awards.join(', ')}</div>
-                    )}
+          <div className="lg:col-span-7">
+            <WireBox title="SEASON TIMELINE">
+              <div className="bg-[#062B66] border-2 border-white/60 p-4">
+                {save.history.length === 0 ? (
+                  <p className="text-[9px] text-white/75 leading-relaxed py-6 text-center">
+                    COMPLETED SEASONS ACROSS HS, COLLEGE &amp; PRO APPEAR HERE.
+                  </p>
+                ) : (
+                  <div className="flex flex-col gap-3">
+                    {save.history.map((h) => (
+                      <div key={h.season} className="border-b border-white/25 pb-3 last:border-b-0">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-[10px] text-white">
+                            S{h.season} · {h.teamName.toUpperCase()} ({h.record})
+                          </span>
+                          <span className="text-[9px] text-[#E8C14B]">{h.finish.toUpperCase()}</span>
+                        </div>
+                        <div className="text-[8px] text-white/75 mt-1">
+                          {h.era.replace('_', ' ')} · {h.highlights.toUpperCase()}
+                        </div>
+                        {h.awards.length > 0 && (
+                          <div className="text-[8px] text-[#4ADE80] mt-1">
+                            AWARDS: {h.awards.join(', ').toUpperCase()}
+                          </div>
+                        )}
+                      </div>
+                    ))}
                   </div>
-                ))}
+                )}
               </div>
-            )}
+            </WireBox>
           </div>
         </div>
       )}
@@ -351,13 +368,23 @@ const StatRow: React.FC<{ label: string; st: StatLine; highlight?: boolean }> = 
   st,
   highlight,
 }) => (
-  <tr className={highlight ? 'bg-[#0e1624] font-semibold text-white' : 'text-slate-300'}>
-    <td className="py-2.5 px-4 font-sans">{label}</td>
-    <td className="py-2.5 px-4 text-right">{st.games}</td>
-    <td className="py-2.5 px-4 text-right">{st.passYards} / {st.passTD}</td>
-    <td className="py-2.5 px-4 text-right">{st.rushYards} / {st.rushTD}</td>
-    <td className="py-2.5 px-4 text-right">{st.receptions} / {st.recYards} / {st.recTD}</td>
-    <td className="py-2.5 px-4 text-right">{st.tackles} / {st.sacks} / {st.defInt}</td>
-    <td className="py-2.5 px-4 text-right">{st.fgMade}-{st.fgAtt} / {st.fgLong}y</td>
+  <tr className={highlight ? 'bg-[#041D48] text-white' : 'text-white/85'}>
+    <td className="py-2.5 px-3">{label}</td>
+    <td className="py-2.5 px-3 text-right">{Math.round(st.games || 0)}</td>
+    <td className="py-2.5 px-3 text-right">
+      {Math.round(st.passYards || 0)} / {Math.round(st.passTD || 0)}
+    </td>
+    <td className="py-2.5 px-3 text-right">
+      {Math.round(st.rushYards || 0)} / {Math.round(st.rushTD || 0)}
+    </td>
+    <td className="py-2.5 px-3 text-right">
+      {Math.round(st.receptions || 0)}/{Math.round(st.recYards || 0)}/{Math.round(st.recTD || 0)}
+    </td>
+    <td className="py-2.5 px-3 text-right">
+      {Math.round(st.tackles || 0)}/{Math.round(st.sacks || 0)}/{Math.round(st.defInt || 0)}
+    </td>
+    <td className="py-2.5 px-3 text-right">
+      {Math.round(st.fgMade || 0)}-{Math.round(st.fgAtt || 0)}/{Math.round(st.fgLong || 0)}Y
+    </td>
   </tr>
 );

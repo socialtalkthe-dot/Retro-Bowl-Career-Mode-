@@ -11,6 +11,7 @@ interface RetroSpriteProps {
   name: string;
   frame?: number;
   scale?: number;
+  flipX?: boolean;
   fieldPalette?: FieldColorPalette;
   portraitColors?: PortraitColors;
   tint?: string;
@@ -22,6 +23,7 @@ export const RetroSprite: React.FC<RetroSpriteProps> = ({
   name,
   frame = 0,
   scale = 2,
+  flipX = false,
   fieldPalette,
   portraitColors,
   tint,
@@ -53,7 +55,7 @@ export const RetroSprite: React.FC<RetroSpriteProps> = ({
       ref={canvasRef}
       width={width}
       height={height}
-      className={`pixelated shrink-0 ${className}`}
+      className={`pixelated shrink-0 ${flipX ? '-scale-x-100' : ''} ${className}`}
       aria-label={alt ?? name}
     />
   );

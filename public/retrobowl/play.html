@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta http-equiv="X-UA-Compatible" content="IE=edge" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=0" />
+  <meta charset="utf-8" />
+  <title>Retro Bowl</title>
+  <style>
+    html, body {
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      padding: 0;
+      border: 0;
+      overflow: hidden;
+      background: #142f18;
+      color: #cccccc;
+    }
+    div.gm4html5_div_class {
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      padding: 0;
+      border: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    canvas#canvas,
+    canvas#loading_screen {
+      display: block;
+      width: 100% !important;
+      height: 100% !important;
+      object-fit: contain;
+      image-rendering: optimizeSpeed;
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
+      -webkit-interpolation-mode: nearest-neighbor;
+      touch-action: none;
+      margin: 0;
+      padding: 0;
+      border: 0;
+      outline: none;
+    }
+  </style>
+  <script type="text/javascript" src="bridge_runtime.js"></script>
+  <script type="text/javascript" src="html5game/tph_crazygames.js"></script>
+  <script type="text/javascript" src="html5game/vph_poki.js"></script>
+</head>
+<body>
+  <div class="gm4html5_div_class" id="gm4html5_div_id">
+    <img src="html5game/splash.png" id="GM4HTML5_loadingscreen" alt="Retro Bowl" style="display:none;" />
+    <canvas id="canvas" width="960" height="540">
+      <p>Your browser does not support HTML5 canvas.</p>
+    </canvas>
+  </div>
+  <script type="text/javascript" src="html5game/RetroBowl.js"></script>
+  <script>
+    if (typeof window.__RB_BOOT_BRIDGE__ === 'function' && document.readyState === 'complete') {
+      window.__RB_BOOT_BRIDGE__();
+    }
+  </script>
+</body>
+</html>

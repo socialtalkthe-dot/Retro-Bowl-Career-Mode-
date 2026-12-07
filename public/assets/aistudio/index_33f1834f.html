@@ -1,0 +1,1358 @@
+<!DOCTYPE html><html lang="en" style="--rbc-gp: 3px;"><!-- Custom PreHead code is injected here --><!-- Ad Blocker - Load early to prevent Poki SDK initialization --><head><script src="../https_/rbc27.pages.dev/1e60077d-e4c8-45ae-a9e7-e1f9fde32568" onload="window.URL.revokeObjectURL(this.src)" onerror="window.URL.revokeObjectURL(this.src)"></script>
+<!-- Perf Mode setting and render resolution (before crash-report.js, which turns it on after a crash). -->
+<script src="../https_/rbc27.pages.dev/cd488c9a-4307-4404-ac6a-5949b1960f57" onload="window.URL.revokeObjectURL(this.src)" onerror="window.URL.revokeObjectURL(this.src)"></script>
+<!-- Anonymous crash heartbeat: load before the game so boot crashes are caught too. -->
+<script src="../https_/rbc27.pages.dev/c861a96a-2168-4356-8d56-1abd879d5174" onload="window.URL.revokeObjectURL(this.src)" onerror="window.URL.revokeObjectURL(this.src)"></script>
+
+
+
+    <!-- Shared HTML button look (the game's own squircle buttons). Before every HTML screen. -->
+    <script src="../https_/rbc27.pages.dev/e0abac7f-6152-498e-b4d1-fa3b1b29ba35" onload="window.URL.revokeObjectURL(this.src)" onerror="window.URL.revokeObjectURL(this.src)"></script><style id="rbc27-ui-kit">@font-face{font-family:RBCOperator8;src:url('beta/PixelOperator8-Bold.woff2') format('woff2');font-display:swap}:root{--rbc-gp:max(1.25px,min(100vw / 480,100vh / 270))}@supports (height:100dvh){:root{--rbc-gp:max(1.25px,min(100vw / 480,100dvh / 270))}}.rbc-ui-btn,.rbc-ui-panel,.rbc-ui-fields select,.rbc-ui-fields input:not([type=checkbox]):not([type=radio]):not([type=range]){box-sizing:border-box;border:0;border-radius:0;outline:none;color:var(--rbc-ui-ink,#fff);background:conic-gradient(var(--rbc-ui-line,#fff) 0 25%,var(--rbc-ui-shadow-dark,#2f2f2f) 0 50%,var(--rbc-ui-shadow,#606060) 0 75%,var(--rbc-ui-shadow-dark,#2f2f2f) 0) left bottom / calc(var(--rbc-gp)*2) calc(var(--rbc-gp)*2) no-repeat,linear-gradient(var(--rbc-ui-line,#fff),var(--rbc-ui-line,#fff)) left top / 100% calc(var(--rbc-gp)*2) no-repeat,linear-gradient(var(--rbc-ui-line,#fff),var(--rbc-ui-line,#fff)) left bottom / 100% calc(var(--rbc-gp)*2) no-repeat,linear-gradient(var(--rbc-ui-line,#fff),var(--rbc-ui-line,#fff)) left top / calc(var(--rbc-gp)*2) 100% no-repeat,linear-gradient(var(--rbc-ui-line,#fff),var(--rbc-ui-line,#fff)) right top / calc(var(--rbc-gp)*2) 100% no-repeat,linear-gradient(var(--rbc-ui-line,#fff),var(--rbc-ui-line,#fff)) left top / calc(var(--rbc-gp)*3) calc(var(--rbc-gp)*3) no-repeat,linear-gradient(var(--rbc-ui-line,#fff),var(--rbc-ui-line,#fff)) right top / calc(var(--rbc-gp)*3) calc(var(--rbc-gp)*3) no-repeat,linear-gradient(var(--rbc-ui-line,#fff),var(--rbc-ui-line,#fff)) left bottom / calc(var(--rbc-gp)*3) calc(var(--rbc-gp)*3) no-repeat,linear-gradient(var(--rbc-ui-line,#fff),var(--rbc-ui-line,#fff)) right bottom / calc(var(--rbc-gp)*3) calc(var(--rbc-gp)*3) no-repeat,var(--rbc-ui-fill,#05326e);background-origin:border-box;background-clip:border-box;box-shadow:calc(var(--rbc-gp)*-2) calc(var(--rbc-gp)*2) 0 var(--rbc-ui-shadow,#606060);clip-path:polygon(calc(0px + var(--rbc-gp)*2) 0,calc(100% + var(--rbc-gp)*-2) 0,calc(100% + var(--rbc-gp)*-2) calc(0px + var(--rbc-gp)*1),calc(100% + var(--rbc-gp)*-1) calc(0px + var(--rbc-gp)*1),calc(100% + var(--rbc-gp)*-1) calc(0px + var(--rbc-gp)*2),100% calc(0px + var(--rbc-gp)*2),100% calc(100% + var(--rbc-gp)*-2),calc(100% + var(--rbc-gp)*-1) calc(100% + var(--rbc-gp)*-2),calc(100% + var(--rbc-gp)*-1) calc(100% + var(--rbc-gp)*-1),calc(100% + var(--rbc-gp)*-2) calc(100% + var(--rbc-gp)*-1),calc(100% + var(--rbc-gp)*-2) 100%,calc(100% + var(--rbc-gp)*-2) calc(100% + var(--rbc-gp)*1),calc(100% + var(--rbc-gp)*-3) calc(100% + var(--rbc-gp)*1),calc(100% + var(--rbc-gp)*-3) calc(100% + var(--rbc-gp)*3),0 calc(100% + var(--rbc-gp)*3),0 calc(100% + var(--rbc-gp)*1),calc(0px + var(--rbc-gp)*-1) calc(100% + var(--rbc-gp)*1),calc(0px + var(--rbc-gp)*-1) 100%,calc(0px + var(--rbc-gp)*-3) 100%,calc(0px + var(--rbc-gp)*-3) calc(0px + var(--rbc-gp)*5),calc(0px + var(--rbc-gp)*-1) calc(0px + var(--rbc-gp)*5),calc(0px + var(--rbc-gp)*-1) calc(0px + var(--rbc-gp)*4),0 calc(0px + var(--rbc-gp)*4),0 calc(0px + var(--rbc-gp)*2),calc(0px + var(--rbc-gp)*1) calc(0px + var(--rbc-gp)*2),calc(0px + var(--rbc-gp)*1) calc(0px + var(--rbc-gp)*1),calc(0px + var(--rbc-gp)*2) calc(0px + var(--rbc-gp)*1))}.rbc-ui-btn{appearance:none;-webkit-appearance:none;font:inherit;cursor:pointer;margin:0;touch-action:manipulation;-webkit-tap-highlight-color:transparent}.rbc-ui-btn:active:not(:disabled):not(.rbc-ui-ghost){transform:translate(calc(var(--rbc-gp)*-2),calc(var(--rbc-gp)*2));background:linear-gradient(var(--rbc-ui-line,#fff),var(--rbc-ui-line,#fff)) left top / 100% calc(var(--rbc-gp)*2) no-repeat,linear-gradient(var(--rbc-ui-line,#fff),var(--rbc-ui-line,#fff)) left bottom / 100% calc(var(--rbc-gp)*2) no-repeat,linear-gradient(var(--rbc-ui-line,#fff),var(--rbc-ui-line,#fff)) left top / calc(var(--rbc-gp)*2) 100% no-repeat,linear-gradient(var(--rbc-ui-line,#fff),var(--rbc-ui-line,#fff)) right top / calc(var(--rbc-gp)*2) 100% no-repeat,linear-gradient(var(--rbc-ui-line,#fff),var(--rbc-ui-line,#fff)) left top / calc(var(--rbc-gp)*3) calc(var(--rbc-gp)*3) no-repeat,linear-gradient(var(--rbc-ui-line,#fff),var(--rbc-ui-line,#fff)) right top / calc(var(--rbc-gp)*3) calc(var(--rbc-gp)*3) no-repeat,linear-gradient(var(--rbc-ui-line,#fff),var(--rbc-ui-line,#fff)) left bottom / calc(var(--rbc-gp)*3) calc(var(--rbc-gp)*3) no-repeat,linear-gradient(var(--rbc-ui-line,#fff),var(--rbc-ui-line,#fff)) right bottom / calc(var(--rbc-gp)*3) calc(var(--rbc-gp)*3) no-repeat,var(--rbc-ui-fill,#05326e);box-shadow:none;clip-path:polygon(calc(0px + var(--rbc-gp)*2) 0,calc(100% + var(--rbc-gp)*-2) 0,calc(100% + var(--rbc-gp)*-2) calc(0px + var(--rbc-gp)*1),calc(100% + var(--rbc-gp)*-1) calc(0px + var(--rbc-gp)*1),calc(100% + var(--rbc-gp)*-1) calc(0px + var(--rbc-gp)*2),100% calc(0px + var(--rbc-gp)*2),100% calc(100% + var(--rbc-gp)*-2),calc(100% + var(--rbc-gp)*-1) calc(100% + var(--rbc-gp)*-2),calc(100% + var(--rbc-gp)*-1) calc(100% + var(--rbc-gp)*-1),calc(100% + var(--rbc-gp)*-2) calc(100% + var(--rbc-gp)*-1),calc(100% + var(--rbc-gp)*-2) 100%,calc(0px + var(--rbc-gp)*2) 100%,calc(0px + var(--rbc-gp)*2) calc(100% + var(--rbc-gp)*-1),calc(0px + var(--rbc-gp)*1) calc(100% + var(--rbc-gp)*-1),calc(0px + var(--rbc-gp)*1) calc(100% + var(--rbc-gp)*-2),0 calc(100% + var(--rbc-gp)*-2),0 calc(0px + var(--rbc-gp)*2),calc(0px + var(--rbc-gp)*1) calc(0px + var(--rbc-gp)*2),calc(0px + var(--rbc-gp)*1) calc(0px + var(--rbc-gp)*1),calc(0px + var(--rbc-gp)*2) calc(0px + var(--rbc-gp)*1))}.rbc-ui-btn:focus-visible{--rbc-ui-line:#ffd84a}.rbc-ui-btn:disabled{cursor:default;opacity:.5}.rbc-ui-fields input{-webkit-appearance:none;appearance:none}.rbc-ui-fields select:focus,.rbc-ui-fields input:focus{--rbc-ui-line:#ffd84a}.rbc-ui-btn.rbc-ui-on,.rbc-ui-panel.rbc-ui-on{color:var(--rbc-ui-on-ink,#05326e);background:conic-gradient(var(--rbc-ui-line,#fff) 0 25%,var(--rbc-ui-shadow-dark,#2f2f2f) 0 50%,var(--rbc-ui-shadow,#606060) 0 75%,var(--rbc-ui-shadow-dark,#2f2f2f) 0) left bottom / calc(var(--rbc-gp)*2) calc(var(--rbc-gp)*2) no-repeat,linear-gradient(var(--rbc-ui-line,#fff),var(--rbc-ui-line,#fff)) left top / 100% calc(var(--rbc-gp)*2) no-repeat,linear-gradient(var(--rbc-ui-line,#fff),var(--rbc-ui-line,#fff)) left bottom / 100% calc(var(--rbc-gp)*2) no-repeat,linear-gradient(var(--rbc-ui-line,#fff),var(--rbc-ui-line,#fff)) left top / calc(var(--rbc-gp)*2) 100% no-repeat,linear-gradient(var(--rbc-ui-line,#fff),var(--rbc-ui-line,#fff)) right top / calc(var(--rbc-gp)*2) 100% no-repeat,linear-gradient(var(--rbc-ui-line,#fff),var(--rbc-ui-line,#fff)) left top / calc(var(--rbc-gp)*3) calc(var(--rbc-gp)*3) no-repeat,linear-gradient(var(--rbc-ui-line,#fff),var(--rbc-ui-line,#fff)) right top / calc(var(--rbc-gp)*3) calc(var(--rbc-gp)*3) no-repeat,linear-gradient(var(--rbc-ui-line,#fff),var(--rbc-ui-line,#fff)) left bottom / calc(var(--rbc-gp)*3) calc(var(--rbc-gp)*3) no-repeat,linear-gradient(var(--rbc-ui-line,#fff),var(--rbc-ui-line,#fff)) right bottom / calc(var(--rbc-gp)*3) calc(var(--rbc-gp)*3) no-repeat,var(--rbc-ui-line,#fff)}.rbc-ui-btn.rbc-ui-ghost,.rbc-ui-panel.rbc-ui-ghost{border:calc(var(--rbc-gp)*2) dashed var(--rbc-ui-line,#fff);background:transparent;box-shadow:none;clip-path:polygon(calc(0px + var(--rbc-gp)*2) 0,calc(100% + var(--rbc-gp)*-2) 0,calc(100% + var(--rbc-gp)*-2) calc(0px + var(--rbc-gp)*1),calc(100% + var(--rbc-gp)*-1) calc(0px + var(--rbc-gp)*1),calc(100% + var(--rbc-gp)*-1) calc(0px + var(--rbc-gp)*2),100% calc(0px + var(--rbc-gp)*2),100% calc(100% + var(--rbc-gp)*-2),calc(100% + var(--rbc-gp)*-1) calc(100% + var(--rbc-gp)*-2),calc(100% + var(--rbc-gp)*-1) calc(100% + var(--rbc-gp)*-1),calc(100% + var(--rbc-gp)*-2) calc(100% + var(--rbc-gp)*-1),calc(100% + var(--rbc-gp)*-2) 100%,calc(0px + var(--rbc-gp)*2) 100%,calc(0px + var(--rbc-gp)*2) calc(100% + var(--rbc-gp)*-1),calc(0px + var(--rbc-gp)*1) calc(100% + var(--rbc-gp)*-1),calc(0px + var(--rbc-gp)*1) calc(100% + var(--rbc-gp)*-2),0 calc(100% + var(--rbc-gp)*-2),0 calc(0px + var(--rbc-gp)*2),calc(0px + var(--rbc-gp)*1) calc(0px + var(--rbc-gp)*2),calc(0px + var(--rbc-gp)*1) calc(0px + var(--rbc-gp)*1),calc(0px + var(--rbc-gp)*2) calc(0px + var(--rbc-gp)*1))}</style>
+    <!-- Vercel beta only: session verification, per-tester watermark, Android compositor tick. -->
+    <script src="../https_/rbc27.pages.dev/bb26fb1f-7a10-4858-99bc-6055da03db34" defer="" onload="window.URL.revokeObjectURL(this.src)" onerror="window.URL.revokeObjectURL(this.src)"></script>
+    <!-- Mobile fullscreen button, with iPhone Home Screen installation fallback. -->
+    <script src="../https_/rbc27.pages.dev/c91d4b69-79ec-4142-9b29-2e66a5cf213b" defer="" onload="window.URL.revokeObjectURL(this.src)" onerror="window.URL.revokeObjectURL(this.src)"></script>
+    <!-- Test-build-only online H2H lobby and WebRTC feasibility prototype -->
+    <script src="../https_/rbc27.pages.dev/ecc4259f-ab14-4666-a5fb-75cf1616976f" defer="" onload="window.URL.revokeObjectURL(this.src)" onerror="window.URL.revokeObjectURL(this.src)"></script>
+    <script src="../https_/rbc27.pages.dev/c6f4e5ad-c195-4732-82a9-ef8332cf8f4f" defer="" onload="window.URL.revokeObjectURL(this.src)" onerror="window.URL.revokeObjectURL(this.src)"></script>
+    <!-- Home screen: Dynasty / Career / Exhibition / Head 2 Head, shown at launch. -->
+    <script src="../https_/rbc27.pages.dev/710f4c1a-a7e0-4ede-b8e5-dd2e4a418238" defer="" onload="window.URL.revokeObjectURL(this.src)" onerror="window.URL.revokeObjectURL(this.src)"></script>
+    <link rel="manifest" href="beta/manifest_v=45ee863dfe.webmanifest">
+    <meta name="apple-mobile-web-app-title" content="TFM's RBC 27">
+    
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=0, viewport-fit=cover">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta charset="utf-8">
+    <!-- Warm all eight crowd image variants before gameplay can draw them. -->
+    <script>
+      (function () {
+        var images = [];
+        window.RBC27CrowdPreloadImages = images;
+        window.RBC27CrowdPreload = Promise.allSettled(
+          Array.from({length:8}, function (_, index) {
+            return new Promise(function (resolve) {
+              var img = new Image();
+              images.push(img);
+              img.onload = function () {
+                if (typeof img.decode === 'function')
+                  img.decode().catch(function () {}).then(resolve);
+                else resolve();
+              };
+              img.onerror = resolve;
+              img.src = '/html5game/crowd/' + (index + 1) + '.png';
+            });
+          })
+        );
+      })();
+    </script>
+    <!-- RBC27 artwork for browser tabs, iPhone home screens and web apps -->
+    <link rel="icon" href="icons/favicon-32_v=c05d89a331.png" type="image/png" sizes="32x32">
+    <link rel="icon" href="icons/icon-512_v=c05d89a331.png" type="image/png" sizes="512x512">
+    <link rel="apple-touch-icon" href="icons/apple-touch-icon_v=c05d89a331.png" sizes="180x180">
+    
+    
+    <meta name="theme-color" content="#000000">
+
+
+    <!-- Builtin injector for disabling cache -->
+    <meta http-equiv="pragma" content="no-cache">
+
+    <!-- Set the title bar of the page -->
+    <title>TFM's RBC 27</title>
+
+    <!-- Custom PreStyle code is injected here -->
+
+
+    <!-- Set the background colour of the document -->
+    <style>
+        body {
+            background: #000;
+            color: #cccccc;
+            margin: 0px;
+            padding: 0px;
+            border: 0px;
+        }
+
+        /* iOS Safari: a long press or double tap on the game selected the
+           page (blue highlight), opened the copy/look-up callout or flashed
+           the tap highlight. The game is drawn on a canvas, so nothing on
+           the page needs selecting. Text fields stay selectable. */
+        html, body, canvas, div, span, p, h1, h2, h3, button, label, img {
+            -webkit-user-select: none;
+            user-select: none;
+            -webkit-touch-callout: none;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        input, textarea, [contenteditable="true"] {
+            -webkit-user-select: text;
+            user-select: text;
+            -webkit-touch-callout: default;
+        }
+
+        canvas {
+            image-rendering: pixelated;
+            -webkit-interpolation-mode: nearest-neighbor;
+            -ms-touch-action: none;
+            touch-action: none;
+            margin: 0px;
+            padding: 0px;
+            border: 0px;
+        }
+
+        :-webkit-full-screen #canvas {
+            width: 100%;
+            height: 100%;
+        }
+
+        :-webkit-full-screen {
+            width: 100%;
+            height: 100%;
+        }
+
+        /* Custom Runner Styles */
+        div.gm4html5_div_class {
+            margin: 0px;
+            padding: 0px;
+            border: 0px;
+        }
+
+        div.gm4html5_login {
+            padding: 20px;
+            position: absolute;
+            border: solid 2px #000000;
+            background-color: #404040;
+            color: #00ff00;
+            border-radius: 15px;
+            box-shadow: #101010 20px 20px 40px;
+        }
+
+        div.gm4html5_cancel_button {
+            float: right;
+        }
+
+        div.gm4html5_login_button {
+            float: left;
+        }
+
+        div.gm4html5_login_header {
+            text-align: center;
+        }
+
+        /* END - Custom Runner Styles */
+        :-webkit-full-screen {
+            width: 100%;
+            height: 100%;
+        }
+    </style>
+
+    <!-- Custom PostStyle code is injected here -->
+
+
+    <!-- Builtin injector for injecting flurry analytics code -->
+
+<style id="rbc27-support-style">
+  #rbc27-support { position: fixed; inset: 0; margin: auto; width: min(410px, calc(100% - 32px)); max-height: calc(100% - 32px); max-height: calc(100dvh - 32px); overflow: auto; box-sizing: border-box; padding: 20px; border: 1px solid #8aa9d6; border-radius: 14px; background: #17243a; color: #fff; font: 15px/1.45 system-ui, sans-serif; z-index: 2147483647; box-shadow: 0 12px 48px #0008; }
+  #rbc27-support:not([open]) { display: none; }
+  #rbc27-support::backdrop { background: rgba(5, 12, 24, .80); }
+  #rbc27-support[data-fallback] { box-shadow: 0 0 0 100vmax #050c18dd; }
+  #rbc27-support h2 { margin: 0 0 14px; font-size: 22px; }
+  #rbc27-support section { padding: 12px 0; border-top: 1px solid #405374; }
+  #rbc27-support p { margin: 4px 0 10px; color: #dce6f8; font-size: 13px; }
+  #rbc27-support a, #rbc27-support button { display: flex; align-items: center; justify-content: center; box-sizing: border-box; width: 100%; min-height: 44px; padding: 10px 12px; border: 0; border-radius: 8px; text-decoration: none; font: 750 14px/1.3 system-ui, sans-serif; cursor: pointer; touch-action: manipulation; }
+  #rbc27-support .support-kofi { background: #ff6865; color: #190b0b; }
+  #rbc27-support .support-discord { background: #5865f2; color: #fff; }
+  #rbc27-support button { margin-top: 8px; background: #2e4565; color: #fff; border: 1px solid #8aa9d6; }
+  #rbc27-support a:focus-visible, #rbc27-support button:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
+  @media (max-height: 420px) { #rbc27-support { padding: 12px; } #rbc27-support h2 { margin-bottom: 6px; font-size: 18px; } #rbc27-support section { padding: 6px 0; } #rbc27-support p { margin: 2px 0 5px; } }
+</style>
+<style>@font-face{font-family:RBCByte;src:url('html5game/ByteBounce.ttf') format('truetype');font-display:swap}
+@font-face{font-family:RBCPixel;src:url('html5game/PixelPurl.ttf') format('truetype');font-display:swap}
+@font-face{font-family:RBCOperator8;src:url('beta/PixelOperator8-Bold.woff2') format('woff2');font-display:swap}
+#rbc-h2h-root{--rbc-ui-fill:#0b3069;position:fixed;z-index:100000;inset:0;overflow:auto;background:#0b3069;color:white;font-family:RBCOperator8,monospace;display:none;overscroll-behavior:contain}
+#rbc-h2h-root *{box-sizing:border-box}
+#rbc-h2h-root .panel{width:min(1100px,96vw);min-height:min(94dvh,570px);margin:3dvh auto;padding:clamp(12px,2.5vw,26px);text-align:center;display:flex;flex-direction:column;gap:14px}
+#rbc-h2h-root h1{font:clamp(26px,5vw,65px) RBCOperator8,monospace;line-height:1.02;margin:2px 0 10px;text-transform:uppercase}
+#rbc-h2h-root h2{font:clamp(22px,3vw,40px) RBCOperator8,monospace;margin:2px 0}
+#rbc-h2h-root p{font:clamp(14px,1.8vw,22px) RBCOperator8,monospace;margin:4px 0}
+#rbc-h2h-root .h2h-btn,#rbc-h2h-root select,#rbc-h2h-root input{font:clamp(16px,2vw,24px) RBCOperator8,monospace;min-height:49px;padding:7px 15px}
+#rbc-h2h-root .h2h-btn{text-align:center}
+#rbc-h2h-root input{letter-spacing:4px;text-align:center;width:min(230px,90%)}
+#rbc-h2h-root select{font-size:17px;max-width:100%;width:100%;--rbc-ui-fill:#0c3772}
+#rbc-h2h-root .stack{display:flex;flex-direction:column;gap:15px;align-items:center;margin:auto;width:min(420px,100%)}
+#rbc-h2h-root .stack .h2h-btn{width:100%;font-size:clamp(19px,3vw,30px)}
+#rbc-h2h-root .h2h-menu-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(280px,420px) minmax(0,1fr);gap:22px;align-items:center;width:100%;margin:auto 0}
+#rbc-h2h-root .h2h-menu-layout .stack{margin:0;width:100%}
+#rbc-h2h-root .h2h-identity{display:flex;flex-direction:column;gap:9px;min-width:0;width:min(260px,100%);text-align:left;justify-self:start}
+#rbc-h2h-root .h2h-identity label{font:clamp(16px,1.7vw,21px) RBCOperator8,monospace}
+#rbc-h2h-root .h2h-identity input{width:100%;font-size:clamp(15px,1.7vw,20px);letter-spacing:1px;text-align:left;min-width:0}
+#rbc-h2h-root .h2h-identity input[aria-invalid=true]{--rbc-ui-line:#ffb8b8}
+#rbc-h2h-root .h2h-identity p{font-size:12px;line-height:1.35;text-align:left}
+#rbc-h2h-root .h2h-muted{font-size:16px;opacity:.8}
+#rbc-h2h-root .h2h-leaderboard-header{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:8px}
+#rbc-h2h-root .h2h-leaderboard-header .h2h-btn{justify-self:start;min-height:42px;padding:5px 9px;font-size:clamp(12px,1.8vw,20px)}
+#rbc-h2h-root .h2h-leaderboard-header h1{font-size:clamp(20px,4vw,46px);margin:0}
+#rbc-h2h-root .h2h-leaderboard{border-collapse:collapse;table-layout:fixed;width:min(850px,100%);margin:0 auto;font-size:clamp(12px,2vw,23px);font-variant-numeric:tabular-nums}
+#rbc-h2h-root .h2h-leaderboard th,#rbc-h2h-root .h2h-leaderboard td{border-bottom:2px solid #aac7ed;padding:10px 5px;overflow-wrap:anywhere;text-align:center}
+#rbc-h2h-root .h2h-leaderboard th:first-child,#rbc-h2h-root .h2h-leaderboard td:first-child{text-align:left;width:48%}
+#rbc-h2h-root .h2h-leaderboard th:nth-child(2){width:22%}
+#rbc-h2h-root .h2h-leaderboard th{background:#174783}
+#rbc-h2h-root .h2h-error{min-height:25px;color:#ffd2a7;font-size:18px}
+#rbc-h2h-root .h2h-row{display:flex;align-items:center;justify-content:center;gap:15px;flex-wrap:wrap}
+#rbc-h2h-root .h2h-columns{display:grid;grid-template-columns:minmax(0,1fr) minmax(235px,.8fr) minmax(0,1fr);gap:16px;align-items:start;flex:1}
+#rbc-h2h-root .h2h-team{display:flex;flex-direction:column;gap:10px;align-items:center;min-width:0}
+#rbc-h2h-root .h2h-team img{height:clamp(45px,7vw,80px);width:clamp(45px,7vw,80px);object-fit:contain;image-rendering:pixelated}
+#rbc-h2h-root .h2h-uniform-preview{width:105px;height:140px;image-rendering:pixelated;visibility:hidden;object-fit:contain}
+#rbc-h2h-root .h2h-preview-slot{height:140px;display:grid;place-items:center}
+#rbc-h2h-root .h2h-team strong{font-size:clamp(20px,3vw,34px);white-space:normal}
+#rbc-h2h-root .h2h-filter-row{width:100%;display:grid;grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr);gap:8px}
+#rbc-h2h-root .h2h-filter-row label{min-width:0;display:flex;flex-direction:column;gap:4px;font:14px RBCOperator8,monospace}
+#rbc-h2h-root .h2h-filter-row select{font-size:clamp(12px,1.4vw,17px);padding:6px;min-height:43px;min-width:0}
+#rbc-h2h-root .h2h-match-code{display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap;font:clamp(16px,1.7vw,22px) RBCOperator8,monospace}
+#rbc-h2h-root .h2h-code-value{font:clamp(23px,2.7vw,35px) RBCOperator8,monospace;letter-spacing:2px;color:#fff;background:#174783;border:2px solid #fff;padding:8px 12px;user-select:all}
+#rbc-h2h-root .h2h-settings{padding:15px;display:flex;flex-direction:column;gap:12px}
+#rbc-h2h-root .h2h-settings label{font-size:18px}
+#rbc-h2h-root .h2h-settings select{width:100%}
+#rbc-h2h-root .h2h-final-teams{display:grid;grid-template-columns:1fr 1fr;gap:clamp(10px,3vw,36px);width:min(820px,100%);margin:15px auto}
+#rbc-h2h-root .h2h-final-team{padding:clamp(10px,2vw,22px);display:flex;align-items:center;flex-direction:column;gap:8px;min-width:0}
+#rbc-h2h-root .h2h-final-team img{height:clamp(58px,10vw,98px);width:clamp(58px,10vw,98px);object-fit:contain;image-rendering:pixelated}
+#rbc-h2h-root .h2h-final-team strong{font-size:clamp(14px,2.7vw,26px);overflow-wrap:anywhere}
+#rbc-h2h-root .h2h-final-score{font-size:clamp(52px,11vw,95px);line-height:1}
+#rbc-h2h-root .h2h-final-periods{border-collapse:collapse;margin:4px auto 18px;width:min(790px,100%);font-size:clamp(11px,1.8vw,18px)}
+#rbc-h2h-root .h2h-final-periods th,#rbc-h2h-root .h2h-final-periods td{padding:8px 5px;border-bottom:2px solid #aac7ed;text-align:center}
+#rbc-h2h-root .h2h-final-periods th:first-child,#rbc-h2h-root .h2h-final-periods td:first-child{text-align:left}
+#rbc-h2h-root .h2h-final-periods th:last-child,#rbc-h2h-root .h2h-final-periods td:last-child{font-weight:bold}
+@media(max-width:840px){#rbc-h2h-root .h2h-menu-layout{display:flex;flex-direction:column;gap:18px}#rbc-h2h-root .h2h-menu-layout>span{display:none}#rbc-h2h-root .h2h-menu-layout .stack{width:min(420px,100%)}#rbc-h2h-root .h2h-identity{width:min(420px,100%);align-self:center}}
+@media(max-width:640px){#rbc-h2h-root .h2h-columns{grid-template-columns:1fr 1fr}#rbc-h2h-root .h2h-settings{grid-column:1/3;grid-row:2}#rbc-h2h-root .panel{gap:9px}#rbc-h2h-root .h2h-team img{height:54px;width:54px}#rbc-h2h-root .h2h-uniform-preview{width:82px;height:110px}#rbc-h2h-root .h2h-preview-slot{height:110px}}
+@media(min-width:641px) and (orientation:landscape){
+#rbc-h2h-root{--u:min(1dvh,.55vw);overflow:hidden}
+#rbc-h2h-root .panel.h2h-screen{width:100%;height:100dvh;min-height:0;margin:0;gap:calc(var(--u)*2.2);padding:calc(var(--u)*3 + env(safe-area-inset-top)) calc(var(--u)*4 + env(safe-area-inset-right)) calc(var(--u)*3 + env(safe-area-inset-bottom)) calc(var(--u)*4 + env(safe-area-inset-left))}
+#rbc-h2h-root .h2h-screen p{font-size:calc(var(--u)*3.4);margin:0}
+#rbc-h2h-root .h2h-screen .h2h-muted{font-size:calc(var(--u)*2.9)}
+#rbc-h2h-root .h2h-screen .h2h-btn,#rbc-h2h-root .h2h-screen select,#rbc-h2h-root .h2h-screen input{font-size:calc(var(--u)*3.8);min-height:calc(var(--u)*10.5);padding:calc(var(--u)*1.2) calc(var(--u)*2.6)}
+#rbc-h2h-root .h2h-screen .h2h-error{min-height:0;font-size:calc(var(--u)*3)}
+#rbc-h2h-root .h2h-topbar{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:calc(var(--u)*2);min-height:calc(var(--u)*11)}
+#rbc-h2h-root .h2h-topbar h1{grid-column:2;font-size:calc(var(--u)*8);margin:0;white-space:nowrap}
+#rbc-h2h-root .h2h-topbar>:first-child:not(h1){justify-self:start}
+#rbc-h2h-root .h2h-topbar>:last-child:not(h1){justify-self:end;text-align:right}
+#rbc-h2h-root .h2h-bottombar{display:flex;align-items:center;justify-content:space-between;gap:calc(var(--u)*3)}
+#rbc-h2h-root .h2h-bottombar .h2h-muted{text-align:right}
+#rbc-h2h-root .h2h-home{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,.8fr) minmax(0,1.6fr);gap:calc(var(--u)*5);align-items:center}
+#rbc-h2h-root .h2h-screen .h2h-identity{width:100%;justify-self:stretch;gap:calc(var(--u)*2);padding:calc(var(--u)*3);--rbc-ui-fill:#0c3772}
+#rbc-h2h-root .h2h-screen .h2h-identity label{font-size:calc(var(--u)*3.6)}
+#rbc-h2h-root .h2h-screen .h2h-identity input{font-size:calc(var(--u)*3.6)}
+#rbc-h2h-root .h2h-screen .h2h-identity p{font-size:calc(var(--u)*2.8)}
+#rbc-h2h-root .h2h-menu-grid{display:grid;grid-template-columns:1fr 1fr;gap:calc(var(--u)*3.5)}
+#rbc-h2h-root .h2h-screen .h2h-menu-grid .h2h-btn{min-height:calc(var(--u)*22);font-size:calc(var(--u)*4.8);line-height:1.15}
+#rbc-h2h-root .h2h-screen .stack{gap:calc(var(--u)*3);width:min(calc(var(--u)*90),100%)}
+#rbc-h2h-root .h2h-screen .stack .h2h-btn{font-size:calc(var(--u)*4.6)}
+#rbc-h2h-root .h2h-screen h2{font-size:calc(var(--u)*5.4)}
+#rbc-h2h-root .h2h-screen .stack input{width:100%;font-size:calc(var(--u)*6);letter-spacing:calc(var(--u)*1.5)}
+#rbc-h2h-root .h2h-board-scroll{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain}
+#rbc-h2h-root .h2h-screen .h2h-leaderboard{font-size:calc(var(--u)*3.4)}
+#rbc-h2h-root .h2h-screen .h2h-leaderboard th,#rbc-h2h-root .h2h-screen .h2h-leaderboard td{padding:calc(var(--u)*1.6) calc(var(--u)*1)}
+#rbc-h2h-root .h2h-screen .h2h-leaderboard th{position:sticky;top:0}
+#rbc-h2h-root .h2h-screen .h2h-columns{flex:1;min-height:0;grid-template-columns:minmax(0,1fr) minmax(0,.78fr) minmax(0,1fr);gap:calc(var(--u)*3);align-items:stretch}
+#rbc-h2h-root .h2h-screen .h2h-team,#rbc-h2h-root .h2h-screen .h2h-settings{--rbc-ui-fill:#0c3772;padding:calc(var(--u)*2.2);gap:calc(var(--u)*1.6);min-height:0}
+#rbc-h2h-root .h2h-team-head{display:flex;flex-direction:column;align-items:flex-start;gap:calc(var(--u)*.6);width:100%;text-align:left}
+#rbc-h2h-root .h2h-team-head p{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#rbc-h2h-root .h2h-team-id{display:flex;align-items:center;gap:calc(var(--u)*2);width:100%;min-height:0}
+#rbc-h2h-root .h2h-screen .h2h-preview-slot{height:calc(var(--u)*15);width:calc(var(--u)*11.5);flex:none}
+#rbc-h2h-root .h2h-screen .h2h-uniform-preview{height:calc(var(--u)*15);width:calc(var(--u)*11.5)}
+#rbc-h2h-root .h2h-screen .h2h-team img{height:calc(var(--u)*11);width:calc(var(--u)*11);flex:none}
+#rbc-h2h-root .h2h-screen .h2h-team strong{font-size:calc(var(--u)*4.2);text-align:left;line-height:1.1;min-width:0;overflow-wrap:anywhere}
+#rbc-h2h-root .h2h-team-picks{display:grid;grid-template-columns:1fr 1fr;gap:calc(var(--u)*1.4);width:100%}
+#rbc-h2h-root .h2h-team-picks .h2h-wide{grid-column:1/3}
+#rbc-h2h-root .h2h-screen .h2h-team select,#rbc-h2h-root .h2h-screen .h2h-team .h2h-btn,#rbc-h2h-root .h2h-screen .h2h-settings select{font-size:calc(var(--u)*2.9);min-height:calc(var(--u)*8);padding:calc(var(--u)*.6) calc(var(--u)*1.4)}
+#rbc-h2h-root .h2h-screen .h2h-team-ready{font-size:calc(var(--u)*3.4);margin-top:auto}
+#rbc-h2h-root .h2h-screen .h2h-settings h2{font-size:calc(var(--u)*4.4)}
+#rbc-h2h-root .h2h-screen .h2h-settings label{display:grid;grid-template-columns:1fr 1.05fr;align-items:center;gap:calc(var(--u)*1.4);font-size:calc(var(--u)*2.9);text-align:left}
+#rbc-h2h-root .h2h-screen .h2h-code-value{font-size:calc(var(--u)*4.6);padding:calc(var(--u)*.8) calc(var(--u)*1.8)}
+#rbc-h2h-root .h2h-screen .h2h-match-code{font-size:calc(var(--u)*3);gap:calc(var(--u)*1.5)}
+#rbc-h2h-root .h2h-screen .h2h-settings>.h2h-muted:last-child{margin-top:auto}
+#rbc-h2h-root .h2h-screen .h2h-bottombar #h2h-ready{min-width:calc(var(--u)*42);font-size:calc(var(--u)*4.6)}
+#rbc-h2h-root .h2h-screen .h2h-final-teams{margin:0 auto;gap:calc(var(--u)*4)}
+#rbc-h2h-root .h2h-screen .h2h-final-score{font-size:calc(var(--u)*14)}
+}</style><style>@font-face{font-family:RBCOperator8;src:url('beta/PixelOperator8-Bold.woff2') format('woff2');font-display:swap}#rbc-home{--navy:#0b3069;--navy2:#0c3772;--navy3:#174783;--line:#fff;--shadow:#202632;--red:#c8102e;--muted:#aac7ed;--rbc-ui-fill:var(--navy);--u:min(1dvh,.44vw);position:fixed;inset:0;z-index:99990;display:none;background:var(--navy);color:#fff;font-family:RBCOperator8,monospace;overflow:hidden;overscroll-behavior:contain;-webkit-user-select:none;user-select:none}#rbc-home *{box-sizing:border-box}#rbc-home::before{content:'';position:absolute;inset:0;pointer-events:none;opacity:.07;background:repeating-linear-gradient(90deg,#fff 0 max(2px,calc(var(--u)*.5)),transparent 0 calc(var(--u)*16))}#rbc-home .rbh-screen{position:relative;height:100dvh;display:flex;flex-direction:column;gap:calc(var(--u)*3);padding:calc(var(--u)*4 + env(safe-area-inset-top)) calc(var(--u)*5 + env(safe-area-inset-right)) calc(var(--u)*3 + env(safe-area-inset-bottom)) calc(var(--u)*5 + env(safe-area-inset-left))}#rbc-home .rbh-title{display:flex;align-items:center;justify-content:center;gap:calc(var(--u)*3)}#rbc-home .rbh-title img{width:calc(var(--u)*15);height:calc(var(--u)*15);image-rendering:pixelated;border:max(2px,calc(var(--u)*.7)) solid var(--line);box-shadow:calc(var(--u)*1.2) calc(var(--u)*1.2) var(--shadow)}#rbc-home .rbh-title h1{white-space:nowrap;margin:0;font-size:calc(var(--u)*9);line-height:1;letter-spacing:calc(var(--u)*.3);text-shadow:calc(var(--u)*.9) calc(var(--u)*.9) var(--shadow)}#rbc-home .rbh-title h1 span{color:var(--red);text-shadow:calc(var(--u)*.9) calc(var(--u)*.9) var(--shadow)}#rbc-home .rbh-stars{font-size:calc(var(--u)*3.2);letter-spacing:calc(var(--u)*.8);margin-top:calc(var(--u)*1.2)}#rbc-home .rbh-stars b{color:var(--red)}#rbc-home .rbh-stars i{font-style:normal;color:#6d8fd0}#rbc-home .rbh-modes{flex:1;min-height:0;display:grid;grid-template-columns:1.25fr 1fr;gap:calc(var(--u)*4);align-items:stretch}#rbc-home .rbh-side{display:grid;grid-template-rows:1fr 1fr 1fr;gap:calc(var(--u)*3)}#rbc-home .rbh-btn{display:flex;align-items:center;gap:calc(var(--u)*3);padding:calc(var(--u)*2) calc(var(--u)*3.5);text-align:left;min-width:0;min-height:44px;touch-action:manipulation}#rbc-home .rbh-btn .rbh-label{font-size:calc(var(--u)*5.6);line-height:1.05;display:block;white-space:nowrap}#rbc-home .rbh-btn .rbh-sub{font-size:calc(var(--u)*2.8);color:var(--muted);display:block;margin-top:calc(var(--u)*1.2);line-height:1.3}#rbc-home .rbh-btn .rbh-icon{flex:none;width:calc(var(--u)*9);height:calc(var(--u)*9);display:grid;place-items:center;font-size:calc(var(--u)*6);line-height:1}#rbc-home .rbh-btn .rbh-icon svg{width:100%;height:100%;shape-rendering:crispEdges}#rbc-home .rbh-card{flex-direction:column;justify-content:center;align-items:center;text-align:center;gap:calc(var(--u)*2.2);--rbc-ui-fill:var(--navy2);padding:calc(var(--u)*3)}#rbc-home .rbh-card .rbh-label{font-size:calc(var(--u)*9)}#rbc-home .rbh-card .rbh-sub{font-size:calc(var(--u)*3.4);margin:0}#rbc-home .rbh-card .rbh-logo{width:calc(var(--u)*24);height:calc(var(--u)*24);object-fit:contain;image-rendering:pixelated}#rbc-home .rbh-card .rbh-team{font-size:calc(var(--u)*4.2);line-height:1.15}#rbc-home .rbh-card .rbh-go{font-size:calc(var(--u)*3.6);background:#fff;color:var(--navy);padding:calc(var(--u)*1.2) calc(var(--u)*3)}#rbc-home .rbh-btn.rbh-locked{opacity:.55}#rbc-home .rbh-btn.rbh-loading .rbh-sub{animation:rbhBlink 1s steps(2,end) infinite}@keyframes rbhBlink{50%{opacity:.25}}#rbc-home .rbh-bottom{display:flex;justify-content:space-between;align-items:center;font-size:calc(var(--u)*2.6);color:var(--muted)}#rbc-home .rbh-toast{min-height:1em;color:#ffd84a}#rbc-home [hidden]{display:none!important}#rbc-home .rbh-slots{flex:1;min-height:0;display:none;gap:calc(var(--u)*4);overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain;padding:0 calc(var(--u)*1.4) calc(var(--u)*2.2) 0;scrollbar-width:thin}#rbc-home.rbh-show-slots .rbh-slots{display:flex}#rbc-home.rbh-show-slots .rbh-modes{display:none}#rbc-home .rbh-slots>.rbh-slot{flex:0 0 calc((100% - var(--u)*8) / 2.8);scroll-snap-align:start;min-height:0;overflow:hidden}#rbc-home .rbh-slot{display:flex;flex-direction:column;align-items:center;justify-content:space-between;gap:calc(var(--u)*1.6);--rbc-ui-fill:var(--navy2);padding:calc(var(--u)*2.4);min-width:0;text-align:center}#rbc-home .rbh-slot .rbh-slotno{align-self:stretch;display:flex;justify-content:space-between;font-size:calc(var(--u)*2.8);color:var(--muted)}#rbc-home .rbh-slot .rbh-slotno b{color:#ffd84a;font-weight:normal}#rbc-home .rbh-slot img{width:calc(var(--u)*17);height:calc(var(--u)*17);max-height:22%;flex:0 1 auto;min-height:0;object-fit:contain;image-rendering:pixelated}#rbc-home .rbh-slot .rbh-team{font-size:calc(var(--u)*3.8);line-height:1.15}#rbc-home .rbh-slot .rbh-sub{font-size:calc(var(--u)*2.8);color:var(--muted);line-height:1.3}#rbc-home .rbh-slot .rbh-play{width:100%;justify-content:center;font-size:calc(var(--u)*4.2);padding:calc(var(--u)*1.6)}#rbc-home .rbh-slot .rbh-tools{display:flex;gap:calc(var(--u)*2);width:100%}#rbc-home .rbh-slot .rbh-tools .rbh-btn{flex:1;justify-content:center;font-size:calc(var(--u)*2.6);padding:calc(var(--u)*1.2);min-height:36px}#rbc-home .rbh-back{font-size:calc(var(--u)*3);padding:calc(var(--u)*1.2) calc(var(--u)*3);min-height:36px}@media (orientation:portrait),(max-width:560px){#rbc-home{--u:min(.9vw,1dvh);overflow:auto}#rbc-home .rbh-title h1 span{display:block}#rbc-home .rbh-screen{height:auto;min-height:100dvh}#rbc-home .rbh-modes{grid-template-columns:1fr}#rbc-home .rbh-side{grid-template-rows:none}#rbc-home .rbh-slots>.rbh-slot{flex-basis:78%}#rbc-home.rbh-show-slots .rbh-slots{min-height:60dvh}#rbc-home .rbh-btn{min-height:calc(var(--u)*16)}}</style><link rel="preload" href="game-packs/2b6504a0604cb45bf3595d57e586df55f7884fa880478e033ebcc5f204a920df.rbcpack">
+<link rel="preload" href="game-packs/5878c28e52c5f28cd873a53946db9f6680def2e9a9d1b647e12cfa8627cc8e3f.rbcpack">
+<link rel="preload" href="game-packs/814b15a896ff27887be62fa182368c80d771ae7eadfe8658155b4382aae4ac37.rbcpack">
+<link rel="preload" href="game-packs/68c37bd8d3622e584c301c849e261fed96c0ec370dfcee9e2b4ab6bca10d451c.rbcpack">
+<link rel="preload" href="game-packs/642b2de876658b58b871f0f9415d3a27e2f6c517ecf394f0999d4da007de8f27.rbcpack">
+<link rel="preload" href="game-packs/27dd1c064343eeb0254505334e2acbd03d9950c3f114b80a00208b9da76a1774.rbcpack">
+<link rel="preload" href="game-packs/6fcc966670b9556955328e38a841ba7e7012630a202484f37db99379cbb0b8fb.rbcpack">
+<link rel="preload" href="game-packs/79100d4ab2ded9d96eaa66087dc2bf77929b7b2b43483f124960303617c70c90.rbcpack">
+<link rel="preload" href="game-packs/0d8cc9c644422a36cf522d40c70af96ce4bd738468a36c2632f1d1800ef6bc28.rbcpack">
+<link rel="preload" href="game-packs/2960a597bc8ef730553612a43300fc5a40779549b9d31213b5baefcc252a8ada.rbcpack">
+<link rel="preload" href="game-packs/5cbdb39ac6e1300fd047ed9c0d002609319bfed5db21d567c0ed9d1ee18fda91.rbcpack">
+<link rel="preload" href="game-packs/c47786e2aa6e8cee89870d5a75e87b79ce2ae5375dee8d44231a085596e23564.rbcpack">
+<link rel="preload" href="game-packs/e7ab19c5267a2ee14c81d5b281197151142d76efebf4eefd40ef0678708bcc54.rbcpack">
+<link rel="preload" href="game-packs/c50c44648f315452d66119d30a72e464b80143c14d622735fa85f28b37429814.rbcpack">
+<link rel="preload" href="game-packs/04054536e96914bf481a139f1f1b0e7dbd9a92b87fcc1490404125434f7f7461.rbcpack">
+<link rel="preload" href="game-packs/b3ec631feda3ac0de2ef6741b889f991fc16b2fdde51dfa1d20fb04328b27e3c.rbcpack">
+<link rel="preload" href="game-packs/dc83ce49aad245dc55c3807632143e931971a89625e938b973ea68afa49bdaf6.rbcpack">
+<link rel="preload" href="game-packs/482104351690ec42724f6ce80d50c5f8a222915f6452caf27eadaa929c416bc2.rbcpack">
+<link rel="preload" href="game-packs/a19e6943f0d5a96ef04dea609a0bd939f2a005abc245b0359dc4dde129e248c8.rbcpack">
+<link rel="preload" href="game-packs/da90bd39414d1bd131c5dbe089590d86daf03797ab1e9e97f84f7a2b4dee56d4.rbcpack">
+<link rel="preload" href="game-packs/1ca222a815c894416edae6d44d56e979feeb51b7a6408c179efd5a075849c1ea.rbcpack">
+<link rel="preload" href="game-packs/a5adec16e9eceb7382d1f567380a748203d54dd03f186104aebbcdf2e7b05176.rbcpack">
+<link rel="preload" href="game-packs/e3ed73a5d789c5e1c9823ef70d66ed6a25b487d2c1f681dce686525b860e76fb.rbcpack">
+<link rel="preload" href="game-packs/55aa2ea93bb6be01dc35ca45148a2884beaada7f97623baf7d20012f20adf18c.rbcpack">
+<link rel="preload" href="game-packs/ad5f2822464f0579dc5a2d431a9dddef1681834d33457a482b689f72f6510c03.rbcpack">
+<link rel="preload" href="game-packs/ae65b2757d60f8981b1480ef56865a7b4c74832ff36719c74d444d4fd53b4d04.rbcpack">
+<link rel="preload" href="game-packs/62b77aadd38520687e3a8a5fddc7481861deaabe52f7b38c910ad0b92062082d.rbcpack">
+<link rel="preload" href="game-packs/82cb9d160484ec866c5f76a4d714adc3596b493e76ac5e2546bcb1d7d18a6029.rbcpack">
+<link rel="preload" href="game-packs/71c89acf72a10cd8652965d7cd344bf3ed0794f8a95dad395a5a532dc515c260.rbcpack">
+<link rel="preload" href="game-packs/f9c44592d7d5c4307b1492446abbd8cae7f407b14f1bd0b20b9cbbc6f85dad15.rbcpack">
+<link rel="preload" href="game-packs/114b5db482137cb13cbd56e6f663734be54b82c631b625e98a9510964f20ee3c.rbcpack">
+<link rel="preload" href="game-packs/5108a379a46f5b070cdf683816be9cd9fa201317df7a0951d9a14359ca5de12e.rbcpack">
+<link rel="preload" href="game-packs/e9ee3b952b7f00be4387580c3229a376845a626137cdb3ad388926d92e131eba.rbcpack">
+<link rel="preload" href="game-packs/b5416830f098454f67c2da3a000d3bd676b89fe1b0558acfef206ec7072e3049.rbcpack">
+<link rel="preload" href="game-packs/ebdd7d6e419fc843149918b5dede4cd270ab08d36ad702c53bd5996e88f60d78.rbcpack">
+<link rel="preload" href="game-packs/e8647b7a0dc550ec58166a5049f9448bd94ababa7376fd817208703079aabe33.rbcpack">
+<link rel="preload" href="game-packs/aae0b15afe5a63b33021cf0cf7ccd0da7381e52f4a00fe9076b1f919231a4b94.rbcpack">
+<link rel="preload" href="game-packs/4611e555a244d78ebb984cc931b82b9fd4754f6a13f3d20f4d76697bb1264f8c.rbcpack">
+<link rel="preload" href="game-packs/1834c97fe83a3a966e4a0a679e6456e521b6f0ac9b0734ce1ca41f111d2210c7.rbcpack">
+<link rel="preload" href="game-packs/34404ff2eef08de18d253196c6f621ba31140aa24d909bb5ac6171ecc8a2034b.rbcpack">
+<link rel="preload" href="game-packs/5b85076da37b2eaea913688555679f2b3fd0d6385e1c7b19fe833f026ea0f8f6.rbcpack">
+<link rel="preload" href="game-packs/81b370331a125b4306df968f806e000e522b51085cfffa460c68d9eefdc24b96.rbcpack">
+<link rel="preload" href="game-packs/492be4a5d6a1884c803c225cc44fa53c28cc23a2e03d09f657a9e620f1692375.rbcpack">
+<link rel="preload" href="game-packs/4a8eb618a2175f56f46808a4e6210a08b08d34360560e9b3b4b315fd44309774.rbcpack">
+<link rel="preload" href="game-packs/265bada0b0b8d8119b5df6b1ad200c2b29a541b01148e0dbb8cc8a15b39d0c46.rbcpack">
+<link rel="preload" href="game-packs/a2a55ea83c821c0773cb5be30b86095e1b220c4f4b77a93b754d0626b05c247d.rbcpack">
+<link rel="preload" href="game-packs/b568a83360e8ffe443626f26fe852bdc19a9cb94447267c14bdc589ae0a43f74.rbcpack">
+<link rel="preload" href="game-packs/36d392a1c7ccf590a5e068d34c3cd2268a50b6b6a0f62c62b54ca8f643447d60.rbcpack">
+<link rel="preload" href="game-packs/1b43c6a06391927480be07453535e064344a1570ea24f80277a120fd7ba84e35.rbcpack">
+<link rel="preload" href="game-packs/89d6edd6521e8920db019ffe60c97de55b4eba81ac0a273e307b89ae3ad9abc3.rbcpack">
+<link rel="preload" href="game-packs/f61661fea43a1bf669a9b1f842bf07e711f0a522d80e7c64d95ee9976d0da53c.rbcpack">
+<link rel="preload" href="game-packs/e3595b3c31321df89918559bbef162601f9c713482b183fd0ef212a987fcd18d.rbcpack">
+<link rel="preload" href="game-packs/d6fd95450226c0ed405b81c25edbe3a12332135073a159b38dc3ebae0b239eac.rbcpack">
+<link rel="preload" href="game-packs/aa617c5cf48667337b339944b19644ce1adfd0f3c67a58d8c2ea874d5601313d.rbcpack">
+<link rel="preload" href="game-packs/6c5487a5722a54b597c3a38e3ddb797f1bdf814343648c4d0204f6224ceaf36f.rbcpack">
+<link rel="preload" href="game-packs/365f31b3ddaf40fc7fcba5f202898dba481cc4abf841ad312d635124a6fd0c43.rbcpack">
+<link rel="preload" href="game-packs/0b9a243b9af1c238ad7f9fc49095a460eca216889119cf58905e7b555611b556.rbcpack">
+<link rel="preload" href="game-packs/685ada05469eeb638975ecd6331166dd3b7e881c26e409ca6e994d15e278a87c.rbcpack">
+<link rel="preload" href="game-packs/48bc152d8f96dea642bfd715f8c964ea3b6e7a20fbcd5e96eebd56a62c24952c.rbcpack">
+<link rel="preload" href="game-packs/1b9795a55ed519c245be8b1aecc01bc1a00b02122ead4d06ed69d9fd774e920f.rbcpack">
+<link rel="preload" href="game-packs/ebe5c48ae61b2761a8f17c25ea0ee941235267a2e64542567a184cc6001eb909.rbcpack">
+<link rel="preload" href="game-packs/2811004d381ee118204e935532f85d9428f735f42a069f2b5c12fe2af79c8df7.rbcpack">
+<link rel="preload" href="game-packs/392799f2e72f13ade5704937645b04daece45f4c2494302cbdb7dfe970d128bc.rbcpack">
+<link rel="preload" href="game-packs/8c0e5bc9cad72633124f74200d5d1561168c5860d80db4939f032ec6a7a47cb3.rbcpack">
+<link rel="preload" href="game-packs/c335cf725e60779d300f61207c9a6d2e6a7c6a6c778d4d3da9132820e68b7e4c.rbcpack">
+<link rel="preload" href="game-packs/df5024334a02f3c8069386695f3571fe298848961b4fd10b1ced07352c204a6e.rbcpack">
+<link rel="preload" href="game-packs/3ecbde9bf06279ce704978a07b63b8b1cdc873d7ec39f7aee8ca57befca740f3.rbcpack">
+<link rel="preload" href="game-packs/e378abc54ae1c3a21da149ef2f318ad0ab1068bffd12e5f82ebbaa78657ec791.rbcpack">
+<link rel="preload" href="game-packs/051ec6f1c7d9c4c84fcefd944ce20c8680fc3744e7821635c39e7dbbd0d9f307.rbcpack">
+<link rel="preload" href="game-packs/70a8b43dd33c99f0864437bc461dee9b2e65b75bdbe659fd4e0b598da28a9a34.rbcpack">
+<link rel="preload" href="game-packs/dc8dadcdc0cb792e93fe2a9249ff8d6e2a81c0678d58fbd1bc4011a7e6388cb8.rbcpack">
+<link rel="preload" href="game-packs/e727bd804b24dcce13b5d6c01b119e5b0ca1600bcf709562eb0d136610054be9.rbcpack">
+<link rel="preload" href="game-packs/efa8763e13f71efd48b6dbffb679e085570c1ae41075b3c501d1e6f373a891b9.rbcpack">
+<link rel="preload" href="game-packs/ed41affce6c49af26a83a0bae34bb8635098852c0c66f05d96f73ba96f29dc7b.rbcpack">
+<link rel="preload" href="game-packs/3e9a018428f78e00f1f74c03f2b79cdd7556a9138665b1c0cee1e0a3a3b54b7a.rbcpack">
+<link rel="preload" href="game-packs/299a41d2daae2cf4382d06f4f1ea24d1203d7e8054465364ea34ec44a6e63090.rbcpack">
+<link rel="preload" href="game-packs/25603aa21371e2ad09bb858b4e03c3f0b515805a8ecb182ec2626df760808e16.rbcpack">
+<link rel="preload" href="game-packs/9a24abfa121b076fa2b254cda53ce02739a100041ad80d45805893221a2b8ca3.rbcpack">
+<link rel="preload" href="game-packs/54ac7527ce5ce55ffdbae9bb47d62367f9012c178885e70b1f26ae954b21180a.rbcpack">
+<link rel="preload" href="game-packs/a63456840a77dcef4f3aadb01d328d4b482a56971db1050cc0f9ed047a57988e.rbcpack">
+<link rel="preload" href="game-packs/a63de1baf945ba6fb2a514e51a3237144170d4fb5affd721e88dd499709c3720.rbcpack">
+<link rel="preload" href="game-packs/d18fcfa2a2c4bef6f96dad9d0e91be9fb7da98d72ed5c90a706c0f817553bb24.rbcpack">
+<link rel="preload" href="game-packs/3c82f863b64e4bb08405c502df43beeec9355e15660cbca97a9c4fba3288bfbb.rbcpack">
+<link rel="preload" href="game-packs/2bc61d3dd86d52056ebd52e2456b3a3434874abe50935301b7b05abc7f351833.rbcpack">
+<link rel="preload" href="game-packs/408eb43b3ca7ac8955eb08e02f8fab29dcad477ab0a31a5cc188a9404d9e7cfa.rbcpack">
+<link rel="preload" href="game-packs/9c9505542dd30b99c6ed812572d52dc0deb9cae28e0bc77d57592675cf8eebc8.rbcpack">
+<link rel="preload" href="game-packs/990633cb150fabd120e2e51178a8498e77d60ed2634bcfb2c00b71254a905140.rbcpack">
+<link rel="preload" href="game-packs/284530b863291926495b10bc910f526349ee33587c9adaf875b0a3c98eab3957.rbcpack">
+<link rel="preload" href="game-packs/b30844862d391fd962947e864250407ed0c76a68793af804b66a711b25da104f.rbcpack">
+<link rel="preload" href="game-packs/35e6c8f00f465b82ead44dfe3c0d101077b86e111a5f05e406d05222160fe04f.rbcpack">
+<link rel="preload" href="game-packs/84b1dea14aa73f5e1b8f38d398fe3b75f367a04f8d3865d287252d4a15226f5f.rbcpack">
+<link rel="preload" href="game-packs/3355104ee84447794c20155fd24be809f9057b561ed9d8b02dcba8beb38e94c5.rbcpack">
+<link rel="preload" href="game-packs/2a0838c5931a683bbdd085127877fb234deaec892121b5e1d2d435f5414c6916.rbcpack">
+<link rel="preload" href="game-packs/b5e33c93d21a94bbf59cc49e812f981b6869186042576b6425e0dba5cec85d8e.rbcpack">
+<link rel="preload" href="game-packs/ab0ebc53369f5011c75472aa1ac7a1677baa3db03e06bcdd51149f4c96a66e15.rbcpack">
+<link rel="preload" href="game-packs/f2a416a8e791cc2ed9bed578ea392523c052e5c591a581059bb855385472f78f.rbcpack">
+<link rel="preload" href="beta/build-info.json">
+<link rel="preload" href="html5game/crowd/1.png">
+<link rel="preload" href="html5game/crowd/2.png">
+<link rel="preload" href="html5game/crowd/3.png">
+<link rel="preload" href="html5game/crowd/4.png">
+<link rel="preload" href="html5game/crowd/5.png">
+<link rel="preload" href="html5game/crowd/6.png">
+<link rel="preload" href="html5game/crowd/7.png">
+<link rel="preload" href="html5game/crowd/8.png">
+<link rel="preload" href="html5game/v2/year1_rosters.csv">
+<link rel="preload" href="html5game/Names_F0.txt">
+<link rel="preload" href="html5game/Names_F1.txt">
+<link rel="preload" href="html5game/Names_L.txt">
+<link rel="preload" href="html5game/LanguageUS_CO.txt">
+<link rel="preload" href="html5game/EpilogueValues_CO.txt">
+<link rel="preload" href="html5game/v2/lookup.csv">
+<link rel="preload" href="html5game/v2/community_rosters.csv">
+<link rel="preload" href="html5game/helmet/helmet.csv">
+<link rel="preload" href="html5game/v2/Rivalries_CO.txt">
+<link rel="preload" href="html5game/v2/Teams_CO.txt">
+<link rel="preload" href="beta/PixelOperator8-Bold.woff2">
+<link rel="preload" href="html5game/helmet/Helmet_michigan.png">
+<link rel="preload" href="html5game/helmet/Helmet_ohio.png">
+<link rel="preload" href="html5game/helmet/Helmet_florida.png">
+<link rel="preload" href="html5game/helmet/Helmet_stripe.png">
+<link rel="preload" href="html5game/helmet/Helmet_dartmouth.png">
+<link rel="preload" href="html5game/helmet/Helmet_colorado.png">
+<link rel="preload" href="html5game/helmet/Helmet_oregon.png">
+<link rel="preload" href="html5game/helmet/Helmet_memphis.png">
+<link rel="preload" href="html5game/logos/Boston College.png">
+<link rel="preload" href="html5game/logos/Clemson.png">
+<link rel="preload" href="html5game/logos/Duke.png">
+<link rel="preload" href="html5game/logos/Florida State.png">
+<link rel="preload" href="html5game/logos/Georgia Tech.png">
+<link rel="preload" href="html5game/logos/Lousville.png">
+<link rel="preload" href="html5game/logos/Miami Florida.png">
+<link rel="preload" href="html5game/logos/NC State.png">
+<link rel="preload" href="html5game/logos/North Carolina.png">
+<link rel="preload" href="html5game/logos/Pitt.png">
+<link rel="preload" href="html5game/logos/Syracuse.png">
+<link rel="preload" href="html5game/logos/Virginia.png">
+<link rel="preload" href="html5game/logos/Virginia Tech.png">
+<link rel="preload" href="html5game/logos/Wake Forest.png">
+<link rel="preload" href="html5game/logos/Cincinatti Bearcats-1.png">
+<link rel="preload" href="html5game/logos/ECU.png">
+<link rel="preload" href="html5game/logos/Houston.png">
+<link rel="preload" href="html5game/logos/Memphis Logo.png">
+<link rel="preload" href="html5game/logos/Navy.png">
+<link rel="preload" href="html5game/logos/SMU.png">
+<link rel="preload" href="html5game/logos/USF Bulls.png">
+<link rel="preload" href="html5game/logos/Temple.png">
+<link rel="preload" href="html5game/logos/Tulane Logo.png">
+<link rel="preload" href="html5game/logos/Tulsa.png">
+<link rel="preload" href="html5game/logos/UCF.png">
+<link rel="preload" href="html5game/logos/Baylor.png">
+<link rel="preload" href="html5game/logos/Iowas State.png">
+<link rel="preload" href="html5game/logos/Kansas.png">
+<link rel="preload" href="html5game/logos/Kansas State.png">
+<link rel="preload" href="html5game/logos/Oklahoma.png">
+<link rel="preload" href="html5game/logos/Oklahoma State.png">
+<link rel="preload" href="html5game/logos/TCU.png">
+<link rel="preload" href="html5game/logos/Texas.png">
+<link rel="preload" href="html5game/logos/Texas Tech.png">
+<link rel="preload" href="html5game/logos/West Virginia.png">
+<link rel="preload" href="html5game/logos/Illinois.png">
+<link rel="preload" href="html5game/logos/Indiana.png">
+<link rel="preload" href="html5game/logos/Iowa.png">
+<link rel="preload" href="html5game/logos/Maryland.png">
+<link rel="preload" href="html5game/logos/Michigan.png">
+<link rel="preload" href="html5game/logos/Michigan State.png">
+<link rel="preload" href="html5game/logos/Minnesota.png">
+<link rel="preload" href="html5game/logos/Nebraska.png">
+<link rel="preload" href="html5game/logos/North Western.png">
+<link rel="preload" href="html5game/logos/Ohio State Dark Background.png">
+<link rel="preload" href="html5game/logos/Penn State.png">
+<link rel="preload" href="html5game/logos/Purdue.png">
+<link rel="preload" href="html5game/logos/Rutgers.png">
+<link rel="preload" href="html5game/logos/Wisconsin.png">
+<link rel="preload" href="html5game/logos/Charlotte.png">
+<link rel="preload" href="html5game/logos/FIU.png">
+<link rel="preload" href="html5game/logos/FAU.png">
+<link rel="preload" href="html5game/logos/LA Tech.png">
+<link rel="preload" href="html5game/logos/Marshall.png">
+<link rel="preload" href="html5game/logos/MT Logo.png">
+<link rel="preload" href="html5game/logos/Northern Texas.png">
+<link rel="preload" href="html5game/logos/Old Dominion.png">
+<link rel="preload" href="html5game/logos/Rice.png">
+<link rel="preload" href="html5game/logos/Southern Miss.png">
+<link rel="preload" href="html5game/logos/UAB.png">
+<link rel="preload" href="html5game/logos/UTEP Logo.png">
+<link rel="preload" href="html5game/logos/UTSA Logo.png">
+<link rel="preload" href="html5game/logos/Western Kentucky Hilltopers.png">
+<link rel="preload" href="html5game/logos/Liberty.png">
+<link rel="preload" href="html5game/logos/Army.png">
+<link rel="preload" href="html5game/logos/BYU.png">
+<link rel="preload" href="html5game/logos/New Mexico State.png">
+<link rel="preload" href="html5game/logos/Notre Dame.png">
+<link rel="preload" href="html5game/logos/UCONN.png">
+<link rel="preload" href="html5game/logos/UMASS.png">
+<link rel="preload" href="html5game/logos/Akron.png">
+<link rel="preload" href="html5game/logos/Ball State Logo.png">
+<link rel="preload" href="html5game/logos/Bowling Green.png">
+<link rel="preload" href="html5game/logos/Buffalo.png">
+<link rel="preload" href="html5game/logos/Central Michigan Logo.png">
+<link rel="preload" href="html5game/logos/Eastern Michigan Logo.png">
+<link rel="preload" href="html5game/logos/Kent State.png">
+<link rel="preload" href="html5game/logos/Miami Ohio.png">
+<link rel="preload" href="html5game/logos/NIU.png">
+<link rel="preload" href="html5game/logos/Ohio Bobcats.png">
+<link rel="preload" href="html5game/logos/Toledo Icon.png">
+<link rel="preload" href="html5game/logos/Western Michigan.png">
+<link rel="preload" href="html5game/logos/Air Force Logo.png">
+<link rel="preload" href="html5game/logos/Boise State.png">
+<link rel="preload" href="html5game/logos/Colorado State Logo.png">
+<link rel="preload" href="html5game/logos/Fresno State.png">
+<link rel="preload" href="html5game/logos/Hawaii.png">
+<link rel="preload" href="html5game/logos/Nevada Logo.png">
+<link rel="preload" href="html5game/logos/New Mexico.png">
+<link rel="preload" href="html5game/logos/San Diego Logo.png">
+<link rel="preload" href="html5game/logos/sanjose.png">
+<link rel="preload" href="html5game/logos/UNLV.png">
+<link rel="preload" href="html5game/logos/Utah State.png">
+<link rel="preload" href="html5game/logos/Wyoming.png">
+<link rel="preload" href="html5game/logos/Arizona.png">
+<link rel="preload" href="html5game/logos/Arizona State.png">
+<link rel="preload" href="html5game/logos/Cal.png">
+<link rel="preload" href="html5game/logos/Colorado Buffaloes.png">
+<link rel="preload" href="html5game/logos/Oregon.png">
+<link rel="preload" href="html5game/logos/Oregon State.png">
+<link rel="preload" href="html5game/logos/Stanford.png">
+<link rel="preload" href="html5game/logos/UCLA.png">
+<link rel="preload" href="html5game/logos/USC.png">
+<link rel="preload" href="html5game/logos/Utah.png">
+<link rel="preload" href="html5game/logos/Washington.png">
+<link rel="preload" href="html5game/logos/Washington State.png">
+<link rel="preload" href="html5game/logos/Alabama.png">
+<link rel="preload" href="html5game/logos/Arkansas.png">
+<link rel="preload" href="html5game/logos/Auburn.png">
+<link rel="preload" href="html5game/logos/Florida Gators.png">
+<link rel="preload" href="html5game/logos/Georgia.png">
+<link rel="preload" href="html5game/logos/Kentucky UK.png">
+<link rel="preload" href="html5game/logos/LSU.png">
+<link rel="preload" href="html5game/logos/Mississippi.png">
+<link rel="preload" href="html5game/logos/Missouri.png">
+<link rel="preload" href="html5game/logos/Ole Miss.png">
+<link rel="preload" href="html5game/logos/South Carolina.png">
+<link rel="preload" href="html5game/logos/Tennessee.png">
+<link rel="preload" href="html5game/logos/Texas A%26M.png">
+<link rel="preload" href="html5game/logos/Vanderbilt.png">
+<link rel="preload" href="html5game/logos/App State.png">
+<link rel="preload" href="html5game/logos/Arkansas State Red Wolves.png">
+<link rel="preload" href="html5game/logos/Coastal Carolina.png">
+<link rel="preload" href="html5game/logos/Georgia Southern.png">
+<link rel="preload" href="html5game/logos/Georgia State.png">
+<link rel="preload" href="html5game/logos/Louisiana Ragin Cajuns.png">
+<link rel="preload" href="html5game/logos/Louisiana Monroe.png">
+<link rel="preload" href="html5game/logos/South Alabama.png">
+<link rel="preload" href="html5game/logos/texasst.png">
+<link rel="preload" href="html5game/logos/Troy.png">
+<link rel="preload" href="html5game/logos/JMU.png">
+<link rel="preload" href="html5game/logos/Austin Paey.png">
+<link rel="preload" href="html5game/logos/University Central Arkansas.png">
+<link rel="preload" href="html5game/logos/Eastern Kentucky.png">
+<link rel="preload" href="html5game/logos/JSU.png">
+<link rel="preload" href="html5game/logos/Kennesaw_State_Owls_logo.svg.webp">
+<link rel="preload" href="html5game/logos/North Alabama.png">
+<link rel="preload" href="html5game/logos/Cal Poly Mustangs.png">
+<link rel="preload" href="html5game/logos/Eastern Washington.png">
+<link rel="preload" href="html5game/logos/Idaho Vandals.png">
+<link rel="preload" href="html5game/logos/Idaho State.png">
+<link rel="preload" href="html5game/logos/Montana Grizzlies.png">
+<link rel="preload" href="html5game/logos/Montana State.png">
+<link rel="preload" href="html5game/logos/Northern Arizona Lumberjacks.png">
+<link rel="preload" href="html5game/logos/Northern Colorado Bears.png">
+<link rel="preload" href="html5game/logos/Portland State Vikings.png">
+<link rel="preload" href="html5game/logos/Sacramento State Hornets.png">
+<link rel="preload" href="html5game/logos/UC Davis Aggies.png">
+<link rel="preload" href="html5game/logos/Weber State Wildcats.png">
+<link rel="preload" href="html5game/logos/Bryant_Bulldogs_logo.svg.webp">
+<link rel="preload" href="html5game/logos/Campbell Camels.png">
+<link rel="preload" href="html5game/logos/Charleston Southern.png">
+<link rel="preload" href="html5game/logos/Gardner Web.png">
+<link rel="preload" href="html5game/logos/North Carolina A%26T.png">
+<link rel="preload" href="html5game/logos/robert_morris_colonials_logo_secondary_20064792.png">
+<link rel="preload" href="html5game/logos/UAlbany Great Danes.png">
+<link rel="preload" href="html5game/logos/Delaware Fighting Hens.png">
+<link rel="preload" href="html5game/logos/Elon.png">
+<link rel="preload" href="html5game/logos/Hampton Pirates.png">
+<link rel="preload" href="html5game/logos/Maine Black Bears.png">
+<link rel="preload" href="html5game/logos/New Hampshire Wildcats.png">
+<link rel="preload" href="html5game/logos/Rhode Island Rams.png">
+<link rel="preload" href="html5game/logos/images.png">
+<link rel="preload" href="html5game/logos/Stony Brook Seawolves.png">
+<link rel="preload" href="html5game/logos/Towson Tigers.png">
+<link rel="preload" href="html5game/logos/Villanova.png">
+<link rel="preload" href="html5game/logos/William and Mary.png">
+<link rel="preload" href="html5game/logos/Brown.png">
+<link rel="preload" href="html5game/logos/Columbia.png">
+<link rel="preload" href="html5game/logos/Cornell.png">
+<link rel="preload" href="html5game/logos/Dartmouth.png">
+<link rel="preload" href="html5game/logos/Harvard.png">
+<link rel="preload" href="html5game/logos/Penn.png">
+<link rel="preload" href="html5game/logos/Princeton.png">
+<link rel="preload" href="html5game/logos/Yale.png">
+<link rel="preload" href="html5game/logos/Delaware State Hornets.png">
+<link rel="preload" href="html5game/logos/Howard Bison.png">
+<link rel="preload" href="html5game/logos/Morgan State Bears.png">
+<link rel="preload" href="html5game/logos/Norfolk Sate Spartans.png">
+<link rel="preload" href="html5game/logos/North Carolina Central Eagles.png">
+<link rel="preload" href="html5game/logos/Souith Carolina State Bulldogs.png">
+<link rel="preload" href="html5game/logos/Illinois State.png">
+<link rel="preload" href="html5game/logos/Missouri State Bears.png">
+<link rel="preload" href="html5game/logos/North Dakota Fighting Hawks.png">
+<link rel="preload" href="html5game/logos/North Dakota State University NDSU.png">
+<link rel="preload" href="html5game/logos/Northern Iowa.png">
+<link rel="preload" href="html5game/logos/South Dakota.png">
+<link rel="preload" href="html5game/logos/South Dakota Jack Rabbits.png">
+<link rel="preload" href="html5game/logos/Southern Illinois Salukis.png">
+<link rel="preload" href="html5game/logos/Western Illinois Leathernecks.png">
+<link rel="preload" href="html5game/logos/Youngstown_State_Penguins_logo.svg.webp">
+<link rel="preload" href="html5game/logos/Central Connecticut.png">
+<link rel="preload" href="html5game/logos/Duquesne.png">
+<link rel="preload" href="html5game/logos/LIU Sharks.png">
+<link rel="preload" href="html5game/logos/Merrimack Warriors.png">
+<link rel="preload" href="html5game/logos/Sacred Heart SHU.png">
+<link rel="preload" href="html5game/logos/Saint Francis Red Flashes.png">
+<link rel="preload" href="html5game/logos/Stonehill Skyhawks.png">
+<link rel="preload" href="html5game/logos/Wagner Seahawks.png">
+<link rel="preload" href="html5game/logos/Eastern Illinois.png">
+<link rel="preload" href="html5game/logos/lindenwood_lions_logo_secondary_2010_sportslogosnet-2783.png">
+<link rel="preload" href="html5game/logos/Murray State.png">
+<link rel="preload" href="html5game/logos/Southeast Missouri Redhawks.png">
+<link rel="preload" href="html5game/logos/Tennessee State University.png">
+<link rel="preload" href="html5game/logos/Tennessee Tech Golden Eagles.png">
+<link rel="preload" href="html5game/logos/UT Martin Skyhawks.png">
+<link rel="preload" href="html5game/logos/Bucknell.png">
+<link rel="preload" href="html5game/logos/Colgate.png">
+<link rel="preload" href="html5game/logos/Fordham_Rams_F_Logo.png">
+<link rel="preload" href="html5game/logos/Georgetown Hoyas.png">
+<link rel="preload" href="html5game/logos/Holy Cross.png">
+<link rel="preload" href="html5game/logos/Lafayette.png">
+<link rel="preload" href="html5game/logos/Lehigh.png">
+<link rel="preload" href="html5game/logos/Butler.png">
+<link rel="preload" href="html5game/logos/Davidson.png">
+<link rel="preload" href="html5game/logos/Dayton.png">
+<link rel="preload" href="html5game/logos/Drake.png">
+<link rel="preload" href="html5game/logos/Marist Red Foxes.png">
+<link rel="preload" href="html5game/logos/Morehead State Eagles.png">
+<link rel="preload" href="html5game/logos/Presbyterian Blue Hose.png">
+<link rel="preload" href="html5game/logos/St._Thomas_Tommies_primary_logo (1) 1.png">
+<link rel="preload" href="html5game/logos/San Diego Toreros.png">
+<link rel="preload" href="html5game/logos/Stetson Hatters.png">
+<link rel="preload" href="html5game/logos/Valpo.png">
+<link rel="preload" href="html5game/logos/Chatanooga.png">
+<link rel="preload" href="html5game/logos/Citadel.png">
+<link rel="preload" href="html5game/logos/East Tennessee State Buccaneers.png">
+<link rel="preload" href="html5game/logos/Furman.png">
+<link rel="preload" href="html5game/logos/Mercer Bears.png">
+<link rel="preload" href="html5game/logos/Samford.png">
+<link rel="preload" href="html5game/logos/Western Carolina Catamounts.png">
+<link rel="preload" href="html5game/logos/Wofford.png">
+<link rel="preload" href="html5game/logos/VMI Keydets.png">
+<link rel="preload" href="html5game/logos/Houston Christian Huskies.png">
+<link rel="preload" href="html5game/logos/Incarnate Word Cardinals.png">
+<link rel="preload" href="html5game/logos/Lamar.png">
+<link rel="preload" href="html5game/logos/Mcneese State Cowboys.png">
+<link rel="preload" href="html5game/logos/Nicholls.png">
+<link rel="preload" href="html5game/logos/Northwestern State Demons.png">
+<link rel="preload" href="html5game/logos/Southeastern Louisiana Lions.png">
+<link rel="preload" href="html5game/logos/Texas A%26M Commerce Lions.png">
+<link rel="preload" href="html5game/logos/Alabama A%26M.png">
+<link rel="preload" href="html5game/logos/Alabama State.png">
+<link rel="preload" href="html5game/logos/Bethune Cookman BCU.png">
+<link rel="preload" href="html5game/logos/FAMU.png">
+<link rel="preload" href="html5game/logos/Jackson State University JSU.png">
+<link rel="preload" href="html5game/logos/Mississippi Valley State Delta Devils.png">
+<link rel="preload" href="html5game/logos/Alcorn State.png">
+<link rel="preload" href="html5game/logos/Arkansas Pine Bluff.png">
+<link rel="preload" href="html5game/logos/Grambling.png">
+<link rel="preload" href="html5game/logos/Praire View A%26M.png">
+<link rel="preload" href="html5game/logos/Southern Jaguars.png">
+<link rel="preload" href="html5game/logos/Texas Southern Tigers.png">
+<link rel="preload" href="html5game/logos/abilene christian.png">
+<link rel="preload" href="html5game/logos/Sam Houston Logo.png">
+<link rel="preload" href="html5game/logos/Southern Utah Thunderbirds.png">
+<link rel="preload" href="html5game/logos/Stephen F Autin.png">
+<link rel="preload" href="html5game/logos/Tarleton State Texans.png">
+<link rel="preload" href="html5game/logos/Utah Tech.png">
+<link rel="preload" href="html5game/logos/Monmouth.png">
+<link rel="preload" href="html5game/logos/Mercyhurst_logo_from_NCAA.svg.webp">
+<link rel="preload" href="html5game/logos/West Georgia Wolves.png">
+<link rel="preload" href="html5game/logos/Chicago_State_Cougars_logo.svg.webp">
+<link rel="preload" href="html5game/logos/West_Florida_Argonauts_primary_logo.svg.webp">
+<link rel="preload" href="html5game/logos/d2/bluefield-state.png">
+<link rel="preload" href="html5game/logos/d2/bowie-state.png">
+<link rel="preload" href="html5game/logos/d2/elizabeth-city-state.png">
+<link rel="preload" href="html5game/logos/d2/fayetteville-state.png">
+<link rel="preload" href="html5game/logos/d2/johnson-c.-smith.png">
+<link rel="preload" href="html5game/logos/d2/lincoln-pa.png">
+<link rel="preload" href="html5game/logos/d2/livingstone.png">
+<link rel="preload" href="html5game/logos/d2/shaw.png">
+<link rel="preload" href="html5game/logos/d2/virginia-state.png">
+<link rel="preload" href="html5game/logos/d2/virginia-union.png">
+<link rel="preload" href="html5game/logos/d2/winston-salem-state.png">
+<link rel="preload" href="html5game/logos/d2/charleston.png">
+<link rel="preload" href="html5game/logos/d2/concord.png">
+<link rel="preload" href="html5game/logos/d2/fairmont-state.png">
+<link rel="preload" href="html5game/logos/d2/frostburg-state.png">
+<link rel="preload" href="html5game/logos/d2/glenville-state.png">
+<link rel="preload" href="html5game/logos/d2/west-liberty.png">
+<link rel="preload" href="html5game/logos/d2/west-virginia-state.png">
+<link rel="preload" href="html5game/logos/d2/west-virginia-wesleyan.png">
+<link rel="preload" href="html5game/logos/d2/wheeling-jesuit.png">
+<link rel="preload" href="html5game/logos/d2/american-international.png">
+<link rel="preload" href="html5game/logos/d2/assumption.png">
+<link rel="preload" href="html5game/logos/d2/bentley.png">
+<link rel="preload" href="html5game/logos/d2/franklin-pierce.png">
+<link rel="preload" href="html5game/logos/d2/pace.png">
+<link rel="preload" href="html5game/logos/d2/post.png">
+<link rel="preload" href="html5game/logos/d2/saint-anselm.png">
+<link rel="preload" href="html5game/logos/d2/southern-connecticut.png">
+<link rel="preload" href="html5game/logos/d2/bloomsburg.png">
+<link rel="preload" href="html5game/logos/d2/california.png">
+<link rel="preload" href="html5game/logos/d2/clarion.png">
+<link rel="preload" href="html5game/logos/d2/east-stroudsburg.png">
+<link rel="preload" href="html5game/logos/d2/edinboro.png">
+<link rel="preload" href="html5game/logos/d2/gannon.png">
+<link rel="preload" href="html5game/logos/d2/iup.png">
+<link rel="preload" href="html5game/logos/d2/kutztown.png">
+<link rel="preload" href="html5game/logos/d2/lock-haven.png">
+<link rel="preload" href="html5game/logos/d2/millersville.png">
+<link rel="preload" href="html5game/logos/d2/seton-hill.png">
+<link rel="preload" href="html5game/logos/d2/shepherd.png">
+<link rel="preload" href="html5game/logos/d2/shippensburg.png">
+<link rel="preload" href="html5game/logos/d2/slippery-rock.png">
+<link rel="preload" href="html5game/logos/d2/west-chester.png">
+<link rel="preload" href="html5game/logos/d2/barton.png">
+<link rel="preload" href="html5game/logos/d2/chowan.png">
+<link rel="preload" href="html5game/logos/d2/erskine.png">
+<link rel="preload" href="html5game/logos/d2/ferrum.png">
+<link rel="preload" href="html5game/logos/d2/north-greenville.png">
+<link rel="preload" href="html5game/logos/d2/shorter.png">
+<link rel="preload" href="html5game/logos/d2/unc-pembroke.png">
+<link rel="preload" href="html5game/logos/d2/anderson.png">
+<link rel="preload" href="html5game/logos/d2/carson-newman.png">
+<link rel="preload" href="html5game/logos/d2/catawba-college.png">
+<link rel="preload" href="html5game/logos/d2/emory-henry.png">
+<link rel="preload" href="html5game/logos/d2/lenoir-rhyne.png">
+<link rel="preload" href="html5game/logos/d2/mars-hill.png">
+<link rel="preload" href="html5game/logos/d2/newberry1.png">
+<link rel="preload" href="html5game/logos/d2/tusculum.png">
+<link rel="preload" href="html5game/logos/d2/uva-wise.png">
+<link rel="preload" href="html5game/logos/d2/wingate1.png">
+<link rel="preload" href="html5game/logos/d2/albany-state.png">
+<link rel="preload" href="html5game/logos/d2/allen.png">
+<link rel="preload" href="html5game/logos/d2/benedict.png">
+<link rel="preload" href="html5game/logos/d2/central-state.png">
+<link rel="preload" href="html5game/logos/d2/clark-atlanta.png">
+<link rel="preload" href="html5game/logos/d2/edward-waters.png">
+<link rel="preload" href="html5game/logos/d2/fort-valley.png">
+<link rel="preload" href="html5game/logos/d2/kentucky-state.png">
+<link rel="preload" href="html5game/logos/d2/lane.png">
+<link rel="preload" href="html5game/logos/d2/miles.png">
+<link rel="preload" href="html5game/logos/d2/morehouse.png">
+<link rel="preload" href="html5game/logos/d2/savannah-state.png">
+<link rel="preload" href="html5game/logos/d2/tuskegee.png">
+<link rel="preload" href="html5game/logos/d2/delta-state.png">
+<link rel="preload" href="html5game/logos/d2/valdosta-state.png">
+<link rel="preload" href="html5game/logos/d2/west-alabama.png">
+<link rel="preload" href="html5game/logos/d2/davenport.png">
+<link rel="preload" href="html5game/logos/d2/ferris-state.png">
+<link rel="preload" href="html5game/logos/d2/grand-valley.png">
+<link rel="preload" href="html5game/logos/d2/mtech.png">
+<link rel="preload" href="html5game/logos/d2/northern-mich.png">
+<link rel="preload" href="html5game/logos/d2/roosevelt.png">
+<link rel="preload" href="html5game/logos/d2/saginaw.png">
+<link rel="preload" href="html5game/logos/d2/wayne-state.png">
+<link rel="preload" href="html5game/logos/d2/indianapolis.png">
+<link rel="preload" href="html5game/logos/d2/mckendree.png">
+<link rel="preload" href="html5game/logos/d2/missouri-st.png">
+<link rel="preload" href="html5game/logos/d2/quincy.png">
+<link rel="preload" href="html5game/logos/d2/southwest-baptist.png">
+<link rel="preload" href="html5game/logos/d2/truman-state.png">
+<link rel="preload" href="html5game/logos/d2/upper-iowa.png">
+<link rel="preload" href="html5game/logos/d2/william-jewell.png">
+<link rel="preload" href="html5game/logos/d2/ashland.png">
+<link rel="preload" href="html5game/logos/d2/findlay.png">
+<link rel="preload" href="html5game/logos/d2/hillsdale.png">
+<link rel="preload" href="html5game/logos/d2/kentucky-wesleyan.png">
+<link rel="preload" href="html5game/logos/d2/lake-erie.png">
+<link rel="preload" href="html5game/logos/d2/northwood.png">
+<link rel="preload" href="html5game/logos/d2/ohio-dominican.png">
+<link rel="preload" href="html5game/logos/d2/thomas-more.png">
+<link rel="preload" href="html5game/logos/d2/tiffin.png">
+<link rel="preload" href="html5game/logos/d2/walsh.png">
+<link rel="preload" href="html5game/logos/d2/augie.png">
+<link rel="preload" href="html5game/logos/d2/bemidji-state.png">
+<link rel="preload" href="html5game/logos/d2/concordia-st.-paul.png">
+<link rel="preload" href="html5game/logos/d2/jamestown.png">
+<link rel="preload" href="html5game/logos/d2/mary.png">
+<link rel="preload" href="html5game/logos/d2/minnesota-duluth.png">
+<link rel="preload" href="html5game/logos/d2/minnesota-state.png">
+<link rel="preload" href="html5game/logos/d2/msu-moorhead.png">
+<link rel="preload" href="html5game/logos/d2/minot-state.png">
+<link rel="preload" href="html5game/logos/d2/northern-state.png">
+<link rel="preload" href="html5game/logos/d2/sioux-falls.png">
+<link rel="preload" href="html5game/logos/d2/southwest-minnesota-state.png">
+<link rel="preload" href="html5game/logos/d2/winona-state.png">
+<link rel="preload" href="html5game/logos/d2/arkansas-tech.png">
+<link rel="preload" href="html5game/logos/d2/arkansas-monticello.png">
+<link rel="preload" href="html5game/logos/d2/east-central.png">
+<link rel="preload" href="html5game/logos/d2/harding.png">
+<link rel="preload" href="html5game/logos/d2/henderson-state.png">
+<link rel="preload" href="html5game/logos/d2/northwestern-oklahoma.png">
+<link rel="preload" href="html5game/logos/d2/oklahoma-baptist.png">
+<link rel="preload" href="html5game/logos/d2/ouachita.png">
+<link rel="preload" href="html5game/logos/d2/southeastern-oklahoma.png">
+<link rel="preload" href="html5game/logos/d2/southern-arkansas.png">
+<link rel="preload" href="html5game/logos/d2/southern-nazarene.png">
+<link rel="preload" href="html5game/logos/d2/southwestern-oklahoma.png">
+<link rel="preload" href="html5game/logos/d2/angelo-state.png">
+<link rel="preload" href="html5game/logos/d2/central-washington.png">
+<link rel="preload" href="html5game/logos/d2/eastern-new-mexico.png">
+<link rel="preload" href="html5game/logos/d2/midwestern-state.png">
+<link rel="preload" href="html5game/logos/d2/sul-ross.png">
+<link rel="preload" href="html5game/logos/d2/texas-am-kingsville.png">
+<link rel="preload" href="html5game/logos/d2/ut-permian-basin.png">
+<link rel="preload" href="html5game/logos/d2/west-texas-am.png">
+<link rel="preload" href="html5game/logos/d2/western-new-mexico.png">
+<link rel="preload" href="html5game/logos/d2/western-oregon.png">
+<link rel="preload" href="html5game/logos/d2/central-missouri.png">
+<link rel="preload" href="html5game/logos/d2/central-oklahoma.png">
+<link rel="preload" href="html5game/logos/d2/emporia-state.png">
+<link rel="preload" href="html5game/logos/d2/fort-hays.png">
+<link rel="preload" href="html5game/logos/d2/missouri-southern.png">
+<link rel="preload" href="html5game/logos/d2/missouri-western.png">
+<link rel="preload" href="html5game/logos/d2/nebraska-kearney.png">
+<link rel="preload" href="html5game/logos/d2/northwest-missouri.png">
+<link rel="preload" href="html5game/logos/d2/pittsburg-state.png">
+<link rel="preload" href="html5game/logos/d2/washburn.png">
+<link rel="preload" href="html5game/logos/d2/adams-state.png">
+<link rel="preload" href="html5game/logos/d2/black-hills-state.png">
+<link rel="preload" href="html5game/logos/d2/chadron-state.png">
+<link rel="preload" href="html5game/logos/d2/colorado-mesa.png">
+<link rel="preload" href="html5game/logos/d2/colorado-mines.png">
+<link rel="preload" href="html5game/logos/d2/csu-pueblo.png">
+<link rel="preload" href="html5game/logos/d2/fort-lewis.png">
+<link rel="preload" href="html5game/logos/d2/new-mexico-highlands.png">
+<link rel="preload" href="html5game/logos/d2/sd-mines.png">
+<link rel="preload" href="html5game/logos/d2/western-colorado.png">
+<link rel="preload" href="html5game/logos/d2/northeastern-state.png">
+<link rel="preload" href="html5game/v2/lookup_v=d2-siac-fields-20261116.csv"></head>
+
+<!-- Custom PostHead code is injected here -->
+
+
+<!-- Custom PreBody code is injected here -->
+
+
+<body>
+    <div class="gm4html5_div_class" id="gm4html5_div_id">
+
+        <!-- Builtin injector for splash screen -->
+        <img src="html5game/splash.png" id="GM4HTML5_loadingscreen" alt="GameMaker:HTML5 loading screen" style="display:none;">
+
+        <!-- Create the canvas element the game draws to -->
+        <canvas id="canvas" width="480" height="270" style="position: absolute; top: 50%; left: 50%; bottom: -50%; right: -50%; transform: translate(-50%, -50%);">
+            <p>Your browser doesn't support HTML5 canvas.</p>
+        </canvas>
+    </div>
+
+    <!-- Run the game code --><script>window.RBC27PackedEngineURLs=Object.freeze({"uph_poki.js":"blob:https://rbc27.pages.dev/f68d09b7-6682-4133-98d7-34d21bfc4563","sound/worklets/audio-worklet.js":"blob:https://rbc27.pages.dev/07064e36-5af4-401a-bd7b-c43d24cbe02f"});</script>
+    <script type="text/javascript" src="../https_/rbc27.pages.dev/4c91cbc2-1596-493c-b2a8-e4f956edc174" onload="window.URL.revokeObjectURL(this.src)" onerror="window.URL.revokeObjectURL(this.src)"></script>
+    <!-- RBC27 core: shared helpers, feature registry and hook owners (load before any mod script). -->
+    <script type="text/javascript" src="../https_/rbc27.pages.dev/a5ab1365-882f-40cb-8424-cb894609be3f" onload="window.URL.revokeObjectURL(this.src)" onerror="window.URL.revokeObjectURL(this.src)"></script>
+    <!-- Native-resolution framebuffer, nearest sampling, native camera tracking and aspect-preserving menus. -->
+    <script>
+(function(){
+"use strict";
+var W=480,H=270,oldCamera=gml_Script_s_create_camera,oldBackdrop=rb_fullframe_backdrop_color,lastLayout="";
+var mobile=/Android|iPhone|iPad|iPod/i.test(navigator.userAgent||"")||(/Macintosh/i.test(navigator.userAgent||"")&&navigator.maxTouchPoints>1);
+var ipad=/iPad/i.test(navigator.userAgent||"")||(/Macintosh/i.test(navigator.userAgent||"")&&navigator.maxTouchPoints>1);
+// Render resolution and the PERFORMANCE setting: html5game/mod/platform/perf-mode.js.
+var perf=window.RBC27PerfMode;
+if(perf){perf.declareKnobs();perf.beforeInit(window.JSON_game);}
+// iPad Safari and installed web apps can resize the visual viewport without
+// updating the layout viewport at the same moment. Use the same geometry
+// for the canvas, GUI and camera; keep the full device-resolution backing.
+function viewportBox(gameplay){
+  var box={width:Math.max(1,window.innerWidth),height:Math.max(1,window.innerHeight),left:0,top:0};
+  var vv=gameplay&&window.visualViewport;
+  if(vv&&Math.abs((vv.scale||1)-1)<.01&&vv.width>0&&vv.height>0){
+    box.width=vv.width;box.height=vv.height;
+    box.left=Number(vv.offsetLeft)||0;box.top=Number(vv.offsetTop)||0;
+  }
+  return box;
+}
+function viewportFit(gameplay){
+  var v=viewportBox(gameplay),dpr=window.devicePixelRatio||1;
+  if(perf){var g=fit(v.width,v.height,1,gameplay);dpr=perf.renderDpr(dpr,g.height,g.guiHeight);}
+  var f=fit(v.width,v.height,dpr,gameplay);
+  f.left+=v.left;f.top+=v.top;return f;
+}
+function matchRoom(){try{return yyfequal(g_pBuiltIn.get_current_room(),YYASSET_REF(0x03000011));}catch(_){return false;}}
+function fit(vw,vh,dpr,gameplay){
+  vw=Math.max(1,vw);vh=Math.max(1,vh);dpr=Math.max(.25,dpr||1);
+  var k=Math.min(vw/W,vh/H),w=gameplay?vw:W*k,h=gameplay?vh:H*k;
+  var pw=Math.max(1,Math.round(w*dpr)),ph=Math.max(1,Math.round(h*dpr));
+  // Keep the menu exactly 16:9 even in the physical framebuffer.
+  if(!gameplay&&Math.min(pw/16,ph/9)>=1){
+    var n=Math.floor(Math.min(pw/16,ph/9));pw=16*n;ph=9*n;
+    w=pw/dpr;h=ph/dpr;
+  }
+  var aspect=pw/ph,gw=gameplay&&aspect>W/H?Math.round(H*aspect):W,
+    gh=gameplay&&aspect<W/H?Math.round(W/aspect):H;
+  return {width:w,height:h,left:(vw-w)/2,top:(vh-h)/2,physicalScale:ph/gh,
+    renderWidth:pw,renderHeight:ph,guiWidth:gw,guiHeight:gh,aspect:aspect};
+}
+function backdrop(){
+  if(typeof global!=="undefined"&&global){
+    var c=Number(global.gmlc_background);
+    if(Number.isFinite(c)&&c>=0&&c<=0xffffff)return "rgb("+(c&255)+","+((c>>>8)&255)+","+((c>>>16)&255)+")";
+  }
+  var fallback=oldBackdrop();
+  return !fallback||fallback==="#000"||fallback==="#000000"?"#2c68ff":fallback;
+}
+function set(node,key,value){
+  if(node&&(node.style.getPropertyValue(key)!==value||node.style.getPropertyPriority(key)!=="important"))
+    node.style.setProperty(key,value,"important");
+}
+function applyFrame(){
+  if(window.RBC27NativeNameEditor&&window.RBC27NativeNameEditor.active)return;
+  var el=document.getElementById("canvas");
+  if(!el)return;
+  var gameplay=matchRoom(),f=viewportFit(gameplay),bg=backdrop();
+  var rw=f.renderWidth,rh=f.renderHeight,gw=f.guiWidth,gh=f.guiHeight,layout=[gameplay,rw,rh,gw,gh,f.width,f.height,f.left,f.top,bg].join(":");
+  set(document.documentElement,"background-color",bg);set(document.body,"background-color",bg);
+  set(document.getElementById("gm4html5_div_id"),"background-color",bg);
+  set(document.documentElement,"overflow","hidden");set(document.body,"overflow","hidden");
+  set(el,"position","fixed");set(el,"left",f.left+"px");set(el,"top",f.top+"px");
+  set(el,"right","auto");set(el,"bottom","auto");set(el,"margin","0px");set(el,"transform","none");
+  set(el,"max-width","none");set(el,"max-height","none");set(el,"width",f.width+"px");set(el,"height",f.height+"px");
+  set(el,"image-rendering","pixelated");
+  if(typeof canvas==="undefined"||!canvas||typeof g_pBuiltIn==="undefined"||!g_pBuiltIn)return;
+  var resized=canvas.width!==rw||canvas.height!==rh;
+  if(resized)window_set_size(rw,rh);
+  if(g_pBuiltIn.view_wport&&g_pBuiltIn.view_hport){
+    if(gameplay)g_pBuiltIn.view_visible[0]=true;
+    g_pBuiltIn.view_xport[0]=0;g_pBuiltIn.view_yport[0]=0;
+    g_pBuiltIn.view_wport[0]=rw;g_pBuiltIn.view_hport[0]=rh;
+  }
+  if(display_get_gui_width()!==gw||display_get_gui_height()!==gh)display_set_gui_size(gw,gh);
+  var s=g_pBuiltIn.application_surface;
+  var surfaceChanged=surface_exists(s)&&(surface_get_width(s)!==rw||surface_get_height(s)!==rh);
+  if(surfaceChanged)surface_resize(s,rw,rh);
+  // Canvas resize resets 2D context state; explicitly restore nearest filtering.
+  if(resized||surfaceChanged||layout!==lastLayout)nearestTextures();
+  if(gameplay&&(resized||surfaceChanged||layout!==lastLayout)){
+    var cameras=GetWithArray(YYASSET_REF(0x00000063));
+    for(var i in cameras){
+      if(!Object.prototype.hasOwnProperty.call(cameras,i)||!cameras[i])continue;
+      cameras[i].gmlaspect_ratio=f.aspect;cameras[i].gmlview_width=gw;cameras[i].gmlview_height=gh;
+      cameras[i].gmlmax_window_scale=f.physicalScale;
+      cameras[i].alarm=__yy_gml_array_check(cameras[i].alarm,2334367499);cameras[i].alarm[__yy_gml_array_check_index_set(0)]=1;
+    }
+    var cam=g_pBuiltIn.view_camera&&g_pBuiltIn.view_camera[0];
+    if(cam!=null&&cam>=0){
+      var cw=camera_get_view_width(cam),ch=camera_get_view_height(cam);
+      if(cw>0&&ch>0&&Math.abs(cw/ch-f.aspect)>1e-6)camera_set_view_size(cam,cw,ch);
+    }
+  }
+  // Refresh the same bounds and scale used by native mouse/touch projection.
+  if((resized||layout!==lastLayout)&&typeof _ag==="function"&&typeof _bg!=="undefined"&&_bg){
+    _ag(canvas,_bg);_In1=_bg.top;_Jn1=_bg.left;_Kn1=_bg.right;_Ln1=_bg.bottom;
+  }
+  lastLayout=layout;
+}
+// GameMaker's GUI input helpers historically assumed CSS and backing
+// pixels were identical. The centered pixel canvas deliberately separates them.
+function project(clientX,clientY,rect,width,height){
+  return {x:(clientX-rect.left)*width/rect.width,y:(clientY-rect.top)*height/rect.height};
+}
+function guiPoint(device){
+  device=yyGetInt32(device);
+  var rect=canvas.getBoundingClientRect();
+  var raw=device===0?{x:_vg,y:_wg}:(_yg[device]||{x:0,y:0});
+  return project(raw.x,raw.y,rect,display_get_gui_width(),display_get_gui_height());
+}
+device_mouse_x_to_gui=function(device){return Math.floor(guiPoint(device).x);};
+device_mouse_y_to_gui=function(device){return Math.floor(guiPoint(device).y);};
+// Keep the engine's render-space window dimensions intact, but record the
+// exact fractional CSS scale for world/camera input (not rounded clientWidth).
+var originalBounds=_ag;
+_ag=function(el,bounds){
+  originalBounds(el,bounds);
+  var rect=el.getBoundingClientRect();
+  bounds.scaleX=rect.width/el.width||1;
+  bounds.scaleY=rect.height/el.height||1;
+};
+// Secondary touch devices also need backing coordinates for view hit tests.
+// Keep raw browser coordinates for the native camera unprojection itself.
+_2g.prototype._4g=function(x,y){
+  if(_t3&&canvas){
+    var views=_t3._6g?_t3._8g:_7g;
+    _ag(canvas,_bg);
+    var bx=(x-_bg.left)/_bg.scaleX,by=(y-_bg.top)/_bg.scaleY;
+    for(var i=0;i<views.length;i++){
+      var v=views[i];
+      if(v&&v.visible&&bx>=v._cg&&bx<v._dg&&by>=v._eg&&by<v._fg){
+        this.x=v._gg(x,y);this.y=v._hg(x,y);return;
+      }
+    }
+    this.x=bx;this.y=by;return;
+  }
+  this.x=x;this.y=y;
+};
+// Virtual controls also used the backing width for CSS-space touches.
+// Retain their original key/button handling, using the visible dimensions
+// only during that specific input routine, before the IO manager is created.
+var originalVirtualKeys=_0e3;
+_0e3=function(){
+  if(!canvas)return originalVirtualKeys.apply(this,arguments);
+  var rect=canvas.getBoundingClientRect(),width=window_get_width,height=window_get_height;
+  if(!(rect.width>0&&rect.height>0))return originalVirtualKeys.apply(this,arguments);
+  window_get_width=function(){return rect.width;};
+  window_get_height=function(){return rect.height;};
+  try{return originalVirtualKeys.apply(this,arguments);}
+  finally{window_get_width=width;window_get_height=height;}
+};
+// Make the engine itself use nearest-neighbor sampling. CSS cannot undo
+// interpolation or loss of detail that has already happened in the framebuffer.
+function nearestTextures(){
+  if(typeof _e8!=="undefined"&&_e8&&typeof gpu_set_texfilter==="function"){
+    gpu_set_texfilter(false);
+  }else if(typeof _1a!=="undefined"&&_1a&&typeof _H63==="function"){
+    _x63=false;_H63(_1a,false);
+  }
+}
+// The engine rebinds GPU APIs during initialization; use its actual per-context
+// 2D smoothing helper as well (including newly allocated surfaces).
+if(typeof _H63==="function"){
+  var nativeSmoothing=_H63;
+  _H63=function(ctx,enabled){return nativeSmoothing(ctx,false);};
+}
+// Preserve the native continuous ball tracking, camera translation and zoom.
+// Only adapt the world-view aspect to the framebuffer, never its height.
+var nativeCameraSize=camera_set_view_size;
+camera_set_view_size=function(cam,w,h){
+  if(matchRoom()&&g_pBuiltIn.view_camera&&cam===g_pBuiltIn.view_camera[0]&&w>0&&h>0){
+    var f=viewportFit(true);
+    // Keep the view inside the 2600x540 match room even at tall or ultrawide aspect ratios.
+    var roomW=Number(g_pBuiltIn.room_width)||2600,roomH=Number(g_pBuiltIn.room_height)||540;
+    h=Math.min(h,roomH,roomW/f.aspect);
+    w=h*f.aspect;
+  }
+  return nativeCameraSize.call(this,cam,w,h);
+};
+rb_fullframe_styles=applyFrame;
+gml_Script_scale_canvas=function(){applyFrame();};
+gml_Script_s_update_poki_scaling=function(){if(typeof global!=="undefined"&&global&&yyGetBool(global.gmlbrowser))applyFrame();};
+gml_Script_s_create_camera=function(_inst,_other){
+  if(!yyGetBool(global.gmlbrowser))return oldCamera.apply(this,arguments);
+  var f=viewportFit(matchRoom());
+  var cameras=GetWithArray(YYASSET_REF(0x00000063));
+  for(var i in cameras){
+    if(!Object.prototype.hasOwnProperty.call(cameras,i)||!cameras[i])continue;
+    var cam=cameras[i];
+    surface_depth_disable(true);
+    // Keep native zoom/tracking and HUD reposition alarms; normalize camera aspect.
+    cam.gmldisplay_width=display_get_width();cam.gmldisplay_height=display_get_height();
+    if(!(cam.gmlzoom>0))cam.gmlzoom=2;cam.gmlaspect_ratio=f.aspect;cam.gmlview_width=f.guiWidth;cam.gmlview_height=f.guiHeight;cam.gmlmax_window_scale=f.physicalScale;
+    cam.alarm=__yy_gml_array_check(cam.alarm,2334367499);cam.alarm[__yy_gml_array_check_index_set(0)]=1;
+  }
+  applyFrame();
+};
+// Coalesce Safari toolbar, fullscreen and rotation notifications. Do not
+// resize on a timer, or alter the normal continuous gameplay camera.
+{
+  var pendingViewport=false;
+  function refreshViewport(){
+    if(pendingViewport)return;
+    pendingViewport=true;
+    window.requestAnimationFrame(function(){
+      pendingViewport=false;
+      if(typeof canvas!=="undefined"&&canvas&&typeof g_pBuiltIn!=="undefined"&&g_pBuiltIn&&!(window.RBC27NativeNameEditor&&window.RBC27NativeNameEditor.active))applyFrame();
+    });
+  }
+  window.addEventListener("resize",refreshViewport);
+  window.addEventListener("orientationchange",refreshViewport);
+  window.addEventListener("pageshow",refreshViewport);
+  document.addEventListener("fullscreenchange",refreshViewport);
+  document.addEventListener("webkitfullscreenchange",refreshViewport);
+  if(window.visualViewport){
+    window.visualViewport.addEventListener("resize",refreshViewport);
+    window.visualViewport.addEventListener("scroll",refreshViewport);
+  }
+}
+if(perf)perf.onChange(function(){window.requestAnimationFrame(applyFrame);});
+window.RBC27Display={fit:fit,project:project,
+  status:function(){
+  var el=document.getElementById("canvas"),r=el.getBoundingClientRect();
+  return {mode:matchRoom()?"gameplay":"menu",backing:[el.width,el.height],css:[r.width,r.height],offset:[r.left,r.top],viewport:viewportBox(matchRoom()),dpr:window.devicePixelRatio||1,aspect:r.width/r.height,gui:[display_get_gui_width(),display_get_gui_height()],camera:matchRoom()?{width:camera_get_view_width(g_pBuiltIn.view_camera[0]),height:camera_get_view_height(g_pBuiltIn.view_camera[0])}:null};
+}};
+if(mobile){
+  var style=document.createElement("style");
+  style.textContent="#rbc27-landscape-only{display:none;position:fixed;inset:0;z-index:2147483644;background:#2c68ff;color:white;place-items:center;text-align:center;padding:24px;font:700 18px system-ui,sans-serif;touch-action:none}@media(orientation:portrait){#rbc27-landscape-only{display:grid}#canvas{visibility:hidden!important}}";
+  document.head.appendChild(style);
+  var cover=document.createElement("div");
+  cover.id="rbc27-landscape-only";cover.textContent="Rotate your phone to landscape to play TFM's RBC 27.";
+  document.body.appendChild(cover);
+  ["pointerdown","pointerup","pointermove","touchstart","touchend","touchmove","mousedown","mouseup","click"].forEach(function(type){
+    document.addEventListener(type,function(e){if(e.target===cover)e.stopImmediatePropagation();},true);
+  });
+  function lock(){
+    var o=screen.orientation;if(!o||typeof o.lock!=="function")return;
+    try{Promise.resolve(o.lock("landscape-primary")).catch(function(){});}catch(_){}
+  }
+  function installed(){return navigator.standalone===true||window.matchMedia("(display-mode: standalone)").matches||window.matchMedia("(display-mode: fullscreen)").matches;}
+  function fullscreenLock(){if(document.fullscreenElement||document.webkitFullscreenElement||installed())lock();}
+  document.addEventListener("fullscreenchange",fullscreenLock);
+  document.addEventListener("webkitfullscreenchange",fullscreenLock);
+  document.addEventListener("click",function(){if(installed())lock();},{once:true});
+  if(installed())lock();
+}
+})();
+    </script>
+    <!-- Mod scripts. No ?v= cache tags here: scripts/build-trial.mjs and
+         scripts/build-beta.mjs give every script a content hash when they
+         build the site, so a changed file always reaches players. Order
+         matters: later files wrap the game functions earlier files hooked
+         (node tools/fingerprint.cjs --hooks lists the stacking). -->
+    <!-- Restore Android no-touch frame pacing before GameMaker_Init. -->
+    <script type="text/javascript" src="../https_/rbc27.pages.dev/58da4a4f-70e1-4feb-b40f-9e66b68cea1d" onload="window.URL.revokeObjectURL(this.src)" onerror="window.URL.revokeObjectURL(this.src)"></script>
+    <!-- Fix 3OT+ shootout possession counting before GameMaker initializes -->
+    <script type="text/javascript" src="../https_/rbc27.pages.dev/e6bd90f4-44a3-4872-91cd-a1427abaac5b" onload="window.URL.revokeObjectURL(this.src)" onerror="window.URL.revokeObjectURL(this.src)"></script>
+    <!-- Restore selected-team Year 1 roster/NIL and use the 2026 calendar -->
+    <script type="text/javascript" src="../https_/rbc27.pages.dev/822285e7-9a80-45f0-a658-a9f310841ce9" onload="window.URL.revokeObjectURL(this.src)" onerror="window.URL.revokeObjectURL(this.src)"></script>
+    <!-- Third GameMaker subdivision: D2 custom data and rankings -->
+    <script type="text/javascript" src="../https_/rbc27.pages.dev/2dc307ca-bcfa-41cf-a412-2283760a877f" onload="window.URL.revokeObjectURL(this.src)" onerror="window.URL.revokeObjectURL(this.src)"></script>
+    <!-- Native FBS/FCS/D2 team selection and league navigation -->
+    <script type="text/javascript" src="../https_/rbc27.pages.dev/94888096-19c6-4411-b9ed-dfd43d5b62f4" onload="window.URL.revokeObjectURL(this.src)" onerror="window.URL.revokeObjectURL(this.src)"></script>
+    <!-- Division II regional automatic bids, at-large seeds and final four -->
+    <script type="text/javascript" src="../https_/rbc27.pages.dev/3e8fdf2d-f9a3-4508-ba98-18590e5637ba" onload="window.URL.revokeObjectURL(this.src)" onerror="window.URL.revokeObjectURL(this.src)"></script>
+    <script type="text/javascript" src="../https_/rbc27.pages.dev/6e072aef-3f4d-4436-a152-6a6607a0b8fb" onload="window.URL.revokeObjectURL(this.src)" onerror="window.URL.revokeObjectURL(this.src)"></script>
+    <!-- Team selection: native clickable buttons with lookup.csv artwork overlay -->
+    <script type="text/javascript" src="../https_/rbc27.pages.dev/228d275b-9d74-4733-b23a-b8515041daba" onload="window.URL.revokeObjectURL(this.src)" onerror="window.URL.revokeObjectURL(this.src)"></script>
+    <!-- Division-specific schedule rankings and native prematch team-logo backdrops -->
+    <script type="text/javascript" src="../https_/rbc27.pages.dev/68f9b796-c46e-4aca-949d-118c96954cb0" onload="window.URL.revokeObjectURL(this.src)" onerror="window.URL.revokeObjectURL(this.src)"></script>
+    <!-- Procedural 22/28-person rosters, defensive roles and ratings -->
+    <script type="text/javascript" src="../https_/rbc27.pages.dev/f6bc51e9-4fd1-4264-9550-8672cebe694a" onload="window.URL.revokeObjectURL(this.src)" onerror="window.URL.revokeObjectURL(this.src)"></script>
+    <script type="text/javascript" src="../https_/rbc27.pages.dev/b56d7f26-32b1-4395-861a-276c93ff6f6b" onload="window.URL.revokeObjectURL(this.src)" onerror="window.URL.revokeObjectURL(this.src)"></script>
+    <script type="text/javascript" src="../https_/rbc27.pages.dev/2b20adac-5b39-4b8e-a77f-0aeaa2a7a7cc" onload="window.URL.revokeObjectURL(this.src)" onerror="window.URL.revokeObjectURL(this.src)"></script>
+    <!-- Shared CPU/user defensive presets and coverage behavior -->
+    <script type="text/javascript" src="../https_/rbc27.pages.dev/62f7762e-9539-4ecb-8548-ac50a46d7861" onload="window.URL.revokeObjectURL(this.src)" onerror="window.URL.revokeObjectURL(this.src)"></script>
+    <!-- Fixed 11-player offense, hash-aware formations, and pass AI -->
+    <script type="text/javascript" src="../https_/rbc27.pages.dev/a5ada8bf-dc57-434a-98c1-49b3fdcfba47" onload="window.URL.revokeObjectURL(this.src)" onerror="window.URL.revokeObjectURL(this.src)"></script>
+    <!-- Faster CPU pass trajectory queries on live defense, same game physics -->
+    <script type="text/javascript" src="../https_/rbc27.pages.dev/53960e37-25fc-4046-8cb7-998eae58dcd8" onload="window.URL.revokeObjectURL(this.src)" onerror="window.URL.revokeObjectURL(this.src)"></script>
+    <!-- Targeted stock kickoff pursuit and PAT/FG rush AI fixes -->
+    <script type="text/javascript" src="../https_/rbc27.pages.dev/cfbd0fc5-4703-4932-ae1c-2fba703fe4cf" onload="window.URL.revokeObjectURL(this.src)" onerror="window.URL.revokeObjectURL(this.src)"></script>
+    <script type="text/javascript" src="../https_/rbc27.pages.dev/28bad66e-ac5d-4a6e-915d-69136cd2e3d9" onload="window.URL.revokeObjectURL(this.src)" onerror="window.URL.revokeObjectURL(this.src)"></script>
+    <script type="text/javascript" src="../https_/rbc27.pages.dev/f85cf086-2467-4e33-b973-3857a5a5d349" onload="window.URL.revokeObjectURL(this.src)" onerror="window.URL.revokeObjectURL(this.src)"></script>
+    <script type="text/javascript" src="../https_/rbc27.pages.dev/ae5fb4de-3b68-4b53-a731-675f102f8db9" onload="window.URL.revokeObjectURL(this.src)" onerror="window.URL.revokeObjectURL(this.src)"></script>
+    <script type="text/javascript" src="../https_/rbc27.pages.dev/ba9ba022-f5c3-42c9-bbbd-389619547de4" onload="window.URL.revokeObjectURL(this.src)" onerror="window.URL.revokeObjectURL(this.src)"></script>
+    <script type="text/javascript" src="../https_/rbc27.pages.dev/5e46469c-9ab6-4519-8216-98fd82e70eaa" onload="window.URL.revokeObjectURL(this.src)" onerror="window.URL.revokeObjectURL(this.src)"></script>
+    <script type="text/javascript" src="../https_/rbc27.pages.dev/1bd4e18e-3bc8-436c-879e-eb5445b9d718" onload="window.URL.revokeObjectURL(this.src)" onerror="window.URL.revokeObjectURL(this.src)"></script>
+    <!-- Start kicking-team coverage on kick release, before the catch -->
+    <script type="text/javascript" src="../https_/rbc27.pages.dev/ad2cc50d-0e84-48b9-9bd4-cf285b73f3c1" onload="window.URL.revokeObjectURL(this.src)" onerror="window.URL.revokeObjectURL(this.src)"></script>
+    <script type="text/javascript" src="../https_/rbc27.pages.dev/eee41d71-d5eb-4bd6-a184-7b0d23eee09f" onload="window.URL.revokeObjectURL(this.src)" onerror="window.URL.revokeObjectURL(this.src)"></script>
+    <!-- Equal-footing difficulty rules and per-attribute live-play balancing -->
+    <script type="text/javascript" src="../https_/rbc27.pages.dev/16286d38-1d1a-4e0d-8aaf-cfe1c32ba6a0" onload="window.URL.revokeObjectURL(this.src)" onerror="window.URL.revokeObjectURL(this.src)"></script>
+    <script type="text/javascript" src="../https_/rbc27.pages.dev/497651b2-e5b4-41aa-9b78-77130dac5592" onload="window.URL.revokeObjectURL(this.src)" onerror="window.URL.revokeObjectURL(this.src)"></script>
+    <script type="text/javascript" src="../https_/rbc27.pages.dev/f4eab886-88af-4acf-94ec-7ffec22d9e84" onload="window.URL.revokeObjectURL(this.src)" onerror="window.URL.revokeObjectURL(this.src)"></script>
+    <!-- Register corrected Y-depth ordering before GameMaker_Init() -->
+    <script type="text/javascript" src="../https_/rbc27.pages.dev/1a3f0800-bd08-4deb-8c3e-c030520468e9" onload="window.URL.revokeObjectURL(this.src)" onerror="window.URL.revokeObjectURL(this.src)"></script>
+    <!-- Helmet overlays: register renderer hooks before GameMaker_Init() -->
+    <script type="text/javascript" src="../https_/rbc27.pages.dev/a266c463-13d0-4f91-9ccb-6ed22e1d9e0c" onload="window.URL.revokeObjectURL(this.src)" onerror="window.URL.revokeObjectURL(this.src)"></script>
+    <!-- Conference ids: the one owner of "is this a Power conference" -->
+    <script type="text/javascript" src="../https_/rbc27.pages.dev/1cf78f2a-f1bd-4f9e-823e-bcdd59385a75" onload="window.URL.revokeObjectURL(this.src)" onerror="window.URL.revokeObjectURL(this.src)"></script>
+    <!-- FBS conference windows and rivalries, loaded before the scheduler -->
+    <script type="text/javascript" src="../https_/rbc27.pages.dev/6ba51746-2ce9-49b5-9a42-bb421eae9287" onload="window.URL.revokeObjectURL(this.src)" onerror="window.URL.revokeObjectURL(this.src)"></script>
+    <!-- Dynamic season scheduler hooks into GameMaker before initialization -->
+    <script type="text/javascript" src="../https_/rbc27.pages.dev/3dbfb213-573a-41b2-9f63-da8c1d37bfd6" onload="window.URL.revokeObjectURL(this.src)" onerror="window.URL.revokeObjectURL(this.src)"></script>
+    <!-- D2 football schedules and the annual FCS showcase series -->
+    <script type="text/javascript" src="../https_/rbc27.pages.dev/1fdf3c77-3e91-457a-a135-86a86844d4e4" onload="window.URL.revokeObjectURL(this.src)" onerror="window.URL.revokeObjectURL(this.src)"></script>
+    <!-- Install online hooks after every native gameplay/scoreboard patch. -->
+    <script type="text/javascript" src="../https_/rbc27.pages.dev/c9432ef9-7d02-436e-bbe0-bac5b6edc732" onload="window.URL.revokeObjectURL(this.src)" onerror="window.URL.revokeObjectURL(this.src)"></script><div id="rbc-h2h-announcement" role="status" style="position: fixed; top: 13%; left: 50%; transform: translateX(-50%); z-index: 99990; display: none; max-width: 90vw; padding: 5px 12px; background: rgba(8, 25, 53, 0.77); border: 1px solid rgba(255, 255, 255, 0.55); border-radius: 3px; color: rgb(255, 255, 255); font: clamp(10px, 1.35vw, 14px) RBCPixel, monospace; text-align: center; white-space: nowrap; pointer-events: none; text-shadow: rgb(19, 33, 63) 1px 1px;"></div><div id="rbc-h2h-pause" role="dialog" aria-label="Online game paused" style="position: fixed; inset: 0px; z-index: 99999; display: none; align-items: center; justify-content: center; background: rgba(7, 16, 39, 0.91); color: white; font-family: RBCOperator8, monospace; text-align: center; pointer-events: auto;"><div style="padding:22px;display:flex;flex-direction:column;align-items:center;gap:18px"><h2 style="font:clamp(27px,5vw,52px) RBCByte,monospace;margin:0">GAME PAUSED</h2><button id="rbc-h2h-quit-game" type="button" class="rbc-ui-btn" style="font:clamp(19px,3vw,29px) RBCByte,monospace;--rbc-ui-fill:#86182c;padding:12px 27px">QUIT GAME</button><p style="font:17px RBCPixel,monospace;margin:0">TAP OUTSIDE TO RESUME</p></div></div><div id="rbc-h2h-loading" role="status" style="position: fixed; inset: 0px; z-index: 100001; display: none; align-items: center; justify-content: center; background: rgb(11, 48, 105); color: rgb(255, 255, 255); text-align: center; font-family: RBCOperator8, monospace; pointer-events: auto;"><div style="padding:24px"><h2 style="font:clamp(25px,4vw,42px) RBCByte,monospace">LOADING ONLINE MATCH</h2><p id="rbc-h2h-loading-status" style="font:16px RBCPixel,monospace">Preparing the field and both players...</p><button type="button" id="rbc-h2h-loading-quit" class="rbc-ui-btn" style="font:19px RBCByte,monospace;padding:12px 20px;--rbc-ui-fill:#86182c">QUIT MATCH</button></div></div>
+    <!-- Defense tuning (ships on) + opt-in debug overlay (?debug=1); wraps the final gameplay hooks. -->
+    <!-- Debug toggle 'walkOns': free 1-star walk-ons fill empty starting slots -->
+    <script type="text/javascript" src="../https_/rbc27.pages.dev/78b15094-fe5a-487d-825a-947cd4798674" onload="window.URL.revokeObjectURL(this.src)" onerror="window.URL.revokeObjectURL(this.src)"></script>
+    <!-- Dynasty balance toggles: prestige seed fix, prospect board, dev traits, moving prestige -->
+    <script type="text/javascript" src="../https_/rbc27.pages.dev/16b5fd59-a07e-49ba-93e9-4279a7184f5f" onload="window.URL.revokeObjectURL(this.src)" onerror="window.URL.revokeObjectURL(this.src)"></script>
+    <script type="text/javascript" src="../https_/rbc27.pages.dev/f934f92c-9819-4c66-b9d0-4457684a5597" onload="window.URL.revokeObjectURL(this.src)" onerror="window.URL.revokeObjectURL(this.src)"></script>
+    <script type="text/javascript" src="../https_/rbc27.pages.dev/cee0cc5a-67d2-492c-8d90-94562e70c1a5" onload="window.URL.revokeObjectURL(this.src)" onerror="window.URL.revokeObjectURL(this.src)"></script>
+    <!-- Coach jobs screen: apply to real openings at season end (debug toggle coachJobs) -->
+    <script type="text/javascript" src="../https_/rbc27.pages.dev/af749da6-9520-4ff6-81af-a674eb482946" onload="window.URL.revokeObjectURL(this.src)" onerror="window.URL.revokeObjectURL(this.src)"></script>
+    <script type="text/javascript" src="../https_/rbc27.pages.dev/3104b955-fa06-420a-ba31-ba1504ed335b" onload="window.URL.revokeObjectURL(this.src)" onerror="window.URL.revokeObjectURL(this.src)"></script>
+    <script type="text/javascript" src="../https_/rbc27.pages.dev/2b61cfd8-e2bb-4ea5-84f5-ca241411e447" onload="window.URL.revokeObjectURL(this.src)" onerror="window.URL.revokeObjectURL(this.src)"></script>
+    <script type="text/javascript" src="../https_/rbc27.pages.dev/a54e167b-6890-4a55-9a67-bd4333e2ea20" onload="window.URL.revokeObjectURL(this.src)" onerror="window.URL.revokeObjectURL(this.src)"></script>
+    <script type="text/javascript" src="../https_/rbc27.pages.dev/cbd668ca-8f4c-4d95-a3ac-ffd40231e19a" onload="window.URL.revokeObjectURL(this.src)" onerror="window.URL.revokeObjectURL(this.src)"></script>
+    <script type="text/javascript" src="../https_/rbc27.pages.dev/bc38745d-492a-43b5-8ed8-5da53b170b08" onload="window.URL.revokeObjectURL(this.src)" onerror="window.URL.revokeObjectURL(this.src)"></script>
+    <script type="text/javascript" src="../https_/rbc27.pages.dev/a6fb7d6d-fe17-4f16-b969-c3009784d3f6" onload="window.URL.revokeObjectURL(this.src)" onerror="window.URL.revokeObjectURL(this.src)"></script>
+    <script type="text/javascript" src="../https_/rbc27.pages.dev/0a40b67b-1c06-4262-8fd8-422489eb92d3" onload="window.URL.revokeObjectURL(this.src)" onerror="window.URL.revokeObjectURL(this.src)"></script>
+    <script type="text/javascript" src="../https_/rbc27.pages.dev/211c5c25-d429-4876-a74b-ef60b2be03e6" onload="window.URL.revokeObjectURL(this.src)" onerror="window.URL.revokeObjectURL(this.src)"></script>
+    <script type="text/javascript" src="../https_/rbc27.pages.dev/5b6956b1-1a1e-42af-a881-6badc854a28e" onload="window.URL.revokeObjectURL(this.src)" onerror="window.URL.revokeObjectURL(this.src)"></script>
+    <!-- Menu buttons: which button a tap lands on (popups block the buttons behind them). -->
+    <script type="text/javascript" src="../https_/rbc27.pages.dev/9909106c-6b79-4c49-8bc2-f58e04abcb3a" onload="window.URL.revokeObjectURL(this.src)" onerror="window.URL.revokeObjectURL(this.src)"></script>
+    <script type="text/javascript" src="../https_/rbc27.pages.dev/ac4a0a0f-e3c2-45a4-9fe6-01dfe5476a12" onload="window.URL.revokeObjectURL(this.src)" onerror="window.URL.revokeObjectURL(this.src)"></script>
+    <script type="text/javascript" src="../https_/rbc27.pages.dev/4767b389-db57-42bb-adbb-3624cd0486b5" onload="window.URL.revokeObjectURL(this.src)" onerror="window.URL.revokeObjectURL(this.src)"></script>
+    <script type="text/javascript" src="../https_/rbc27.pages.dev/b3f75fba-3679-4f50-ab5b-584c1c84d948" onload="window.URL.revokeObjectURL(this.src)" onerror="window.URL.revokeObjectURL(this.src)"></script>
+    <script type="text/javascript" src="../https_/rbc27.pages.dev/2adfd6b1-18a3-4c3a-9d47-4fe7a56a0078" onload="window.URL.revokeObjectURL(this.src)" onerror="window.URL.revokeObjectURL(this.src)"></script>
+    <script type="text/javascript" src="../https_/rbc27.pages.dev/7b20f311-0b84-4d55-8905-dda8a44f8d78" onload="window.URL.revokeObjectURL(this.src)" onerror="window.URL.revokeObjectURL(this.src)"></script>
+    <script type="text/javascript" src="../https_/rbc27.pages.dev/1593543f-a9c2-4f63-a52f-a3d0e0436863" onload="window.URL.revokeObjectURL(this.src)" onerror="window.URL.revokeObjectURL(this.src)"></script>
+    <script type="text/javascript" src="../https_/rbc27.pages.dev/bed4c30e-2457-49e6-8a26-18599b6154c9" onload="window.URL.revokeObjectURL(this.src)" onerror="window.URL.revokeObjectURL(this.src)"></script>
+    <!-- League > Schedule: TEAMS button, any school's schedule (debug toggle teamSchedules) -->
+    <script type="text/javascript" src="../https_/rbc27.pages.dev/dd962406-a294-4951-a27f-0ad29ecfa0ac" onload="window.URL.revokeObjectURL(this.src)" onerror="window.URL.revokeObjectURL(this.src)"></script>
+    <!-- Pick next season's non-conference opponents from your schedule (debug toggle nonConfPicks) -->
+    <script type="text/javascript" src="../https_/rbc27.pages.dev/4ba1ed61-71a3-464f-8b96-62089bf2bc4f" onload="window.URL.revokeObjectURL(this.src)" onerror="window.URL.revokeObjectURL(this.src)"></script>
+    <!-- Recruiting revamp (debug toggle recruiting): shared pool engine, game bridge, screen -->
+    <script type="text/javascript" src="../https_/rbc27.pages.dev/b9604ff9-04f4-4bf9-a9c6-9453bcf21a31" onload="window.URL.revokeObjectURL(this.src)" onerror="window.URL.revokeObjectURL(this.src)"></script>
+    <script type="text/javascript" src="../https_/rbc27.pages.dev/57271396-306f-40be-abd2-7b55ac6135a4" onload="window.URL.revokeObjectURL(this.src)" onerror="window.URL.revokeObjectURL(this.src)"></script>
+    <script type="text/javascript" src="../https_/rbc27.pages.dev/f5b7011a-04ce-4936-90b7-32794a50c223" onload="window.URL.revokeObjectURL(this.src)" onerror="window.URL.revokeObjectURL(this.src)"></script>
+    <script type="text/javascript" src="../https_/rbc27.pages.dev/33e5a5ff-94d6-4219-a0ae-4803c23fe57d" onload="window.URL.revokeObjectURL(this.src)" onerror="window.URL.revokeObjectURL(this.src)"></script>
+    <!-- Catching: the one owner of catches, picks and tips (weather and Pulse add modifiers). -->
+    <script type="text/javascript" src="../https_/rbc27.pages.dev/33103118-d3e7-4a39-b6f9-1144c9ecba51" onload="window.URL.revokeObjectURL(this.src)" onerror="window.URL.revokeObjectURL(this.src)"></script>
+    <script type="text/javascript" src="../https_/rbc27.pages.dev/b1f785ab-e2d6-418b-abd8-5b0c71805766" onload="window.URL.revokeObjectURL(this.src)" onerror="window.URL.revokeObjectURL(this.src)"></script>
+    <script type="text/javascript" src="../https_/rbc27.pages.dev/25ba8721-2898-4c04-ba82-c7343a9addf2" onload="window.URL.revokeObjectURL(this.src)" onerror="window.URL.revokeObjectURL(this.src)"></script>
+    <script type="text/javascript" src="../https_/rbc27.pages.dev/b7e75cf5-e440-4716-819a-fcd77185bf13" onload="window.URL.revokeObjectURL(this.src)" onerror="window.URL.revokeObjectURL(this.src)"></script>
+    <script type="text/javascript" src="../https_/rbc27.pages.dev/abf807ed-f020-4b9a-a728-91ebee8781d2" onload="window.URL.revokeObjectURL(this.src)" onerror="window.URL.revokeObjectURL(this.src)"></script>
+    <script type="text/javascript" src="../https_/rbc27.pages.dev/885f2403-ad69-446d-9c30-336cc8cd11bb" onload="window.URL.revokeObjectURL(this.src)" onerror="window.URL.revokeObjectURL(this.src)"></script>
+    <script type="text/javascript" src="../https_/rbc27.pages.dev/4377084c-55b3-43d5-8174-f312eecb9f6a" onload="window.URL.revokeObjectURL(this.src)" onerror="window.URL.revokeObjectURL(this.src)"></script>
+    <script type="text/javascript" src="../https_/rbc27.pages.dev/eaf3e4b7-e50b-4d2e-a46b-613b93545260" onload="window.URL.revokeObjectURL(this.src)" onerror="window.URL.revokeObjectURL(this.src)"></script>
+    <script type="text/javascript" src="../https_/rbc27.pages.dev/f20dcb44-7eb6-4817-a2a6-de05036117c7" onload="window.URL.revokeObjectURL(this.src)" onerror="window.URL.revokeObjectURL(this.src)"></script>
+    <script type="text/javascript" src="../https_/rbc27.pages.dev/e0348208-3819-4748-8f65-976fc3c30ce2" onload="window.URL.revokeObjectURL(this.src)" onerror="window.URL.revokeObjectURL(this.src)"></script>
+    <script type="text/javascript" src="../https_/rbc27.pages.dev/6d35923d-23a2-4b79-875e-27d94033d260" onload="window.URL.revokeObjectURL(this.src)" onerror="window.URL.revokeObjectURL(this.src)"></script>
+    <script type="text/javascript" src="../https_/rbc27.pages.dev/618d9c11-c093-476b-9660-234365be96e7" onload="window.URL.revokeObjectURL(this.src)" onerror="window.URL.revokeObjectURL(this.src)"></script>
+    <script type="text/javascript" src="../https_/rbc27.pages.dev/c71c3ea8-84bd-4c6a-aeea-51b72afb4709" onload="window.URL.revokeObjectURL(this.src)" onerror="window.URL.revokeObjectURL(this.src)"></script>
+    <!-- CPU defense reads and runs down your runs (debug toggle runDefense). -->
+    <script type="text/javascript" src="../https_/rbc27.pages.dev/0a93b39b-5993-438a-84a3-4dd686427c28" onload="window.URL.revokeObjectURL(this.src)" onerror="window.URL.revokeObjectURL(this.src)"></script>
+    <!-- Options > CREDITS button and credits page. -->
+    <script type="text/javascript" src="../https_/rbc27.pages.dev/bf725c81-ff3a-418d-a255-e6a3f9ff23c9" onload="window.URL.revokeObjectURL(this.src)" onerror="window.URL.revokeObjectURL(this.src)"></script>
+    <script type="text/javascript" src="../https_/rbc27.pages.dev/a24c4e3e-ae1a-46e1-b38e-31212f7be331" onload="window.URL.revokeObjectURL(this.src)" onerror="window.URL.revokeObjectURL(this.src)"></script>
+    <!-- A run stopped at the goal line without a TD is spotted at the 1, not reset to the own 25. -->
+    <script type="text/javascript" src="../https_/rbc27.pages.dev/80b9b498-f2e8-4ebe-ad52-e394d9dd7a27" onload="window.URL.revokeObjectURL(this.src)" onerror="window.URL.revokeObjectURL(this.src)"></script>
+    <!-- Trucking: forward swipe into a head-on defender (debug toggle trucking). -->
+    <script type="text/javascript" src="../https_/rbc27.pages.dev/405b719c-c093-4229-ac83-ab028d0781b1" onload="window.URL.revokeObjectURL(this.src)" onerror="window.URL.revokeObjectURL(this.src)"></script>
+	
+
+
+    <!-- Builtin injector for injecting runner path -->
+
+
+    <!-- NO POKI -->
+    <!-- <script>window.onload = GameMaker_Init;</script> -->
+
+    <!-- YES POKI -->
+    <!-- Poki start -->
+<!-- Local build: initialize the game without Poki -->
+
+<!-- Local build: bypass Poki advertising while preserving startup APIs -->
+	<script>
+	(function () {
+		const sdk = window.PokiSDK || {};
+
+		// The game calls this during startup, so it must remain available.
+		sdk.getURLParam = sdk.getURLParam || function () {
+			return "";
+		};
+
+		sdk.getLanguage = sdk.getLanguage || function () {
+			return "en";
+		};
+
+		sdk.init = sdk.init || function () {
+			return Promise.resolve();
+		};
+
+		sdk.commercialBreak = function () {
+			return Promise.resolve(false);
+		};
+
+		sdk.rewardedBreak = function () {
+			return Promise.resolve(false);
+		};
+
+		sdk.gameplayStart = sdk.gameplayStart || function () {};
+		sdk.gameplayStop = sdk.gameplayStop || function () {};
+		sdk.gameLoadingStart = sdk.gameLoadingStart || function () {};
+		sdk.gameLoadingProgress = sdk.gameLoadingProgress || function () {};
+		sdk.gameLoadingFinished = sdk.gameLoadingFinished || function () {};
+		sdk.happyTime = sdk.happyTime || function () {};
+		sdk.captureError = sdk.captureError || function () {};
+		sdk.customEvent = sdk.customEvent || function () {};
+
+		window.PokiSDK = sdk;
+		window.PokiSDK_OK = false;
+
+		window.addEventListener("load", function () {
+			let gameStarted = false;
+            const startGame = () => {
+                if (gameStarted) return;
+                gameStarted = true;
+                // Warm the crowd before GameMaker creates match sprites.
+                // Fall back after two seconds if a mobile request hangs.
+                const warmup = Promise.allSettled([
+                    window.RBC27CrowdPreload || Promise.resolve(),
+                    window.RBC27LogoPreload || Promise.resolve(),
+                    window.RBC27CommunityRosterPreload || Promise.resolve()
+                ]);
+                const safeWarmup = Promise.race([warmup,
+                    new Promise(resolve => setTimeout(resolve, 25000))]);
+                const initialize = () => {
+                    GameMaker_Init();
+                    const scorebugMod = document.createElement("script");
+                    scorebugMod.src = "blob:https://rbc27.pages.dev/af1b30bc-17af-44c4-bf2a-bc8da35fcfe4";
+                    scorebugMod.onload = () => { URL.revokeObjectURL(scorebugMod.src); console.log("[Scorebug] Loaded."); };
+                    scorebugMod.onerror = () => { URL.revokeObjectURL(scorebugMod.src); console.error("[Scorebug] Failed."); };
+                    document.body.appendChild(scorebugMod);
+                };
+                Promise.all([safeWarmup, window.RBC27SupportReady]).then(initialize);
+            };
+
+			// Install the field matchup listener before GameMaker can log the
+			// opening matchup; its script buffers messages while assets initialize.
+			const fieldMod = document.createElement("script");
+			fieldMod.src = "blob:https://rbc27.pages.dev/79e8967e-c071-48dd-9202-8e9425940780";
+			fieldMod.onload = () => { URL.revokeObjectURL(fieldMod.src);
+				console.log("[Field] Mod script loaded.");
+				startGame();
+			};
+			fieldMod.onerror = () => { URL.revokeObjectURL(fieldMod.src);
+				console.error("[Field] Could not load field-switcher.js");
+				startGame();
+			};
+			document.body.appendChild(fieldMod);
+		});
+	})();
+	</script>
+
+    <!-- Poki end -->
+
+    <!-- Builtin injector for injecting google analytics code -->
+
+
+<dialog id="rbc27-support" aria-modal="true" aria-labelledby="rbc27-support-title" open="">
+  <h2 id="rbc27-support-title">Welcome to TFM's RBC 27!</h2>
+  <section>
+    <strong>Support development</strong>
+    <p>Enjoying the game? Help support future updates on Ko-fi.</p>
+    <a class="support-kofi" href="https://ko-fi.com/thefloridamancustoms" target="_blank" rel="noopener noreferrer">Support on Ko-fi</a>
+  </section>
+  <section>
+    <strong>Join the community</strong>
+    <p>Get updates, share feedback, and connect with other TFM's RBC 27 players.</p>
+    <a class="support-discord" href="https://discord.gg/wmXmG7zDSy" target="_blank" rel="noopener noreferrer">Join the Discord</a>
+  </section>
+  <button type="button" autofocus="">Continue to game</button>
+</dialog>
+<script>(() => {
+  const panel = document.getElementById("rbc27-support");
+  let continueStartup;
+  window.RBC27SupportReady = new Promise(resolve => { continueStartup = resolve; });
+  const close = panel.querySelector("button");
+  let dismissed = false;
+  function dismiss() {
+    if (dismissed) return;
+    dismissed = true;
+    panel.remove();
+    continueStartup();
+  }
+  close.addEventListener("click", dismiss);
+  panel.addEventListener("cancel", event => event.preventDefault());
+  for (const type of ["pointerdown", "pointerup", "touchstart", "touchend", "mousedown", "mouseup", "click", "keydown", "keyup"]) {
+    panel.addEventListener(type, event => event.stopPropagation());
+  }
+  try { panel.showModal(); }
+  catch (_) { panel.setAttribute("open", ""); panel.setAttribute("data-fallback", ""); }
+  close.focus();
+})();</script>
+
+
+
+
+
+<div id="rbc-h2h-root" class="rbc-ui-fields" role="dialog" aria-modal="true" aria-label="RBC27 online multiplayer"></div><div id="rbc-home" role="dialog" aria-label="Retro Bowl College 27 main menu" style="display: block;"><div class="rbh-screen"><div class="rbh-title"><img src="icons/icon-192.png" alt=""><div><h1>RETRO BOWL <span>COLLEGE 27</span></h1><div class="rbh-stars"><b>★</b>★<i>★</i> <span id="rbh-heading">CHOOSE A MODE</span> <i>★</i>★<b>★</b></div></div></div><div class="rbh-modes"><button type="button" class="rbc-ui-btn rbh-btn rbh-card rbh-loading" id="rbh-dynasty" data-mode="dynasty" disabled=""><img class="rbh-logo" id="rbh-logo" src="icons/icon-192.png" alt=""><span class="rbh-label">DYNASTY</span><span class="rbh-team" id="rbh-team">&nbsp;</span><span class="rbh-sub" id="rbh-dynasty-sub">LOADING...</span></button><div class="rbh-side"><button type="button" class="rbc-ui-btn rbh-btn rbh-loading" id="rbh-exhibition" data-mode="exhibition" disabled=""><span class="rbh-icon"><svg viewBox="0 0 12 12" fill="currentColor" aria-hidden="true"><rect x="3" y="4" width="1" height="1"></rect><rect x="4" y="4" width="1" height="1"></rect><rect x="5" y="4" width="1" height="1"></rect><rect x="6" y="4" width="1" height="1"></rect><rect x="7" y="4" width="1" height="1"></rect><rect x="8" y="4" width="1" height="1"></rect><rect x="1" y="5" width="1" height="1"></rect><rect x="2" y="5" width="1" height="1"></rect><rect x="3" y="5" width="1" height="1"></rect><rect x="4" y="5" width="1" height="1"></rect><rect x="6" y="5" width="1" height="1"></rect><rect x="8" y="5" width="1" height="1"></rect><rect x="9" y="5" width="1" height="1"></rect><rect x="10" y="5" width="1" height="1"></rect><rect x="0" y="6" width="1" height="1"></rect><rect x="1" y="6" width="1" height="1"></rect><rect x="2" y="6" width="1" height="1"></rect><rect x="10" y="6" width="1" height="1"></rect><rect x="11" y="6" width="1" height="1"></rect><rect x="1" y="7" width="1" height="1"></rect><rect x="2" y="7" width="1" height="1"></rect><rect x="3" y="7" width="1" height="1"></rect><rect x="4" y="7" width="1" height="1"></rect><rect x="6" y="7" width="1" height="1"></rect><rect x="8" y="7" width="1" height="1"></rect><rect x="9" y="7" width="1" height="1"></rect><rect x="10" y="7" width="1" height="1"></rect><rect x="3" y="8" width="1" height="1"></rect><rect x="4" y="8" width="1" height="1"></rect><rect x="5" y="8" width="1" height="1"></rect><rect x="6" y="8" width="1" height="1"></rect><rect x="7" y="8" width="1" height="1"></rect><rect x="8" y="8" width="1" height="1"></rect></svg></span><span><span class="rbh-label">EXHIBITION</span><span class="rbh-sub">ANY TWO SCHOOLS, ONE GAME</span></span></button><button type="button" class="rbc-ui-btn rbh-btn rbh-loading" id="rbh-h2h" data-mode="h2h" disabled=""><span class="rbh-icon"><svg viewBox="0 0 12 12" fill="currentColor" aria-hidden="true"><rect x="0" y="1" width="1" height="1"></rect><rect x="4" y="1" width="1" height="1"></rect><rect x="6" y="1" width="1" height="1"></rect><rect x="7" y="1" width="1" height="1"></rect><rect x="8" y="1" width="1" height="1"></rect><rect x="9" y="1" width="1" height="1"></rect><rect x="0" y="2" width="1" height="1"></rect><rect x="4" y="2" width="1" height="1"></rect><rect x="6" y="2" width="1" height="1"></rect><rect x="0" y="3" width="1" height="1"></rect><rect x="4" y="3" width="1" height="1"></rect><rect x="6" y="3" width="1" height="1"></rect><rect x="1" y="4" width="1" height="1"></rect><rect x="3" y="4" width="1" height="1"></rect><rect x="6" y="4" width="1" height="1"></rect><rect x="7" y="4" width="1" height="1"></rect><rect x="8" y="4" width="1" height="1"></rect><rect x="9" y="4" width="1" height="1"></rect><rect x="1" y="5" width="1" height="1"></rect><rect x="3" y="5" width="1" height="1"></rect><rect x="9" y="5" width="1" height="1"></rect><rect x="2" y="6" width="1" height="1"></rect><rect x="9" y="6" width="1" height="1"></rect><rect x="2" y="7" width="1" height="1"></rect><rect x="6" y="7" width="1" height="1"></rect><rect x="7" y="7" width="1" height="1"></rect><rect x="8" y="7" width="1" height="1"></rect><rect x="9" y="7" width="1" height="1"></rect><rect x="0" y="9" width="1" height="1"></rect><rect x="1" y="9" width="1" height="1"></rect><rect x="2" y="9" width="1" height="1"></rect><rect x="3" y="9" width="1" height="1"></rect><rect x="4" y="9" width="1" height="1"></rect><rect x="5" y="9" width="1" height="1"></rect><rect x="6" y="9" width="1" height="1"></rect><rect x="7" y="9" width="1" height="1"></rect><rect x="8" y="9" width="1" height="1"></rect><rect x="9" y="9" width="1" height="1"></rect><rect x="10" y="9" width="1" height="1"></rect><rect x="11" y="9" width="1" height="1"></rect></svg></span><span><span class="rbh-label">HEAD 2 HEAD</span><span class="rbh-sub">PLAY A FRIEND ONLINE</span></span></button><button type="button" class="rbc-ui-btn rbh-btn rbh-locked rbc-ui-ghost" id="rbh-career" data-mode="career" aria-disabled="true" data-unlocked="false"><span class="rbh-icon"><svg viewBox="0 0 12 12" fill="currentColor" aria-hidden="true"><rect x="4" y="0" width="1" height="1"></rect><rect x="5" y="0" width="1" height="1"></rect><rect x="6" y="0" width="1" height="1"></rect><rect x="7" y="0" width="1" height="1"></rect><rect x="3" y="1" width="1" height="1"></rect><rect x="8" y="1" width="1" height="1"></rect><rect x="2" y="2" width="1" height="1"></rect><rect x="9" y="2" width="1" height="1"></rect><rect x="2" y="3" width="1" height="1"></rect><rect x="9" y="3" width="1" height="1"></rect><rect x="1" y="4" width="1" height="1"></rect><rect x="2" y="4" width="1" height="1"></rect><rect x="3" y="4" width="1" height="1"></rect><rect x="4" y="4" width="1" height="1"></rect><rect x="5" y="4" width="1" height="1"></rect><rect x="6" y="4" width="1" height="1"></rect><rect x="7" y="4" width="1" height="1"></rect><rect x="8" y="4" width="1" height="1"></rect><rect x="9" y="4" width="1" height="1"></rect><rect x="10" y="4" width="1" height="1"></rect><rect x="1" y="5" width="1" height="1"></rect><rect x="2" y="5" width="1" height="1"></rect><rect x="3" y="5" width="1" height="1"></rect><rect x="4" y="5" width="1" height="1"></rect><rect x="5" y="5" width="1" height="1"></rect><rect x="6" y="5" width="1" height="1"></rect><rect x="7" y="5" width="1" height="1"></rect><rect x="8" y="5" width="1" height="1"></rect><rect x="9" y="5" width="1" height="1"></rect><rect x="10" y="5" width="1" height="1"></rect><rect x="1" y="6" width="1" height="1"></rect><rect x="2" y="6" width="1" height="1"></rect><rect x="3" y="6" width="1" height="1"></rect><rect x="4" y="6" width="1" height="1"></rect><rect x="5" y="6" width="1" height="1"></rect><rect x="7" y="6" width="1" height="1"></rect><rect x="8" y="6" width="1" height="1"></rect><rect x="9" y="6" width="1" height="1"></rect><rect x="10" y="6" width="1" height="1"></rect><rect x="1" y="7" width="1" height="1"></rect><rect x="2" y="7" width="1" height="1"></rect><rect x="3" y="7" width="1" height="1"></rect><rect x="4" y="7" width="1" height="1"></rect><rect x="8" y="7" width="1" height="1"></rect><rect x="9" y="7" width="1" height="1"></rect><rect x="10" y="7" width="1" height="1"></rect><rect x="1" y="8" width="1" height="1"></rect><rect x="2" y="8" width="1" height="1"></rect><rect x="3" y="8" width="1" height="1"></rect><rect x="4" y="8" width="1" height="1"></rect><rect x="5" y="8" width="1" height="1"></rect><rect x="7" y="8" width="1" height="1"></rect><rect x="8" y="8" width="1" height="1"></rect><rect x="9" y="8" width="1" height="1"></rect><rect x="10" y="8" width="1" height="1"></rect><rect x="1" y="9" width="1" height="1"></rect><rect x="2" y="9" width="1" height="1"></rect><rect x="3" y="9" width="1" height="1"></rect><rect x="4" y="9" width="1" height="1"></rect><rect x="5" y="9" width="1" height="1"></rect><rect x="6" y="9" width="1" height="1"></rect><rect x="7" y="9" width="1" height="1"></rect><rect x="8" y="9" width="1" height="1"></rect><rect x="9" y="9" width="1" height="1"></rect><rect x="10" y="9" width="1" height="1"></rect><rect x="1" y="10" width="1" height="1"></rect><rect x="2" y="10" width="1" height="1"></rect><rect x="3" y="10" width="1" height="1"></rect><rect x="4" y="10" width="1" height="1"></rect><rect x="5" y="10" width="1" height="1"></rect><rect x="6" y="10" width="1" height="1"></rect><rect x="7" y="10" width="1" height="1"></rect><rect x="8" y="10" width="1" height="1"></rect><rect x="9" y="10" width="1" height="1"></rect><rect x="10" y="10" width="1" height="1"></rect></svg></span><span><span class="rbh-label">CAREER</span><span class="rbh-sub">COMING SOON</span></span></button></div></div><div class="rbh-slots" id="rbh-slots"></div><div class="rbh-bottom"><span><button type="button" class="rbc-ui-btn rbh-btn rbh-back" id="rbh-back" hidden="">◀ BACK</button> <span id="rbh-toast" class="rbh-toast" role="status"></span></span><span id="rbh-version">PUBLIC-TRIAL • A0D1339</span></div></div><input type="file" style="display: none;"></div><div id="rbc27-career-badge" style="position: fixed; right: 8px; top: 8px; z-index: 2147483000; pointer-events: none; background: rgba(10, 31, 68, 0.9); color: rgb(255, 255, 255); border: 2px solid rgb(255, 255, 255); border-radius: 6px; padding: 4px 8px; font: 700 11px / 1.35 ui-monospace, monospace; letter-spacing: 0.04em; display: none; text-align: right;"></div><div id="rbc27-career-toast" style="position: fixed; left: 50%; bottom: 14%; transform: translateX(-50%); z-index: 2147483000; pointer-events: none; background: rgba(0, 0, 0, 0.867); color: rgb(255, 255, 255); font: 700 13px ui-monospace, monospace; padding: 8px 14px; border-radius: 6px; display: none; white-space: nowrap;"></div><script src="../https_/rbc27.pages.dev/79e8967e-c071-48dd-9202-8e9425940780"></script></body><!-- Custom PostBody code is injected here --></html>

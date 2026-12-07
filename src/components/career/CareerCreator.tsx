@@ -1,7 +1,9 @@
 import React, { useMemo, useState } from 'react';
 import { Archetype, CareerSave, PlayerAttributes, Position } from '../../types/career';
 import {
+  addCustomHighSchool,
   COLLEGE_TEAMS,
+  getTeamById,
   getTeamsForEra,
   HIGH_SCHOOL_TEAMS,
   NFL_TEAMS,
@@ -19,8 +21,10 @@ import {
 } from '../../engine/careerEngine';
 import { PixelPortrait } from '../shared/PixelPortrait';
 import { PixelJerseyPreview } from '../shared/PixelJerseyPreview';
+import { TeamLogo } from '../shared/TeamLogo';
+import { PixelStars, TrackBar, WireBox } from '../shared/RetroUi';
 import { retroAudio } from '../../audio/retroAudio';
-import { ChevronRight, RefreshCw, Trash2 } from 'lucide-react';
+import { Plus, RefreshCw, Trash2 } from 'lucide-react';
 
 interface CareerCreatorProps {
   saves: CareerSave[];
@@ -29,12 +33,23 @@ interface CareerCreatorProps {
   onCreateSave: (save: CareerSave) => void;
 }
 
+const DIFFICULTY_OPTIONS: Array<{ id: CareerSave['difficulty']; label: string }> = [
+  { id: 'Dynamic', label: 'DYNAMIC' },
+  { id: 'Easy', label: 'EASY' },
+  { id: 'Medium', label: 'MEDIUM' },
+  { id: 'Hard', label: 'HARD' },
+  { id: 'Extreme', label: 'EXTREME' },
+];
+
 export const CareerCreator: React.FC<CareerCreatorProps> = ({
   saves,
   onSelectSave,
   onDeleteSave,
   onCreateSave,
 }) => {
+  const [showCreator, setShowCreator] = useState<boolean>(() => saves.length === 0);
+  const [showTeamPicker, setShowTeamPicker] = useState(false);
+
   const [firstName, setFirstName] = useState('Marcus');
   const [lastName, setLastName] = useState('Vance');
   const [jersey, setJersey] = useState(7);
@@ -44,13 +59,26 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
   const [skinTone, setSkinTone] = useState(SKIN_TONES[2]);
   const [hairColor, setHairColor] = useState(HAIR_COLORS[0]);
   const [startEra, setStartEra] = useState<'HIGH_SCHOOL' | 'COLLEGE' | 'NFL'>('HIGH_SCHOOL');
+  const [difficulty, setDifficulty] = useState<CareerSave['difficulty']>('Dynamic');
+
   const [selectedState, setSelectedState] = useState<string>('Texas');
   const [hsDivision, setHsDivision] = useState<string>('ALL');
   const [hsQuery, setHsQuery] = useState<string>('');
-  const [collegeSub, setCollegeSub] = useState<'ALL' | 'FBS' | 'FCS'>('ALL');
+  const [customHsTick, setCustomHsTick] = useState(0);
+  const [showCustomHsForm, setShowCustomHsForm] = useState(false);
+  const [customHsName, setCustomHsName] = useState('');
+  const [customHsMascot, setCustomHsMascot] = useState('Eagles');
+  const [customHsCity, setCustomHsCity] = useState('');
+  const [customHsPrimary, setCustomHsPrimary] = useState('#1d4ed8');
+  const [customHsSecondary, setCustomHsSecondary] = useState('#E8C14B');
+
+  const [collegeSub, setCollegeSub] = useState<'FBS' | 'FCS' | 'D2'>('FBS');
   const [collegeConf, setCollegeConf] = useState<string>('ALL');
 
-  const stateSchools = useMemo(() => getTeamsForEra('HIGH_SCHOOL', selectedState), [selectedState]);
+  const stateSchools = useMemo(
+    () => getTeamsForEra('HIGH_SCHOOL', selectedState),
+    [selectedState, customHsTick]
+  );
   const stateDivisions = useMemo(() => {
     const divs = Array.from(new Set(stateSchools.map((s) => s.division)));
     return ['ALL', ...divs];
@@ -70,13 +98,13 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
   }, [stateSchools, hsDivision, hsQuery]);
 
   const collegeConferences = useMemo(() => {
-    const pool = COLLEGE_TEAMS.filter((t) => collegeSub === 'ALL' || (t.subdivision ?? 'FBS') === collegeSub);
+    const pool = COLLEGE_TEAMS.filter((t) => (t.subdivision ?? 'FBS') === collegeSub);
     return ['ALL', ...Array.from(new Set(pool.map((t) => t.conference)))];
   }, [collegeSub]);
 
   const filteredColleges = useMemo(() => {
     return COLLEGE_TEAMS.filter((t) => {
-      if (collegeSub !== 'ALL' && (t.subdivision ?? 'FBS') !== collegeSub) return false;
+      if ((t.subdivision ?? 'FBS') !== collegeSub) return false;
       if (collegeConf !== 'ALL' && t.conference !== collegeConf) return false;
       return true;
     });
@@ -94,7 +122,7 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
     () => generatePlayerBuildPreset('QB', 'Dual-Threat', '25_45', 'HIGH_SCHOOL').max
   );
   const [buildAttrs, setBuildAttrs] = useState<PlayerAttributes>(buildBaseAttrs);
-  const [bonusPointsTotal, setBonusPointsTotal] = useState<number>(4);
+  const [bonusPointsTotal, setBonusPointsTotal] = useState<number>(5);
 
   const rollBuildPreset = (
     nextPos: Position,
@@ -114,7 +142,9 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
     buildBaseAttrs.skill +
     (buildAttrs.speed - buildBaseAttrs.speed) +
     (buildAttrs.strength - buildBaseAttrs.strength) +
-    (buildAttrs.stamina - buildBaseAttrs.stamina);
+    (buildAttrs.stamina - buildBaseAttrs.stamina) +
+    (buildAttrs.footballIq - buildBaseAttrs.footballIq) +
+    (buildAttrs.clutch - buildBaseAttrs.clutch);
   const bonusPointsLeft = Math.max(0, bonusPointsTotal - spentBonusPoints);
 
   const adjustBuildAttr = (key: keyof PlayerAttributes, delta: -1 | 1) => {
@@ -181,6 +211,7 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
       startEra,
       collegeTeamId,
       nflTeamId,
+      difficulty,
       customBuild: {
         attrs: buildAttrs,
         max: buildMaxAttrs,
@@ -190,615 +221,739 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
     onCreateSave(save);
   };
 
-  return (
-    <div className="max-w-[1200px] mx-auto px-4 py-8 flex flex-col gap-8">
-      {/* Hero Banner */}
-      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 border-b-2 border-[#24344d] pb-6">
-        <div>
-          <div className="font-pixel text-[10px] text-[#fde047] mb-2">
-            HIGH SCHOOL · COLLEGE · PRO CAREER
+  const handleCreateCustomHighSchool = () => {
+    const cleanName = customHsName.trim();
+    if (!cleanName) return;
+    retroAudio.play('success');
+    const created = addCustomHighSchool({
+      name: cleanName,
+      mascot: customHsMascot.trim() || 'Eagles',
+      city: customHsCity.trim() || `${selectedState} Hometown`,
+      state: selectedState,
+      primaryColor: customHsPrimary,
+      secondaryColor: customHsSecondary,
+    });
+    setCustomHsTick((t) => t + 1);
+    setHighSchoolId(created.id);
+    setHsDivision('ALL');
+    setHsQuery('');
+    setShowCustomHsForm(false);
+    setCustomHsName('');
+    setCustomHsCity('');
+  };
+
+  // Authentic Choose Team Grid Screen matching RBC 27 / Retro Bowl screenshot
+  if (showCreator && showTeamPicker) {
+    return (
+      <div
+        className="w-full min-h-[calc(100vh-3.5rem)] bg-[#2855FF] text-white p-4 sm:p-6 flex flex-col justify-between"
+        style={{ ['--rb-stage-bg' as string]: '#2855FF' }}
+      >
+        <div className="max-w-[1160px] w-full mx-auto space-y-4">
+          <div className="text-center space-y-2">
+            <div className="text-xs sm:text-sm text-white tracking-wider rb-shadow">
+              <span className="text-[#EF4444]">*</span>
+              <span className="text-white">*</span>
+              <span className="text-[#94A3B8]">*</span>
+              <span className="mx-3">CHOOSE TEAM</span>
+              <span className="text-[#94A3B8]">*</span>
+              <span className="text-white">*</span>
+              <span className="text-[#EF4444]">*</span>
+            </div>
+
+            {startEra === 'COLLEGE' && (
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                {(['FBS', 'FCS', 'D2'] as const).map((sub) => (
+                  <button
+                    key={sub}
+                    type="button"
+                    onClick={() => {
+                      retroAudio.play('click');
+                      setCollegeSub(sub);
+                      setCollegeConf('ALL');
+                    }}
+                    className={`rb-pixel-btn px-5 py-2 text-[10px] ${
+                      collegeSub === sub ? 'bg-[#E8C14B] text-black' : 'bg-[#062B66] text-white'
+                    }`}
+                  >
+                    {sub}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {startEra === 'HIGH_SCHOOL' && (
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                <select
+                  value={selectedState}
+                  onChange={(e) => handleStateChange(e.target.value)}
+                  className="bg-[#062B66] border-2 border-white px-3 py-2 text-[9px] text-[#E8C14B]"
+                >
+                  {US_STATES.map((st) => (
+                    <option key={st} value={st}>
+                      {st.toUpperCase()}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  value={hsDivision}
+                  onChange={(e) => setHsDivision(e.target.value)}
+                  className="bg-[#062B66] border-2 border-white px-3 py-2 text-[9px] text-white"
+                >
+                  {stateDivisions.map((d) => (
+                    <option key={d} value={d}>
+                      {d === 'ALL' ? 'ALL DIVISIONS' : d.toUpperCase()}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="text"
+                  value={hsQuery}
+                  onChange={(e) => setHsQuery(e.target.value)}
+                  placeholder="SEARCH SCHOOL..."
+                  className="bg-[#062B66] border-2 border-white px-3 py-2 text-[9px] text-white placeholder:text-white/50"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowCustomHsForm((v) => !v)}
+                  className="rb-pixel-btn bg-[#16A34A] text-white px-3 py-2 text-[9px] inline-flex items-center gap-1"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  ADD ANY HS
+                </button>
+              </div>
+            )}
           </div>
-          <h1 className="font-display text-4xl sm:text-5xl font-extrabold tracking-tight text-white leading-none text-balance">
-            Retro Bowl Career Mode
-          </h1>
-          <p className="text-sm sm:text-base text-slate-300 mt-2 max-w-2xl">
-            Play only your position from Friday night state championships to National Signing Day, NIL deals, the NFL Draft, and the Retro Bowl.
-          </p>
+
+          {startEra === 'HIGH_SCHOOL' && showCustomHsForm && (
+            <WireBox title={`ADD CUSTOM HS · ${selectedState.toUpperCase()}`} stageBg="#2855FF" className="bg-[#062B66] space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <input
+                  type="text"
+                  maxLength={28}
+                  value={customHsName}
+                  onChange={(e) => setCustomHsName(e.target.value)}
+                  placeholder="SCHOOL NAME"
+                  className="bg-[#041D48] border-2 border-white px-2.5 py-2 text-[9px] text-white"
+                />
+                <input
+                  type="text"
+                  maxLength={20}
+                  value={customHsMascot}
+                  onChange={(e) => setCustomHsMascot(e.target.value)}
+                  placeholder="MASCOT"
+                  className="bg-[#041D48] border-2 border-white px-2.5 py-2 text-[9px] text-white"
+                />
+                <input
+                  type="text"
+                  maxLength={28}
+                  value={customHsCity}
+                  onChange={(e) => setCustomHsCity(e.target.value)}
+                  placeholder="CITY"
+                  className="bg-[#041D48] border-2 border-white px-2.5 py-2 text-[9px] text-white"
+                />
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-3 text-[8px]">
+                  <label className="flex items-center gap-1.5">
+                    <span>PRIMARY</span>
+                    <input
+                      type="color"
+                      value={customHsPrimary}
+                      onChange={(e) => setCustomHsPrimary(e.target.value)}
+                      className="w-7 h-6 border border-white bg-transparent cursor-pointer"
+                    />
+                  </label>
+                  <label className="flex items-center gap-1.5">
+                    <span>TRIM</span>
+                    <input
+                      type="color"
+                      value={customHsSecondary}
+                      onChange={(e) => setCustomHsSecondary(e.target.value)}
+                      className="w-7 h-6 border border-white bg-transparent cursor-pointer"
+                    />
+                  </label>
+                </div>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowCustomHsForm(false)}
+                    className="rb-pixel-btn bg-[#0B1E3D] text-white px-3 py-1.5 text-[8px]"
+                  >
+                    CANCEL
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleCreateCustomHighSchool}
+                    disabled={!customHsName.trim()}
+                    className="rb-pixel-btn bg-[#E8C14B] text-black px-3 py-1.5 text-[8px] disabled:opacity-40"
+                  >
+                    SAVE &amp; PICK
+                  </button>
+                </div>
+              </div>
+            </WireBox>
+          )}
+
+          {startEra === 'COLLEGE' && (
+            <div className="flex flex-wrap items-center justify-center gap-1.5">
+              {collegeConferences.map((cf) => (
+                <button
+                  key={cf}
+                  type="button"
+                  onClick={() => {
+                    retroAudio.play('click');
+                    setCollegeConf(cf);
+                  }}
+                  className={`px-2.5 py-1 border-2 text-[8px] cursor-pointer ${
+                    collegeConf === cf
+                      ? 'bg-[#E8C14B] text-black border-white'
+                      : 'bg-[#062B66] text-white border-white/60'
+                  }`}
+                >
+                  {cf.toUpperCase()}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {/* 4-Column Retro Bowl Team Grid */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 max-h-[58vh] overflow-y-auto pr-1">
+            {(startEra === 'HIGH_SCHOOL'
+              ? filteredSchools
+              : startEra === 'COLLEGE'
+                ? filteredColleges
+                : NFL_TEAMS
+            ).map((team) => {
+              const selected =
+                (startEra === 'HIGH_SCHOOL' && highSchoolId === team.id) ||
+                (startEra === 'COLLEGE' && collegeTeamId === team.id) ||
+                (startEra === 'NFL' && nflTeamId === team.id);
+              return (
+                <button
+                  key={team.id}
+                  type="button"
+                  onClick={() => {
+                    retroAudio.play('click');
+                    if (startEra === 'HIGH_SCHOOL') setHighSchoolId(team.id);
+                    else if (startEra === 'COLLEGE') setCollegeTeamId(team.id);
+                    else setNflTeamId(team.id);
+                    setShowTeamPicker(false);
+                  }}
+                  className={`rb-pixel-btn px-3 py-2.5 flex items-center justify-between gap-2 text-left ${
+                    selected ? 'bg-[#E8C14B] text-black' : 'bg-[#062B66] text-white'
+                  }`}
+                  style={{
+                    borderColor: selected ? '#FFFFFF' : team.uniforms.home.stripe || '#FFFFFF',
+                  }}
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <TeamLogo team={team} size="xs" />
+                    <div className="min-w-0">
+                      <div className="text-[9px] truncate">{team.name.toUpperCase()}</div>
+                      <div className={`text-[7px] truncate mt-0.5 ${selected ? 'text-black/75' : 'text-[#E8C14B]'}`}>
+                        {team.conference.toUpperCase()} · {team.division.toUpperCase()}
+                      </div>
+                    </div>
+                  </div>
+                  <span className="text-[8px] shrink-0">
+                    {Math.round(((team.offense + team.defense) / 2) * 10) / 10}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="max-w-[1160px] w-full mx-auto pt-4 flex items-center justify-between">
+          <button
+            type="button"
+            onClick={() => setShowTeamPicker(false)}
+            className="rb-pixel-btn bg-[#062B66] text-white px-5 py-2.5 text-xs"
+          >
+            &lt;- BACK
+          </button>
+          <span className="text-[8px] text-white/80">
+            PICK ANY TEAM ({startEra === 'HIGH_SCHOOL' ? `${HIGH_SCHOOL_TEAMS.length}+ HS` : startEra === 'COLLEGE' ? `${COLLEGE_TEAMS.length} NCAA` : '32 NFL'})
+          </span>
         </div>
       </div>
+    );
+  }
 
-      {/* Existing Save Slots */}
-      {saves.length > 0 && (
-        <section className="flex flex-col gap-3">
-          <h2 className="font-pixel text-xs text-[#fde047]">CONTINUE CAREER</h2>
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {saves.map((s) => {
-              const t =
-                s.era === 'HIGH_SCHOOL'
-                  ? getTeamsForEra('HIGH_SCHOOL', s.selectedState).find((x) => x.id === s.teamId)
-                  : s.era === 'COLLEGE'
-                    ? COLLEGE_TEAMS.find((x) => x.id === s.teamId)
-                    : NFL_TEAMS.find((x) => x.id === s.teamId);
-              const uni = t?.uniforms.home ?? NFL_TEAMS[0].uniforms.home;
-              const rec = s.standings[s.teamId];
+  return (
+    <div
+      className="w-full min-h-[calc(100vh-3.5rem)] bg-[#2855FF] text-white p-4 sm:p-6 flex flex-col gap-5"
+      style={{ ['--rb-stage-bg' as string]: '#2855FF' }}
+    >
+      {/* 5-Slot Save Select matching Retro Bowl Slots */}
+      <div className="max-w-[1140px] w-full mx-auto space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="text-xs sm:text-sm text-white rb-shadow">
+            <span className="text-[#EF4444]">*</span>
+            <span className="text-white">*</span>
+            <span className="text-[#94A3B8]">*</span>
+            <span className="mx-2">CAREER SAVES (1 - 5)</span>
+            <span className="text-[#94A3B8]">*</span>
+            <span className="text-white">*</span>
+            <span className="text-[#EF4444]">*</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              retroAudio.play('click');
+              setShowCreator((v) => !v);
+            }}
+            className="rb-pixel-btn bg-[#16A34A] text-[#E8C14B] px-4 py-2 text-[9px]"
+          >
+            {showCreator ? 'HIDE NEW CAREER' : '+ NEW CAREER'}
+          </button>
+        </div>
+
+        <div className="space-y-2">
+          {[0, 1, 2, 3, 4].map((slotIdx) => {
+            const s = saves[slotIdx];
+            if (!s) {
               return (
-                <div
-                  key={s.id}
-                  className="rb-panel p-4 flex items-center justify-between gap-3"
+                <button
+                  key={`empty_${slotIdx}`}
+                  type="button"
+                  onClick={() => {
+                    retroAudio.play('click');
+                    setShowCreator(true);
+                  }}
+                  className="w-full bg-[#062B66]/70 hover:bg-[#062B66] border-2 border-dashed border-white/60 px-4 py-3 flex items-center justify-between text-left cursor-pointer"
                 >
+                  <div className="flex items-center gap-3">
+                    <span className="text-[9px] text-[#E8C14B]">SLOT {slotIdx + 1}</span>
+                    <span className="text-[9px] text-white/75">EMPTY — NEW CAREER</span>
+                  </div>
+                  <span className="px-2.5 py-1 bg-[#2855FF] border border-white text-[8px] text-[#E8C14B]">
+                    CREATE &gt;
+                  </span>
+                </button>
+              );
+            }
+            const t = getTeamById(s.teamId);
+            const uni = t.uniforms.home;
+            const rec = s.standings?.[s.teamId];
+            const recWins = Number(rec?.wins) || 0;
+            const recLosses = Number(rec?.losses) || 0;
+            return (
+              <div
+                key={s.id}
+                className="bg-[#062B66] border-2 border-white px-4 py-2.5 shadow-[3px_3px_0_#000] flex flex-wrap items-center justify-between gap-3"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="flex flex-col items-center gap-1 shrink-0">
+                    <span className="text-[7px] text-[#E8C14B]">SLOT {slotIdx + 1}</span>
+                    <TeamLogo team={t} size="sm" />
+                  </div>
+                  <PixelPortrait
+                    skinTone={s.player.skinTone}
+                    hairColor={s.player.hairColor}
+                    faceStyle={s.player.faceStyle}
+                    jerseyColor={uni.shirt}
+                    sleeveColor={uni.sleeve}
+                    helmetColor={uni.helmet}
+                    jerseyNumber={s.player.jersey}
+                    size={42}
+                  />
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-[10px] sm:text-xs text-white truncate">
+                        {s.player.firstName.toUpperCase()} {s.player.lastName.toUpperCase()}
+                      </span>
+                      <span className="px-2 py-0.5 bg-[#E8C14B] text-black border border-black text-[8px]">
+                        {s.player.position} #{s.player.jersey}
+                      </span>
+                      <span className="px-2 py-0.5 bg-[#2855FF] text-white border border-white text-[7px]">
+                        {s.era === 'HIGH_SCHOOL' ? 'HS' : s.era === 'COLLEGE' ? (t.subdivision ?? 'CFB') : 'PRO'}
+                      </span>
+                    </div>
+                    <div className="text-[8px] text-white/85 mt-1 truncate">
+                      {t.name.toUpperCase()} · Y{s.seasonNumber} WK {s.week} · {recWins}-{recLosses}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0">
                   <button
                     type="button"
                     onClick={() => {
                       retroAudio.play('click');
                       onSelectSave(s.id);
                     }}
-                    className="flex items-center gap-3 text-left flex-1 min-w-0 group"
+                    className="rb-pixel-btn bg-[#16A34A] text-[#E8C14B] px-4 py-2 text-[9px]"
                   >
-                    <PixelPortrait
-                      skinTone={s.player.skinTone}
-                      hairColor={s.player.hairColor}
-                      faceStyle={s.player.faceStyle}
-                      jerseyColor={uni.shirt}
-                      sleeveColor={uni.sleeve}
-                      helmetColor={uni.helmet}
-                      jerseyNumber={s.player.jersey}
-                      size={52}
-                    />
-                    <div className="min-w-0">
-                      <div className="font-display text-xl font-bold text-white truncate group-hover:text-[#fde047] transition-colors">
-                        {s.player.firstName} {s.player.lastName}
-                      </div>
-                      <div className="text-xs text-slate-300 truncate">
-                        {s.player.position} · #{s.player.jersey} · {t?.name ?? s.teamId}
-                      </div>
-                      <div className="text-xs font-mono-num text-slate-400 mt-0.5">
-                        {s.era.replace('_', ' ')} · S{s.seasonNumber} Wk {s.week} · {rec ? `${rec.wins}-${rec.losses}` : '0-0'}
-                      </div>
-                    </div>
+                    PLAY &gt;
                   </button>
                   <button
                     type="button"
                     onClick={() => onDeleteSave(s.id)}
-                    className="p-2 text-slate-400 hover:text-rose-400"
+                    className="rb-pixel-btn bg-[#7F1D1D] text-white p-2"
                     aria-label="Delete career save"
                   >
                     <Trash2 className="w-4 h-4" />
                   </button>
                 </div>
-              );
-            })}
-          </div>
-        </section>
-      )}
-
-      {/* New Career Builder */}
-      <form onSubmit={handleStart} className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* Left: Identity & Position (7 cols) */}
-        <div className="lg:col-span-7 rb-panel p-6 flex flex-col gap-6">
-          <h2 className="font-pixel text-xs text-[#fde047] border-b-2 border-[#24344d] pb-3">
-            01. CREATE YOUR PLAYER
-          </h2>
-
-          {/* Name & Jersey */}
-          <div className="grid grid-cols-1 sm:grid-cols-5 gap-4">
-            <div className="sm:col-span-2">
-              <label className="block text-xs text-slate-400 mb-1">First Name</label>
-              <input
-                type="text"
-                maxLength={14}
-                required
-                value={firstName}
-                onChange={(e) => setFirstName(e.target.value)}
-                className="w-full rb-panel-inset px-3 py-2 text-sm text-white focus:outline-none focus:border-[#fde047]"
-              />
-            </div>
-            <div className="sm:col-span-2">
-              <label className="block text-xs text-slate-400 mb-1">Last Name</label>
-              <input
-                type="text"
-                maxLength={14}
-                required
-                value={lastName}
-                onChange={(e) => setLastName(e.target.value)}
-                className="w-full rb-panel-inset px-3 py-2 text-sm text-white focus:outline-none focus:border-[#fde047]"
-              />
-            </div>
-            <div>
-              <label className="block text-xs text-slate-400 mb-1">Jersey #</label>
-              <input
-                type="number"
-                min={0}
-                max={99}
-                value={jersey}
-                onChange={(e) => setJersey(Number(e.target.value))}
-                className="w-full rb-panel-inset px-3 py-2 text-sm font-mono-num text-white focus:outline-none focus:border-[#fde047]"
-              />
-            </div>
-          </div>
-
-          {/* Appearance */}
-          <div className="flex flex-wrap items-center gap-6">
-            <PixelPortrait
-              skinTone={skinTone}
-              hairColor={hairColor}
-              faceStyle={faceStyle}
-              jerseyColor={activeTeam.uniforms.home.shirt}
-              sleeveColor={activeTeam.uniforms.home.sleeve}
-              helmetColor={activeTeam.uniforms.home.helmet}
-              jerseyNumber={jersey}
-              size={72}
-            />
-            <div className="flex flex-col gap-2.5 flex-1">
-              <div className="flex items-center gap-2">
-                <span className="text-xs text-slate-400 w-16">Skin</span>
-                <div className="flex gap-1.5">
-                  {SKIN_TONES.map((c) => (
-                    <button
-                      key={c}
-                      type="button"
-                      onClick={() => setSkinTone(c)}
-                      className={`w-6 h-6 border-2 ${skinTone === c ? 'border-[#fde047] scale-110' : 'border-white/20'}`}
-                      style={{ backgroundColor: c }}
-                      aria-label="Select skin tone"
-                    />
-                  ))}
-                </div>
               </div>
-              <div className="flex items-center gap-2">
-                <span className="text-xs text-slate-400 w-16">Hair</span>
-                <div className="flex gap-1.5">
-                  {HAIR_COLORS.map((c) => (
-                    <button
-                      key={c}
-                      type="button"
-                      onClick={() => setHairColor(c)}
-                      className={`w-6 h-6 border-2 ${hairColor === c ? 'border-[#fde047] scale-110' : 'border-white/20'}`}
-                      style={{ backgroundColor: c }}
-                      aria-label="Select hair color"
-                    />
-                  ))}
-                </div>
-              </div>
-              <div className="flex items-center gap-2">
-                <span className="text-xs text-slate-400 w-16">Face</span>
-                <div className="flex flex-wrap gap-1.5">
-                  {[0, 1, 2, 3, 4, 5, 6, 7].map((st) => (
-                    <button
-                      key={st}
-                      type="button"
-                      onClick={() => setFaceStyle(st)}
-                      className={`px-2.5 py-1 text-xs font-mono-num border-2 ${
-                        faceStyle === st
-                          ? 'bg-[#eab308] text-slate-950 border-[#fde047] font-bold'
-                          : 'bg-[#0e1624] text-slate-300 border-[#24344d]'
-                      }`}
-                    >
-                      {st + 1}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Position Picker */}
-          <div>
-            <label className="block text-xs text-slate-400 mb-2">Select Position (Play Only Your Role)</label>
-            <div className="grid grid-cols-5 gap-2">
-              {POSITIONS.map((p) => (
-                <button
-                  key={p.id}
-                  type="button"
-                  onClick={() => handlePositionChange(p.id)}
-                  className={`py-2.5 px-2 border-2 text-center transition-colors ${
-                    position === p.id
-                      ? 'bg-[#eab308] text-slate-950 border-[#fde047] font-bold'
-                      : 'bg-[#0e1624] text-slate-200 border-[#24344d] hover:border-[#3c5173]'
-                  }`}
-                >
-                  <div className="font-display text-lg leading-none">{p.id}</div>
-                  <div className={`text-[10px] mt-1 ${position === p.id ? 'text-slate-900' : 'text-slate-400'}`}>
-                    {p.unit === 'OFFENSE' ? 'OFF' : p.unit === 'DEFENSE' ? 'DEF' : 'ST'}
-                  </div>
-                </button>
-              ))}
-            </div>
-            <p className="text-xs text-slate-300 mt-2.5">{posMeta.description}</p>
-          </div>
-
-          {/* Archetype */}
-          <div>
-            <label className="block text-xs text-slate-400 mb-2">Player Archetype</label>
-            <div className="flex flex-wrap gap-2">
-              {posMeta.archetypes.map((arch) => (
-                <button
-                  key={arch}
-                  type="button"
-                  onClick={() => {
-                    retroAudio.play('click');
-                    setArchetype(arch);
-                    rollBuildPreset(position, arch, buildTier, startEra);
-                  }}
-                  className={`px-3.5 py-2 text-xs font-bold border-2 transition-colors ${
-                    archetype === arch
-                      ? 'bg-white text-slate-950 border-white'
-                      : 'bg-[#0e1624] text-slate-300 border-[#24344d] hover:border-[#3c5173]'
-                  }`}
-                >
-                  {arch}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Star Potential Preset & Pre-Start Attribute Allocation */}
-          <div className="rb-panel-inset p-4 flex flex-col gap-3.5 border-2 border-[#2e405d]">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <div className="font-pixel text-[10px] text-[#fde047]">
-                  STAR POTENTIAL &amp; ATTRIBUTES
-                </div>
-                <div className="text-[11px] text-slate-300 mt-0.5">
-                  Current: <span className="text-[#fde047] font-bold">{currentStarRating.toFixed(1)}★</span> · Potential Ceiling:{' '}
-                  <span className="text-sky-300 font-bold">{maxStarRating.toFixed(1)}★</span>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  retroAudio.play('click');
-                  rollBuildPreset(position, archetype, buildTier, startEra);
-                }}
-                className="rb-btn-slate px-2.5 py-1.5 text-[11px] font-bold inline-flex items-center gap-1.5"
-              >
-                <RefreshCw className="w-3.5 h-3.5" />
-                Re-roll Variation
-              </button>
-            </div>
-
-            <div className="grid grid-cols-3 gap-2">
-              {(
-                [
-                  { id: '2_5', title: '2★ → 5★', sub: 'Raw Upside' },
-                  { id: '25_45', title: '2.5★ → 4.5★', sub: 'Balanced' },
-                  { id: '3_4', title: '3★ → 4★', sub: 'Pro Ready' },
-                ] as const
-              ).map((preset) => (
-                <button
-                  key={preset.id}
-                  type="button"
-                  onClick={() => {
-                    retroAudio.play('click');
-                    setBuildTier(preset.id);
-                    rollBuildPreset(position, archetype, preset.id, startEra);
-                  }}
-                  className={`py-2 px-2 border-2 text-center transition-colors ${
-                    buildTier === preset.id
-                      ? 'bg-[#eab308] text-slate-950 border-[#fde047]'
-                      : 'bg-[#0e1624] text-slate-200 border-[#24344d] hover:border-[#3c5173]'
-                  }`}
-                >
-                  <div className="font-pixel text-[9px] leading-tight">{preset.title}</div>
-                  <div
-                    className={`text-[10px] mt-0.5 ${
-                      buildTier === preset.id ? 'text-slate-900 font-bold' : 'text-slate-400'
-                    }`}
-                  >
-                    {preset.sub}
-                  </div>
-                </button>
-              ))}
-            </div>
-
-            <div className="flex items-center justify-between text-[11px] pt-1 border-t border-[#24344d]">
-              <span className="font-semibold text-slate-300">
-                Customize Starting Attributes
-              </span>
-              <span
-                className={`font-pixel text-[9px] ${
-                  bonusPointsLeft > 0 ? 'text-[#4ade80]' : 'text-slate-400'
-                }`}
-              >
-                {bonusPointsLeft} PT{bonusPointsLeft === 1 ? '' : 'S'} LEFT TO BOOST
-              </span>
-            </div>
-
-            <div className="flex flex-col gap-2">
-              {(
-                [
-                  { key: 'skill', label: getSkillLabel(position) },
-                  { key: 'speed', label: 'Speed' },
-                  { key: 'strength', label: 'Strength' },
-                  { key: 'stamina', label: 'Stamina' },
-                ] as { key: keyof PlayerAttributes; label: string }[]
-              ).map((row) => {
-                const cur = buildAttrs[row.key];
-                const baseVal = buildBaseAttrs[row.key];
-                const cap = buildMaxAttrs[row.key];
-                return (
-                  <div key={row.key} className="flex items-center gap-2">
-                    <span className="w-20 shrink-0 text-xs font-semibold text-slate-200 truncate">
-                      {row.label}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => adjustBuildAttr(row.key, -1)}
-                      disabled={cur <= baseVal}
-                      className="w-6 h-6 rb-btn-slate font-mono-num text-xs font-bold disabled:opacity-35"
-                    >
-                      -
-                    </button>
-                    <div className="flex-1 grid grid-cols-10 gap-1">
-                      {Array.from({ length: 10 }, (_, idx) => {
-                        const seg = idx + 1;
-                        const cls =
-                          seg <= cur
-                            ? 'bg-[#eab308] border border-[#fde047]/60'
-                            : seg <= cap
-                              ? 'bg-[#38bdf8]/30 border border-[#38bdf8]/45'
-                              : 'bg-[#090d16] border border-[#1e2c42]';
-                        return <div key={seg} className={`h-2.5 ${cls}`} />;
-                      })}
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => adjustBuildAttr(row.key, 1)}
-                      disabled={bonusPointsLeft <= 0 || cur >= cap}
-                      className="w-6 h-6 rb-btn-green font-mono-num text-xs font-bold disabled:opacity-35"
-                    >
-                      +
-                    </button>
-                    <span className="w-10 text-right font-mono-num text-[11px] text-slate-300 shrink-0">
-                      {cur}/{cap}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
+            );
+          })}
         </div>
+      </div>
 
-        {/* Right: Starting Era & Real Team Selection (5 cols) */}
-        <div className="lg:col-span-5 rb-panel p-6 flex flex-col gap-5">
-          <h2 className="font-pixel text-xs text-[#fde047] border-b-2 border-[#24344d] pb-3">
-            02. PATH &amp; REAL TEAM
-          </h2>
-
-          {/* Starting Level */}
-          <div>
-            <label className="block text-xs text-slate-400 mb-2">Starting Career Era</label>
-            <div className="grid grid-cols-3 gap-2">
-              {(
-                [
-                  { id: 'HIGH_SCHOOL', label: 'High School' },
-                  { id: 'COLLEGE', label: 'College' },
-                  { id: 'NFL', label: 'NFL Pro' },
-                ] as const
-              ).map((era) => (
-                <button
-                  key={era.id}
-                  type="button"
-                  onClick={() => {
-                    retroAudio.play('click');
-                    setStartEra(era.id);
-                    rollBuildPreset(position, archetype, buildTier, era.id);
-                  }}
-                  className={`py-2 px-3 text-xs font-bold border-2 whitespace-nowrap ${
-                    startEra === era.id
-                      ? 'bg-[#eab308] text-slate-950 border-[#fde047]'
-                      : 'bg-[#0e1624] text-slate-300 border-[#24344d] hover:border-[#3c5173]'
-                  }`}
-                >
-                  {era.label}
-                </button>
-              ))}
-            </div>
+      {/* NEW CAREER Wireframe Screen */}
+      {showCreator && (
+        <form onSubmit={handleStart} className="max-w-[1140px] w-full mx-auto space-y-5">
+          <div className="text-center text-xs sm:text-sm text-white rb-shadow">
+            <span className="text-[#EF4444]">*</span>
+            <span className="text-white">*</span>
+            <span className="text-[#94A3B8]">*</span>
+            <span className="mx-3">NEW CAREER</span>
+            <span className="text-[#94A3B8]">*</span>
+            <span className="text-white">*</span>
+            <span className="text-[#EF4444]">*</span>
           </div>
 
-          {/* State & High School Selection */}
-          {startEra === 'HIGH_SCHOOL' && (
-            <>
-              <div>
-                <div className="flex items-center justify-between gap-2 mb-1.5">
-                  <label className="block text-xs text-slate-400">
-                    Select State <span className="text-[#fde047]">(50 States · {HIGH_SCHOOL_TEAMS.length.toLocaleString()}+ Schools)</span>
-                  </label>
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+            {/* Left Column: YOUR NAME, FACE, PATH, DIFFICULTY, TEAM */}
+            <div className="lg:col-span-5 space-y-4 min-w-0">
+              <WireBox title="YOUR NAME" stageBg="#2855FF" className="bg-[#062B66]/70 space-y-3">
+                <div className="grid grid-cols-5 gap-2">
+                  <input
+                    type="text"
+                    maxLength={14}
+                    required
+                    value={firstName}
+                    onChange={(e) => setFirstName(e.target.value)}
+                    placeholder="FIRST"
+                    className="col-span-2 bg-[#041D48] border-2 border-white px-2.5 py-2 text-[9px] text-white"
+                  />
+                  <input
+                    type="text"
+                    maxLength={14}
+                    required
+                    value={lastName}
+                    onChange={(e) => setLastName(e.target.value)}
+                    placeholder="LAST"
+                    className="col-span-2 bg-[#041D48] border-2 border-white px-2.5 py-2 text-[9px] text-white"
+                  />
+                  <input
+                    type="number"
+                    min={0}
+                    max={99}
+                    value={jersey}
+                    onChange={(e) => setJersey(Number(e.target.value))}
+                    className="bg-[#041D48] border-2 border-white px-2 py-2 text-[9px] text-[#E8C14B] text-center"
+                    title="Jersey #"
+                  />
                 </div>
-                <select
-                  value={selectedState}
-                  onChange={(e) => handleStateChange(e.target.value)}
-                  className="w-full rb-panel-inset px-3 py-2.5 text-sm text-white focus:outline-none focus:border-[#fde047]"
-                >
-                  {US_STATES.map((st) => (
-                    <option key={st} value={st}>
-                      {st}
-                    </option>
-                  ))}
-                </select>
-              </div>
+              </WireBox>
 
-              <div>
-                <div className="flex items-center justify-between gap-2 mb-1.5">
-                  <label className="block text-xs text-slate-400">
-                    Real {selectedState} High Schools ({filteredSchools.length}/{stateSchools.length})
-                  </label>
-                  <select
-                    value={hsDivision}
-                    onChange={(e) => {
-                      retroAudio.play('click');
-                      setHsDivision(e.target.value);
-                    }}
-                    className="rb-panel-inset px-2 py-1 text-[11px] text-[#fde047] focus:outline-none"
-                    aria-label="Filter high school division"
-                  >
-                    {stateDivisions.map((div) => (
-                      <option key={div} value={div}>
-                        {div === 'ALL' ? 'All Divisions' : div}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <input
-                  type="text"
-                  value={hsQuery}
-                  onChange={(e) => setHsQuery(e.target.value)}
-                  placeholder={`Filter ${selectedState} schools, cities, or divisions...`}
-                  className="w-full rb-panel-inset px-3 py-1.5 text-xs text-white mb-2 focus:outline-none focus:border-[#fde047]"
-                />
-                <div className="grid grid-cols-1 gap-1.5 max-h-56 overflow-y-auto pr-1">
-                  {filteredSchools.map((school) => (
-                    <button
-                      key={school.id}
-                      type="button"
-                      onClick={() => {
-                        retroAudio.play('click');
-                        setHighSchoolId(school.id);
-                      }}
-                      className={`flex items-center justify-between px-3 py-2 border-2 text-left transition-colors ${
-                        highSchoolId === school.id
-                          ? 'bg-[#1f2d42] border-[#fde047] text-white'
-                          : 'bg-[#0e1624] border-[#24344d] text-slate-300 hover:border-[#3c5173]'
-                      }`}
-                    >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <span
-                          className="w-3 h-6 border border-white/25 shrink-0"
-                          style={{ backgroundColor: school.uniforms.home.shirt }}
+              <WireBox title="FACE" stageBg="#2855FF" className="bg-[#062B66]/70 space-y-3">
+                <div className="flex items-center gap-4">
+                  <PixelPortrait
+                    skinTone={skinTone}
+                    hairColor={hairColor}
+                    faceStyle={faceStyle}
+                    jerseyColor={activeTeam.uniforms.home.shirt}
+                    sleeveColor={activeTeam.uniforms.home.sleeve}
+                    helmetColor={activeTeam.uniforms.home.helmet}
+                    jerseyNumber={jersey}
+                    size={64}
+                  />
+                  <div className="flex-1 space-y-2">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="text-[8px] text-white/80 w-10">SKIN</span>
+                      {SKIN_TONES.map((c) => (
+                        <button
+                          key={c}
+                          type="button"
+                          onClick={() => setSkinTone(c)}
+                          className={`w-5 h-5 border-2 ${skinTone === c ? 'border-[#E8C14B]' : 'border-white/40'}`}
+                          style={{ backgroundColor: c }}
+                          aria-label="Skin color"
                         />
-                        <div className="min-w-0">
-                          <div className="text-sm font-semibold truncate">{school.name}</div>
-                          <div className="text-[11px] text-slate-400 truncate">
-                            {school.city} · {school.division}
-                          </div>
-                        </div>
-                      </div>
-                      <span className="font-mono-num text-xs text-[#fde047] shrink-0">
-                        OFF {school.offense} / DEF {school.defense}
-                      </span>
-                    </button>
-                  ))}
+                      ))}
+                    </div>
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="text-[8px] text-white/80 w-10">HAIR</span>
+                      {HAIR_COLORS.map((c) => (
+                        <button
+                          key={c}
+                          type="button"
+                          onClick={() => setHairColor(c)}
+                          className={`w-5 h-5 border-2 ${hairColor === c ? 'border-[#E8C14B]' : 'border-white/40'}`}
+                          style={{ backgroundColor: c }}
+                          aria-label="Hair color"
+                        />
+                      ))}
+                    </div>
+                    <div className="flex items-center gap-1 flex-wrap">
+                      <span className="text-[8px] text-white/80 w-10">FACE</span>
+                      {[0, 1, 2, 3, 4, 5, 6, 7].map((st) => (
+                        <button
+                          key={st}
+                          type="button"
+                          onClick={() => setFaceStyle(st)}
+                          className={`px-1.5 py-0.5 border text-[8px] ${
+                            faceStyle === st
+                              ? 'bg-[#E8C14B] text-black border-white'
+                              : 'bg-[#041D48] text-white border-white/40'
+                          }`}
+                        >
+                          {st + 1}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                 </div>
-              </div>
-            </>
-          )}
+              </WireBox>
 
-          {/* College Team Selector (All FBS + FCS Conferences) */}
-          {startEra === 'COLLEGE' && (
-            <div className="flex flex-col gap-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <label className="block text-xs text-slate-400">
-                  NCAA Program ({filteredColleges.length} Teams · FBS &amp; FCS)
-                </label>
-                <div className="flex gap-1">
-                  {(['ALL', 'FBS', 'FCS'] as const).map((sub) => (
+              <WireBox title="PATH & TEAM" stageBg="#2855FF" className="bg-[#062B66]/70 space-y-3">
+                <div className="grid grid-cols-3 gap-1.5">
+                  {(
+                    [
+                      { id: 'HIGH_SCHOOL', label: 'HS' },
+                      { id: 'COLLEGE', label: 'COLLEGE' },
+                      { id: 'NFL', label: 'PRO' },
+                    ] as const
+                  ).map((era) => (
                     <button
-                      key={sub}
+                      key={era.id}
                       type="button"
                       onClick={() => {
                         retroAudio.play('click');
-                        setCollegeSub(sub);
-                        setCollegeConf('ALL');
-                        const nextPool = COLLEGE_TEAMS.filter((t) => sub === 'ALL' || (t.subdivision ?? 'FBS') === sub);
-                        if (nextPool.length > 0 && !nextPool.some((t) => t.id === collegeTeamId)) {
-                          setCollegeTeamId(nextPool[0].id);
-                        }
+                        setStartEra(era.id);
+                        rollBuildPreset(position, archetype, buildTier, era.id);
                       }}
-                      className={`px-2 py-0.5 font-pixel text-[8px] border ${
-                        collegeSub === sub
-                          ? 'bg-[#eab308] text-slate-950 border-[#fde047]'
-                          : 'bg-[#0e1624] text-slate-300 border-[#24344d]'
+                      className={`rb-pixel-btn py-2 text-[9px] ${
+                        startEra === era.id ? 'bg-[#E8C14B] text-black' : 'bg-[#041D48] text-white'
                       }`}
                     >
-                      {sub}
+                      {era.label}
                     </button>
                   ))}
                 </div>
-              </div>
-              <select
-                value={collegeConf}
-                onChange={(e) => {
-                  const cf = e.target.value;
-                  setCollegeConf(cf);
-                  const nextPool = COLLEGE_TEAMS.filter(
-                    (t) => (collegeSub === 'ALL' || (t.subdivision ?? 'FBS') === collegeSub) && (cf === 'ALL' || t.conference === cf)
-                  );
-                  if (nextPool.length > 0 && !nextPool.some((t) => t.id === collegeTeamId)) {
-                    setCollegeTeamId(nextPool[0].id);
-                  }
-                }}
-                className="w-full rb-panel-inset px-3 py-2 text-xs text-[#fde047] focus:outline-none focus:border-[#fde047]"
-                aria-label="Filter college conference"
-              >
-                {collegeConferences.map((cf) => (
-                  <option key={cf} value={cf}>
-                    {cf === 'ALL' ? 'All Conferences (P4, G5 & FCS)' : cf}
-                  </option>
-                ))}
-              </select>
-              <select
-                value={collegeTeamId}
-                onChange={(e) => setCollegeTeamId(e.target.value)}
-                className="w-full rb-panel-inset px-3 py-2.5 text-sm text-white focus:outline-none focus:border-[#fde047]"
-              >
-                {filteredColleges.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.name} ({t.subdivision ?? 'FBS'} · {t.conference})
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
 
-          {/* NFL Team Selector */}
-          {startEra === 'NFL' && (
-            <div>
-              <label className="block text-xs text-slate-400 mb-1.5">Select Real NFL Franchise</label>
-              <select
-                value={nflTeamId}
-                onChange={(e) => setNflTeamId(e.target.value)}
-                className="w-full rb-panel-inset px-3 py-2.5 text-sm text-white focus:outline-none focus:border-[#fde047]"
-              >
-                {NFL_TEAMS.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.name} ({t.division})
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
+                {/* Selected Team Bar + Choose Team Trigger */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    retroAudio.play('click');
+                    setShowTeamPicker(true);
+                  }}
+                  className="rb-pixel-btn w-full bg-[#041D48] p-2.5 flex items-center justify-between gap-2 text-left"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <TeamLogo team={activeTeam} size="sm" />
+                    <div className="min-w-0">
+                      <div className="text-[9px] text-white truncate">{activeTeam.name.toUpperCase()}</div>
+                      <div className="text-[7px] text-[#E8C14B] truncate mt-0.5">
+                        {activeTeam.conference.toUpperCase()} · {activeTeam.division.toUpperCase()}
+                      </div>
+                    </div>
+                  </div>
+                  <span className="px-2 py-1 bg-[#2855FF] border border-white text-[8px] text-[#E8C14B] shrink-0">
+                    PICK
+                  </span>
+                </button>
 
-          {/* Live Retro Bowl Player Sprite Preview */}
-          <div className="rb-panel-inset p-4 flex items-center gap-4">
-            <PixelJerseyPreview
-              uniform={activeTeam.uniforms.home}
-              jerseyNumber={jersey}
-              skinTone={skinTone}
-              position={position}
-              size={76}
-              animate
-            />
-            <div className="min-w-0">
-              <div className="font-pixel text-[9px] text-[#fde047]">
-                {activeTeam.conference} · {activeTeam.division}
-              </div>
-              <div className="font-display text-2xl font-bold text-white truncate mt-1">
-                {activeTeam.name}
-              </div>
-              <div className="text-xs text-slate-400">
-                {activeTeam.city} · {activeTeam.stadium ?? 'Home Field'}
+                <div>
+                  <div className="text-[8px] text-white/80 mb-1.5">DIFFICULTY</div>
+                  <div className="grid grid-cols-5 gap-1">
+                    {DIFFICULTY_OPTIONS.map((d) => (
+                      <button
+                        key={d.id}
+                        type="button"
+                        onClick={() => {
+                          retroAudio.play('click');
+                          setDifficulty(d.id);
+                        }}
+                        className={`py-1.5 border text-[7px] cursor-pointer ${
+                          difficulty === d.id
+                            ? 'bg-[#E8C14B] text-black border-white'
+                            : 'bg-[#041D48] text-white border-white/40'
+                        }`}
+                      >
+                        {d.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </WireBox>
+            </div>
+
+            {/* Right Column: POSITION (12), ARCHETYPE, BUILD & PREVIEW */}
+            <div className="lg:col-span-7 space-y-4 min-w-0">
+              <WireBox title="12 POSITION LOCKS" stageBg="#2855FF" className="bg-[#062B66]/70 space-y-3">
+                <div className="grid grid-cols-4 sm:grid-cols-6 gap-1.5">
+                  {POSITIONS.map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => handlePositionChange(p.id)}
+                      className={`py-2 border-2 text-center cursor-pointer ${
+                        position === p.id
+                          ? 'bg-[#E8C14B] text-black border-white'
+                          : 'bg-[#041D48] text-white border-white/40 hover:border-white'
+                      }`}
+                    >
+                      <div className="text-[10px]">{p.id}</div>
+                      <div className={`text-[7px] mt-0.5 ${position === p.id ? 'text-black' : 'text-white/70'}`}>
+                        {p.unit === 'OFFENSE' ? 'OFF' : p.unit === 'DEFENSE' ? 'DEF' : 'ST'}
+                      </div>
+                    </button>
+                  ))}
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {posMeta.archetypes.map((arch) => (
+                    <button
+                      key={arch}
+                      type="button"
+                      onClick={() => {
+                        retroAudio.play('click');
+                        setArchetype(arch);
+                        rollBuildPreset(position, arch, buildTier, startEra);
+                      }}
+                      className={`px-2.5 py-1.5 border-2 text-[8px] cursor-pointer ${
+                        archetype === arch
+                          ? 'bg-white text-black border-black'
+                          : 'bg-[#041D48] text-white border-white/40'
+                      }`}
+                    >
+                      {arch.toUpperCase()}
+                    </button>
+                  ))}
+                </div>
+              </WireBox>
+
+              <WireBox
+                title="ATTRIBUTES & POTENTIAL"
+                rightLabel={`${bonusPointsLeft} PTS LEFT`}
+                stageBg="#2855FF"
+                className="bg-[#062B66]/70 space-y-3"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-3 text-[8px]">
+                    <span className="inline-flex items-center gap-1">
+                      OVR <PixelStars rating={currentStarRating} />
+                    </span>
+                    <span className="inline-flex items-center gap-1 text-[#38BDF8]">
+                      POT <PixelStars rating={maxStarRating} color="#38BDF8" />
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    {(
+                      [
+                        { id: '2_5', title: '2->5★' },
+                        { id: '25_45', title: '2.5->4.5★' },
+                        { id: '3_4', title: '3->4★' },
+                      ] as const
+                    ).map((preset) => (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => {
+                          retroAudio.play('click');
+                          setBuildTier(preset.id);
+                          rollBuildPreset(position, archetype, preset.id, startEra);
+                        }}
+                        className={`px-2 py-1 border text-[7px] cursor-pointer ${
+                          buildTier === preset.id
+                            ? 'bg-[#E8C14B] text-black border-white'
+                            : 'bg-[#041D48] text-white border-white/40'
+                        }`}
+                      >
+                        {preset.title}
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      onClick={() => rollBuildPreset(position, archetype, buildTier, startEra)}
+                      className="px-2 py-1 bg-[#041D48] border border-white text-[7px] inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <RefreshCw className="w-3 h-3" />
+                      ROLL
+                    </button>
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  {(
+                    [
+                      { key: 'skill', label: getSkillLabel(position).toUpperCase() },
+                      { key: 'speed', label: 'SPEED' },
+                      { key: 'strength', label: 'STRENGTH' },
+                      { key: 'stamina', label: 'STAMINA' },
+                      { key: 'footballIq', label: 'IQ' },
+                      { key: 'clutch', label: 'CLUTCH' },
+                    ] as { key: keyof PlayerAttributes; label: string }[]
+                  ).map((row) => {
+                    const cur = buildAttrs[row.key];
+                    const baseVal = buildBaseAttrs[row.key];
+                    const cap = buildMaxAttrs[row.key];
+                    return (
+                      <div key={row.key} className="flex items-center gap-2">
+                        <span className="w-24 shrink-0 text-[8px] text-white truncate">{row.label}</span>
+                        <button
+                          type="button"
+                          onClick={() => adjustBuildAttr(row.key, -1)}
+                          disabled={cur <= baseVal}
+                          className="w-6 h-6 bg-[#041D48] border border-white text-[9px] disabled:opacity-35 cursor-pointer"
+                        >
+                          -
+                        </button>
+                        <div className="flex-1">
+                          <TrackBar value={cur} cap={cap} max={10} heightClass="h-4" />
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => adjustBuildAttr(row.key, 1)}
+                          disabled={bonusPointsLeft <= 0 || cur >= cap}
+                          className="w-6 h-6 bg-[#16A34A] border border-white text-[9px] disabled:opacity-35 cursor-pointer"
+                        >
+                          +
+                        </button>
+                        <span className="w-10 text-right text-[8px] text-[#E8C14B] shrink-0">
+                          {cur}/{cap}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </WireBox>
+
+              {/* Preview + Start */}
+              <div className="bg-[#062B66] border-2 border-white p-3.5 shadow-[4px_4px_0_#000] flex flex-wrap items-center justify-between gap-4">
+                <div className="flex items-center gap-3 min-w-0">
+                  <PixelJerseyPreview
+                    uniform={activeTeam.uniforms.home}
+                    jerseyNumber={jersey}
+                    skinTone={skinTone}
+                    position={position}
+                    size={58}
+                    animate
+                  />
+                  <div className="min-w-0">
+                    <div className="text-[9px] text-[#E8C14B] truncate">{activeTeam.name.toUpperCase()}</div>
+                    <div className="text-[8px] text-white/80 truncate mt-1">
+                      {position} #{jersey} · {difficulty.toUpperCase()} · {activeTeam.stadium ?? 'HOME STADIUM'}
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="submit"
+                  className="rb-pixel-btn bg-[#16A34A] text-[#E8C14B] px-6 py-3 text-[10px]"
+                >
+                  START CAREER &gt;
+                </button>
               </div>
             </div>
           </div>
-
-          <button
-            type="submit"
-            className="rb-btn-gold w-full py-3.5 px-5 font-pixel text-xs inline-flex items-center justify-center gap-2"
-          >
-            START CAREER
-            <ChevronRight className="w-4 h-4" />
-          </button>
-        </div>
-      </form>
+        </form>
+      )}
     </div>
   );
 };

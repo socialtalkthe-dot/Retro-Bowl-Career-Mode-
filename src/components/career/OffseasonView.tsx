@@ -9,7 +9,7 @@ import {
   startNextSeasonSameTeam,
 } from '../../engine/careerEngine';
 import { PixelJerseyPreview } from '../shared/PixelJerseyPreview';
-import { RetroSprite } from '../shared/RetroSprite';
+import { PixelStars, WireBox } from '../shared/RetroUi';
 import { retroAudio } from '../../audio/retroAudio';
 
 interface OffseasonViewProps {
@@ -23,19 +23,18 @@ export const OffseasonView: React.FC<OffseasonViewProps> = ({
   onUpdateSave,
   onReturnHome,
 }) => {
-  // Interactive Combine Drill state
   const [combineReps, setCombineReps] = useState(0);
   const [combineClicks, setCombineClicks] = useState(0);
   const [combineActive, setCombineActive] = useState(false);
 
-  // Retro Bowl Higher/Lower Contract Negotiation minigame
   const [negTarget, setNegTarget] = useState<number>(() => Math.floor(Math.random() * 11) + 1);
   const [negCurrent, setNegCurrent] = useState<number>(() => Math.floor(Math.random() * 11) + 1);
-  const [negMsg, setNegMsg] = useState<string>('Agent Challenge: Guess if the hidden league comp number (1-11) is Higher or Lower to boost your contract!');
+  const [negMsg, setNegMsg] = useState<string>(
+    'GUESS IF HIDDEN VALUE (1-11) IS HIGHER OR LOWER FOR +20% OFFER!'
+  );
   const [negBonusPct, setNegBonusPct] = useState<number>(0);
   const [negDone, setNegDone] = useState(false);
 
-  // Pick-by-pick NFL Draft War Room state
   const [draftPickIdx, setDraftPickIdx] = useState<number>(1);
   const [draftRoundTab, setDraftRoundTab] = useState<number>(1);
   const [draftAuto, setDraftAuto] = useState<boolean>(false);
@@ -83,16 +82,15 @@ export const OffseasonView: React.FC<OffseasonViewProps> = ({
     next.newsFeed.unshift({
       id: `sign_${Date.now()}`,
       week: 1,
-      headline: `SIGNED: ${save.player.firstName} ${save.player.lastName} Commits to ${getTeamById(offer.teamId).name}`,
-      body: `National Signing Day shockwave as the ${save.player.recruitingStars}-star ${save.player.position} signs with ${getTeamById(offer.teamId).name}.`,
+      headline: `SIGNED: ${save.player.firstName} ${save.player.lastName} -> ${getTeamById(offer.teamId).name}`,
+      body: `${save.player.recruitingStars}-star ${save.player.position} commits to ${getTeamById(offer.teamId).name}.`,
     });
     onUpdateSave(next);
   };
 
   const stayInCollege = () => {
     retroAudio.play('click');
-    const next = startNextSeasonSameTeam(save);
-    onUpdateSave(next);
+    onUpdateSave(startNextSeasonSameTeam(save));
   };
 
   const enterCombine = () => {
@@ -156,8 +154,8 @@ export const OffseasonView: React.FC<OffseasonViewProps> = ({
     next.newsFeed.unshift({
       id: `draft_${Date.now()}`,
       week: 1,
-      headline: `NFL DRAFT: ${draftTeam.name} Select ${save.player.position} ${save.player.lastName} (#${save.draftInfo.pick} Overall)`,
-      body: `Round ${save.draftInfo.round}, Pick ${save.draftInfo.pick}. Rookie deal: $${(salary / 1000000).toFixed(2)}M/yr for 4 years.`,
+      headline: `DRAFT: ${draftTeam.name} SELECT ${save.player.position} ${save.player.lastName} (#${save.draftInfo.pick})`,
+      body: `RD ${save.draftInfo.round} PICK #${save.draftInfo.pick}. $${(salary / 1000000).toFixed(2)}M/YR.`,
     });
     onUpdateSave(next);
   };
@@ -170,10 +168,10 @@ export const OffseasonView: React.FC<OffseasonViewProps> = ({
     if (win) {
       retroAudio.play('success');
       setNegBonusPct(20);
-      setNegMsg(`Correct! Number was ${negTarget}. Your agent secured +20% on all offers!`);
+      setNegMsg(`CORRECT! NUMBER WAS ${negTarget}. +20% ON ALL OFFERS!`);
     } else {
       retroAudio.play('error');
-      setNegMsg(`Missed — hidden number was ${negTarget}. Standard market offers remain.`);
+      setNegMsg(`MISSED — NUMBER WAS ${negTarget}. STANDARD OFFERS APPLY.`);
     }
     setNegDone(true);
     setNegCurrent(negTarget);
@@ -197,7 +195,7 @@ export const OffseasonView: React.FC<OffseasonViewProps> = ({
   const reSignCurrentNfl = () => {
     retroAudio.play('starrating');
     const salary = Math.round(
-      Math.max(2000000, save.player.starRating * 5500000) * (1 + negBonusPct / 100)
+      Math.max(2000000, (Number(save.player.starRating) || 3) * 5500000) * (1 + negBonusPct / 100)
     );
     const next = startNextSeasonSameTeam(save);
     next.player.contract = {
@@ -219,134 +217,151 @@ export const OffseasonView: React.FC<OffseasonViewProps> = ({
   };
 
   return (
-    <div className="max-w-[1100px] mx-auto px-4 py-8 flex flex-col gap-6">
-      {save.phase === 'OFFSEASON_RECRUITING' && (() => {
-        const hsEval = evaluateHighSchoolRecruiting(save);
-        return (
-        <div className="flex flex-col gap-5">
-          <div className="border-b-2 border-[#24344d] pb-4 flex flex-wrap items-end justify-between gap-4">
-            <div>
-              <div className="font-pixel text-[10px] text-[#fde047]">NATIONAL SIGNING DAY</div>
-              <h1 className="font-display text-4xl font-extrabold text-white mt-1">
-                Choose Your College Program
-              </h1>
-              <p className="text-sm text-slate-300 mt-1">
-                {hsEval.productionNote}
-              </p>
-            </div>
-            <div className="rb-panel px-4 py-3 flex items-center gap-4">
-              <div>
-                <div className="font-pixel text-[8px] text-[#fde047]">HS SCOUTING GRADE</div>
-                <div className="font-display text-2xl font-bold text-white">{hsEval.tierLabel}</div>
-              </div>
-              <div className="text-right">
-                <div className="font-pixel text-xl text-[#4ade80] tabular-nums">{hsEval.score}</div>
-                <div className="text-[10px] text-slate-400">GPA {save.player.relationships.gpa.toFixed(2)}</div>
-              </div>
-            </div>
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {save.pendingOffers.map((off) => {
-              const t = getTeamById(off.teamId);
-              return (
-                <div key={off.id} className="rb-panel p-5 flex flex-col justify-between gap-4">
-                  <div className="flex items-center gap-4">
-                    <PixelJerseyPreview
-                      uniform={t.uniforms.home}
-                      jerseyNumber={save.player.jersey}
-                      skinTone={save.player.skinTone}
-                      position={save.player.position}
-                      size={66}
-                    />
-                    <div>
-                      <div className="font-pixel text-[9px] text-[#fde047] flex items-center gap-1.5">
-                        <span className="px-1.5 py-0.5 bg-[#0e1624] border border-[#364b6e] text-[#7dd3fc]">
-                          {t.subdivision ?? 'FBS'}
-                        </span>
-                        <span>{t.conference}</span>
-                        <RetroSprite name="spr_star_rating_b" frame={Math.max(1, Math.min(10, t.prestige * 2))} scale={1} />
-                      </div>
-                      <div className="font-display text-2xl font-bold text-white mt-0.5">{t.name}</div>
-                      <div className="text-xs text-slate-400">{t.city}</div>
+    <div className="max-w-[1100px] w-full mx-auto px-4 py-6 flex flex-col gap-5 select-none">
+      {save.phase === 'OFFSEASON_RECRUITING' &&
+        (() => {
+          const hsEval = evaluateHighSchoolRecruiting(save);
+          return (
+            <div className="flex flex-col gap-5">
+              <div className="bg-[#062B66] border-2 border-white shadow-[4px_4px_0_#000] p-4 flex flex-wrap items-end justify-between gap-4">
+                <div>
+                  <div className="text-[9px] text-[#E8C14B]">NATIONAL SIGNING DAY</div>
+                  <h1 className="text-base sm:text-xl text-white rb-shadow mt-1.5">
+                    CHOOSE COLLEGE PROGRAM
+                  </h1>
+                  <p className="text-[8px] text-white/80 mt-2 leading-relaxed">
+                    {hsEval.productionNote.toUpperCase()}
+                  </p>
+                </div>
+                <div className="bg-[#041D48] border-2 border-[#E8C14B] px-4 py-2.5 flex items-center gap-4">
+                  <div>
+                    <div className="text-[7px] text-[#E8C14B]">SCOUT GRADE</div>
+                    <div className="text-xs text-white mt-1">{hsEval.tierLabel.toUpperCase()}</div>
+                  </div>
+                  <div className="text-right">
+                    <div className="text-base text-[#4ADE80] tabular-nums">{hsEval.score}</div>
+                    <div className="text-[8px] text-white/75">
+                      GPA {(Number(save.player.relationships?.gpa) || 3.2).toFixed(2)}
                     </div>
                   </div>
-                  <div className="text-xs text-slate-300">
-                    {off.pitch} · NIL Est. <strong className="font-mono-num text-[#4ade80]">${off.salaryOrNil.toLocaleString()}/yr</strong>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => acceptCollegeOffer(off)}
-                    className="rb-btn-gold w-full py-2.5 font-pixel text-[9px]"
-                  >
-                    SIGN LETTER OF INTENT
-                  </button>
                 </div>
-              );
-            })}
-          </div>
-        </div>
-        );
-      })()}
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                {save.pendingOffers.map((off) => {
+                  const t = getTeamById(off.teamId);
+                  return (
+                    <div
+                      key={off.id}
+                      className="bg-[#062B66] border-2 border-white shadow-[4px_4px_0_#000] p-4 flex flex-col justify-between gap-4"
+                    >
+                      <div className="flex items-center gap-3">
+                        <PixelJerseyPreview
+                          uniform={t.uniforms.home}
+                          jerseyNumber={save.player.jersey}
+                          skinTone={save.player.skinTone}
+                          position={save.player.position}
+                          size={64}
+                        />
+                        <div className="min-w-0">
+                          <div className="text-[7px] text-[#E8C14B] flex items-center gap-1.5 flex-wrap">
+                            <span className="px-1.5 py-0.5 bg-[#041D48] border border-white/50 text-[#38BDF8]">
+                              {t.subdivision ?? 'FBS'}
+                            </span>
+                            <span>{t.conference.toUpperCase()}</span>
+                          </div>
+                          <div className="text-xs text-white mt-1 truncate">{t.name.toUpperCase()}</div>
+                          <div className="mt-1">
+                            <PixelStars rating={Math.max(1, Math.min(5, t.prestige))} />
+                          </div>
+                        </div>
+                      </div>
+                      <div className="text-[8px] text-white/85 leading-relaxed">
+                        {off.pitch.toUpperCase()} · NIL{' '}
+                        <span className="text-[#4ADE80] tabular-nums">
+                          ${off.salaryOrNil.toLocaleString()}/YR
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => acceptCollegeOffer(off)}
+                        className="rb-pixel-btn bg-[#E8C14B] text-black w-full py-2.5 text-[9px]"
+                      >
+                        SIGN LETTER ▶
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          );
+        })()}
 
       {save.phase === 'OFFSEASON_PORTAL_OR_DRAFT' && (
-        <div className="flex flex-col gap-6">
-          <div className="border-b-2 border-[#24344d] pb-4 flex flex-wrap items-center justify-between gap-4">
+        <div className="flex flex-col gap-5">
+          <div className="bg-[#062B66] border-2 border-white shadow-[4px_4px_0_#000] p-4 flex flex-wrap items-center justify-between gap-4">
             <div>
-              <div className="font-pixel text-[10px] text-[#fde047]">COLLEGE OFFSEASON · YEAR {save.eraYear}</div>
-              <h1 className="font-display text-4xl font-extrabold text-white mt-1">
-                Return, Enter Transfer Portal, or Declare for NFL Draft
+              <div className="text-[9px] text-[#E8C14B]">
+                COLLEGE OFFSEASON · YR {save.eraYear}
+              </div>
+              <h1 className="text-sm sm:text-lg text-white rb-shadow mt-1.5">
+                TRANSFER PORTAL OR NFL DRAFT
               </h1>
             </div>
-            <div className="flex flex-wrap gap-3">
+            <div className="flex flex-wrap gap-2">
               <button
                 type="button"
                 onClick={stayInCollege}
-                className="rb-btn-slate px-4 py-2.5 text-xs font-bold"
+                className="rb-pixel-btn bg-[#041D48] text-white px-4 py-2.5 text-[9px]"
               >
-                Return to {getTeamById(save.teamId).shortName}
+                STAY AT {getTeamById(save.teamId).shortName}
               </button>
               {save.eraYear >= 3 && (
                 <button
                   type="button"
                   onClick={enterCombine}
-                  className="rb-btn-green px-5 py-2.5 font-pixel text-[9px]"
+                  className="rb-pixel-btn bg-[#16A34A] text-[#E8C14B] px-5 py-2.5 text-[9px]"
                 >
-                  DECLARE FOR NFL DRAFT
+                  DECLARE FOR DRAFT ▶
                 </button>
               )}
             </div>
           </div>
 
-          <div>
-            <h2 className="font-pixel text-[10px] text-[#fde047] mb-3">TRANSFER PORTAL OFFERS</h2>
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          <WireBox title="TRANSFER PORTAL OFFERS">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 pt-1">
               {save.pendingOffers.map((off) => {
                 const t = getTeamById(off.teamId);
                 return (
-                  <div key={off.id} className="rb-panel p-5 flex flex-col justify-between gap-4">
+                  <div
+                    key={off.id}
+                    className="bg-[#062B66] border-2 border-white shadow-[3px_3px_0_#000] p-4 flex flex-col justify-between gap-3"
+                  >
                     <div className="flex items-center gap-3">
                       <PixelJerseyPreview
                         uniform={t.uniforms.home}
                         jerseyNumber={save.player.jersey}
                         skinTone={save.player.skinTone}
                         position={save.player.position}
-                        size={60}
+                        size={58}
                       />
-                      <div>
-                        <div className="text-xs text-[#fde047] flex items-center gap-1.5">
-                          <span className="px-1 py-0.5 bg-[#0e1624] border border-[#364b6e] text-[#7dd3fc] text-[10px]">
+                      <div className="min-w-0">
+                        <div className="text-[7px] text-[#E8C14B] flex items-center gap-1.5">
+                          <span className="px-1 py-0.5 bg-[#041D48] border border-white/50 text-[#38BDF8]">
                             {t.subdivision ?? 'FBS'}
                           </span>
-                          <span>{t.conference}</span>
+                          <span>{t.conference.toUpperCase()}</span>
                         </div>
-                        <div className="font-display text-xl font-bold text-white mt-0.5">{t.name}</div>
-                        <div className="text-xs text-[#4ade80] font-mono-num">NIL: ${off.salaryOrNil.toLocaleString()}/yr</div>
+                        <div className="text-[11px] text-white mt-1 truncate">{t.name.toUpperCase()}</div>
+                        <div className="text-[8px] text-[#4ADE80] mt-1 tabular-nums">
+                          NIL: ${off.salaryOrNil.toLocaleString()}/YR
+                        </div>
                       </div>
                     </div>
                     <button
                       type="button"
                       onClick={() => acceptCollegeOffer(off)}
-                      className="rb-btn-gold w-full py-2 font-pixel text-[9px]"
+                      className="rb-pixel-btn bg-[#E8C14B] text-black w-full py-2 text-[9px]"
                     >
                       TRANSFER TO {t.shortName}
                     </button>
@@ -354,38 +369,36 @@ export const OffseasonView: React.FC<OffseasonViewProps> = ({
                 );
               })}
             </div>
-          </div>
+          </WireBox>
         </div>
       )}
 
       {save.phase === 'NFL_COMBINE' && (
-        <div className="rb-panel p-8 flex flex-col items-center text-center gap-5">
-          <div className="font-pixel text-[10px] text-[#fde047]">INDIANAPOLIS · NFL SCOUTING COMBINE</div>
-          <h1 className="font-display text-4xl font-extrabold text-white">
-            40-Yard Dash & Shuttle Burst Drill
-          </h1>
-          <p className="text-sm text-slate-300 max-w-md">
-            Tap the Sprint button as fast as possible for 2.6 seconds to maximize your Combine workout and climb the NFL Draft board!
+        <div className="bg-[#062B66] border-2 border-white shadow-[5px_5px_0_#000] p-8 flex flex-col items-center text-center gap-5">
+          <div className="text-[9px] text-[#E8C14B]">INDIANAPOLIS · PRO SCOUTING COMBINE</div>
+          <h1 className="text-lg sm:text-2xl text-white rb-shadow">40-YARD &amp; SHUTTLE BURST</h1>
+          <p className="text-[9px] text-white/80 max-w-md leading-relaxed">
+            TAP SPRINT FAST FOR 2.6 SECONDS TO BOOST YOUR DRAFT STOCK!
           </p>
-          <div className="font-pixel text-3xl text-[#fde047] tabular-nums">
-            {combineClicks} <span className="text-xs text-slate-400">BURST PTS</span>
+          <div className="text-2xl text-[#E8C14B] tabular-nums">
+            {combineClicks} <span className="text-[9px] text-white/75">BURST PTS</span>
           </div>
-          <div className="flex gap-3">
+          <div className="flex flex-wrap gap-3">
             <button
               type="button"
               disabled={!combineActive && combineReps > 0}
               onClick={runCombineDrill}
-              className="rb-btn-gold px-7 py-3.5 disabled:opacity-40 font-pixel text-[10px]"
+              className="rb-pixel-btn bg-[#E8C14B] text-black px-7 py-3.5 disabled:opacity-40 text-[10px]"
             >
-              {combineActive ? 'TAP FAST!' : combineReps > 0 ? 'DRILL COMPLETE' : 'START COMBINE DRILL'}
+              {combineActive ? 'TAP FAST!' : combineReps > 0 ? 'DRILL COMPLETE' : 'START DRILL'}
             </button>
             {combineReps > 0 && !combineActive && (
               <button
                 type="button"
                 onClick={submitCombineToDraft}
-                className="rb-btn-green px-6 py-3.5 font-pixel text-[10px]"
+                className="rb-pixel-btn bg-[#16A34A] text-white px-6 py-3.5 text-[10px]"
               >
-                HEAD TO NFL DRAFT DAY
+                ENTER DRAFT ▶
               </button>
             )}
           </div>
@@ -393,21 +406,21 @@ export const OffseasonView: React.FC<OffseasonViewProps> = ({
       )}
 
       {save.phase === 'NFL_DRAFT_DAY' && save.draftInfo && (
-        <div className="flex flex-col gap-6">
-          <div className="rb-panel p-6 flex flex-wrap items-center justify-between gap-4">
+        <div className="flex flex-col gap-5">
+          <div className="bg-[#062B66] border-2 border-white shadow-[4px_4px_0_#000] p-5 flex flex-wrap items-center justify-between gap-4">
             <div>
-              <div className="font-pixel text-[10px] text-[#fde047]">
-                NFL DRAFT LIVE BOARD · PROJ. ROUND {save.draftInfo.round}
+              <div className="text-[9px] text-[#E8C14B]">
+                PRO DRAFT LIVE · PROJ RD {save.draftInfo.round}
               </div>
-              <h1 className="font-display text-4xl font-extrabold text-white mt-1">
+              <h1 className="text-sm sm:text-xl text-white rb-shadow mt-1.5">
                 {isOnTheClockUser
                   ? 'THE PICK IS IN!'
-                  : `On The Clock: Pick #${draftPickIdx} (Round ${Math.floor((draftPickIdx - 1) / 32) + 1})`}
+                  : `PICK #${draftPickIdx} (RD ${Math.floor((draftPickIdx - 1) / 32) + 1})`}
               </h1>
             </div>
 
             {!isOnTheClockUser && (
-              <div className="flex flex-wrap items-center gap-2.5">
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   onClick={() => {
@@ -417,7 +430,7 @@ export const OffseasonView: React.FC<OffseasonViewProps> = ({
                     setDraftRoundTab(Math.floor((nextVal - 1) / 32) + 1);
                     if (nextVal >= save.draftInfo!.pick) retroAudio.play('starrating');
                   }}
-                  className="rb-btn-slate px-4 py-2.5 font-pixel text-[9px]"
+                  className="rb-pixel-btn bg-[#041D48] text-white px-3.5 py-2.5 text-[9px]"
                 >
                   NEXT PICK
                 </button>
@@ -427,9 +440,11 @@ export const OffseasonView: React.FC<OffseasonViewProps> = ({
                     retroAudio.play('click');
                     setDraftAuto((v) => !v);
                   }}
-                  className={`${draftAuto ? 'rb-btn-green' : 'rb-btn-slate'} px-4 py-2.5 font-pixel text-[9px]`}
+                  className={`rb-pixel-btn px-3.5 py-2.5 text-[9px] ${
+                    draftAuto ? 'bg-[#16A34A] text-white' : 'bg-[#041D48] text-white'
+                  }`}
                 >
-                  {draftAuto ? 'PAUSE SIM' : 'AUTO-ADVANCE'}
+                  {draftAuto ? 'PAUSE SIM' : 'AUTO-SIM'}
                 </button>
                 <button
                   type="button"
@@ -439,18 +454,18 @@ export const OffseasonView: React.FC<OffseasonViewProps> = ({
                     setDraftPickIdx(save.draftInfo!.pick);
                     setDraftRoundTab(save.draftInfo!.round);
                   }}
-                  className="rb-btn-gold px-5 py-2.5 font-pixel text-[9px]"
+                  className="rb-pixel-btn bg-[#E8C14B] text-black px-4 py-2.5 text-[9px]"
                 >
-                  SKIP TO MY PICK
+                  SKIP TO PICK
                 </button>
               </div>
             )}
           </div>
 
           {isOnTheClockUser && (
-            <div className="rb-panel p-8 flex flex-col items-center text-center gap-5 border-[#fde047]">
-              <div className="font-pixel text-[10px] text-[#fde047]">
-                THE PICK IS IN · ROUND {save.draftInfo.round} · PICK #{save.draftInfo.pick} OVERALL
+            <div className="bg-[#062B66] border-2 border-[#E8C14B] shadow-[5px_5px_0_#000] p-6 flex flex-col items-center text-center gap-4">
+              <div className="text-[9px] text-[#E8C14B]">
+                RD {save.draftInfo.round} · PICK #{save.draftInfo.pick} OVERALL
               </div>
               <PixelJerseyPreview
                 uniform={getTeamById(save.draftInfo.teamId).uniforms.home}
@@ -460,144 +475,144 @@ export const OffseasonView: React.FC<OffseasonViewProps> = ({
                 size={96}
                 animate
               />
-              <h2 className="font-display text-4xl font-extrabold text-white">
-                {getTeamById(save.draftInfo.teamId).name}
+              <h2 className="text-lg sm:text-2xl text-white rb-shadow">
+                {getTeamById(save.draftInfo.teamId).name.toUpperCase()}
               </h2>
               {draftReport && (
-                <p className="text-sm text-emerald-300 max-w-lg">{draftReport}</p>
+                <p className="text-[8px] text-[#4ADE80] max-w-lg leading-relaxed">
+                  {draftReport.toUpperCase()}
+                </p>
               )}
               {save.combineScore && (
-                <div className="text-xs font-mono-num text-slate-300">
-                  Combine: {save.combineScore.fortyYard}s 40-Yd · {save.combineScore.benchReps} Bench Reps · {save.combineScore.shuttle}s Shuttle
+                <div className="text-[8px] text-white/80 tabular-nums">
+                  {save.combineScore.fortyYard}S 40-YD · {save.combineScore.benchReps} REPS ·{' '}
+                  {save.combineScore.shuttle}S SHUTTLE
                 </div>
               )}
               <button
                 type="button"
                 onClick={acceptDraftSelection}
-                className="rb-btn-gold px-7 py-3.5 font-pixel text-[10px]"
+                className="rb-pixel-btn bg-[#E8C14B] text-black px-7 py-3.5 text-[10px]"
               >
-                SIGN ROOKIE CONTRACT
+                SIGN ROOKIE DEAL ▶
               </button>
             </div>
           )}
 
-          {/* Pick-by-Pick Draft Ticker & Round View */}
-          <div className="rb-panel p-5 flex flex-col gap-4">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b-2 border-[#24344d] pb-3">
-              <div className="font-pixel text-[10px] text-[#fde047]">DRAFT TRACKER (ROUNDS 1-7)</div>
-              <div className="flex flex-wrap gap-1.5">
+          <WireBox title="DRAFT BOARD (ROUNDS 1-7)">
+            <div className="bg-[#062B66] border-2 border-white/60 p-4 flex flex-col gap-3">
+              <div className="flex flex-wrap gap-1.5 border-b-2 border-white/25 pb-3">
                 {[1, 2, 3, 4, 5, 6, 7].map((rd) => (
                   <button
                     key={rd}
                     type="button"
                     onClick={() => setDraftRoundTab(rd)}
-                    className={`px-3 py-1 font-pixel text-[9px] border-2 ${
-                      draftRoundTab === rd
-                        ? 'bg-[#eab308] text-slate-950 border-[#fde047]'
-                        : 'bg-[#0e1624] text-slate-300 border-[#24344d]'
+                    className={`rb-pixel-btn px-3 py-1.5 text-[8px] ${
+                      draftRoundTab === rd ? 'bg-[#E8C14B] text-black' : 'bg-[#041D48] text-white'
                     }`}
                   >
                     RD {rd}
                   </button>
                 ))}
               </div>
-            </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-80 overflow-y-auto pr-1">
-              {draftBoard
-                .filter((p) => p.round === draftRoundTab)
-                .map((p) => {
-                  const tm = getTeamById(p.teamId);
-                  const announced = p.overall <= draftPickIdx;
-                  const showUserBadge = p.isUserPick && announced;
-                  return (
-                    <div
-                      key={p.overall}
-                      className={`px-3 py-2 border-2 flex items-center justify-between gap-2 text-xs ${
-                        showUserBadge
-                          ? 'bg-[#eab308]/20 border-[#fde047] text-white'
-                          : p.overall === draftPickIdx
-                            ? 'bg-[#1c2b44] border-[#38bdf8] text-white'
-                            : 'bg-[#0e1624] border-[#24344d] text-slate-300'
-                      }`}
-                    >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <span className="font-mono-num text-[11px] text-[#fde047] w-10 shrink-0">
-                          #{p.overall}
-                        </span>
-                        <span
-                          className="w-2.5 h-5 border border-white/25 shrink-0"
-                          style={{ backgroundColor: tm.uniforms.home.shirt }}
-                        />
-                        <div className="min-w-0">
-                          <div className="font-bold truncate">
-                            {tm.shortName} ·{' '}
-                            {announced
-                              ? p.isUserPick
-                                ? `${p.prospectName} (YOU)`
-                                : `${p.prospectPos} ${p.prospectName}`
-                              : 'On Deck...'}
-                          </div>
-                          <div className="text-[10px] text-slate-400 truncate">
-                            {announced ? `${p.prospectPos} · ${p.prospectSchool}` : `Rd ${p.round}, Pick ${p.pickInRound}`}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-80 overflow-y-auto pr-1">
+                {draftBoard
+                  .filter((p) => p.round === draftRoundTab)
+                  .map((p) => {
+                    const tm = getTeamById(p.teamId);
+                    const announced = p.overall <= draftPickIdx;
+                    const showUserBadge = p.isUserPick && announced;
+                    return (
+                      <div
+                        key={p.overall}
+                        className={`px-3 py-2 border-2 flex items-center justify-between gap-2 text-[8px] ${
+                          showUserBadge
+                            ? 'bg-[#2855FF] border-[#E8C14B] text-white'
+                            : p.overall === draftPickIdx
+                              ? 'bg-[#0C3E8F] border-[#38BDF8] text-white'
+                              : 'bg-[#041D48] border-white/30 text-white/85'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="text-[#E8C14B] w-9 shrink-0 tabular-nums">
+                            #{p.overall}
+                          </span>
+                          <span
+                            className="w-2.5 h-5 border border-white/40 shrink-0"
+                            style={{ backgroundColor: tm.uniforms.home.shirt }}
+                          />
+                          <div className="min-w-0">
+                            <div className="truncate">
+                              {tm.shortName} ·{' '}
+                              {announced
+                                ? p.isUserPick
+                                  ? `${p.prospectName.toUpperCase()} (YOU)`
+                                  : `${p.prospectPos} ${p.prospectName.toUpperCase()}`
+                                : 'ON DECK'}
+                            </div>
+                            <div className="text-[7px] text-white/60 truncate mt-0.5">
+                              {announced
+                                ? `${p.prospectPos} · ${p.prospectSchool.toUpperCase()}`
+                                : `RD ${p.round} PK ${p.pickInRound}`}
+                            </div>
                           </div>
                         </div>
+                        {showUserBadge && (
+                          <span className="px-1.5 py-0.5 bg-[#E8C14B] text-black text-[7px]">
+                            YOU
+                          </span>
+                        )}
                       </div>
-                      {showUserBadge && (
-                        <span className="font-pixel text-[8px] px-1.5 py-0.5 bg-[#eab308] text-slate-950">
-                          YOU
-                        </span>
-                      )}
-                    </div>
-                  );
-                })}
+                    );
+                  })}
+              </div>
             </div>
-          </div>
+          </WireBox>
         </div>
       )}
 
       {save.phase === 'OFFSEASON_FREE_AGENCY' && (
-        <div className="flex flex-col gap-6">
-          <div className="border-b-2 border-[#24344d] pb-4 flex flex-wrap items-center justify-between gap-4">
+        <div className="flex flex-col gap-5">
+          <div className="bg-[#062B66] border-2 border-white shadow-[4px_4px_0_#000] p-4 flex flex-wrap items-center justify-between gap-4">
             <div>
-              <div className="font-pixel text-[10px] text-[#fde047]">NFL FREE AGENCY</div>
-              <h1 className="font-display text-4xl font-extrabold text-white mt-1">
-                Contract Negotiation & Offers
+              <div className="text-[9px] text-[#E8C14B]">PRO FREE AGENCY</div>
+              <h1 className="text-sm sm:text-lg text-white rb-shadow mt-1.5">
+                CONTRACT OFFERS
               </h1>
             </div>
-            <div className="flex gap-3">
+            <div className="flex flex-wrap gap-2">
               <button
                 type="button"
                 onClick={reSignCurrentNfl}
-                className="rb-btn-green px-4 py-2.5 font-pixel text-[9px]"
+                className="rb-pixel-btn bg-[#16A34A] text-white px-4 py-2.5 text-[9px]"
               >
-                RE-SIGN WITH {getTeamById(save.teamId).shortName}
+                RE-SIGN {getTeamById(save.teamId).shortName}
               </button>
               <button
                 type="button"
                 onClick={retireToHallOfFame}
-                className="rb-btn-slate px-4 py-2.5 font-pixel text-[9px]"
+                className="rb-pixel-btn bg-[#041D48] text-[#E8C14B] px-4 py-2.5 text-[9px]"
               >
                 HALL OF FAME
               </button>
             </div>
           </div>
 
-          {/* Classic Retro Bowl Higher/Lower Agent Negotiation Minigame */}
-          <div className="rb-panel p-5 flex flex-wrap items-center justify-between gap-4">
-            <div>
-              <div className="font-pixel text-[9px] text-[#fde047]">AGENT NEGOTIATION (1-11)</div>
-              <div className="text-sm text-slate-200 mt-1">{negMsg}</div>
+          <div className="bg-[#062B66] border-2 border-white p-4 flex flex-wrap items-center justify-between gap-4">
+            <div className="flex-1 min-w-[200px]">
+              <div className="text-[8px] text-[#E8C14B]">AGENT NEGOTIATION (1-11)</div>
+              <div className="text-[9px] text-white mt-1.5 leading-relaxed">{negMsg}</div>
             </div>
-            <div className="flex items-center gap-3">
-              <div className="font-pixel text-xl text-white bg-[#0e1624] px-4 py-2 border-2 border-[#2e405d]">
+            <div className="flex items-center gap-2">
+              <div className="text-base text-white bg-[#041D48] px-4 py-2 border-2 border-white tabular-nums">
                 {negCurrent}
               </div>
               <button
                 type="button"
                 disabled={negDone}
                 onClick={() => guessContract('HIGHER')}
-                className="rb-btn-gold px-4 py-2 disabled:opacity-40 font-pixel text-[9px]"
+                className="rb-pixel-btn bg-[#E8C14B] text-black px-3.5 py-2 disabled:opacity-40 text-[9px]"
               >
                 HIGHER
               </button>
@@ -605,7 +620,7 @@ export const OffseasonView: React.FC<OffseasonViewProps> = ({
                 type="button"
                 disabled={negDone}
                 onClick={() => guessContract('LOWER')}
-                className="rb-btn-slate px-4 py-2 disabled:opacity-40 font-pixel text-[9px]"
+                className="rb-pixel-btn bg-[#041D48] text-white px-3.5 py-2 disabled:opacity-40 text-[9px]"
               >
                 LOWER
               </button>
@@ -617,29 +632,32 @@ export const OffseasonView: React.FC<OffseasonViewProps> = ({
               const t = getTeamById(off.teamId);
               const adjSalary = Math.round(off.salaryOrNil * (1 + negBonusPct / 100));
               return (
-                <div key={off.id} className="rb-panel p-5 flex flex-col justify-between gap-4">
+                <div
+                  key={off.id}
+                  className="bg-[#062B66] border-2 border-white shadow-[3px_3px_0_#000] p-4 flex flex-col justify-between gap-3"
+                >
                   <div className="flex items-center gap-3">
                     <PixelJerseyPreview
                       uniform={t.uniforms.home}
                       jerseyNumber={save.player.jersey}
                       skinTone={save.player.skinTone}
                       position={save.player.position}
-                      size={60}
+                      size={58}
                     />
-                    <div>
-                      <div className="text-xs text-[#fde047]">{t.division}</div>
-                      <div className="font-display text-xl font-bold text-white">{t.name}</div>
-                      <div className="text-xs font-mono-num text-[#4ade80]">
-                        ${(adjSalary / 1000000).toFixed(2)}M/yr · {off.years} yrs
+                    <div className="min-w-0">
+                      <div className="text-[7px] text-[#E8C14B]">{t.division.toUpperCase()}</div>
+                      <div className="text-[11px] text-white mt-1 truncate">{t.name.toUpperCase()}</div>
+                      <div className="text-[8px] text-[#4ADE80] mt-1 tabular-nums">
+                        ${(adjSalary / 1000000).toFixed(2)}M/YR · {off.years}Y
                       </div>
                     </div>
                   </div>
                   <button
                     type="button"
                     onClick={() => acceptNflOffer(off)}
-                    className="rb-btn-gold w-full py-2.5 font-pixel text-[9px]"
+                    className="rb-pixel-btn bg-[#E8C14B] text-black w-full py-2.5 text-[9px]"
                   >
-                    SIGN CONTRACT
+                    SIGN CONTRACT ▶
                   </button>
                 </div>
               );
@@ -649,42 +667,47 @@ export const OffseasonView: React.FC<OffseasonViewProps> = ({
       )}
 
       {save.phase === 'HALL_OF_FAME' && (
-        <div className="rb-panel p-8 flex flex-col items-center text-center gap-5">
-          <div className="font-pixel text-[10px] text-[#fde047]">CAREER RETIREMENT · HALL OF FAME</div>
-          <h1 className="font-display text-5xl font-extrabold text-white">
-            {save.player.firstName} {save.player.lastName} (#{save.player.jersey})
+        <div className="bg-[#062B66] border-2 border-[#E8C14B] shadow-[5px_5px_0_#000] p-8 flex flex-col items-center text-center gap-5">
+          <div className="text-[9px] text-[#E8C14B]">CAREER RETIREMENT · HALL OF FAME</div>
+          <h1 className="text-lg sm:text-2xl text-white rb-shadow">
+            {save.player.firstName.toUpperCase()} {save.player.lastName.toUpperCase()} (#{save.player.jersey})
           </h1>
-          <p className="text-sm text-slate-300 max-w-lg">
-            After {save.seasonNumber} seasons across High School, College, and the NFL, your legacy is cemented in Retro Bowl history with {save.trophies.length} Championship{save.trophies.length === 1 ? '' : 's'}.
+          <p className="text-[9px] text-white/80 max-w-lg leading-relaxed">
+            {save.seasonNumber} SEASONS · {save.trophies.length} CHAMPIONSHIP
+            {save.trophies.length === 1 ? '' : 'S'}.
           </p>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 w-full max-w-2xl text-sm">
-            <div className="rb-panel-inset p-3">
-              <div className="text-xs text-slate-400">Games</div>
-              <div className="font-mono-num text-2xl font-bold text-white">{save.careerStats.games}</div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 w-full max-w-2xl">
+            <div className="bg-[#041D48] border-2 border-white/60 p-3">
+              <div className="text-[7px] text-white/75">GAMES</div>
+              <div className="text-base text-white mt-1 tabular-nums">{save.careerStats.games}</div>
             </div>
-            <div className="rb-panel-inset p-3">
-              <div className="text-xs text-slate-400">Total Yards</div>
-              <div className="font-mono-num text-2xl font-bold text-white">
-                {save.careerStats.passYards + save.careerStats.rushYards + save.careerStats.recYards}
+            <div className="bg-[#041D48] border-2 border-white/60 p-3">
+              <div className="text-[7px] text-white/75">TOTAL YDS</div>
+              <div className="text-base text-white mt-1 tabular-nums">
+                {Math.round(
+                  save.careerStats.passYards + save.careerStats.rushYards + save.careerStats.recYards
+                )}
               </div>
             </div>
-            <div className="rb-panel-inset p-3">
-              <div className="text-xs text-slate-400">Total TDs</div>
-              <div className="font-mono-num text-2xl font-bold text-[#fde047]">
+            <div className="bg-[#041D48] border-2 border-white/60 p-3">
+              <div className="text-[7px] text-white/75">TOTAL TDS</div>
+              <div className="text-base text-[#E8C14B] mt-1 tabular-nums">
                 {save.careerStats.passTD + save.careerStats.rushTD + save.careerStats.recTD}
               </div>
             </div>
-            <div className="rb-panel-inset p-3">
-              <div className="text-xs text-slate-400">Championships</div>
-              <div className="font-mono-num text-2xl font-bold text-[#4ade80]">{save.trophies.length}</div>
+            <div className="bg-[#041D48] border-2 border-white/60 p-3">
+              <div className="text-[7px] text-white/75">RINGS</div>
+              <div className="text-base text-[#4ADE80] mt-1 tabular-nums">
+                {save.trophies.length}
+              </div>
             </div>
           </div>
           <button
             type="button"
             onClick={onReturnHome}
-            className="rb-btn-gold px-6 py-3 font-pixel text-[10px]"
+            className="rb-pixel-btn bg-[#E8C14B] text-black px-6 py-3 text-[10px]"
           >
-            START A NEW CAREER
+            NEW CAREER ▶
           </button>
         </div>
       )}

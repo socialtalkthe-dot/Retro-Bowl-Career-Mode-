@@ -21,6 +21,7 @@ import {
 } from '../data/teams';
 import { generatePlayerDilemma } from '../data/dilemmas';
 import { getLifestylePerks } from '../data/shopping';
+import { REAL_ROSTERS_BY_TEAM } from '../data/realRosters';
 
 export const POSITIONS: {
   id: Position;
@@ -36,7 +37,7 @@ export const POSITIONS: {
     unit: 'OFFENSE',
     skillName: 'Throwing',
     archetypes: ['Pocket Passer', 'Dual-Threat', 'Gunslinger'],
-    description: 'Aim & throw passes, call audibles, hand off to RB, or scramble for yards.',
+    description: 'Command the Retro Bowl offense: read coverages, drop dimes, and scramble for first downs.',
   },
   {
     id: 'RB',
@@ -44,7 +45,7 @@ export const POSITIONS: {
     unit: 'OFFENSE',
     skillName: 'Catching',
     archetypes: ['Elusive Back', 'Power Back', 'Receiving Back'],
-    description: 'Take handoffs & checkdowns, hit blocks, juke, stiff-arm, and dive for TDs.',
+    description: 'Take handoffs & checkdowns, slip defenders with crisp cuts, break tackles, and dive for TDs.',
   },
   {
     id: 'WR',
@@ -52,7 +53,7 @@ export const POSITIONS: {
     unit: 'OFFENSE',
     skillName: 'Catching',
     archetypes: ['Deep Threat', 'Route Technician', 'Playmaker'],
-    description: 'Run routes to beat coverage, call for the ball, make grabs, and rack up YAC.',
+    description: 'Run sharp Retro Bowl routes, haul in deep bombs, and turn short slants into house calls.',
   },
   {
     id: 'TE',
@@ -60,7 +61,7 @@ export const POSITIONS: {
     unit: 'OFFENSE',
     skillName: 'Catching',
     archetypes: ['Vertical Threat', 'Blocking TE', 'Playmaker'],
-    description: 'Split snaps between seam/flat routes and heavy edge blocking.',
+    description: 'Split snaps between seam/flat routes, red-zone catches, and tough edge blocking.',
   },
   {
     id: 'OL',
@@ -68,7 +69,7 @@ export const POSITIONS: {
     unit: 'OFFENSE',
     skillName: 'Blocking',
     archetypes: ['Pass Protector', 'Road Grader'],
-    description: 'Anchor the pocket, seal rushers, deliver pancake blocks, and protect QB1.',
+    description: 'Anchor the pocket, seal edge rushers, deliver pancake blocks, and protect QB1.',
   },
   {
     id: 'DL',
@@ -76,7 +77,7 @@ export const POSITIONS: {
     unit: 'DEFENSE',
     skillName: 'Tackling',
     archetypes: ['Speed Rusher', 'Power Interior'],
-    description: 'Time the snap, shed OL blocks with swim/bull moves, and sack the QB.',
+    description: 'Win off the snap, shed blocks in the trenches, stuff runs, and sack the quarterback.',
   },
   {
     id: 'LB',
@@ -84,23 +85,15 @@ export const POSITIONS: {
     unit: 'DEFENSE',
     skillName: 'Tackling',
     archetypes: ['Field General', 'Pass Rush OLB'],
-    description: 'Read run vs. pass, fill gaps for TFLs, blitz, or jump middle routes.',
+    description: 'Read run vs. pass, fill gaps for TFLs, blitz the pocket, or jump middle routes.',
   },
   {
-    id: 'CB',
-    label: 'Cornerback',
+    id: 'DB',
+    label: 'Defensive Back',
     unit: 'DEFENSE',
     skillName: 'Tackling',
-    archetypes: ['Lockdown Corner', 'Ball Hawk'],
-    description: 'Mirror WR1 routes, break on passes for swats or Pick-6s, make open tackles.',
-  },
-  {
-    id: 'S',
-    label: 'Safety',
-    unit: 'DEFENSE',
-    skillName: 'Tackling',
-    archetypes: ['Ball Hawk', 'Box Safety'],
-    description: 'Patrol deep zones, hawk overthrows, and deliver big hits in run support.',
+    archetypes: ['Lockdown Corner', 'Ball Hawk', 'Box Safety'],
+    description: 'Lock down WR1 routes, hawk deep passes for Pick-6s, and deliver open-field tackles.',
   },
   {
     id: 'K',
@@ -108,7 +101,31 @@ export const POSITIONS: {
     unit: 'SPECIAL',
     skillName: 'Kicking',
     archetypes: ['Big Leg'],
-    description: 'Master the Retro Bowl pendulum kick meter for clutch FGs, PATs & kickoffs.',
+    description: 'Master the Retro Bowl kick arrow to drill clutch 50+ yard FGs and automatic PATs.',
+  },
+  {
+    id: 'P',
+    label: 'Punter',
+    unit: 'SPECIAL',
+    skillName: 'Kicking',
+    archetypes: ['Coffin Corner', 'Big Leg'],
+    description: 'Pin opponents inside the 10-yard line with booming hangtime and directional coffin kicks.',
+  },
+  {
+    id: 'KR',
+    label: 'Kick Returner',
+    unit: 'SPECIAL',
+    skillName: 'Catching',
+    archetypes: ['Return Specialist', 'Elusive Back'],
+    description: 'Field deep kickoffs, hit the wedge at full speed, and break electric return touchdowns.',
+  },
+  {
+    id: 'PR',
+    label: 'Punt Returner',
+    unit: 'SPECIAL',
+    skillName: 'Catching',
+    archetypes: ['Return Specialist', 'Playmaker'],
+    description: 'Track high punts cleanly, make the first gunner miss, and flip field position.',
   },
 ];
 
@@ -191,23 +208,30 @@ function randomName(): string {
 }
 
 export function getSkillLabel(pos: Position): string {
+  if (pos === 'DB' || pos === 'CB' || pos === 'S') return 'Tackling';
+  if (pos === 'P') return 'Kicking';
+  if (pos === 'KR' || pos === 'PR') return 'Catching';
   return POSITIONS.find((p) => p.id === pos)?.skillName ?? 'Skill';
 }
 
 export const POSITION_RATING_CAPS: Record<
   Position,
-  { speed: number; strength: number; stamina: number; skill: number; maxSum: number }
+  { speed: number; strength: number; stamina: number; skill: number; footballIq: number; clutch: number; maxSum: number }
 > = {
-  QB: { speed: 7, strength: 10, stamina: 10, skill: 10, maxSum: 37 },
-  RB: { speed: 10, strength: 9, stamina: 9, skill: 6, maxSum: 34 },
-  WR: { speed: 10, strength: 6, stamina: 8, skill: 10, maxSum: 34 },
-  TE: { speed: 7, strength: 8, stamina: 10, skill: 8, maxSum: 33 },
-  OL: { speed: 5, strength: 10, stamina: 10, skill: 10, maxSum: 35 },
-  DL: { speed: 5, strength: 10, stamina: 10, skill: 10, maxSum: 35 },
-  LB: { speed: 7, strength: 8, stamina: 10, skill: 8, maxSum: 33 },
-  CB: { speed: 9, strength: 6, stamina: 10, skill: 8, maxSum: 33 },
-  S: { speed: 9, strength: 6, stamina: 10, skill: 8, maxSum: 33 },
-  K: { speed: 7, strength: 10, stamina: 10, skill: 10, maxSum: 37 },
+  QB: { speed: 7, strength: 10, stamina: 10, skill: 10, footballIq: 10, clutch: 10, maxSum: 57 },
+  RB: { speed: 10, strength: 9, stamina: 9, skill: 7, footballIq: 9, clutch: 10, maxSum: 54 },
+  WR: { speed: 10, strength: 6, stamina: 8, skill: 10, footballIq: 9, clutch: 10, maxSum: 53 },
+  TE: { speed: 7, strength: 8, stamina: 10, skill: 8, footballIq: 9, clutch: 9, maxSum: 51 },
+  OL: { speed: 5, strength: 10, stamina: 10, skill: 10, footballIq: 10, clutch: 9, maxSum: 54 },
+  DL: { speed: 6, strength: 10, stamina: 10, skill: 10, footballIq: 9, clutch: 9, maxSum: 54 },
+  LB: { speed: 8, strength: 8, stamina: 10, skill: 8, footballIq: 10, clutch: 9, maxSum: 53 },
+  DB: { speed: 10, strength: 6, stamina: 10, skill: 9, footballIq: 10, clutch: 10, maxSum: 55 },
+  CB: { speed: 10, strength: 6, stamina: 10, skill: 9, footballIq: 10, clutch: 10, maxSum: 55 },
+  S: { speed: 9, strength: 7, stamina: 10, skill: 8, footballIq: 10, clutch: 10, maxSum: 54 },
+  K: { speed: 6, strength: 10, stamina: 10, skill: 10, footballIq: 9, clutch: 10, maxSum: 55 },
+  P: { speed: 6, strength: 10, stamina: 10, skill: 10, footballIq: 9, clutch: 10, maxSum: 55 },
+  KR: { speed: 10, strength: 6, stamina: 9, skill: 9, footballIq: 9, clutch: 10, maxSum: 53 },
+  PR: { speed: 10, strength: 6, stamina: 9, skill: 9, footballIq: 10, clutch: 10, maxSum: 54 },
 };
 
 export type BuildPotentialTier = '2_5' | '25_45' | '3_4';
@@ -235,45 +259,72 @@ export function getBaseAttributes(pos: Position, archetype: Archetype): {
   let strength = 4;
   let stamina = 4;
   let skill = 4;
+  let footballIq = 4;
+  let clutch = 4;
 
   if (pos === 'QB') {
     speed = archetype === 'Dual-Threat' ? 5 : 3;
     strength = archetype === 'Gunslinger' ? 5 : 4;
     skill = 5;
+    footballIq = archetype === 'Pocket Passer' ? 6 : 5;
+    clutch = 5;
   } else if (pos === 'RB') {
     speed = archetype === 'Elusive Back' ? 6 : 4;
     strength = archetype === 'Power Back' ? 6 : 4;
-    skill = 4;
+    skill = archetype === 'Receiving Back' ? 5 : 4;
+    footballIq = 4;
+    clutch = 4;
   } else if (pos === 'WR') {
     speed = archetype === 'Deep Threat' ? 6 : 5;
     strength = 3;
     skill = archetype === 'Route Technician' ? 5 : 4;
+    footballIq = archetype === 'Route Technician' ? 5 : 4;
+    clutch = archetype === 'Playmaker' ? 5 : 4;
   } else if (pos === 'TE') {
     speed = 4;
     strength = archetype === 'Blocking TE' ? 6 : 5;
     skill = 4;
+    footballIq = 5;
+    clutch = 4;
   } else if (pos === 'OL') {
     speed = 2;
     strength = 6;
     stamina = 5;
     skill = 5;
+    footballIq = 5;
+    clutch = 4;
   } else if (pos === 'DL') {
     speed = archetype === 'Speed Rusher' ? 5 : 3;
     strength = 6;
     skill = 4;
+    footballIq = 4;
+    clutch = 4;
   } else if (pos === 'LB') {
     speed = 5;
     strength = 5;
     skill = 4;
-  } else if (pos === 'CB' || pos === 'S') {
+    footballIq = archetype === 'Field General' ? 6 : 4;
+    clutch = 4;
+  } else if (pos === 'DB' || pos === 'CB' || pos === 'S') {
     speed = 6;
-    strength = pos === 'S' ? 4 : 3;
+    strength = pos === 'S' || archetype === 'Box Safety' ? 4 : 3;
     skill = 4;
-  } else if (pos === 'K') {
+    footballIq = archetype === 'Ball Hawk' ? 6 : 5;
+    clutch = 5;
+  } else if (pos === 'K' || pos === 'P') {
     speed = 2;
     strength = 5;
     stamina = 5;
     skill = 5;
+    footballIq = pos === 'P' ? 5 : 4;
+    clutch = 6;
+  } else if (pos === 'KR' || pos === 'PR') {
+    speed = 6;
+    strength = 3;
+    stamina = 5;
+    skill = 5;
+    footballIq = pos === 'PR' ? 5 : 4;
+    clutch = 5;
   }
 
   const caps = POSITION_RATING_CAPS[pos];
@@ -283,20 +334,30 @@ export function getBaseAttributes(pos: Position, archetype: Archetype): {
       strength: Math.min(caps.strength, strength),
       stamina: Math.min(caps.stamina, stamina),
       skill: Math.min(caps.skill, skill),
+      footballIq: Math.min(caps.footballIq, footballIq),
+      clutch: Math.min(caps.clutch, clutch),
     },
     max: {
       speed: Math.min(caps.speed, speed + 4),
       strength: Math.min(caps.strength, strength + 4),
       stamina: Math.min(caps.stamina, stamina + 5),
       skill: caps.skill,
+      footballIq: caps.footballIq,
+      clutch: caps.clutch,
     },
   };
 }
 
 export function calculateStarRating(attrs: PlayerAttributes, pos?: Position): number {
-  const maxSum = pos ? POSITION_RATING_CAPS[pos].maxSum : 35;
-  const sum = attrs.speed + attrs.strength + attrs.stamina + attrs.skill;
-  const halfStars = Math.max(2, Math.min(10, Math.round((sum / maxSum) * 10)));
+  const maxSum = (pos && POSITION_RATING_CAPS[pos]?.maxSum) || 54;
+  const sum =
+    (Number(attrs?.speed) || 3) +
+    (Number(attrs?.strength) || 3) +
+    (Number(attrs?.stamina) || 3) +
+    (Number(attrs?.skill) || 3) +
+    (Number(attrs?.footballIq) || 5) +
+    (Number(attrs?.clutch) || 5);
+  const halfStars = Math.max(2, Math.min(10, Math.round((sum / Math.max(1, maxSum)) * 10)));
   return halfStars / 2;
 }
 
@@ -312,63 +373,68 @@ export function generatePlayerBuildPreset(
 } {
   const caps = POSITION_RATING_CAPS[pos];
   const base = getBaseAttributes(pos, archetype).attrs;
-  const keys: (keyof PlayerAttributes)[] = ['skill', 'speed', 'strength', 'stamina'];
+  const keys: (keyof PlayerAttributes)[] = ['skill', 'speed', 'strength', 'stamina', 'footballIq', 'clutch'];
 
   const targetStartStars = tier === '2_5' ? 2.0 : tier === '25_45' ? 2.5 : 3.0;
   const targetMaxStars = tier === '2_5' ? 5.0 : tier === '25_45' ? 4.5 : 4.0;
 
   const targetStartSum = Math.max(
-    8,
+    14,
     Math.round((targetStartStars * 2 * caps.maxSum) / 10) + (Math.random() < 0.35 ? -1 : Math.random() < 0.35 ? 1 : 0)
   );
   const targetMaxSum = Math.min(
     caps.maxSum,
-    Math.max(targetStartSum + 4, Math.round((targetMaxStars * 2 * caps.maxSum) / 10))
+    Math.max(targetStartSum + 6, Math.round((targetMaxStars * 2 * caps.maxSum) / 10))
   );
 
-  // Randomize max ceilings with position bias + natural variation
+  const sumOf = (o: PlayerAttributes) =>
+    o.speed + o.strength + o.stamina + o.skill + o.footballIq + o.clutch;
+
   const max: PlayerAttributes = {
     speed: Math.min(caps.speed, Math.max(4, caps.speed - Math.floor(Math.random() * 2))),
     strength: Math.min(caps.strength, Math.max(4, caps.strength - Math.floor(Math.random() * 2))),
     stamina: Math.min(caps.stamina, Math.max(5, caps.stamina - Math.floor(Math.random() * 2))),
     skill: Math.min(caps.skill, Math.max(5, caps.skill - Math.floor(Math.random() * 2))),
+    footballIq: Math.min(caps.footballIq, Math.max(5, caps.footballIq - Math.floor(Math.random() * 2))),
+    clutch: Math.min(caps.clutch, Math.max(5, caps.clutch - Math.floor(Math.random() * 2))),
   };
 
   let guard = 0;
-  while (max.speed + max.strength + max.stamina + max.skill > targetMaxSum && guard < 40) {
+  while (sumOf(max) > targetMaxSum && guard < 60) {
     guard++;
     const k = keys[Math.floor(Math.random() * keys.length)];
     if (max[k] > 3) max[k] -= 1;
   }
   guard = 0;
-  while (max.speed + max.strength + max.stamina + max.skill < targetMaxSum && guard < 40) {
+  while (sumOf(max) < targetMaxSum && guard < 60) {
     guard++;
     const k = keys[Math.floor(Math.random() * keys.length)];
     if (max[k] < caps[k]) max[k] += 1;
   }
 
-  // Randomize starting bars around archetype identity + tier floor with genuine variation
   const attrs: PlayerAttributes = {
     speed: Math.max(1, Math.min(max.speed, base.speed + Math.floor(Math.random() * 3) - 1)),
     strength: Math.max(1, Math.min(max.strength, base.strength + Math.floor(Math.random() * 3) - 1)),
     stamina: Math.max(1, Math.min(max.stamina, base.stamina + Math.floor(Math.random() * 3) - 1)),
     skill: Math.max(1, Math.min(max.skill, base.skill + Math.floor(Math.random() * 3) - 1)),
+    footballIq: Math.max(1, Math.min(max.footballIq, base.footballIq + Math.floor(Math.random() * 3) - 1)),
+    clutch: Math.max(1, Math.min(max.clutch, base.clutch + Math.floor(Math.random() * 3) - 1)),
   };
 
   guard = 0;
-  while (attrs.speed + attrs.strength + attrs.stamina + attrs.skill > targetStartSum && guard < 40) {
+  while (sumOf(attrs) > targetStartSum && guard < 60) {
     guard++;
     const k = keys[Math.floor(Math.random() * keys.length)];
     if (attrs[k] > 2) attrs[k] -= 1;
   }
   guard = 0;
-  while (attrs.speed + attrs.strength + attrs.stamina + attrs.skill < targetStartSum && guard < 40) {
+  while (sumOf(attrs) < targetStartSum && guard < 60) {
     guard++;
     const k = keys[Math.floor(Math.random() * keys.length)];
     if (attrs[k] < max[k]) attrs[k] += 1;
   }
 
-  const bonusPoints = era === 'HIGH_SCHOOL' ? 4 : era === 'COLLEGE' ? 5 : 6;
+  const bonusPoints = era === 'HIGH_SCHOOL' ? 5 : era === 'COLLEGE' ? 6 : 7;
   return { attrs, max, bonusPoints };
 }
 
@@ -414,8 +480,10 @@ export function getPlayerRank(save: CareerSave): {
     statMomentum = (st.recYards / games) * 0.16 + (st.recTD / games) * 7;
   } else if (pos === 'OL') {
     statMomentum = (st.blocks / games) * 3.5 + (st.pancakes / games) * 6;
-  } else if (pos === 'K') {
-    statMomentum = (st.fgMade / games) * 7 + (st.fgLong >= 45 ? 4 : 0);
+  } else if (pos === 'K' || pos === 'P') {
+    statMomentum = (st.fgMade / games) * 7 + (st.fgLong >= 45 ? 4 : 0) + (st.tackles / games) * 2;
+  } else if (pos === 'KR' || pos === 'PR') {
+    statMomentum = ((st.rushYards + st.recYards) / games) * 0.16 + ((st.rushTD + st.recTD) / games) * 9;
   } else {
     statMomentum = (st.tackles / games) * 3.2 + ((st.sacks * 2 + st.defInt * 3 + st.passDeflections) / games) * 6;
   }
@@ -472,23 +540,66 @@ export function generateRoster(
   playerPos: Position,
   team: LeagueTeam
 ): Teammate[] {
-  const needed: Position[] = ['QB', 'RB', 'WR', 'WR', 'TE', 'OL', 'DL', 'LB', 'CB', 'S', 'K'];
-  // Replace one matching slot so the player IS the starter at their position
-  let replaced = false;
-  const slots = needed.filter((p) => {
-    if (!replaced && p === playerPos) {
-      replaced = true;
-      return false;
-    }
-    return true;
-  });
+  const normalizedPos: Position =
+    playerPos === 'CB' || playerPos === 'S'
+      ? 'DB'
+      : playerPos === 'KR' || playerPos === 'PR'
+        ? 'WR'
+        : playerPos;
+
+  const requiredDepth: Position[] = [
+    'QB', 'QB',
+    'RB', 'RB',
+    'WR', 'WR', 'WR', 'WR',
+    'TE', 'TE',
+    'OL', 'OL', 'OL', 'OL', 'OL',
+    'DL', 'DL', 'DL', 'DL',
+    'LB', 'LB', 'LB',
+    'DB', 'DB', 'DB', 'DB',
+    'K', 'P',
+  ];
 
   const baseAge = era === 'HIGH_SCHOOL' ? 16 : era === 'COLLEGE' ? 19 : 22;
-  const teamOverall = (team.offense + team.defense) / 20; // ~0.45 - 0.95
-  const keys: (keyof PlayerAttributes)[] = ['skill', 'speed', 'strength', 'stamina'];
+  const teamOverall = ((Number(team.offense) || 6) + (Number(team.defense) || 6)) / 20;
+  const keys: (keyof PlayerAttributes)[] = ['skill', 'speed', 'strength', 'stamina', 'footballIq', 'clutch'];
+  const sumOf = (o: PlayerAttributes) =>
+    o.speed + o.strength + o.stamina + o.skill + o.footballIq + o.clutch;
 
-  return slots.map((pos, idx) => {
-    const caps = POSITION_RATING_CAPS[pos];
+  const usedJerseys = new Set<number>();
+  const usedNames = new Set<string>();
+  const pickUniqueJersey = (pos: Position, idx: number): number => {
+    const start =
+      pos === 'QB' ? 1 :
+      pos === 'RB' ? 20 :
+      pos === 'WR' ? 80 :
+      pos === 'TE' ? 84 :
+      pos === 'OL' ? 60 :
+      pos === 'DL' ? 90 :
+      pos === 'LB' ? 50 :
+      pos === 'DB' || pos === 'CB' || pos === 'S' ? 21 :
+      pos === 'P' ? 4 : 3;
+    for (let k = 0; k < 40; k++) {
+      const cand = ((start + idx + k) % 98) + 1;
+      if (!usedJerseys.has(cand)) {
+        usedJerseys.add(cand);
+        return cand;
+      }
+    }
+    return ((start + idx) % 98) + 1;
+  };
+  const pickUniqueName = (): string => {
+    for (let k = 0; k < 25; k++) {
+      const nm = randomName();
+      if (!usedNames.has(nm)) {
+        usedNames.add(nm);
+        return nm;
+      }
+    }
+    return randomName();
+  };
+
+  const makeGeneratedTeammate = (pos: Position, idx: number): Teammate => {
+    const caps = POSITION_RATING_CAPS[pos] ?? POSITION_RATING_CAPS.WR;
     const age = baseAge + Math.floor(Math.random() * (era === 'NFL' ? 9 : 3));
     const isYoung = age <= baseAge + 2;
     const targetStars = Math.max(
@@ -500,7 +611,7 @@ export function generateRoster(
       Math.min(5.0, targetStars + (isYoung ? (Math.random() < 0.7 ? 1.0 : 0.5) : Math.random() < 0.35 ? 0.5 : 0))
     );
 
-    const targetSum = Math.max(8, Math.round((targetStars * 2 * caps.maxSum) / 10));
+    const targetSum = Math.max(12, Math.round((targetStars * 2 * caps.maxSum) / 10));
     const potSum = Math.min(caps.maxSum, Math.max(targetSum, Math.round((potStars * 2 * caps.maxSum) / 10)));
 
     const maxAttrs: PlayerAttributes = {
@@ -508,15 +619,17 @@ export function generateRoster(
       strength: Math.min(caps.strength, Math.max(3, Math.round(caps.strength * (0.65 + Math.random() * 0.35)))),
       stamina: Math.min(caps.stamina, Math.max(4, Math.round(caps.stamina * (0.65 + Math.random() * 0.35)))),
       skill: Math.min(caps.skill, Math.max(4, Math.round(caps.skill * (0.65 + Math.random() * 0.35)))),
+      footballIq: Math.min(caps.footballIq, Math.max(4, Math.round(caps.footballIq * (0.65 + Math.random() * 0.35)))),
+      clutch: Math.min(caps.clutch, Math.max(4, Math.round(caps.clutch * (0.65 + Math.random() * 0.35)))),
     };
     let g = 0;
-    while (maxAttrs.speed + maxAttrs.strength + maxAttrs.stamina + maxAttrs.skill < potSum && g < 40) {
+    while (sumOf(maxAttrs) < potSum && g < 60) {
       g++;
       const k = keys[Math.floor(Math.random() * keys.length)];
       if (maxAttrs[k] < caps[k]) maxAttrs[k] += 1;
     }
     g = 0;
-    while (maxAttrs.speed + maxAttrs.strength + maxAttrs.stamina + maxAttrs.skill > potSum && g < 40) {
+    while (sumOf(maxAttrs) > potSum && g < 60) {
       g++;
       const k = keys[Math.floor(Math.random() * keys.length)];
       if (maxAttrs[k] > 3) maxAttrs[k] -= 1;
@@ -527,15 +640,17 @@ export function generateRoster(
       strength: Math.max(2, Math.min(maxAttrs.strength, maxAttrs.strength - Math.floor(Math.random() * 3))),
       stamina: Math.max(2, Math.min(maxAttrs.stamina, maxAttrs.stamina - Math.floor(Math.random() * 3))),
       skill: Math.max(2, Math.min(maxAttrs.skill, maxAttrs.skill - Math.floor(Math.random() * 3))),
+      footballIq: Math.max(2, Math.min(maxAttrs.footballIq, maxAttrs.footballIq - Math.floor(Math.random() * 3))),
+      clutch: Math.max(2, Math.min(maxAttrs.clutch, maxAttrs.clutch - Math.floor(Math.random() * 3))),
     };
     g = 0;
-    while (attrs.speed + attrs.strength + attrs.stamina + attrs.skill < targetSum && g < 40) {
+    while (sumOf(attrs) < targetSum && g < 60) {
       g++;
       const k = keys[Math.floor(Math.random() * keys.length)];
       if (attrs[k] < maxAttrs[k]) attrs[k] += 1;
     }
     g = 0;
-    while (attrs.speed + attrs.strength + attrs.stamina + attrs.skill > targetSum && g < 40) {
+    while (sumOf(attrs) > targetSum && g < 60) {
       g++;
       const k = keys[Math.floor(Math.random() * keys.length)];
       if (attrs[k] > 2) attrs[k] -= 1;
@@ -543,31 +658,19 @@ export function generateRoster(
 
     const rating = calculateStarRating(attrs, pos);
     const potential = calculateStarRating(maxAttrs, pos);
-
-    // Realistic locker room morale spread: mostly Good/Happy/Exceptional (65..96), rare grumpy vet (~44..58)
     const moraleRoll = Math.random();
     const morale =
       moraleRoll < 0.08
-        ? 44 + Math.floor(Math.random() * 14) // occasional Okay/Poor guy
+        ? 44 + Math.floor(Math.random() * 14)
         : moraleRoll < 0.72
-          ? 64 + Math.floor(Math.random() * 22) // Good / Happy (64..85)
-          : 86 + Math.floor(Math.random() * 12); // Happy / Exceptional (86..97)
-
-    const jerseyBase =
-      pos === 'QB' ? 1 + (idx % 15) :
-      pos === 'RB' ? 20 + (idx % 12) :
-      pos === 'WR' ? 80 + (idx % 9) :
-      pos === 'TE' ? 84 + (idx % 6) :
-      pos === 'OL' ? 70 + (idx % 9) :
-      pos === 'DL' ? 90 + (idx % 9) :
-      pos === 'LB' ? 50 + (idx % 9) :
-      pos === 'CB' || pos === 'S' ? 21 + (idx % 18) : 3;
+          ? 64 + Math.floor(Math.random() * 22)
+          : 86 + Math.floor(Math.random() * 12);
 
     return {
       id: `tm_${pos}_${idx}_${Math.random().toString(36).slice(2, 6)}`,
-      name: randomName(),
+      name: pickUniqueName(),
       position: pos,
-      jersey: jerseyBase,
+      jersey: pickUniqueJersey(pos, idx),
       age,
       rating,
       potential,
@@ -581,7 +684,113 @@ export function generateRoster(
       isStar: rating >= 3.5,
       stats: { yards: 0, tds: 0, tackles: 0 },
     };
+  };
+
+  const result: Teammate[] = [];
+  const realList = REAL_ROSTERS_BY_TEAM[team.id];
+  if (Array.isArray(realList) && realList.length > 0) {
+    let removedUserSpot = false;
+    const posCount = realList.filter((rp) => rp.p === normalizedPos).length;
+    const filtered = realList.filter((rp) => {
+      if (!removedUserSpot && posCount >= 2 && rp.p === normalizedPos) {
+        removedUserSpot = true;
+        return false;
+      }
+      return true;
+    });
+
+    filtered.forEach((rp, idx) => {
+      const pos = ((rp.p as Position) || 'WR');
+      const caps = POSITION_RATING_CAPS[pos] ?? POSITION_RATING_CAPS.WR;
+      const skill = Math.max(1, Math.min(caps.skill, Math.round(rp.s || 5)));
+      const speed = Math.max(1, Math.min(caps.speed, Math.round(rp.sp || 5)));
+      const strength = Math.max(1, Math.min(caps.strength, Math.round(rp.st || 5)));
+      const stamina = Math.max(1, Math.min(caps.stamina, Math.round(rp.stm || 5)));
+      const iq = Math.max(3, Math.min(caps.footballIq, Math.round((skill + 5) / 2)));
+      const clutch = Math.max(3, Math.min(caps.clutch, Math.round((skill + stamina) / 2)));
+      const attrs: PlayerAttributes = {
+        speed,
+        strength,
+        stamina,
+        skill,
+        footballIq: iq,
+        clutch,
+      };
+      const maxAttrs: PlayerAttributes = {
+        speed: Math.min(caps.speed, Math.max(speed, rp.pr >= 4 ? speed + 2 : speed + 1)),
+        strength: Math.min(caps.strength, Math.max(strength, rp.pr >= 4 ? strength + 2 : strength + 1)),
+        stamina: Math.min(caps.stamina, Math.max(stamina, stamina + 1)),
+        skill: Math.min(caps.skill, Math.max(skill, rp.pr >= 4 ? skill + 2 : skill + 1)),
+        footballIq: Math.min(caps.footballIq, iq + 1),
+        clutch: Math.min(caps.clutch, clutch + 1),
+      };
+      const rating = Math.max(1, Math.min(5, Number(rp.r) || calculateStarRating(attrs, pos)));
+      const potential = Math.max(rating, Math.min(5, Number(rp.pr) || rating));
+      const jersey =
+        rp.j > 0 && !usedJerseys.has(rp.j)
+          ? (usedJerseys.add(rp.j), rp.j)
+          : pickUniqueJersey(pos, idx);
+
+      const cleanFirst = (rp.f || '').trim();
+      const cleanLast = (rp.l || '').trim();
+      const isBadName =
+        !cleanFirst ||
+        !cleanLast ||
+        cleanFirst.toUpperCase() === 'TBD' ||
+        cleanLast.toUpperCase() === 'TBD';
+      const safeName = isBadName ? pickUniqueName() : `${cleanFirst} ${cleanLast}`;
+      usedNames.add(safeName);
+
+      result.push({
+        id: `real_${team.id}_${pos}_${idx}`,
+        name: safeName,
+        position: pos,
+        jersey,
+        age: Math.max(17, Math.min(42, Math.round(rp.a || (era === 'NFL' ? 25 : 20)))),
+        rating,
+        potential,
+        attributes: attrs,
+        maxAttributes: maxAttrs,
+        morale: 74 + ((idx * 7) % 22),
+        condition: 90 + ((idx * 3) % 10),
+        faceId: idx % 6,
+        skinTone: SKIN_TONES[idx % SKIN_TONES.length],
+        hairColor: HAIR_COLORS[idx % HAIR_COLORS.length],
+        isStar: rating >= 3.5,
+        stats: { yards: 0, tds: 0, tackles: 0 },
+      });
+    });
+  }
+
+  // Ensure every team (including real rosters with < 26 players) has complete positional depth
+  let userSlotAccountedFor = false;
+  const targetDepth = requiredDepth.filter((p) => {
+    if (!userSlotAccountedFor && p === normalizedPos) {
+      userSlotAccountedFor = true;
+      return false;
+    }
+    return true;
   });
+
+  const existingCounts: Record<string, number> = {};
+  for (const tm of result) {
+    existingCounts[tm.position] = (existingCounts[tm.position] ?? 0) + 1;
+  }
+  const desiredCounts: Record<string, number> = {};
+  for (const p of targetDepth) {
+    desiredCounts[p] = (desiredCounts[p] ?? 0) + 1;
+  }
+
+  let extraIdx = result.length;
+  for (const [posStr, desired] of Object.entries(desiredCounts)) {
+    const pos = posStr as Position;
+    const have = existingCounts[pos] ?? 0;
+    for (let k = have; k < desired; k++) {
+      result.push(makeGeneratedTeammate(pos, extraIdx++));
+    }
+  }
+
+  return result;
 }
 
 function getWeatherForTeam(team: LeagueTeam): WeatherType {
@@ -760,13 +969,41 @@ export function generateSchedule(
     const finalNfl = ordered.filter(Boolean);
     matchups.splice(0, matchups.length, ...finalNfl);
   } else if (era === 'COLLEGE') {
+    const isD2 = myTeam.subdivision === 'D2';
     const isFcs = myTeam.subdivision === 'FCS';
-    if (isFcs) {
+    if (isD2) {
+      // 11-game NCAA D2 regular season: regional conference + cross-division D2 + optional FCS tune-up
+      const sameSub = others.filter((t) => t.subdivision === 'D2');
+      const sameConf = shuffleArr(sameSub.filter((t) => t.conference === myTeam.conference));
+      const otherD2 = shuffleArr(sameSub.filter((t) => t.conference !== myTeam.conference));
+      const fcsPool = shuffleArr(others.filter((t) => t.subdivision === 'FCS'));
+
+      const usedIds = new Set<string>();
+      const confGames: { opp: LeagueTeam; isHome: boolean; tag: string }[] = [];
+      const nonConfGames: { opp: LeagueTeam; isHome: boolean; tag: string }[] = [];
+
+      sameConf.forEach((opp, idx) => {
+        usedIds.add(opp.id);
+        confGames.push({ opp, isHome: idx % 2 === 0, tag: 'CONF' });
+      });
+      if (fcsPool[0] && !usedIds.has(fcsPool[0].id)) {
+        usedIds.add(fcsPool[0].id);
+        nonConfGames.push({ opp: fcsPool[0], isHome: false, tag: 'MONEY' });
+      }
+      for (const opp of otherD2) {
+        if (confGames.length + nonConfGames.length >= 11) break;
+        if (usedIds.has(opp.id)) continue;
+        usedIds.add(opp.id);
+        nonConfGames.push({ opp, isHome: nonConfGames.length % 2 === 0, tag: 'NONCONF' });
+      }
+      const orderedD2 = [...nonConfGames, ...shuffleArr(confGames)];
+      matchups.push(...orderedD2.slice(0, 11));
+    } else if (isFcs) {
       // 11-game FCS regular season: up to 7 conference games + 4 OOC (incl. rival + 1 FBS money game + regional FCS)
       const sameSub = others.filter((t) => t.subdivision === 'FCS');
       const sameConf = shuffleArr(sameSub.filter((t) => t.conference === myTeam.conference));
       const otherFcs = shuffleArr(sameSub.filter((t) => t.conference !== myTeam.conference));
-      const fbsPool = shuffleArr(others.filter((t) => t.subdivision !== 'FCS'));
+      const fbsPool = shuffleArr(others.filter((t) => !t.subdivision || t.subdivision === 'FBS'));
 
       const usedIds = new Set<string>();
       const confGames: { opp: LeagueTeam; isHome: boolean; tag: string }[] = [];
@@ -798,11 +1035,8 @@ export function generateSchedule(
       if (rivalGame) orderedFcs.push(rivalGame);
       matchups.push(...orderedFcs.slice(0, 11));
     } else {
-      // 12-game FBS regular season:
-      // SEC / ACC: 8 conference + 4 non-conference
-      // Big Ten / Big 12: 9 conference + 3 non-conference
-      // Independents / AAC / MW / Sun Belt / MAC / C-USA / Pac-12: conf + rival + national FBS/1 FCS tune-up
-      const fbsOthers = others.filter((t) => t.subdivision !== 'FCS');
+      // 12-game FBS regular season
+      const fbsOthers = others.filter((t) => !t.subdivision || t.subdivision === 'FBS');
       const fcsOthers = shuffleArr(others.filter((t) => t.subdivision === 'FCS'));
       const sameConf = shuffleArr(fbsOthers.filter((t) => t.conference === myTeam.conference));
       const nonConfPool = shuffleArr(fbsOthers.filter((t) => t.conference !== myTeam.conference));
@@ -824,7 +1058,6 @@ export function generateSchedule(
           usedIds.add(rival.id);
           nonConfGames.push({ opp: rival, isHome: Math.random() > 0.5, tag: 'RIVAL' });
         }
-        // Optional Week 1 FCS tune-up for P4 schools
         if (fcsOthers[0] && Math.random() < 0.55) {
           usedIds.add(fcsOthers[0].id);
           nonConfGames.push({ opp: fcsOthers[0], isHome: true, tag: 'NONCONF' });
@@ -937,6 +1170,7 @@ export interface NewCareerConfig {
   startEra: 'HIGH_SCHOOL' | 'COLLEGE' | 'NFL';
   collegeTeamId?: string;
   nflTeamId?: string;
+  difficulty?: CareerSave['difficulty'];
   customBuild?: {
     attrs: PlayerAttributes;
     max: PlayerAttributes;
@@ -959,8 +1193,22 @@ export function createNewCareer(config: NewCareerConfig): CareerSave {
   let startingSkillPoints: number;
 
   if (config.customBuild) {
-    attrs = { ...config.customBuild.attrs };
-    max = { ...config.customBuild.max };
+    attrs = {
+      speed: config.customBuild.attrs.speed ?? 5,
+      strength: config.customBuild.attrs.strength ?? 5,
+      stamina: config.customBuild.attrs.stamina ?? 5,
+      skill: config.customBuild.attrs.skill ?? 5,
+      footballIq: config.customBuild.attrs.footballIq ?? 5,
+      clutch: config.customBuild.attrs.clutch ?? 5,
+    };
+    max = {
+      speed: config.customBuild.max.speed ?? 8,
+      strength: config.customBuild.max.strength ?? 8,
+      stamina: config.customBuild.max.stamina ?? 8,
+      skill: config.customBuild.max.skill ?? 9,
+      footballIq: config.customBuild.max.footballIq ?? 9,
+      clutch: config.customBuild.max.clutch ?? 9,
+    };
     startingSkillPoints = Math.max(0, config.customBuild.remainingSkillPoints ?? 0);
   } else {
     const preset = generatePlayerBuildPreset(config.position, config.archetype, '25_45', era);
@@ -974,12 +1222,7 @@ export function createNewCareer(config: NewCareerConfig): CareerSave {
   const coaches = generateCoaches(era);
   const roster = generateRoster(era, config.position, team);
 
-  const eraLabel =
-    era === 'HIGH_SCHOOL'
-      ? `${team.name} Varsity`
-      : era === 'COLLEGE'
-        ? `${team.name}`
-        : `${team.name}`;
+  const eraLabel = `${team.name}${era === 'HIGH_SCHOOL' ? ' Varsity' : ''}`;
 
   const save: CareerSave = {
     id: `rb_career_${Date.now()}`,
@@ -1015,7 +1258,7 @@ export function createNewCareer(config: NewCareerConfig): CareerSave {
       skillPoints: startingSkillPoints,
       attributes: attrs,
       maxAttributes: max,
-      trainingProgress: { speed: 0, strength: 0, stamina: 0, skill: 0 },
+      trainingProgress: { speed: 0, strength: 0, stamina: 0, skill: 0, footballIq: 0, clutch: 0 },
       condition: 96,
       morale: 80,
       injuryWeeks: 0,
@@ -1066,12 +1309,62 @@ export function createNewCareer(config: NewCareerConfig): CareerSave {
     weeklyTrainingDone: false,
     weeklyMeetingDone: false,
     uniformChoice: 'home',
-    difficulty: 'Dynamic',
+    difficulty: config.difficulty ?? 'Dynamic',
     quarterLength: 2.5,
     driveDirection: 'BOTH',
+    preferredNetwork: 'AUTO',
+    useMaxPrepsSpreads: era !== 'HIGH_SCHOOL',
   };
 
   return save;
+}
+
+/**
+ * Computes realistic .5-increment point spread (e.g. -11.5 / +11.5)
+ * matching Retro Bowl College / Pro pre-match matchup cards.
+ */
+function safeStandingsRow(src: Record<string, StandingsRow> | undefined, teamId: string): StandingsRow {
+  const existing = src?.[teamId];
+  return {
+    teamId,
+    wins: Number(existing?.wins) || 0,
+    losses: Number(existing?.losses) || 0,
+    ties: Number(existing?.ties) || 0,
+    pointsFor: Number(existing?.pointsFor) || 0,
+    pointsAgainst: Number(existing?.pointsAgainst) || 0,
+  };
+}
+
+export function calculatePointSpread(
+  myTeam: LeagueTeam,
+  oppTeam: LeagueTeam,
+  isHome: boolean,
+  standings?: Record<string, StandingsRow>
+): { mySpread: string; oppSpread: string; favoredTeamId: string } {
+  const myRow = standings?.[myTeam.id];
+  const oppRow = standings?.[oppTeam.id];
+  const myOvr = (Number(myTeam?.offense) || 6) + (Number(myTeam?.defense) || 6) + (Number(myTeam?.prestige) || 2) * 1.4;
+  const oppOvr = (Number(oppTeam?.offense) || 6) + (Number(oppTeam?.defense) || 6) + (Number(oppTeam?.prestige) || 2) * 1.4;
+
+  const myGames = (Number(myRow?.wins) || 0) + (Number(myRow?.losses) || 0);
+  const oppGames = (Number(oppRow?.wins) || 0) + (Number(oppRow?.losses) || 0);
+  const myWinPct = myGames > 0 ? (Number(myRow?.wins) || 0) / myGames : 0.5;
+  const oppWinPct = oppGames > 0 ? (Number(oppRow?.wins) || 0) / oppGames : 0.5;
+
+  const rawDiff =
+    (myOvr - oppOvr) * 1.45 +
+    (myWinPct - oppWinPct) * 6.5 +
+    (isHome ? 2.5 : -2.5);
+
+  const clampedAbs = Math.max(0.5, Math.min(28.5, Math.floor(Math.abs(rawDiff)) + 0.5));
+  const myFavored = rawDiff >= 0;
+  const mySpread = myFavored ? `-${clampedAbs.toFixed(1)}` : `+${clampedAbs.toFixed(1)}`;
+  const oppSpread = myFavored ? `+${clampedAbs.toFixed(1)}` : `-${clampedAbs.toFixed(1)}`;
+  return {
+    mySpread,
+    oppSpread,
+    favoredTeamId: myFavored ? myTeam.id : oppTeam.id,
+  };
 }
 
 export function simulateLeagueWeek(
@@ -1079,7 +1372,7 @@ export function simulateLeagueWeek(
   playedWeek: number,
   userOpponentId?: string
 ): Record<string, StandingsRow> {
-  const next = { ...save.standings };
+  const next = { ...(save.standings || {}) };
   // Exclude BOTH the user's team and the user's opponent this week so no team plays twice in one week
   const ids = Object.keys(next).filter((id) => id !== save.teamId && id !== userOpponentId);
   const shuffled = shuffleArr(ids);
@@ -1101,29 +1394,30 @@ export function simulateLeagueWeek(
     paired.push([a, b]);
   }
 
-  const eraBase = save.era === 'NFL' ? 14 : save.era === 'COLLEGE' ? 16 : 14;
+  const eraBase = save.era === 'NFL' ? 11 : save.era === 'COLLEGE' ? 13 : 11;
   for (const [a, b] of paired) {
     const teamA = getTeamById(a);
     const teamB = getTeamById(b);
-    const diffAB = (teamA.offense - teamB.defense) * 1.15;
-    const diffBA = (teamB.offense - teamA.defense) * 1.15;
-    const scoreA = Math.max(7, Math.round(eraBase + teamA.offense * 1.45 + diffAB + Math.random() * 14));
-    const scoreB = Math.max(7, Math.round(eraBase + teamB.offense * 1.45 + diffBA + Math.random() * 14));
-    let finalA = scoreA;
-    let finalB = scoreB;
+    const diffAB = ((Number(teamA.offense) || 6) - (Number(teamB.defense) || 6)) * 1.15;
+    const diffBA = ((Number(teamB.offense) || 6) - (Number(teamA.defense) || 6)) * 1.15;
+    const swingA = Math.round((Math.random() + Math.random() - 0.65) * 10);
+    const swingB = Math.round((Math.random() + Math.random() - 0.65) * 10);
+    const scoreA = Math.max(0, Math.min(52, Math.round(eraBase + (Number(teamA.offense) || 6) * 1.35 + diffAB + swingA)));
+    const scoreB = Math.max(0, Math.min(52, Math.round(eraBase + (Number(teamB.offense) || 6) * 1.35 + diffBA + swingB)));
+    let finalA = scoreA === 1 || scoreA === 4 ? scoreA + 2 : scoreA;
+    let finalB = scoreB === 1 || scoreB === 4 ? scoreB + 2 : scoreB;
     if (finalA === finalB) {
-      // Occasional NFL tie (~12% of tied regulation games), OT winner otherwise
       if (save.era === 'NFL' && Math.random() < 0.12) {
         // Leave as tie
-      } else if (teamA.offense + teamA.defense + Math.random() * 4 >= teamB.offense + teamB.defense) {
+      } else if ((Number(teamA.offense) || 6) + (Number(teamA.defense) || 6) + Math.random() * 4 >= (Number(teamB.offense) || 6) + (Number(teamB.defense) || 6)) {
         finalA += 3;
       } else {
         finalB += 3;
       }
     }
 
-    const rowA = { ...next[a] };
-    const rowB = { ...next[b] };
+    const rowA = safeStandingsRow(next, a);
+    const rowB = safeStandingsRow(next, b);
     rowA.pointsFor += finalA;
     rowA.pointsAgainst += finalB;
     rowB.pointsFor += finalB;
@@ -1159,37 +1453,39 @@ export function applyMatchOutcome(
   const game = next.schedule[gameIndex];
   const team = getTeamById(next.teamId);
   const opp = getTeamById(game.opponentId);
+  const safePlayerScore = Math.max(0, Math.round(Number(playerScore) || 0));
+  const safeOppScore = Math.max(0, Math.round(Number(oppScore) || 0));
+  const safeRating = Math.max(1, Math.min(10, Math.round(Number(gameRating) || 6)));
 
   game.played = true;
-  game.playerTeamScore = playerScore;
-  game.opponentScore = oppScore;
-  game.gameRating = gameRating;
+  game.playerTeamScore = safePlayerScore;
+  game.opponentScore = safeOppScore;
+  game.gameRating = safeRating;
 
-  const won = playerScore > oppScore;
-  const tied = playerScore === oppScore;
+  const won = safePlayerScore > safeOppScore;
+  const tied = safePlayerScore === safeOppScore;
 
-  // Update standings during regular season
+  // Update standings during regular season with NaN-safe row fallback
   if (!game.isPlayoff) {
-    const myRow = { ...next.standings[next.teamId] };
-    const oppRow = { ...next.standings[opp.id] };
-    myRow.pointsFor += playerScore;
-    myRow.pointsAgainst += oppScore;
-    if (oppRow) {
-      oppRow.pointsFor += oppScore;
-      oppRow.pointsAgainst += playerScore;
-    }
+    if (!next.standings) next.standings = {};
+    const myRow = safeStandingsRow(next.standings, next.teamId);
+    const oppRow = safeStandingsRow(next.standings, opp.id);
+    myRow.pointsFor += safePlayerScore;
+    myRow.pointsAgainst += safeOppScore;
+    oppRow.pointsFor += safeOppScore;
+    oppRow.pointsAgainst += safePlayerScore;
     if (won) {
       myRow.wins += 1;
-      if (oppRow) oppRow.losses += 1;
+      oppRow.losses += 1;
     } else if (tied) {
       myRow.ties += 1;
-      if (oppRow) oppRow.ties += 1;
+      oppRow.ties += 1;
     } else {
       myRow.losses += 1;
-      if (oppRow) oppRow.wins += 1;
+      oppRow.wins += 1;
     }
     next.standings[next.teamId] = myRow;
-    if (oppRow) next.standings[opp.id] = oppRow;
+    next.standings[opp.id] = oppRow;
     next.standings = simulateLeagueWeek(next, next.week, opp.id);
   }
 
@@ -1206,7 +1502,7 @@ export function applyMatchOutcome(
     const yds = tm.position === 'QB' ? 180 + Math.floor(Math.random() * 110) :
       tm.position === 'RB' || tm.position === 'WR' ? 45 + Math.floor(Math.random() * 70) : 0;
     const tds = yds > 75 && Math.random() > 0.45 ? 1 : 0;
-    const tackles = ['DL', 'LB', 'CB', 'S'].includes(tm.position) ? 3 + Math.floor(Math.random() * 6) : 0;
+    const tackles = ['DL', 'LB', 'DB', 'CB', 'S'].includes(tm.position) ? 3 + Math.floor(Math.random() * 6) : 0;
 
     // Realistic morale shift after game (wins lift morale, losses dip slightly with personal variance)
     const moraleShift = won ? 3 + Math.floor(Math.random() * 4) : -(2 + Math.floor(Math.random() * 3));
@@ -1216,12 +1512,12 @@ export function applyMatchOutcome(
     let nextAttrs = tm.attributes;
     let nextRating = tm.rating;
     if (nextAttrs && tm.maxAttributes && tm.age <= 25 && won && Math.random() < 0.16) {
-      const growKeys = (['skill', 'speed', 'strength', 'stamina'] as const).filter(
-        (k) => nextAttrs![k] < tm.maxAttributes![k]
+      const growKeys = (['skill', 'speed', 'strength', 'stamina', 'footballIq', 'clutch'] as const).filter(
+        (k) => (nextAttrs![k] ?? 5) < (tm.maxAttributes![k] ?? 8)
       );
       if (growKeys.length > 0) {
         const pickedKey = growKeys[Math.floor(Math.random() * growKeys.length)];
-        nextAttrs = { ...nextAttrs, [pickedKey]: nextAttrs[pickedKey] + 1 };
+        nextAttrs = { ...nextAttrs, [pickedKey]: (nextAttrs[pickedKey] ?? 5) + 1 };
         nextRating = calculateStarRating(nextAttrs, tm.position);
       }
     }
@@ -1316,7 +1612,10 @@ export function applyMatchOutcome(
 
   // Helper to compute FBS College CFP 12-team field (Major conf champs + top FBS at-large)
   const getCfpField = (): LeagueTeam[] => {
-    const fbsRows = Object.values(next.standings).filter((r) => getTeamById(r.teamId).subdivision !== 'FCS');
+    const fbsRows = Object.values(next.standings).filter((r) => {
+      const sub = getTeamById(r.teamId).subdivision;
+      return sub !== 'FCS' && sub !== 'D2';
+    });
     const natSorted = sortStandingsRows(fbsRows).map((r) => getTeamById(r.teamId));
     const fbsConfs = ['SEC', 'Big Ten', 'ACC', 'Big 12', 'MW', 'AAC', 'Sun Belt'];
     const confChamps: LeagueTeam[] = [];
@@ -1340,6 +1639,12 @@ export function applyMatchOutcome(
     return sortStandingsRows(fcsRows).slice(0, 16).map((r) => getTeamById(r.teamId));
   };
 
+  // Helper to compute D2 Playoffs field
+  const getD2PlayoffField = (): LeagueTeam[] => {
+    const d2Rows = Object.values(next.standings).filter((r) => getTeamById(r.teamId).subdivision === 'D2');
+    return sortStandingsRows(d2Rows).slice(0, 14).map((r) => getTeamById(r.teamId));
+  };
+
   // Postseason Qualification & Seeded Bracket Progression
   const myRow = next.standings[next.teamId];
   const priorPlayoffOppIds = new Set(next.schedule.filter((g) => g.isPlayoff).map((g) => g.opponentId));
@@ -1356,7 +1661,6 @@ export function applyMatchOutcome(
       next.week += 1;
 
       if (mySeed === 1) {
-        // #1 Seed gets First-Round Bye straight to Divisional Round!
         const divOpp = confSeeds[4] ?? confSeeds[3] ?? confSeeds[confSeeds.length - 1];
         next.schedule.push({
           week: next.week,
@@ -1374,7 +1678,7 @@ export function applyMatchOutcome(
           body: `Locked up the ${team.conference} #1 seed (${myRow.wins}-${myRow.losses}). Next up: Divisional Round vs #5 ${divOpp.shortName}.`,
         });
       } else {
-        const oppSeed = 9 - mySeed; // 2v7, 3v6, 4v5
+        const oppSeed = 9 - mySeed;
         const oppPlayoff = confSeeds[oppSeed - 1] ?? confSeeds[confSeeds.length - 1];
         const isHome = mySeed <= 4;
         next.schedule.push({
@@ -1394,7 +1698,32 @@ export function applyMatchOutcome(
         });
       }
     } else if (next.era === 'COLLEGE') {
-      if (team.subdivision === 'FCS') {
+      if (team.subdivision === 'D2') {
+        const d2Field = getD2PlayoffField();
+        const myD2Seed = d2Field.findIndex((t) => t.id === team.id) + 1;
+        if (myD2Seed < 1 || myD2Seed > 8) {
+          return finishSeason(next, 'Missed D2 Playoffs');
+        }
+        const firstOpp = d2Field[d2Field.length - myD2Seed] ?? d2Field[d2Field.length - 1];
+        const isHome = myD2Seed <= 4;
+        next.phase = 'PLAYOFFS';
+        next.week += 1;
+        next.schedule.push({
+          week: next.week,
+          opponentId: firstOpp.id,
+          isHome,
+          isPlayoff: true,
+          playoffRoundName: 'D2 Quarterfinal',
+          played: false,
+          weather: getWeatherForTeam(isHome ? team : firstOpp),
+        });
+        next.newsFeed.unshift({
+          id: `po_${Date.now()}`,
+          week: next.week,
+          headline: `#${myD2Seed} ${team.name} Clinch NCAA D2 Playoffs!`,
+          body: `D2 Quarterfinal: ${isHome ? 'Hosting' : '@'} ${firstOpp.name}.`,
+        });
+      } else if (team.subdivision === 'FCS') {
         const fcsField = getFcsPlayoffField();
         const myFcsSeed = fcsField.findIndex((t) => t.id === team.id) + 1;
         if (myFcsSeed < 1 || myFcsSeed > 16) {
@@ -1423,7 +1752,10 @@ export function applyMatchOutcome(
       } else {
         const fbsConfs = ['SEC', 'Big Ten', 'ACC', 'Big 12', 'MW', 'AAC', 'Sun Belt', 'MAC', 'C-USA'];
         const fbsSorted = sortStandingsRows(
-          Object.values(next.standings).filter((r) => getTeamById(r.teamId).subdivision !== 'FCS')
+          Object.values(next.standings).filter((r) => {
+            const sub = getTeamById(r.teamId).subdivision;
+            return sub !== 'FCS' && sub !== 'D2';
+          })
         ).map((r) => getTeamById(r.teamId));
         const myNatRank = fbsSorted.findIndex((t) => t.id === team.id) + 1;
 
@@ -1564,7 +1896,8 @@ export function applyMatchOutcome(
       next.era === 'COLLEGE' &&
       !roundName.includes('Championship') &&
       !roundName.includes('CFP') &&
-      !roundName.includes('FCS');
+      !roundName.includes('FCS') &&
+      !roundName.includes('D2');
 
     if (isStandaloneBowl) {
       if (won) {
@@ -1616,6 +1949,7 @@ export function applyMatchOutcome(
       roundName === 'Retro Bowl Championship' ||
       roundName === 'CFP National Championship' ||
       roundName === 'FCS National Championship' ||
+      roundName === 'D2 National Championship' ||
       roundName === `${next.selectedState} State Championship`;
 
     if (isFinalRound) {
@@ -1623,9 +1957,11 @@ export function applyMatchOutcome(
         next.era === 'HIGH_SCHOOL'
           ? `${next.selectedState} State Champions`
           : next.era === 'COLLEGE'
-            ? roundName.startsWith('FCS')
-              ? 'FCS National Champions'
-              : 'CFP National Champions'
+            ? roundName.startsWith('D2')
+              ? 'D2 National Champions'
+              : roundName.startsWith('FCS')
+                ? 'FCS National Champions'
+                : 'CFP National Champions'
             : 'Retro Bowl Champions';
       next.trophies.push(`Season ${next.seasonNumber}: ${titleName} (${team.shortName})`);
       if (next.era === 'HIGH_SCHOOL' && !next.achievements.includes('State Champion')) {
@@ -1688,7 +2024,24 @@ export function applyMatchOutcome(
         });
       }
     } else if (next.era === 'COLLEGE') {
-      if (team.subdivision === 'FCS') {
+      if (team.subdivision === 'D2') {
+        const d2Field = getD2PlayoffField();
+        const myD2Seed = Math.max(1, d2Field.findIndex((t) => t.id === team.id) + 1);
+        const availableD2 = d2Field.filter((t) => t.id !== team.id && !priorPlayoffOppIds.has(t.id));
+        const nextOpp = availableD2[0] ?? d2Field[0];
+        const nextRound =
+          roundName === 'D2 Quarterfinal' ? 'D2 Semifinal' : 'D2 National Championship';
+        const isHome = nextRound !== 'D2 National Championship' && myD2Seed <= 2;
+        next.schedule.push({
+          week: next.week,
+          opponentId: nextOpp.id,
+          isHome,
+          isPlayoff: true,
+          playoffRoundName: nextRound,
+          played: false,
+          weather: getWeatherForTeam(isHome ? team : nextOpp),
+        });
+      } else if (team.subdivision === 'FCS') {
         const fcsField = getFcsPlayoffField();
         const myFcsSeed = Math.max(1, fcsField.findIndex((t) => t.id === team.id) + 1);
         const availableFcs = fcsField.filter((t) => t.id !== team.id && !priorPlayoffOppIds.has(t.id));
@@ -1918,11 +2271,11 @@ export function evaluateHighSchoolRecruiting(save: CareerSave): RecruitingEvalua
     const compPct = hs.passAtt > 0 ? hs.passComp / hs.passAtt : 0.55;
     prodPoints = Math.min(48, passYpg * 0.14 + rushYpg * 0.12 + tdPg * 7.5 + compPct * 12 - hs.interceptions * 0.9);
     highlightsSummary = `${hs.passYards} pass yds, ${hs.passTD + hs.rushTD} total TDs`;
-  } else if (pos === 'RB') {
+  } else if (pos === 'RB' || pos === 'KR' || pos === 'PR') {
     const scrimYpg = (hs.rushYards + hs.recYards) / games;
     const tdPg = (hs.rushTD + hs.recTD) / games;
     prodPoints = Math.min(48, scrimYpg * 0.25 + tdPg * 9);
-    highlightsSummary = `${hs.rushYards + hs.recYards} scrimmage yds, ${hs.rushTD + hs.recTD} TDs`;
+    highlightsSummary = `${hs.rushYards + hs.recYards} all-purpose yds, ${hs.rushTD + hs.recTD} TDs`;
   } else if (pos === 'WR' || pos === 'TE') {
     const recYpg = hs.recYards / games;
     const tdPg = hs.recTD / games;
@@ -1933,7 +2286,7 @@ export function evaluateHighSchoolRecruiting(save: CareerSave): RecruitingEvalua
     const panPg = hs.pancakes / games;
     prodPoints = Math.min(48, blkPg * 5.5 + panPg * 11 - (hs.sacksAllowed / games) * 5);
     highlightsSummary = `${hs.blocks} key blocks, ${hs.pancakes} pancakes`;
-  } else if (pos === 'DL' || pos === 'LB' || pos === 'CB' || pos === 'S') {
+  } else if (pos === 'DL' || pos === 'LB' || pos === 'DB' || pos === 'CB' || pos === 'S') {
     const tckPg = hs.tackles / games;
     const impactPg = (hs.sacks * 2.2 + hs.defInt * 2.8 + hs.tfl * 1.4 + hs.passDeflections * 1.2) / games;
     prodPoints = Math.min(48, tckPg * 4.8 + impactPg * 10);
@@ -1960,13 +2313,13 @@ export function evaluateHighSchoolRecruiting(save: CareerSave): RecruitingEvalua
       : stars === 4
         ? '4★ National Prospect (P4 / Top G5)'
         : stars === 3
-          ? '3★ G5 / Top FCS Recruit'
-          : '2★ FCS / Developmental Recruit';
+          ? '3★ G5 / FCS Recruit'
+          : '2★ FCS / NCAA D2 Recruit';
 
   const productionNote = !gpaEligible
-    ? `Academic GPA (${gpa.toFixed(2)}) limited offers primarily to FCS & Group of 5 qualifiers.`
+    ? `Academic GPA (${gpa.toFixed(2)}) limited offers primarily to D2 & FCS qualifiers.`
     : hsTitles > 0
-      ? `State Championship pedigree & ${highlightsSummary} drove elite college demand.`
+      ? `State Championship pedigree & ${highlightsSummary} drove strong college recruiting interest.`
       : `Evaluation based on ${hs.games} varsity games (${highlightsSummary}) and ${myRow.wins}-${myRow.losses} record.`;
 
   return { score: rawScore, stars, tierLabel, gpaEligible, highlightsSummary, productionNote };
@@ -1975,10 +2328,13 @@ export function evaluateHighSchoolRecruiting(save: CareerSave): RecruitingEvalua
 export function generateCollegeOffers(save: CareerSave): OfferOption[] {
   const evalRes = evaluateHighSchoolRecruiting(save);
   const powerConfs = new Set(['SEC', 'Big Ten', 'ACC', 'Big 12', 'Indep.']);
-  const fbsSorted = COLLEGE_TEAMS.filter((t) => t.subdivision !== 'FCS').sort(
+  const fbsSorted = COLLEGE_TEAMS.filter((t) => !t.subdivision || t.subdivision === 'FBS').sort(
     (a, b) => b.offense + b.defense - (a.offense + a.defense)
   );
   const fcsSorted = COLLEGE_TEAMS.filter((t) => t.subdivision === 'FCS').sort(
+    (a, b) => b.offense + b.defense - (a.offense + a.defense)
+  );
+  const d2Sorted = COLLEGE_TEAMS.filter((t) => t.subdivision === 'D2').sort(
     (a, b) => b.offense + b.defense - (a.offense + a.defense)
   );
 
@@ -1986,37 +2342,37 @@ export function generateCollegeOffers(save: CareerSave): OfferOption[] {
   if (evalRes.stars >= 5 && evalRes.gpaEligible) {
     pool = fbsSorted.filter((t) => powerConfs.has(t.conference) && t.offense + t.defense >= 16);
   } else if (evalRes.stars >= 4 && evalRes.gpaEligible) {
-    pool = fbsSorted.filter((t) => t.offense + t.defense >= 14).slice(4, 34);
+    pool = fbsSorted.filter((t) => t.offense + t.defense >= 14).slice(4, 38);
   } else if (evalRes.stars >= 3) {
     const g5 = fbsSorted.filter((t) => !powerConfs.has(t.conference) || t.offense + t.defense <= 14);
-    pool = [...g5.slice(0, 14), ...fcsSorted.slice(0, 6)];
+    pool = [...g5.slice(0, 12), ...fcsSorted.slice(0, 6), ...d2Sorted.slice(0, 3)];
   } else {
-    const lowerG5 = fbsSorted.filter((t) => !powerConfs.has(t.conference) && t.offense + t.defense <= 13);
-    pool = [...fcsSorted, ...lowerG5];
+    pool = [...fcsSorted.slice(0, 5), ...d2Sorted];
   }
 
-  if (pool.length < 6) pool = [...fcsSorted, ...fbsSorted.slice(-10)];
+  if (pool.length < 6) pool = [...fcsSorted, ...d2Sorted, ...fbsSorted.slice(-8)];
   const chosen = [...pool].sort(() => Math.random() - 0.5).slice(0, 6);
   return chosen.map((t, i) => {
     const isTopOffer = i === 0;
+    const isD2 = t.subdivision === 'D2';
     const isFcs = t.subdivision === 'FCS';
     const role: OfferOption['role'] =
-      evalRes.stars >= 5 || (evalRes.stars >= 4 && t.prestige <= 4) || isFcs ? 'Starter' : 'Backup';
+      evalRes.stars >= 5 || (evalRes.stars >= 4 && t.prestige <= 4) || isFcs || isD2 ? 'Starter' : 'Backup';
     const pitch = isTopOffer
       ? `${evalRes.stars}★ HS Tape (${evalRes.highlightsSummary}) · ${t.subdivision ?? 'FBS'} ${t.conference}`
       : role === 'Starter'
         ? `Full-Ride Scholarship + Projected Year-1 Starter · ${t.conference}`
         : `Developmental Scholarship · ${t.conference}`;
-    const baseNil = isFcs ? 6000 : 11500;
+    const baseNil = isD2 ? 3200 : isFcs ? 6000 : 11500;
     return {
       id: `col_off_${t.id}_${i}`,
       teamId: t.id,
       type: 'SCHOLARSHIP',
       pitch,
       role,
-      salaryOrNil: Math.round(t.prestige * baseNil + evalRes.stars * (isFcs ? 3500 : 9500) + save.player.starRating * 3500),
+      salaryOrNil: Math.round(t.prestige * baseNil + evalRes.stars * (isD2 ? 2000 : isFcs ? 3500 : 9500) + save.player.starRating * 3500),
       years: 4,
-      tdBonus: (isFcs ? 200 : 400) + t.prestige * 150,
+      tdBonus: (isD2 ? 125 : isFcs ? 200 : 400) + t.prestige * 150,
     };
   });
 }
@@ -2037,10 +2393,10 @@ export function generateTransferPortalOffers(save: CareerSave): OfferOption[] {
   const eligible = COLLEGE_TEAMS.filter((t) => t.id !== save.teamId);
   const pool =
     portalScore >= 62
-      ? eligible.filter((t) => t.subdivision !== 'FCS' && t.offense + t.defense >= 15)
+      ? eligible.filter((t) => (!t.subdivision || t.subdivision === 'FBS') && t.offense + t.defense >= 15)
       : portalScore >= 46
-        ? eligible.filter((t) => t.offense + t.defense >= 13)
-        : eligible.filter((t) => t.subdivision === 'FCS' || t.offense + t.defense <= 14 || t.conference === current.conference);
+        ? eligible.filter((t) => t.subdivision !== 'D2' && t.offense + t.defense >= 13)
+        : eligible.filter((t) => t.subdivision === 'FCS' || t.subdivision === 'D2' || t.offense + t.defense <= 14 || t.conference === current.conference);
 
   const chosen = (pool.length >= 5 ? pool : eligible).sort(() => Math.random() - 0.5).slice(0, 5);
   return chosen.map((t, i) => ({
@@ -2049,9 +2405,9 @@ export function generateTransferPortalOffers(save: CareerSave): OfferOption[] {
     type: 'TRANSFER_PORTAL',
     pitch: `${t.subdivision ?? 'FBS'} ${t.conference} · Projected ${save.player.starRating >= 3.5 ? 'Captain' : 'Starter'}`,
     role: save.player.starRating >= 3.5 ? 'Captain' : 'Starter',
-    salaryOrNil: Math.round((t.subdivision === 'FCS' ? 8500 : 18500) * t.prestige + save.player.starRating * 12000),
+    salaryOrNil: Math.round((t.subdivision === 'D2' ? 4500 : t.subdivision === 'FCS' ? 8500 : 18500) * t.prestige + save.player.starRating * 12000),
     years: 2,
-    tdBonus: t.subdivision === 'FCS' ? 450 : 1000,
+    tdBonus: t.subdivision === 'D2' ? 250 : t.subdivision === 'FCS' ? 450 : 1000,
   }));
 }
 
@@ -2087,17 +2443,17 @@ export function evaluateCollegeDraftStock(
 
   if (pos === 'QB') {
     prod = (col.passYards / games) * 0.11 + ((col.passTD + col.rushTD) / games) * 6.5 - col.interceptions * 0.7;
-  } else if (pos === 'RB' || pos === 'WR' || pos === 'TE') {
+  } else if (pos === 'RB' || pos === 'WR' || pos === 'TE' || pos === 'KR' || pos === 'PR') {
     prod = ((col.rushYards + col.recYards) / games) * 0.22 + ((col.rushTD + col.recTD) / games) * 7.5;
   } else if (pos === 'OL') {
     prod = (col.blocks / games) * 4.5 + (col.pancakes / games) * 9 - (col.sacksAllowed / games) * 4;
-  } else if (pos === 'K') {
+  } else if (pos === 'K' || pos === 'P') {
     prod = (col.fgAtt > 0 ? col.fgMade / col.fgAtt : 0.75) * 20 + (col.fgLong >= 48 ? 8 : 0);
   } else {
     prod = (col.tackles / games) * 3.8 + ((col.sacks * 2.4 + col.defInt * 3 + col.tfl * 1.4) / games) * 8;
   }
 
-  const levelAdj = myTeam.subdivision === 'FCS' ? -5 : myTeam.prestige >= 4 ? 5 : 0;
+  const levelAdj = myTeam.subdivision === 'D2' ? -8 : myTeam.subdivision === 'FCS' ? -5 : myTeam.prestige >= 4 ? 5 : 0;
   const natTitleBonus = save.trophies.some((t) => t.includes('National Champions')) ? 8 : 0;
   const allAmBonus = save.history.some((h) => h.awards.some((a) => a.includes('All-American'))) ? 6 : 0;
   const combineBonus = Math.min(18, combineClicks * 0.55);
@@ -2136,8 +2492,8 @@ export function generateDraftOrderBoard(
   save: CareerSave,
   userDraft: { round: number; pick: number; teamId: string }
 ): DraftBoardPick[] {
-  const draftPositions: Position[] = ['QB', 'WR', 'DL', 'CB', 'OL', 'RB', 'LB', 'TE', 'S', 'K'];
-  const collegeNames = COLLEGE_TEAMS.filter((c) => c.subdivision !== 'FCS').map((c) => c.shortName);
+  const draftPositions: Position[] = ['QB', 'WR', 'DL', 'DB', 'OL', 'RB', 'LB', 'TE', 'K', 'P'];
+  const collegeNames = COLLEGE_TEAMS.filter((c) => !c.subdivision || c.subdivision === 'FBS').map((c) => c.shortName);
   const board: DraftBoardPick[] = [];
   for (let overall = 1; overall <= 224; overall++) {
     const round = Math.floor((overall - 1) / 32) + 1;
@@ -2237,6 +2593,8 @@ export function startNextSeasonSameTeam(save: CareerSave, newTeamId?: string, ne
         strength: Math.min(10, next.player.maxAttributes.strength + 1),
         stamina: Math.min(10, next.player.maxAttributes.stamina + 1),
         skill: 10,
+        footballIq: Math.min(10, (next.player.maxAttributes.footballIq ?? 8) + 1),
+        clutch: Math.min(10, (next.player.maxAttributes.clutch ?? 8) + 1),
       };
     }
   } else {
@@ -2251,12 +2609,12 @@ export function startNextSeasonSameTeam(save: CareerSave, newTeamId?: string, ne
           // Young players develop 1-2 bars toward their potential ceiling
           const upgrades = nextAge <= 23 ? 2 : 1;
           for (let u = 0; u < upgrades; u++) {
-            const room = (['skill', 'speed', 'strength', 'stamina'] as const).filter(
-              (k) => nextAttrs![k] < tm.maxAttributes![k]
+            const room = (['skill', 'speed', 'strength', 'stamina', 'footballIq', 'clutch'] as const).filter(
+              (k) => (nextAttrs![k] ?? 5) < (tm.maxAttributes![k] ?? 8)
             );
             if (room.length > 0) {
               const k = room[Math.floor(Math.random() * room.length)];
-              nextAttrs[k] += 1;
+              nextAttrs[k] = (nextAttrs[k] ?? 5) + 1;
             }
           }
         } else if (nextAge >= 31) {

@@ -42,10 +42,10 @@ export const SHOPPING_CATALOG: Omit<ShoppingItem, 'owned' | 'condition'>[] = [
     price: 1200,
     happinessBoost: 5,
     upkeep: 20,
-    attrBoost: { skill: 0.15 },
+    attrBoost: { skill: 0.15, footballIq: 0.15 },
     xpBonusPct: 4,
     gpaBonus: 0.03,
-    perkLabel: '+0.15 SKL · +4% XP · +0.03 GPA/wk',
+    perkLabel: '+0.15 SKL & IQ · +4% XP · +0.03 GPA/wk',
   },
   {
     id: 5,
@@ -64,9 +64,10 @@ export const SHOPPING_CATALOG: Omit<ShoppingItem, 'owned' | 'condition'>[] = [
     price: 2400,
     happinessBoost: 7,
     upkeep: 40,
+    attrBoost: { footballIq: 0.15 },
     xpBonusPct: 5,
     gpaBonus: 0.04,
-    perkLabel: '+5% XP · +0.04 GPA/wk · Film study',
+    perkLabel: '+0.15 IQ · +5% XP · +0.04 GPA/wk · Film study',
   },
   {
     id: 7,
@@ -75,9 +76,9 @@ export const SHOPPING_CATALOG: Omit<ShoppingItem, 'owned' | 'condition'>[] = [
     price: 3500,
     happinessBoost: 8,
     upkeep: 50,
-    attrBoost: { skill: 0.1 },
+    attrBoost: { skill: 0.1, footballIq: 0.15 },
     coachBonus: 1,
-    perkLabel: '+0.10 SKL · +1 Coach/wk · Tape room',
+    perkLabel: '+0.10 SKL & +0.15 IQ · +1 Coach/wk',
   },
   {
     id: 8,
@@ -97,9 +98,10 @@ export const SHOPPING_CATALOG: Omit<ShoppingItem, 'owned' | 'condition'>[] = [
     price: 15000,
     happinessBoost: 12,
     upkeep: 150,
+    attrBoost: { clutch: 0.15 },
     agentBonus: 2,
     coachBonus: 1,
-    perkLabel: '+2 Agent & +1 Coach/wk · Executive image',
+    perkLabel: '+0.15 CLT · +2 Agent & +1 Coach/wk',
   },
   {
     id: 10,
@@ -108,9 +110,10 @@ export const SHOPPING_CATALOG: Omit<ShoppingItem, 'owned' | 'condition'>[] = [
     price: 25000,
     happinessBoost: 14,
     upkeep: 200,
+    attrBoost: { clutch: 0.2 },
     xpBonusPct: 6,
     fansBonus: 2,
-    perkLabel: '+6% XP · +2 Fans/wk · Legend inspiration',
+    perkLabel: '+0.20 CLT · +6% XP · +2 Fans/wk',
   },
 
   // VEHICLES
@@ -342,9 +345,9 @@ export const SHOPPING_CATALOG: Omit<ShoppingItem, 'owned' | 'condition'>[] = [
     price: 6500000,
     happinessBoost: 36,
     upkeep: -38000, // generates $38,000/wk passive income!
-    attrBoost: { speed: 0.15, strength: 0.15, stamina: 0.15, skill: 0.15 },
+    attrBoost: { speed: 0.15, strength: 0.15, stamina: 0.15, skill: 0.15, footballIq: 0.2, clutch: 0.2 },
     xpBonusPct: 10,
-    perkLabel: '+$38K/wk Income · +0.15 ALL · +10% XP',
+    perkLabel: '+$38K/wk Income · +0.15 ALL & IQ/CLT · +10% XP',
   },
   {
     id: 32,
@@ -353,10 +356,10 @@ export const SHOPPING_CATALOG: Omit<ShoppingItem, 'owned' | 'condition'>[] = [
     price: 18000000,
     happinessBoost: 45,
     upkeep: 75000,
-    attrBoost: { speed: 0.15, strength: 0.15, stamina: 0.15, skill: 0.15 },
+    attrBoost: { speed: 0.15, strength: 0.15, stamina: 0.15, skill: 0.15, footballIq: 0.2, clutch: 0.2 },
     conditionRegenBonus: 8,
     fansBonus: 4,
-    perkLabel: '+0.15 ALL · +8% Condition · +4 Fans/wk',
+    perkLabel: '+0.15 ALL · +0.20 IQ/CLT · +8% Condition',
   },
 ];
 
@@ -375,7 +378,14 @@ export interface LifestylePerks {
 
 export function getLifestylePerks(ownedItemIds: number[]): LifestylePerks {
   const ownedSet = new Set(ownedItemIds);
-  const rawAttr: PlayerAttributes = { speed: 0, strength: 0, stamina: 0, skill: 0 };
+  const rawAttr: PlayerAttributes = {
+    speed: 0,
+    strength: 0,
+    stamina: 0,
+    skill: 0,
+    footballIq: 0,
+    clutch: 0,
+  };
   let xpBonusPct = 0;
   let conditionRegenBonus = 0;
   let coachBonus = 0;
@@ -391,6 +401,8 @@ export function getLifestylePerks(ownedItemIds: number[]): LifestylePerks {
       rawAttr.strength += item.attrBoost.strength ?? 0;
       rawAttr.stamina += item.attrBoost.stamina ?? 0;
       rawAttr.skill += item.attrBoost.skill ?? 0;
+      rawAttr.footballIq += item.attrBoost.footballIq ?? 0;
+      rawAttr.clutch += item.attrBoost.clutch ?? 0;
     }
     xpBonusPct += item.xpBonusPct ?? 0;
     conditionRegenBonus += item.conditionRegenBonus ?? 0;
@@ -408,6 +420,8 @@ export function getLifestylePerks(ownedItemIds: number[]): LifestylePerks {
       strength: Number(Math.min(0.75, rawAttr.strength).toFixed(2)),
       stamina: Number(Math.min(0.75, rawAttr.stamina).toFixed(2)),
       skill: Number(Math.min(0.75, rawAttr.skill).toFixed(2)),
+      footballIq: Number(Math.min(0.75, rawAttr.footballIq).toFixed(2)),
+      clutch: Number(Math.min(0.75, rawAttr.clutch).toFixed(2)),
     },
     xpBonusPct: Math.min(25, xpBonusPct),
     conditionRegenBonus: Math.min(18, conditionRegenBonus),

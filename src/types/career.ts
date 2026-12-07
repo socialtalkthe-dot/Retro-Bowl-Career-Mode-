@@ -6,9 +6,13 @@ export type Position =
   | 'OL'
   | 'DL'
   | 'LB'
+  | 'DB'
   | 'CB'
   | 'S'
-  | 'K';
+  | 'K'
+  | 'P'
+  | 'KR'
+  | 'PR';
 
 export type CareerEra = 'HIGH_SCHOOL' | 'COLLEGE' | 'NFL' | 'RETIRED';
 
@@ -33,7 +37,9 @@ export type Archetype =
   | 'Lockdown Corner'
   | 'Ball Hawk'
   | 'Box Safety'
-  | 'Big Leg';
+  | 'Big Leg'
+  | 'Coffin Corner'
+  | 'Return Specialist';
 
 export interface UniformSet {
   helmet: string;
@@ -62,7 +68,7 @@ export interface LeagueTeam {
   state?: string;
   conference: string;
   division: string;
-  subdivision?: 'FBS' | 'FCS';
+  subdivision?: 'FBS' | 'FCS' | 'D2';
   era: Exclude<CareerEra, 'RETIRED'>;
   offense: number; // 1-10
   defense: number; // 1-10
@@ -73,13 +79,21 @@ export interface LeagueTeam {
   uniforms: TeamUniforms;
   rivalId?: string;
   stadium?: string;
+  logoUrl?: string;
+  endzoneText?: string;
+  helmetStyle?: string;
+  collegeUid?: number;
+  superBowlWins?: number;
+  turfType?: string;
 }
 
 export interface PlayerAttributes {
-  speed: number;    // 1-10
-  strength: number; // 1-10
-  stamina: number;  // 1-10
-  skill: number;    // 1-10 (Throwing, Catching, Blocking, Tackling, Kicking)
+  speed: number;      // 1-10
+  strength: number;   // 1-10
+  stamina: number;    // 1-10
+  skill: number;      // 1-10 (Throwing, Catching, Blocking, Tackling, Kicking)
+  footballIq: number; // 1-10
+  clutch: number;     // 1-10
 }
 
 export interface PlayerRelationships {
@@ -139,6 +153,13 @@ export interface Teammate {
   skinTone: string;
   hairColor: string;
   isStar: boolean;
+  redshirt?: boolean;
+  reserve?: boolean;
+  benched?: boolean;
+  classYear?: 'Fr' | 'So' | 'Ju' | 'Sr';
+  gpa?: number;
+  contractYears?: number;
+  salaryM?: number;
   stats: {
     yards: number;
     tds: number;
@@ -348,4 +369,63 @@ export interface CareerSave {
   difficulty: 'Dynamic' | 'Easy' | 'Medium' | 'Hard' | 'Extreme';
   quarterLength: 2 | 2.5 | 3;
   driveDirection?: 'RIGHT' | 'LEFT' | 'BOTH';
+  camZoom?: boolean | 'NORMAL' | 'WIDE';
+  scanlines?: boolean;
+  weatherEnabled?: boolean;
+  musicEnabled?: boolean;
+  sfxEnabled?: boolean;
+  rosterLimit?: 10 | 12 | 24 | 30;
+  preferredNetwork?: BroadcastNetwork;
+  useMaxPrepsSpreads?: boolean;
+  customField?: CustomFieldConfig;
 }
+
+export type DifficultyMode = 'DYNAMIC' | 'EASY' | 'MEDIUM' | 'HARD' | 'EXTREME';
+export type QuarterMinutes = 2 | 2.5 | 3;
+
+export type BroadcastNetwork =
+  | 'AUTO'
+  | 'NFHS'
+  | 'ESPN'
+  | 'FOX_CFB'
+  | 'THE_CW'
+  | 'CBS'
+  | 'FOX_NFL'
+  | 'NBC_SNF';
+
+export type FieldSurfaceType = 'TURF' | 'GRASS';
+export type FieldMidfieldType = 'TEAM_LOGO' | 'STATE_OUTLINE' | 'CUSTOM_TEXT';
+export type FieldCommemorativeStamp =
+  | 'NONE'
+  | 'AMERICA_250'
+  | 'STATE_FINALS'
+  | 'CFP'
+  | 'SUPER_BOWL';
+export type FieldAtmosphere = 'DAY' | 'FRIDAY_NIGHT' | 'RAIN' | 'SNOW' | 'FOG';
+
+export interface CustomFieldConfig {
+  surface: FieldSurfaceType;
+  mowedStripes: boolean;
+  turfPrimary: string;
+  turfSecondary: string;
+  endzoneBg: string;
+  endzoneTextColor: string;
+  endzoneBorderColor: string;
+  endzoneText: string;
+  midfieldType: FieldMidfieldType;
+  midfieldText: string;
+  sponsorText: string; // e.g. "ORIGIN BANK FIELD"
+  conferenceBadge: string; // e.g. "SBC", "SEC", "NFL", "HS"
+  commemorativeStamp: FieldCommemorativeStamp;
+  atmosphere: FieldAtmosphere;
+}
+
+export type DefensiveCoverageCall =
+  | 'COVER 0'
+  | 'COVER 1'
+  | 'COVER 2'
+  | 'COVER 3'
+  | 'PREVENT';
+
+export type SidelineTempo = 'AGGRESSIVE' | 'BALANCED' | 'CONSERVATIVE';
+

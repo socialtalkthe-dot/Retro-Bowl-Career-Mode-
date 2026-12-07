@@ -1,6 +1,6 @@
 import { LeagueTeam, TeamUniforms } from '../types/career';
 
-function makeHsUniforms(primary: string, secondary: string, helmet: string): TeamUniforms {
+export function makeHsUniforms(primary: string, secondary: string, helmet: string): TeamUniforms {
   return {
     home: {
       helmet,
@@ -45,6 +45,7 @@ export const US_STATES: string[] = [
   'Colorado',
   'Connecticut',
   'Delaware',
+  'District of Columbia',
   'Florida',
   'Georgia',
   'Hawaii',
@@ -268,6 +269,20 @@ export const HS_BY_STATE: Record<string, HsSpec[]> = {
     ['Red Lion Christian', 'Lions', 'Bear', 'Class 1A', '#1e3a8a', '#facc15', '#1e3a8a', 7, 7],
     ['Tatnall', 'Hornets', 'Wilmington', 'Class 1A', '#111827', '#facc15', '#111827', 7, 6],
     ['Laurel', 'Bulldogs', 'Laurel', 'Class 1A', '#991b1b', '#ffffff', '#991b1b', 7, 7],
+  ],
+  'District of Columbia': [
+    ['Gonzaga', 'Eagles', 'Washington, D.C.', 'WCAC', '#4c1d95', '#ffffff', '#4c1d95', 9, 9],
+    ['St. Johns College', 'Cadets', 'Washington, D.C.', 'WCAC', '#991b1b', '#facc15', '#991b1b', 9, 9],
+    ['Friendship Collegiate', 'Knights', 'Washington, D.C.', 'DCSAA', '#1e3a8a', '#facc15', '#1e3a8a', 9, 8],
+    ['Dunbar', 'Crimson Tide', 'Washington, D.C.', 'DCIAA', '#991b1b', '#000000', '#991b1b', 8, 8],
+    ['H.D. Woodson', 'Warriors', 'Washington, D.C.', 'DCIAA', '#111827', '#dc2626', '#111827', 8, 8],
+    ['Theodore Roosevelt', 'Rough Riders', 'Washington, D.C.', 'DCIAA', '#ea580c', '#1e3a8a', '#ea580c', 8, 7],
+    ['Coolidge', 'Colts', 'Washington, D.C.', 'DCIAA', '#ea580c', '#111827', '#ea580c', 7, 7],
+    ['Archbishop Carroll', 'Lions', 'Washington, D.C.', 'WCAC', '#15803d', '#facc15', '#15803d', 8, 7],
+    ['Eastern', 'Ramblers', 'Washington, D.C.', 'DCIAA', '#1e3a8a', '#ffffff', '#1e3a8a', 7, 7],
+    ['Ballou', 'Knights', 'Washington, D.C.', 'DCIAA', '#1e3a8a', '#facc15', '#1e3a8a', 7, 7],
+    ['Jackson-Reed', 'Tigers', 'Washington, D.C.', 'DCIAA', '#15803d', '#ffffff', '#15803d', 7, 7],
+    ['Maret', 'Frogs', 'Washington, D.C.', 'MAC', '#15803d', '#ffffff', '#15803d', 7, 7],
   ],
   Florida: [
     ['IMG Academy', 'Ascenders', 'Bradenton', 'National', '#005596', '#ffffff', '#005596', 10, 9],

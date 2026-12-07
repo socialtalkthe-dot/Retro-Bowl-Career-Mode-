@@ -1,54 +1,67 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-    <title>Classic Retro Bowl</title>
-    <style>
-      * { box-sizing: border-box; margin: 0; padding: 0; }
-      html, body {
-        width: 100%;
-        height: 100%;
-        background: #000;
-        overflow: hidden;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-      }
-      #gm4html5_div_id {
-        width: 100%;
-        height: 100%;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-      }
-      canvas {
-        max-width: 100%;
-        max-height: 100%;
-        image-rendering: pixelated;
-        image-rendering: crisp-edges;
-        display: block;
-      }
-    </style>
-  </head>
-  <body>
-    <div id="gm4html5_div_id">
-      <canvas id="canvas" width="960" height="540">
-        <p>Your browser does not support HTML5 Canvas.</p>
-      </canvas>
-    </div>
-    <script>
-      window.g_GameMakerHTML5Dir = "./";
-    </script>
-    <script src="./tph_crazygames.js"></script>
-    <script src="./vph_poki.js"></script>
-    <script src="./RetroBowl.js"></script>
-    <script>
-      window.addEventListener("load", function () {
-        if (typeof GameMaker_Init === "function") {
-          GameMaker_Init();
-        }
-      });
-    </script>
-  </body>
+<head>
+  <meta http-equiv="X-UA-Compatible" content="IE=edge" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=0" />
+  <meta charset="utf-8" />
+  <title>Retro Bowl</title>
+  <style>
+    html, body {
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      padding: 0;
+      border: 0;
+      overflow: hidden;
+      background: #142f18;
+      color: #cccccc;
+    }
+    div.gm4html5_div_class {
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      padding: 0;
+      border: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    canvas#canvas,
+    canvas#loading_screen {
+      display: block;
+      width: 100% !important;
+      height: 100% !important;
+      object-fit: contain;
+      image-rendering: optimizeSpeed;
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
+      -webkit-interpolation-mode: nearest-neighbor;
+      touch-action: none;
+      margin: 0;
+      padding: 0;
+      border: 0;
+      outline: none;
+    }
+  </style>
+  <script>
+    window.g_GameMakerHTML5Dir = './';
+  </script>
+  <script type="text/javascript" src="bridge_runtime.js"></script>
+  <script type="text/javascript" src="tph_crazygames.js"></script>
+  <script type="text/javascript" src="vph_poki.js"></script>
+</head>
+<body>
+  <div class="gm4html5_div_class" id="gm4html5_div_id">
+    <img src="splash.png" id="GM4HTML5_loadingscreen" alt="Retro Bowl" style="display:none;" />
+    <canvas id="canvas" width="960" height="540">
+      <p>Your browser does not support HTML5 canvas.</p>
+    </canvas>
+  </div>
+  <script type="text/javascript" src="RetroBowl.js"></script>
+  <script>
+    if (typeof window.__RB_BOOT_BRIDGE__ === 'function' && document.readyState === 'complete') {
+      window.__RB_BOOT_BRIDGE__();
+    }
+  </script>
+</body>
 </html>

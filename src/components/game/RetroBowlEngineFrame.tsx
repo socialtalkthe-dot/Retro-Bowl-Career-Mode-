@@ -1,0 +1,747 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  BroadcastNetwork,
+  CareerEra,
+  CustomFieldConfig,
+  LeagueTeam,
+  PlayerAttributes,
+  Position,
+  StatLine,
+} from '../../types/career';
+import {
+  DecodedGmRosterStats,
+  RetroBowlSaveSnapshot,
+  snapshotRetroBowlSavedata,
+} from '../../engine/retroBowlBridge';
+import { BroadcastScorebug, ScorebugData } from './BroadcastScorebug';
+
+interface RetroBowlEngineFrameProps {
+  era?: CareerEra;
+  title: string;
+  eraLabel: string;
+  myTeam: LeagueTeam;
+  oppTeam: LeagueTeam;
+  awayRank?: number | null;
+  homeRank?: number | null;
+  awayRecord?: string;
+  homeRecord?: string;
+  isHome?: boolean;
+  uniformChoice?: 'home' | 'away' | 'alt';
+  playerName: string;
+  jersey: number;
+  position: Position;
+  starRating: number;
+  skinTone?: string;
+  playerAttributes?: PlayerAttributes;
+  quarterMinutes?: 2 | 2.5 | 3;
+  customField: CustomFieldConfig;
+  weatherLabel: string;
+  difficultyLabel: string;
+  quarterLengthLabel: string;
+  preferredNetwork: BroadcastNetwork;
+  onChangeNetwork: (net: BroadcastNetwork) => void;
+  initialSnapshot: RetroBowlSaveSnapshot;
+  onSyncCompletedMatch: (
+    myScore: number,
+    oppScore: number,
+    latestSnapshot: RetroBowlSaveSnapshot,
+    directStats?: StatLine
+  ) => void;
+  onAbort: () => void;
+  onOpenOptions?: () => void;
+}
+
+interface LiveEngineState {
+  awayScore: number;
+  homeScore: number;
+  quarter: number;
+  clockSeconds: number;
+  down: number;
+  yardsToGo: number;
+  scrimmage: number;
+  possession: 'away' | 'home';
+  humanTeam: 'away' | 'home';
+  isLivePlay: boolean;
+  isPreSnapLock: boolean;
+  bufferSeconds: number;
+  bufferLabel: string;
+  kicking: number;
+  defensiveCover: number;
+  playerStats: {
+    passYds: number;
+    rushYds: number;
+    recYds: number;
+    tds: number;
+    tackles: number;
+    sacks: number;
+    ints: number;
+    blocks: number;
+    fgMade: number;
+    fgAtt: number;
+    fgLong: number;
+    punts: number;
+    puntYds: number;
+    puntIn20: number;
+    retYds: number;
+  };
+}
+
+const COVERAGE_OPTIONS: Array<{ idx: number; label: string }> = [
+  { idx: 0, label: 'COVER 0' },
+  { idx: 1, label: 'COVER 1' },
+  { idx: 2, label: 'COVER 2' },
+  { idx: 3, label: 'COVER 3' },
+  { idx: 4, label: 'COVER 4' },
+  { idx: 5, label: 'PREVENT' },
+];
+
+type DisguiseShell =
+  | 'BASE'
+  | 'SHOW BLITZ'
+  | 'SHOW COVER 0'
+  | 'SHOW COVER 1'
+  | 'SHOW COVER 2'
+  | 'SHOW COVER 3';
+
+const DISGUISE_OPTIONS: DisguiseShell[] = [
+  'BASE',
+  'SHOW BLITZ',
+  'SHOW COVER 0',
+  'SHOW COVER 1',
+  'SHOW COVER 2',
+  'SHOW COVER 3',
+];
+
+export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
+  era = 'NFL',
+  myTeam,
+  oppTeam,
+  awayRank,
+  homeRank,
+  awayRecord,
+  homeRecord,
+  isHome = true,
+  playerName,
+  jersey,
+  position,
+  quarterMinutes = 2.5,
+  preferredNetwork,
+  onChangeNetwork,
+  initialSnapshot,
+  onSyncCompletedMatch,
+  onAbort,
+  onOpenOptions,
+}) => {
+  const iframeRef = useRef<HTMLIFrameElement | null>(null);
+  const hasAutoRecordedRef = useRef(false);
+  const onRecordRef = useRef(onSyncCompletedMatch);
+  onRecordRef.current = onSyncCompletedMatch;
+
+  const [gameLoaded, setGameLoaded] = useState(false);
+  const [reloadNonce] = useState(1);
+  const [isPaused, setIsPaused] = useState(false);
+  const [sidelineWatch, setSidelineWatch] = useState(false);
+  const [phaseSummary, setPhaseSummary] = useState<string | null>(null);
+  const [conversionPrompt, setConversionPrompt] = useState<{ awayScore: number; homeScore: number } | null>(null);
+
+  const isDefensePos =
+    position === 'DL' ||
+    position === 'LB' ||
+    position === 'DB' ||
+    position === 'CB' ||
+    position === 'S';
+
+  const [coverageIdx, setCoverageIdx] = useState<number>(0);
+  const [disguiseShell, setDisguiseShell] = useState<DisguiseShell>('BASE');
+  const [leverage, setLeverage] = useState<'PRESS' | 'OFF'>('OFF');
+  const [showDefBar, setShowDefBar] = useState<boolean>(isDefensePos);
+  const [bufferState, setBufferState] = useState<{ label: string; until: number } | null>(null);
+  const [bufferNow, setBufferNow] = useState<number>(() => Date.now());
+
+  const [liveState, setLiveState] = useState<LiveEngineState>({
+    awayScore: 0,
+    homeScore: 0,
+    quarter: 1,
+    clockSeconds: Math.round(quarterMinutes * 60),
+    down: 1,
+    yardsToGo: 10,
+    scrimmage: -15,
+    possession: isHome ? 'home' : 'away',
+    humanTeam: isHome ? 'home' : 'away',
+    isLivePlay: false,
+    isPreSnapLock: false,
+    bufferSeconds: 0,
+    bufferLabel: '',
+    kicking: 0,
+    defensiveCover: 0,
+    playerStats: {
+      passYds: 0,
+      rushYds: 0,
+      recYds: 0,
+      tds: 0,
+      tackles: 0,
+      sacks: 0,
+      ints: 0,
+      blocks: 0,
+      fgMade: 0,
+      fgAtt: 0,
+      fgLong: 0,
+      punts: 0,
+      puntYds: 0,
+      puntIn20: 0,
+      retYds: 0,
+    },
+  });
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setGameLoaded(true);
+    }, 1000);
+    return () => window.clearTimeout(timer);
+  }, [reloadNonce]);
+
+  useEffect(() => {
+    if (!phaseSummary) return;
+    const t = window.setTimeout(() => setPhaseSummary(null), 3200);
+    return () => window.clearTimeout(t);
+  }, [phaseSummary]);
+
+  useEffect(() => {
+    if (!bufferState) return;
+    setBufferNow(Date.now());
+    const id = window.setInterval(() => {
+      const now = Date.now();
+      setBufferNow(now);
+      if (now >= bufferState.until) {
+        setBufferState(null);
+      }
+    }, 100);
+    return () => window.clearInterval(id);
+  }, [bufferState]);
+
+  const sendCommandToEngine = useCallback((payload: Record<string, unknown>) => {
+    try {
+      iframeRef.current?.contentWindow?.postMessage(payload, '*');
+    } catch {
+      // Ignore cross-frame timing
+    }
+  }, []);
+
+  const handleSelectCoverage = useCallback(
+    (idx: number, label: string) => {
+      setCoverageIdx(idx);
+      sendCommandToEngine({
+        type: 'RB_SET_COVERAGE',
+        coverageIdx: idx,
+        coverageLabel: label,
+      });
+    },
+    [sendCommandToEngine]
+  );
+
+  const handleSelectDisguise = useCallback(
+    (shell: DisguiseShell) => {
+      setDisguiseShell(shell);
+      sendCommandToEngine({
+        type: 'RB_SET_DISGUISE_SHELL',
+        shell,
+        leverage,
+      });
+    },
+    [leverage, sendCommandToEngine]
+  );
+
+  const handleToggleLeverage = useCallback(() => {
+    setLeverage((prev) => {
+      const next = prev === 'PRESS' ? 'OFF' : 'PRESS';
+      sendCommandToEngine({
+        type: 'RB_SET_DISGUISE_SHELL',
+        shell: disguiseShell,
+        leverage: next,
+      });
+      return next;
+    });
+  }, [disguiseShell, sendCommandToEngine]);
+
+  const handleToggleSidelineWatch = () => {
+    const next = !sidelineWatch;
+    setSidelineWatch(next);
+    sendCommandToEngine({ type: 'RB_SET_SIDELINE_WATCH', enabled: next });
+  };
+
+  const handleChooseConversion = (points: 1 | 2) => {
+    setConversionPrompt(null);
+    sendCommandToEngine({ type: 'RB_CHOOSE_CONVERSION', points });
+  };
+
+  const handleSimRemaining = () => {
+    setIsPaused(false);
+    sendCommandToEngine({ type: 'RB_SIM_REMAINING' });
+  };
+
+  const finalizeMatchResult = useCallback(
+    (myScore: number, oppScore: number, snap: RetroBowlSaveSnapshot) => {
+      if (hasAutoRecordedRef.current) return;
+      hasAutoRecordedRef.current = true;
+      onRecordRef.current(Math.round(myScore), Math.round(oppScore), snap);
+    },
+    []
+  );
+
+  const checkAndAutoRecord = useCallback(() => {
+    if (hasAutoRecordedRef.current) return;
+    const snap = snapshotRetroBowlSavedata();
+    const changed =
+      snap.matchcount > initialSnapshot.matchcount ||
+      snap.playedFixturesCount > initialSnapshot.playedFixturesCount ||
+      (snap.rosterSignature !== initialSnapshot.rosterSignature && snap.rosterEntries.length > 0);
+
+    if (changed && snap.lastFixtureScore) {
+      finalizeMatchResult(snap.lastFixtureScore.myScore, snap.lastFixtureScore.oppScore, snap);
+    }
+  }, [finalizeMatchResult, initialSnapshot]);
+
+  useEffect(() => {
+    const onMessage = (ev: MessageEvent) => {
+      const data = ev.data as {
+        type?: string;
+        summary?: string;
+        label?: string;
+        until?: number;
+        myScore?: number;
+        oppScore?: number;
+        rosterEntries?: DecodedGmRosterStats[];
+        awayScore?: number;
+        homeScore?: number;
+        quarter?: number;
+        clockSeconds?: number;
+        down?: number;
+        yardsToGo?: number;
+        scrimmage?: number;
+        possession?: 'away' | 'home';
+        humanTeam?: 'away' | 'home';
+        isLivePlay?: boolean;
+        isPreSnapLock?: boolean;
+        bufferSeconds?: number;
+        bufferLabel?: string;
+        kicking?: number;
+        defensiveCover?: number;
+        playerStats?: Partial<LiveEngineState['playerStats']>;
+      } | null;
+      if (!data || typeof data !== 'object') return;
+
+      if (data.type === 'RB_ENGINE_READY') {
+        setGameLoaded(true);
+      } else if (data.type === 'RB_PHASE_SUMMARY' && typeof data.summary === 'string') {
+        setPhaseSummary(data.summary);
+      } else if (data.type === 'RB_PHASE_BUFFER' && typeof data.until === 'number') {
+        setBufferState({
+          label: typeof data.label === 'string' && data.label ? data.label : 'READY',
+          until: data.until,
+        });
+      } else if (data.type === 'RB_CONVERSION_PROMPT') {
+        setConversionPrompt({
+          awayScore: typeof data.awayScore === 'number' ? Math.round(data.awayScore) : liveState.awayScore,
+          homeScore: typeof data.homeScore === 'number' ? Math.round(data.homeScore) : liveState.homeScore,
+        });
+      } else if (data.type === 'RB_LIVE_STATE') {
+        const nextAway = typeof data.awayScore === 'number' ? Math.round(data.awayScore) : 0;
+        const nextHome = typeof data.homeScore === 'number' ? Math.round(data.homeScore) : 0;
+        const rawStats = data.playerStats;
+        setLiveState((prev) => ({
+          awayScore: nextAway,
+          homeScore: nextHome,
+          quarter: typeof data.quarter === 'number' ? Math.round(data.quarter) : prev.quarter,
+          clockSeconds: typeof data.clockSeconds === 'number' ? Math.round(data.clockSeconds) : prev.clockSeconds,
+          down: typeof data.down === 'number' ? Math.round(data.down) : prev.down,
+          yardsToGo: typeof data.yardsToGo === 'number' ? Math.round(data.yardsToGo) : prev.yardsToGo,
+          scrimmage: typeof data.scrimmage === 'number' ? Math.round(data.scrimmage) : prev.scrimmage,
+          possession: data.possession === 'home' ? 'home' : 'away',
+          humanTeam: data.humanTeam === 'home' ? 'home' : 'away',
+          isLivePlay: Boolean(data.isLivePlay),
+          isPreSnapLock: Boolean(data.isPreSnapLock),
+          bufferSeconds: typeof data.bufferSeconds === 'number' ? Math.round(data.bufferSeconds) : 0,
+          bufferLabel: typeof data.bufferLabel === 'string' ? data.bufferLabel : '',
+          kicking: typeof data.kicking === 'number' ? data.kicking : 0,
+          defensiveCover: typeof data.defensiveCover === 'number' ? data.defensiveCover : prev.defensiveCover,
+          playerStats: rawStats
+            ? {
+                passYds: Math.round(rawStats.passYds ?? prev.playerStats.passYds),
+                rushYds: Math.round(rawStats.rushYds ?? prev.playerStats.rushYds),
+                recYds: Math.round(rawStats.recYds ?? prev.playerStats.recYds),
+                tds: Math.round(rawStats.tds ?? prev.playerStats.tds),
+                tackles: Math.round(rawStats.tackles ?? prev.playerStats.tackles),
+                sacks: Math.round(rawStats.sacks ?? prev.playerStats.sacks),
+                ints: Math.round(rawStats.ints ?? prev.playerStats.ints),
+                blocks: Math.round(rawStats.blocks ?? prev.playerStats.blocks),
+                fgMade: Math.round(rawStats.fgMade ?? prev.playerStats.fgMade),
+                fgAtt: Math.round(rawStats.fgAtt ?? prev.playerStats.fgAtt),
+                fgLong: Math.round(rawStats.fgLong ?? prev.playerStats.fgLong),
+                punts: Math.round(rawStats.punts ?? prev.playerStats.punts),
+                puntYds: Math.round(rawStats.puntYds ?? prev.playerStats.puntYds),
+                puntIn20: Math.round(rawStats.puntIn20 ?? prev.playerStats.puntIn20),
+                retYds: Math.round(rawStats.retYds ?? prev.playerStats.retYds),
+              }
+            : prev.playerStats,
+        }));
+      } else if (
+        data.type === 'RB_MATCH_FINISHED' &&
+        typeof data.myScore === 'number' &&
+        typeof data.oppScore === 'number'
+      ) {
+        const baseSnap = snapshotRetroBowlSavedata();
+        const liveEntries = Array.isArray(data.rosterEntries)
+          ? data.rosterEntries
+          : baseSnap.rosterEntries;
+        const mergedSnap: RetroBowlSaveSnapshot = {
+          ...baseSnap,
+          rosterEntries: liveEntries.length > 0 ? liveEntries : baseSnap.rosterEntries,
+          lastFixtureScore: {
+            myScore: Math.round(data.myScore),
+            oppScore: Math.round(data.oppScore),
+          },
+        };
+        finalizeMatchResult(data.myScore, data.oppScore, mergedSnap);
+      } else if (data.type === 'RB_SAVEDATA_UPDATED') {
+        checkAndAutoRecord();
+      }
+    };
+
+    window.addEventListener('message', onMessage);
+    const poll = window.setInterval(checkAndAutoRecord, 900);
+    return () => {
+      window.removeEventListener('message', onMessage);
+      window.clearInterval(poll);
+    };
+  }, [checkAndAutoRecord, finalizeMatchResult, liveState.awayScore, liveState.homeScore]);
+
+  const awayTeam = isHome ? oppTeam : myTeam;
+  const homeTeam = isHome ? myTeam : oppTeam;
+
+  const liveScorebug: ScorebugData = {
+    awayTeam,
+    homeTeam,
+    awayRank,
+    homeRank,
+    awayRecord,
+    homeRecord,
+    awayScore: Math.round(liveState.awayScore),
+    homeScore: Math.round(liveState.homeScore),
+    quarter: liveState.quarter,
+    clockSeconds: liveState.clockSeconds,
+    playClockSeconds: 25,
+    down: liveState.down === 99 ? 1 : Math.min(4, Math.max(1, liveState.down)),
+    yardsToGo: Math.round(liveState.yardsToGo),
+    possession: liveState.possession,
+    era,
+  };
+
+  const activeCoverage = COVERAGE_OPTIONS[coverageIdx] ?? COVERAGE_OPTIONS[0];
+  const s = liveState.playerStats;
+
+  return (
+    <div className="fixed inset-0 w-screen h-screen overflow-hidden bg-black select-none">
+      {!gameLoaded && (
+        <div className="fixed inset-0 z-20 bg-[#2855FF] flex flex-col items-center justify-center gap-3 pointer-events-none">
+          <div className="text-sm text-[#E8C14B] rb-shadow">
+            LOADING KICKOFF...
+          </div>
+          <div className="text-[10px] text-white">
+            {awayTeam.shortName} AT {homeTeam.shortName}
+          </div>
+        </div>
+      )}
+
+      <iframe
+        ref={iframeRef}
+        key={reloadNonce}
+        src={`/retrobowl/classic.html?session=${reloadNonce}`}
+        title="Retro Bowl"
+        onLoad={() => {
+          setGameLoaded(true);
+          sendCommandToEngine({ type: 'RB_PING' });
+          sendCommandToEngine({ type: 'RB_SET_SIDELINE_WATCH', enabled: sidelineWatch });
+          if (isDefensePos) {
+            sendCommandToEngine({
+              type: 'RB_SET_COVERAGE',
+              coverageIdx,
+              coverageLabel: activeCoverage.label,
+            });
+            sendCommandToEngine({
+              type: 'RB_SET_DISGUISE_SHELL',
+              shell: disguiseShell,
+              leverage,
+            });
+          }
+        }}
+        className="w-screen h-screen border-0 block overflow-hidden bg-black"
+        allow="autoplay; fullscreen"
+      />
+
+      {/* Top-Left Lock Badge & SET Pre-Snap Indicator */}
+      <div className="fixed top-2.5 left-3 z-30 flex items-center gap-2 pointer-events-none">
+        <div className="bg-[#062B66]/95 border-2 border-white px-2.5 py-1 shadow-[2px_2px_0_#000] flex items-center gap-2">
+          <span className="text-[8px] text-[#E8C14B]">
+            {position} #{jersey}
+          </span>
+          <span className="text-[8px] text-white truncate max-w-[110px]">
+            {playerName.toUpperCase()}
+          </span>
+        </div>
+        {isDefensePos && (
+          <div className="bg-[#062B66]/95 border-2 border-[#E8C14B] px-2 py-1 shadow-[2px_2px_0_#000]">
+            <span className="text-[8px] text-[#E8C14B]">
+              {activeCoverage.label}
+              {disguiseShell !== 'BASE' ? ` · ${disguiseShell}` : ''} · {leverage}
+            </span>
+          </div>
+        )}
+        {liveState.isPreSnapLock && (
+          <div className="bg-[#16A34A] border-2 border-white px-2 py-1 shadow-[2px_2px_0_#000]">
+            <span className="text-[8px] text-white">SET</span>
+          </div>
+        )}
+      </div>
+
+      {/* Top-Right Stat Ticker + Sideline Toggle + OPTIONS + PAUSE */}
+      <div className="fixed top-2.5 right-3 z-30 flex items-center gap-1.5">
+        <div className="hidden md:flex items-center bg-[#062B66]/95 border-2 border-white px-2.5 py-1 text-[8px] text-[#E8C14B] pointer-events-none shadow-[2px_2px_0_#000] tabular-nums">
+          {position === 'QB' && `PASS ${Math.round(s.passYds)} · ${Math.round(s.tds)} TD`}
+          {position === 'RB' && `RUSH ${Math.round(s.rushYds)} · ${Math.round(s.tds)} TD`}
+          {(position === 'WR' || position === 'TE') &&
+            `REC ${Math.round(s.recYds)} · ${Math.round(s.tds)} TD`}
+          {position === 'OL' &&
+            `BLK ${Math.round(s.blocks)} · ${myTeam.shortName} ${isHome ? Math.round(liveState.homeScore) : Math.round(liveState.awayScore)}`}
+          {isDefensePos &&
+            `${Math.round(s.tackles)} TCK · ${Math.round(s.sacks)} SCK · ${Math.round(s.ints)} INT`}
+          {position === 'K' &&
+            `FG ${Math.round(s.fgMade)}/${Math.round(s.fgAtt)} · LNG ${Math.round(s.fgLong)}Y`}
+          {position === 'P' &&
+            `PUNT ${Math.round(s.punts)} · ${Math.round(s.puntYds)}Y · ${Math.round(s.puntIn20)} I20`}
+          {(position === 'KR' || position === 'PR') &&
+            `RET ${Math.round(s.retYds)}Y · ${Math.round(s.tds)} TD`}
+        </div>
+
+        <button
+          type="button"
+          onClick={handleToggleSidelineWatch}
+          className={`px-2 py-1.5 border-2 text-[7px] cursor-pointer shadow-[2px_2px_0_#000] ${
+            sidelineWatch
+              ? 'bg-[#2855FF] border-[#E8C14B] text-[#E8C14B]'
+              : 'bg-[#062B66]/95 border-white text-white'
+          }`}
+        >
+          SIM: {sidelineWatch ? 'WATCH' : 'AUTO'}
+        </button>
+
+        {isDefensePos && (
+          <button
+            type="button"
+            onClick={() => setShowDefBar((v) => !v)}
+            className="px-2 py-1.5 bg-[#062B66]/95 border-2 border-[#E8C14B] text-[8px] text-[#E8C14B] cursor-pointer"
+          >
+            COV
+          </button>
+        )}
+
+        {onOpenOptions && (
+          <button
+            type="button"
+            onClick={onOpenOptions}
+            className="px-2 py-1.5 bg-[#2855FF] border-2 border-white text-[8px] text-white cursor-pointer shadow-[2px_2px_0_#000]"
+          >
+            OPT
+          </button>
+        )}
+
+        <button
+          type="button"
+          onClick={() => setIsPaused(true)}
+          className="px-2.5 py-1.5 bg-[#062B66] border-2 border-white text-[8px] text-white cursor-pointer shadow-[2px_2px_0_#000]"
+        >
+          PAUSE
+        </button>
+      </div>
+
+      {/* 5-Second Sim-to-Snap Transition Buffer Banner */}
+      {!isPaused && bufferState && bufferState.until > bufferNow && (
+        <div className="fixed top-12 left-1/2 -translate-x-1/2 z-30 pointer-events-none flex flex-col items-center gap-1.5">
+          <div className="bg-[#062B66] border-2 border-[#E8C14B] px-4 py-1.5 shadow-[3px_3px_0_#000]">
+            <span className="text-[9px] sm:text-[10px] text-[#E8C14B]">
+              {bufferState.label} — SNAP IN {Math.max(1, Math.ceil((bufferState.until - bufferNow) / 1000))}S
+            </span>
+          </div>
+          {phaseSummary && (
+            <div className="bg-black border border-white px-3 py-1 shadow-[2px_2px_0_#000]">
+              <span className="text-[7px] text-white">{phaseSummary.toUpperCase()}</span>
+            </div>
+          )}
+        </div>
+      )}
+
+      {!isPaused && (!bufferState || bufferState.until <= bufferNow) && phaseSummary && (
+        <div className="fixed top-12 left-1/2 -translate-x-1/2 z-30 pointer-events-none">
+          <div className="bg-[#062B66] border-2 border-[#E8C14B] px-4 py-1.5 shadow-[3px_3px_0_#000]">
+            <span className="text-[8px] sm:text-[9px] text-[#E8C14B]">
+              {phaseSummary.toUpperCase()}
+            </span>
+          </div>
+        </div>
+      )}
+
+      {/* 1-PT vs 2-PT CONVERSION MODAL */}
+      {conversionPrompt && (
+        <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
+          <div className="bg-[#062B66] border-2 border-white shadow-[5px_5px_0_#000] max-w-md w-full p-5 space-y-4 text-center">
+            <div className="text-xs text-[#E8C14B]">TOUCHDOWN! CHOOSE CONVERSION</div>
+            <div className="text-[9px] text-white">
+              {awayTeam.shortName} {conversionPrompt.awayScore} - {conversionPrompt.homeScore} {homeTeam.shortName}
+            </div>
+            <div className="grid grid-cols-2 gap-3 pt-1">
+              <button
+                type="button"
+                onClick={() => handleChooseConversion(1)}
+                className="rb-pixel-btn bg-[#16A34A] text-white py-3.5 px-3 text-[9px]"
+              >
+                1 PT KICK
+                <div className="text-[7px] text-white/80 mt-1">PAT ATTEMPT</div>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleChooseConversion(2)}
+                className="rb-pixel-btn bg-[#E8C14B] text-black py-3.5 px-3 text-[9px]"
+              >
+                2 PT CONV
+                <div className="text-[7px] text-black/80 mt-1">FROM 2 YD LINE</div>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Defensive Play-Call Bar */}
+      {isDefensePos && showDefBar && (
+        <div className="fixed bottom-16 left-1/2 -translate-x-1/2 z-30 flex flex-col items-center bg-[#062B66]/95 border-2 border-[#E8C14B] shadow-[3px_3px_0_#000] px-1.5 py-1 gap-1 max-w-[96vw]">
+          <div className="flex flex-wrap items-center justify-center gap-1">
+            {COVERAGE_OPTIONS.map((opt) => {
+              const active = coverageIdx === opt.idx;
+              return (
+                <button
+                  key={opt.label}
+                  type="button"
+                  onClick={() => handleSelectCoverage(opt.idx, opt.label)}
+                  className={`px-2 py-1 border text-[8px] cursor-pointer ${
+                    active
+                      ? 'bg-[#E8C14B] text-black border-white'
+                      : 'bg-[#041D48] text-white border-white/60'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+            <button
+              type="button"
+              onClick={() => setShowDefBar(false)}
+              className="px-2 py-1 text-[8px] bg-[#7F1D1D] text-white border border-white cursor-pointer"
+            >
+              X
+            </button>
+          </div>
+          <div className="flex flex-wrap items-center justify-center gap-1">
+            {DISGUISE_OPTIONS.map((shell) => {
+              const active = disguiseShell === shell;
+              return (
+                <button
+                  key={shell}
+                  type="button"
+                  onClick={() => handleSelectDisguise(shell)}
+                  className={`px-1.5 py-0.5 border text-[7px] cursor-pointer ${
+                    active
+                      ? 'bg-[#B45309] text-[#E8C14B] border-[#E8C14B]'
+                      : 'bg-[#041D48] text-white border-white/40'
+                  }`}
+                >
+                  {shell}
+                </button>
+              );
+            })}
+            <button
+              type="button"
+              onClick={handleToggleLeverage}
+              className={`px-2 py-0.5 border text-[7px] cursor-pointer ${
+                leverage === 'PRESS'
+                  ? 'bg-[#16A34A] text-white border-white'
+                  : 'bg-[#041D48] text-[#E8C14B] border-white/60'
+              }`}
+            >
+              {leverage}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Bottom Broadcast Scorebug */}
+      <div className="fixed bottom-1.5 left-1/2 -translate-x-1/2 z-30 pointer-events-none opacity-95 scale-95 origin-bottom">
+        <BroadcastScorebug
+          data={liveScorebug}
+          preferredNetwork={preferredNetwork}
+          onChangeNetwork={onChangeNetwork}
+        />
+      </div>
+
+      {/* Pause Modal */}
+      {isPaused && (
+        <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
+          <div className="bg-[#062B66] border-2 border-white shadow-[5px_5px_0_#000] max-w-sm w-full p-5 space-y-4">
+            <div className="flex items-center justify-between border-b-2 border-white/30 pb-2">
+              <span className="text-xs text-[#E8C14B]">PAUSED</span>
+              <span className="text-[8px] text-white">
+                Q{liveState.quarter} · {awayTeam.shortName} {Math.round(liveState.awayScore)} - {Math.round(liveState.homeScore)} {homeTeam.shortName}
+              </span>
+            </div>
+
+            <div className="space-y-2.5">
+              <button
+                type="button"
+                onClick={() => setIsPaused(false)}
+                className="rb-pixel-btn w-full py-3 bg-[#16A34A] text-[9px] text-white"
+              >
+                RESUME GAME &gt;
+              </button>
+
+              {onOpenOptions && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsPaused(false);
+                    onOpenOptions();
+                  }}
+                  className="rb-pixel-btn w-full py-3 bg-[#2855FF] text-[9px] text-white"
+                >
+                  OPTIONS
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={handleSimRemaining}
+                className="rb-pixel-btn w-full py-3 bg-[#041D48] text-[9px] text-[#E8C14B]"
+              >
+                SIM REST OF GAME
+              </button>
+
+              <button
+                type="button"
+                onClick={onAbort}
+                className="rb-pixel-btn w-full py-3 bg-[#7F1D1D] text-[9px] text-white"
+              >
+                EXIT TO HUB
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

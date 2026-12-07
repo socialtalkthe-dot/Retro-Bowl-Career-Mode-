@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta http-equiv="X-UA-Compatible" content="IE=edge" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=0" />
+  <meta charset="utf-8" />
+  <title>Retro Bowl</title>
+  <style>
+    body { background: #000; color: #cccccc; margin: 0; padding: 0; border: 0; overflow: hidden; }
+    canvas { image-rendering: optimizeSpeed; -webkit-interpolation-mode: nearest-neighbor; touch-action: none; margin: 0; padding: 0; border: 0; }
+    div.gm4html5_div_class { margin: 0; padding: 0; border: 0; }
+  </style>
+  <script>
+    window.PokiSDK = {
+      init: function() { return Promise.resolve(); },
+      gameLoadingStart: function() {},
+      gameLoadingFinished: function() {},
+      gameplayStart: function() {},
+      gameplayStop: function() {},
+      commercialBreak: function() { return Promise.resolve(); },
+      rewardedBreak: function() { return Promise.resolve(true); },
+      displayAd: function() {},
+      destroyAd: function() {},
+      setDebug: function() {},
+      measure: function() {},
+      captureError: function() {},
+      sendHighscore: function() {},
+      enableAutoAdTimer: function() {}
+    };
+    function poki_init_raw() { return 0; }
+    function poki_get_team_raw() { return ""; }
+    function poki_set_team_raw() {}
+    function poki_gameplay_start() {}
+    function poki_gameplay_stop() {}
+    function poki_commercial_break(cb) { if (typeof cb === "function") cb(); }
+    function poki_rewarded_break(cb) { if (typeof cb === "function") cb(true); }
+    function poki_loadbar(ctx, width, height, total, current, image) {
+      if (window.gmcallback_poki_loadbar) {
+        try { window.gmcallback_poki_loadbar("draw", current, total, width, height, 0, 0); } catch(e) {}
+      }
+    }
+    function crazygames_init() {}
+    function crazygames_gameplay_start() {}
+    function crazygames_gameplay_stop() {}
+  </script>
+</head>
+<body>
+  <div class="gm4html5_div_class" id="gm4html5_div_id">
+    <img src="html5game/splash.png" id="GM4HTML5_loadingscreen" alt="GameMaker:HTML5 loading screen" style="display:none;" />
+    <canvas id="canvas" width="960" height="540">
+      <p>Your browser doesn't support HTML5 canvas.</p>
+    </canvas>
+  </div>
+  <script type="text/javascript" src="html5game/RetroBowl.js"></script>
+  <script>window.onload = GameMaker_Init;</script>
+</body>
+</html>

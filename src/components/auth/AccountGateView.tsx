@@ -1,11 +1,20 @@
 import React, { useState } from 'react';
-import { ChevronRight, Globe, LogIn, Shield, Swords, Trophy, UserPlus } from 'lucide-react';
+import {
+  ChevronRight,
+  Download,
+  Globe,
+  Shield,
+  Swords,
+  Trophy,
+  Upload,
+  Zap,
+} from 'lucide-react';
 import {
   loginAccount,
   PlayerAccount,
   registerAccount,
 } from '../../services/accountService';
-import { getLeagueBadgeColor } from '../../services/rankingsService';
+import { WireBox } from '../shared/RetroUi';
 import { retroAudio } from '../../audio/retroAudio';
 
 interface AccountGateViewProps {
@@ -13,16 +22,16 @@ interface AccountGateViewProps {
 }
 
 const COUNTRY_OPTIONS = [
-  { code: 'US', label: 'United States (US)' },
-  { code: 'CA', label: 'Canada (CA)' },
-  { code: 'GB', label: 'United Kingdom (GB)' },
-  { code: 'DE', label: 'Germany (DE)' },
-  { code: 'MX', label: 'Mexico (MX)' },
-  { code: 'AU', label: 'Australia (AU)' },
-  { code: 'JP', label: 'Japan (JP)' },
-  { code: 'FR', label: 'France (FR)' },
-  { code: 'BR', label: 'Brazil (BR)' },
-  { code: 'KR', label: 'South Korea (KR)' },
+  { code: 'US', label: 'UNITED STATES (US)' },
+  { code: 'CA', label: 'CANADA (CA)' },
+  { code: 'GB', label: 'UNITED KINGDOM (GB)' },
+  { code: 'DE', label: 'GERMANY (DE)' },
+  { code: 'MX', label: 'MEXICO (MX)' },
+  { code: 'AU', label: 'AUSTRALIA (AU)' },
+  { code: 'JP', label: 'JAPAN (JP)' },
+  { code: 'FR', label: 'FRANCE (FR)' },
+  { code: 'BR', label: 'BRAZIL (BR)' },
+  { code: 'KR', label: 'SOUTH KOREA (KR)' },
 ];
 
 export const AccountGateView: React.FC<AccountGateViewProps> = ({ onAuthenticated }) => {
@@ -39,15 +48,15 @@ export const AccountGateView: React.FC<AccountGateViewProps> = ({ onAuthenticate
     setErrorMsg(null);
     const cleanUser = username.trim();
     if (cleanUser.length < 3) {
-      setErrorMsg('Username must be at least 3 characters.');
+      setErrorMsg('USERNAME MUST BE AT LEAST 3 CHARS.');
       return;
     }
     if (password.length < 4) {
-      setErrorMsg('Password must be at least 4 characters.');
+      setErrorMsg('PASSWORD MUST BE AT LEAST 4 CHARS.');
       return;
     }
     if (authTab === 'SIGNUP' && password !== confirmPassword) {
-      setErrorMsg('Passwords do not match.');
+      setErrorMsg('PASSWORDS DO NOT MATCH.');
       return;
     }
 
@@ -62,29 +71,35 @@ export const AccountGateView: React.FC<AccountGateViewProps> = ({ onAuthenticate
       onAuthenticated(account);
     } catch (err) {
       retroAudio.play('error');
-      setErrorMsg(err instanceof Error ? err.message : 'Unable to sign in.');
+      setErrorMsg(err instanceof Error ? err.message.toUpperCase() : 'UNABLE TO SIGN IN.');
     } finally {
       setBusy(false);
     }
   };
 
   return (
-    <div className="min-h-screen bg-[#1d4972] text-slate-100 flex items-center justify-center px-4 py-10">
+    <div
+      className="min-h-screen bg-[#2855FF] text-white flex items-center justify-center px-4 py-10"
+      style={{ ['--rb-stage-bg' as string]: '#2855FF' }}
+    >
       <div className="w-full max-w-md space-y-6">
         <div className="text-center space-y-2">
-          <div className="font-pixel text-xs text-[#fde047] tracking-wider drop-shadow-[2px_2px_0_#000]">
-            RETRO BOWL CAREER
+          <div className="text-[10px] tracking-widest rb-shadow">
+            <span className="text-[#EF4444]">*</span>
+            <span className="text-white">*</span>
+            <span className="text-[#94A3B8]">*</span>
+            <span className="mx-2 text-[#E8C14B]">RETRO BOWL</span>
+            <span className="text-[#94A3B8]">*</span>
+            <span className="text-white">*</span>
+            <span className="text-[#EF4444]">*</span>
           </div>
-          <h1 className="font-display text-4xl font-extrabold text-white tracking-tight">
-            Player Account
-          </h1>
-          <p className="text-xs sm:text-sm text-slate-300">
-            Create a username and password to save your career progress, online ELO, and leaderboard rank.
+          <h1 className="text-xl sm:text-2xl text-white rb-shadow">PLAYER PROFILE</h1>
+          <p className="text-[9px] text-white/85 leading-relaxed">
+            CREATE OR SIGN IN TO SAVE CAREERS, ELO RATINGS, AND ONLINE LEAGUES.
           </p>
         </div>
 
-        <div className="rb-panel p-6 space-y-5">
-          {/* Switch Tabs */}
+        <WireBox title="ACCOUNT ACCESS" stageBg="#2855FF" className="bg-[#062B66]/90 p-5 space-y-4">
           <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
@@ -93,11 +108,10 @@ export const AccountGateView: React.FC<AccountGateViewProps> = ({ onAuthenticate
                 setAuthTab('SIGNUP');
                 setErrorMsg(null);
               }}
-              className={`py-2.5 text-xs font-pixel flex items-center justify-center gap-1.5 ${
-                authTab === 'SIGNUP' ? 'rb-btn-gold' : 'rb-btn-slate'
+              className={`rb-pixel-btn py-2.5 text-[9px] ${
+                authTab === 'SIGNUP' ? 'bg-[#E8C14B] text-black' : 'bg-[#041D48] text-white'
               }`}
             >
-              <UserPlus className="w-3.5 h-3.5" />
               CREATE
             </button>
             <button
@@ -107,72 +121,71 @@ export const AccountGateView: React.FC<AccountGateViewProps> = ({ onAuthenticate
                 setAuthTab('LOGIN');
                 setErrorMsg(null);
               }}
-              className={`py-2.5 text-xs font-pixel flex items-center justify-center gap-1.5 ${
-                authTab === 'LOGIN' ? 'rb-btn-gold' : 'rb-btn-slate'
+              className={`rb-pixel-btn py-2.5 text-[9px] ${
+                authTab === 'LOGIN' ? 'bg-[#E8C14B] text-black' : 'bg-[#041D48] text-white'
               }`}
             >
-              <LogIn className="w-3.5 h-3.5" />
               SIGN IN
             </button>
           </div>
 
           {errorMsg && (
-            <div className="p-3 bg-red-900/60 border-2 border-red-400 text-xs font-semibold text-red-100">
+            <div className="p-2.5 bg-[#7F1D1D] border-2 border-white text-[8px] text-white">
               {errorMsg}
             </div>
           )}
 
-          <form onSubmit={handleSubmit} className="space-y-4">
+          <form onSubmit={handleSubmit} className="space-y-3.5">
             <label className="block space-y-1">
-              <span className="text-xs font-semibold text-slate-300 block">Username</span>
+              <span className="text-[8px] text-[#E8C14B] block">USERNAME</span>
               <input
                 type="text"
                 required
                 maxLength={22}
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
-                placeholder="Enter username..."
+                placeholder="PLAYER NAME"
                 autoComplete="username"
-                className="w-full rb-panel-inset px-3 py-2.5 text-sm text-white focus:outline-none focus:border-[#fde047]"
+                className="w-full bg-[#041D48] border-2 border-white px-3 py-2.5 text-[10px] text-white focus:outline-none focus:border-[#E8C14B]"
               />
             </label>
 
             <label className="block space-y-1">
-              <span className="text-xs font-semibold text-slate-300 block">Password</span>
+              <span className="text-[8px] text-[#E8C14B] block">PASSWORD</span>
               <input
                 type="password"
                 required
                 maxLength={64}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="At least 4 characters..."
+                placeholder="MIN 4 CHARS"
                 autoComplete={authTab === 'SIGNUP' ? 'new-password' : 'current-password'}
-                className="w-full rb-panel-inset px-3 py-2.5 text-sm text-white focus:outline-none focus:border-[#fde047]"
+                className="w-full bg-[#041D48] border-2 border-white px-3 py-2.5 text-[10px] text-white focus:outline-none focus:border-[#E8C14B]"
               />
             </label>
 
             {authTab === 'SIGNUP' && (
               <>
                 <label className="block space-y-1">
-                  <span className="text-xs font-semibold text-slate-300 block">Confirm Password</span>
+                  <span className="text-[8px] text-[#E8C14B] block">CONFIRM</span>
                   <input
                     type="password"
                     required
                     maxLength={64}
                     value={confirmPassword}
                     onChange={(e) => setConfirmPassword(e.target.value)}
-                    placeholder="Re-enter password..."
+                    placeholder="REPEAT PASS"
                     autoComplete="new-password"
-                    className="w-full rb-panel-inset px-3 py-2.5 text-sm text-white focus:outline-none focus:border-[#fde047]"
+                    className="w-full bg-[#041D48] border-2 border-white px-3 py-2.5 text-[10px] text-white focus:outline-none focus:border-[#E8C14B]"
                   />
                 </label>
 
-                <label className="block space-y-1">
-                  <span className="text-xs font-semibold text-slate-300 block">Region / Country</span>
+                <label className="block space-y-1 min-w-0">
+                  <span className="text-[8px] text-[#E8C14B] block">REGION</span>
                   <select
                     value={countryCode}
                     onChange={(e) => setCountryCode(e.target.value)}
-                    className="w-full rb-panel-inset px-3 py-2.5 text-sm text-white focus:outline-none focus:border-[#fde047]"
+                    className="w-full max-w-full min-w-0 truncate bg-[#041D48] border-2 border-white px-3 py-2.5 text-[9px] text-white focus:outline-none focus:border-[#E8C14B]"
                   >
                     {COUNTRY_OPTIONS.map((c) => (
                       <option key={c.code} value={c.code}>
@@ -187,19 +200,14 @@ export const AccountGateView: React.FC<AccountGateViewProps> = ({ onAuthenticate
             <button
               type="submit"
               disabled={busy}
-              className="rb-btn-green w-full py-3 px-4 font-pixel text-xs flex items-center justify-center gap-2 disabled:opacity-60"
+              className="rb-pixel-btn w-full py-3 px-4 bg-[#16A34A] text-[10px] text-white flex items-center justify-center gap-2 disabled:opacity-60"
             >
               <span>
-                {busy
-                  ? 'SAVING...'
-                  : authTab === 'SIGNUP'
-                    ? 'CREATE ACCOUNT & PLAY'
-                    : 'SIGN IN & CONTINUE'}
+                {busy ? 'LOADING...' : authTab === 'SIGNUP' ? 'CREATE & PLAY >' : 'SIGN IN >'}
               </span>
-              <ChevronRight className="w-4 h-4" />
             </button>
           </form>
-        </div>
+        </WireBox>
       </div>
     </div>
   );
@@ -210,8 +218,13 @@ interface ModeSelectViewProps {
   saveCount: number;
   onPickCareer: () => void;
   onPickOnline: () => void;
+  onPickExhibition: () => void;
+  onPickLeagues: () => void;
   onPickRankings: () => void;
   onSignOut: () => void;
+  onExportBackup?: () => void;
+  onImportBackup?: () => void;
+  backupNotice?: { kind: 'ok' | 'err'; text: string } | null;
 }
 
 export const ModeSelectView: React.FC<ModeSelectViewProps> = ({
@@ -219,117 +232,223 @@ export const ModeSelectView: React.FC<ModeSelectViewProps> = ({
   saveCount,
   onPickCareer,
   onPickOnline,
+  onPickExhibition,
+  onPickLeagues,
   onPickRankings,
   onSignOut,
+  onExportBackup,
+  onImportBackup,
+  backupNotice,
 }) => {
   return (
-    <div className="min-h-screen bg-[#1d4972] text-slate-100 flex items-center justify-center px-4 py-10">
-      <div className="w-full max-w-4xl space-y-6">
-        <div className="rb-panel p-5 flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <div className="font-pixel text-[10px] text-[#fde047]">
-              SIGNED IN AS {account.username.toUpperCase()}
-            </div>
-            <h1 className="font-display text-3xl sm:text-4xl font-extrabold text-white mt-1">
-              Choose Your Mode
-            </h1>
-          </div>
-          <div className="flex items-center gap-2.5 flex-wrap">
-            <span className={`px-3 py-1.5 border text-xs font-bold ${getLeagueBadgeColor(account.onlineLeague)}`}>
-              {account.onlineElo} ELO · {account.onlineLeague}
-            </span>
-            <button
-              type="button"
-              onClick={onSignOut}
-              className="rb-btn-slate px-3 py-1.5 text-xs font-bold"
-            >
-              Switch Account
-            </button>
-          </div>
+    <div
+      className="min-h-screen w-full bg-[#2855FF] text-white flex flex-col justify-between p-4 sm:p-6 select-none"
+      style={{ ['--rb-stage-bg' as string]: '#2855FF' }}
+    >
+      {/* Top Bar */}
+      <div className="max-w-6xl w-full mx-auto flex flex-wrap items-center justify-between gap-3 pb-3 border-b-2 border-white">
+        <div className="flex items-center gap-2.5">
+          <span className="bg-[#E8C14B] text-black px-2.5 py-1 border-2 border-black text-[9px]">
+            {account.username.toUpperCase()}
+          </span>
+          <span className="bg-[#062B66] text-white px-2.5 py-1 border-2 border-white text-[9px]">
+            {account.onlineElo} ELO · {account.onlineLeague.toUpperCase()}
+          </span>
         </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-          {/* Career Mode Card */}
-          <button
-            type="button"
-            onClick={() => {
-              retroAudio.play('click');
-              onPickCareer();
-            }}
-            className="rb-panel p-6 text-left flex flex-col justify-between gap-5 border-2 border-[#3c6fa1] hover:border-[#fde047] transition-colors group"
-          >
-            <div className="space-y-3">
-              <div className="w-11 h-11 bg-[#143554] border-2 border-[#fde047] flex items-center justify-center">
-                <Trophy className="w-6 h-6 text-[#fde047]" />
-              </div>
-              <div>
-                <div className="font-pixel text-xs text-[#fde047]">SINGLE PLAYER</div>
-                <h2 className="font-display text-3xl font-extrabold text-white mt-1 group-hover:text-[#fde047] transition-colors">
-                  Career Mode
-                </h2>
-              </div>
-              <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-                Start in High School, earn College offers across FBS &amp; FCS conferences, enter the NFL Draft, and build a Hall of Fame career playing your locked position.
-              </p>
-            </div>
-            <div className="flex items-center justify-between pt-3 border-t border-[#2b547c]">
-              <span className="text-xs font-bold text-emerald-300">
-                {saveCount > 0 ? `${saveCount} Saved Career${saveCount > 1 ? 's' : ''}` : 'Start New Career'}
-              </span>
-              <span className="rb-btn-gold px-4 py-2 font-pixel text-[10px] inline-flex items-center gap-1.5">
-                PLAY <ChevronRight className="w-3.5 h-3.5" />
-              </span>
-            </div>
-          </button>
-
-          {/* Online Arena Card */}
-          <button
-            type="button"
-            onClick={() => {
-              retroAudio.play('click');
-              onPickOnline();
-            }}
-            className="rb-panel p-6 text-left flex flex-col justify-between gap-5 border-2 border-[#3c6fa1] hover:border-emerald-400 transition-colors group"
-          >
-            <div className="space-y-3">
-              <div className="w-11 h-11 bg-[#143554] border-2 border-emerald-400 flex items-center justify-center">
-                <Swords className="w-6 h-6 text-emerald-400" />
-              </div>
-              <div>
-                <div className="font-pixel text-xs text-emerald-300">MULTIPLAYER</div>
-                <h2 className="font-display text-3xl font-extrabold text-white mt-1 group-hover:text-emerald-300 transition-colors">
-                  Online Arena
-                </h2>
-              </div>
-              <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-                Find a player automatically or open a room with friends. Play 1v1 or team up up to 5v5 at individual positions with live room chat and ELO rating.
-              </p>
-            </div>
-            <div className="flex items-center justify-between pt-3 border-t border-[#2b547c]">
-              <span className="text-xs font-bold text-slate-300">
-                {account.onlineWins}-{account.onlineLosses} Online Record
-              </span>
-              <span className="rb-btn-green px-4 py-2 font-pixel text-[10px] inline-flex items-center gap-1.5">
-                ENTER <ChevronRight className="w-3.5 h-3.5" />
-              </span>
-            </div>
-          </button>
-        </div>
-
-        <div className="flex justify-center">
+        <div className="flex flex-wrap items-center gap-2 text-[8px]">
           <button
             type="button"
             onClick={() => {
               retroAudio.play('click');
               onPickRankings();
             }}
-            className="rb-btn-slate px-5 py-2.5 text-xs font-bold inline-flex items-center gap-2"
+            className="rb-pixel-btn bg-[#062B66] text-[#E8C14B] px-3 py-1.5 inline-flex items-center gap-1.5"
           >
-            <Globe className="w-4 h-4 text-[#fde047]" />
-            <span>View World Rankings &amp; ELO Leagues</span>
-            <Shield className="w-4 h-4 text-sky-300" />
+            <Globe className="w-3.5 h-3.5" />
+            RANKINGS
+          </button>
+          {onExportBackup && (
+            <button
+              type="button"
+              onClick={onExportBackup}
+              className="rb-pixel-btn bg-[#062B66] text-white px-3 py-1.5 inline-flex items-center gap-1"
+            >
+              <Download className="w-3.5 h-3.5 text-[#E8C14B]" />
+              BACKUP
+            </button>
+          )}
+          {onImportBackup && (
+            <button
+              type="button"
+              onClick={onImportBackup}
+              className="rb-pixel-btn bg-[#062B66] text-white px-3 py-1.5 inline-flex items-center gap-1"
+            >
+              <Upload className="w-3.5 h-3.5 text-[#4ADE80]" />
+              RESTORE
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onSignOut}
+            className="rb-pixel-btn bg-[#7F1D1D] text-white px-3 py-1.5"
+          >
+            SWITCH USER
           </button>
         </div>
+      </div>
+
+      {backupNotice && (
+        <div className="max-w-6xl w-full mx-auto mt-3">
+          <div
+            className={`px-4 py-2 border-2 text-[9px] ${
+              backupNotice.kind === 'ok'
+                ? 'bg-[#062B66] border-[#4ADE80] text-[#4ADE80]'
+                : 'bg-[#7F1D1D] border-[#F87171] text-white'
+            }`}
+          >
+            {backupNotice.text}
+          </div>
+        </div>
+      )}
+
+      {/* Hero Title */}
+      <div className="max-w-6xl w-full mx-auto my-auto py-4 space-y-5">
+        <div className="text-center space-y-2">
+          <div className="inline-block bg-[#062B66] border-2 border-white px-6 py-2.5 shadow-[4px_4px_0_#000]">
+            <span className="text-base sm:text-xl text-[#E8C14B] rb-shadow tracking-wider">
+              RETRO BOWL CAREER
+            </span>
+          </div>
+          <div className="text-[10px] sm:text-xs text-white tracking-widest rb-shadow pt-1">
+            <span className="text-[#EF4444]">*</span>
+            <span className="text-white">*</span>
+            <span className="text-[#94A3B8]">*</span>
+            <span className="mx-3">CHOOSE A MODE</span>
+            <span className="text-[#94A3B8]">*</span>
+            <span className="text-white">*</span>
+            <span className="text-[#EF4444]">*</span>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+          {/* Left 50%: Career Mode */}
+          <button
+            type="button"
+            onClick={() => {
+              retroAudio.play('click');
+              onPickCareer();
+            }}
+            className="lg:col-span-6 rb-pixel-btn bg-[#062B66] p-6 sm:p-8 text-left flex flex-col justify-between gap-6 group"
+          >
+            <div className="space-y-4">
+              <div className="flex items-center justify-between">
+                <span className="px-3 py-1 bg-[#E8C14B] text-black border-2 border-black text-[8px]">
+                  HS · COLLEGE · PRO
+                </span>
+                <Trophy className="w-7 h-7 text-[#E8C14B]" />
+              </div>
+
+              <div>
+                <h2 className="text-xl sm:text-2xl text-white group-hover:text-[#E8C14B] rb-shadow leading-relaxed">
+                  CAREER
+                  <br />
+                  MODE
+                </h2>
+                <p className="text-[9px] text-white/85 mt-3 leading-relaxed">
+                  50-STATE HIGH SCHOOL, FBS/FCS/D2 COLLEGE &amp; PRO DRAFT. PLAY ALL 12 LOCKED POSITIONS!
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between pt-4 border-t-2 border-white/30">
+              <span className="text-[9px] text-[#4ADE80]">
+                {saveCount > 0 ? `${saveCount}/5 SLOTS ACTIVE` : 'START SLOT 1'}
+              </span>
+              <span className="px-4 py-2 bg-[#16A34A] border-2 border-white text-[9px] text-white inline-flex items-center gap-1.5">
+                PLAY <ChevronRight className="w-4 h-4" />
+              </span>
+            </div>
+          </button>
+
+          {/* Right 50%: Online Arena, Exhibition, Leagues */}
+          <div className="lg:col-span-6 flex flex-col gap-3.5 justify-between">
+            <button
+              type="button"
+              onClick={() => {
+                retroAudio.play('click');
+                onPickOnline();
+              }}
+              className="flex-1 rb-pixel-btn bg-[#062B66] p-5 text-left flex items-center justify-between gap-4 group"
+            >
+              <div className="space-y-2">
+                <div className="flex items-center gap-2">
+                  <Swords className="w-5 h-5 text-[#E8C14B]" />
+                  <h3 className="text-xs sm:text-sm text-white group-hover:text-[#E8C14B] rb-shadow">
+                    ONLINE ARENA (1V1 – 11V11)
+                  </h3>
+                </div>
+                <p className="text-[8px] text-white/80 leading-relaxed">
+                  LIVE LOBBIES AT LOCKED POSITIONS &amp; RANKED ELO.
+                </p>
+              </div>
+              <span className="px-3 py-2 bg-[#2855FF] border-2 border-white text-[9px] text-[#E8C14B] shrink-0">
+                ENTER &gt;
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                retroAudio.play('click');
+                onPickExhibition();
+              }}
+              className="flex-1 rb-pixel-btn bg-[#062B66] p-5 text-left flex items-center justify-between gap-4 group"
+            >
+              <div className="space-y-2">
+                <div className="flex items-center gap-2">
+                  <Zap className="w-5 h-5 text-[#E8C14B]" />
+                  <h3 className="text-xs sm:text-sm text-white group-hover:text-[#E8C14B] rb-shadow">
+                    EXHIBITION
+                  </h3>
+                </div>
+                <p className="text-[8px] text-white/80 leading-relaxed">
+                  PICK ANY HS, COLLEGE OR PRO MATCHUP &amp; KICK OFF.
+                </p>
+              </div>
+              <span className="px-3 py-2 bg-[#2855FF] border-2 border-white text-[9px] text-[#E8C14B] shrink-0">
+                KICKOFF &gt;
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                retroAudio.play('click');
+                onPickLeagues();
+              }}
+              className="flex-1 rb-pixel-btn bg-[#062B66] p-5 text-left flex items-center justify-between gap-4 group"
+            >
+              <div className="space-y-2">
+                <div className="flex items-center gap-2">
+                  <Shield className="w-5 h-5 text-[#E8C14B]" />
+                  <h3 className="text-xs sm:text-sm text-white group-hover:text-[#E8C14B] rb-shadow">
+                    LEAGUES &amp; TOURNEYS
+                  </h3>
+                </div>
+                <p className="text-[8px] text-white/80 leading-relaxed">
+                  ASYNC WEEKLY LEAGUES &amp; 2–256 TEAM BRACKETS.
+                </p>
+              </div>
+              <span className="px-3 py-2 bg-[#2855FF] border-2 border-white text-[9px] text-[#E8C14B] shrink-0">
+                PLAY &gt;
+              </span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div className="max-w-6xl w-full mx-auto text-center text-[8px] text-white/75 pt-2">
+        RETRO BOWL CAREER EDITION · 12-POSITION LOCK
       </div>
     </div>
   );

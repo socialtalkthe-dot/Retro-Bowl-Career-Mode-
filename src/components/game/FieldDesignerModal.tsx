@@ -1,0 +1,384 @@
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  CustomFieldConfig,
+  FieldAtmosphere,
+  FieldCommemorativeStamp,
+  FieldMidfieldType,
+  LeagueTeam,
+} from '../../types/career';
+import {
+  buildDefaultFieldConfig,
+  CONFERENCE_BADGE_OPTIONS,
+  SPONSOR_PRESETS,
+} from '../../engine/fieldDesigner';
+import { retroAudio } from '../../audio/retroAudio';
+
+interface FieldDesignerModalProps {
+  homeTeam: LeagueTeam;
+  initialConfig: CustomFieldConfig;
+  onSave: (config: CustomFieldConfig) => void;
+  onClose: () => void;
+}
+
+const STAMP_OPTIONS: { id: FieldCommemorativeStamp; label: string }[] = [
+  { id: 'NONE', label: 'NONE' },
+  { id: 'AMERICA_250', label: 'AMERICA 250' },
+  { id: 'STATE_FINALS', label: 'STATE FINALS' },
+  { id: 'CFP', label: 'PLAYOFF BOWL' },
+  { id: 'SUPER_BOWL', label: 'CHAMPIONSHIP' },
+];
+
+const ATMOSPHERE_OPTIONS: { id: FieldAtmosphere; label: string }[] = [
+  { id: 'DAY', label: 'DAYLIGHT' },
+  { id: 'FRIDAY_NIGHT', label: 'FRIDAY NIGHT' },
+  { id: 'RAIN', label: 'RAIN' },
+  { id: 'SNOW', label: 'SNOW' },
+  { id: 'FOG', label: 'FOG' },
+];
+
+export const FieldDesignerModal: React.FC<FieldDesignerModalProps> = ({
+  homeTeam,
+  initialConfig,
+  onSave,
+  onClose,
+}) => {
+  const [cfg, setCfg] = useState<CustomFieldConfig>(initialConfig);
+  const previewRef = useRef<HTMLCanvasElement | null>(null);
+
+  useEffect(() => {
+    const cvs = previewRef.current;
+    if (!cvs) return;
+    const ctx = cvs.getContext('2d');
+    if (!ctx) return;
+    const W = cvs.width;
+    const H = cvs.height;
+
+    ctx.imageSmoothingEnabled = false;
+    const ezW = 36;
+    const fieldW = W - ezW * 2;
+    const stripeW = fieldW / 10;
+
+    for (let i = 0; i < 10; i++) {
+      ctx.fillStyle = cfg.mowedStripes
+        ? i % 2 === 0
+          ? cfg.turfPrimary
+          : cfg.turfSecondary
+        : cfg.turfPrimary;
+      ctx.fillRect(Math.round(ezW + i * stripeW), 0, Math.ceil(stripeW), H);
+    }
+
+    ctx.strokeStyle = 'rgba(255,255,255,0.65)';
+    ctx.lineWidth = 1;
+    for (let i = 0; i <= 10; i++) {
+      const lx = Math.round(ezW + i * stripeW) + 0.5;
+      ctx.beginPath();
+      ctx.moveTo(lx, 4);
+      ctx.lineTo(lx, H - 4);
+      ctx.stroke();
+    }
+
+    ctx.fillStyle = cfg.endzoneBg;
+    ctx.fillRect(0, 0, ezW, H);
+    ctx.fillRect(W - ezW, 0, ezW, H);
+    ctx.strokeStyle = cfg.endzoneBorderColor;
+    ctx.lineWidth = 2;
+    ctx.strokeRect(1, 1, ezW - 2, H - 2);
+    ctx.strokeRect(W - ezW + 1, 1, ezW - 2, H - 2);
+
+    ctx.save();
+    ctx.fillStyle = cfg.endzoneTextColor;
+    ctx.font = 'bold 9px monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.translate(ezW / 2, H / 2);
+    ctx.rotate(-Math.PI / 2);
+    ctx.fillText((cfg.endzoneText || homeTeam.shortName).slice(0, 14), 0, 0);
+    ctx.restore();
+
+    ctx.save();
+    ctx.fillStyle = cfg.endzoneTextColor;
+    ctx.font = 'bold 9px monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.translate(W - ezW / 2, H / 2);
+    ctx.rotate(Math.PI / 2);
+    ctx.fillText((cfg.endzoneText || homeTeam.shortName).slice(0, 14), 0, 0);
+    ctx.restore();
+
+    const midX = W / 2;
+    const midY = H / 2;
+    ctx.fillStyle = cfg.endzoneBg;
+    if (cfg.midfieldType === 'STATE_OUTLINE') {
+      ctx.fillRect(midX - 14, midY - 12, 28, 24);
+      ctx.strokeStyle = cfg.endzoneBorderColor;
+      ctx.strokeRect(midX - 14, midY - 12, 28, 24);
+    } else {
+      ctx.beginPath();
+      ctx.arc(midX, midY, 16, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = cfg.endzoneBorderColor;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 9px monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText((cfg.midfieldText || homeTeam.shortName).slice(0, 5), midX, midY);
+
+    if (cfg.sponsorText) {
+      ctx.fillStyle = 'rgba(255,255,255,0.75)';
+      ctx.font = 'bold 7px monospace';
+      ctx.fillText(cfg.sponsorText.slice(0, 22), midX, H - 14);
+    }
+    if (cfg.conferenceBadge && cfg.conferenceBadge !== 'AUTO') {
+      ctx.fillStyle = '#1d4ed8';
+      ctx.fillRect(ezW + stripeW * 2 - 12, 16, 24, 12);
+      ctx.fillStyle = '#E8C14B';
+      ctx.font = 'bold 7px monospace';
+      ctx.fillText(cfg.conferenceBadge.slice(0, 5), ezW + stripeW * 2, 22);
+    }
+    if (cfg.commemorativeStamp !== 'NONE') {
+      const lbl =
+        cfg.commemorativeStamp === 'AMERICA_250'
+          ? 'USA 250'
+          : cfg.commemorativeStamp === 'STATE_FINALS'
+            ? 'FINALS'
+            : cfg.commemorativeStamp === 'CFP'
+              ? 'CFP'
+              : 'BOWL';
+      ctx.fillStyle = '#b91c1c';
+      ctx.fillRect(W - ezW - stripeW * 2 - 16, 16, 32, 12);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 7px monospace';
+      ctx.fillText(lbl, W - ezW - stripeW * 2, 22);
+    }
+
+    if (cfg.atmosphere === 'FRIDAY_NIGHT') {
+      ctx.fillStyle = 'rgba(6, 10, 28, 0.34)';
+      ctx.fillRect(0, 0, W, H);
+    }
+  }, [cfg, homeTeam]);
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-3 select-none">
+      <div className="w-full max-w-2xl bg-[#062B66] border-2 border-white shadow-[5px_5px_0_#000] p-4 max-h-[92vh] overflow-y-auto">
+        <div className="flex items-center justify-between border-b-2 border-white/30 pb-2 mb-3">
+          <div>
+            <h2 className="text-xs sm:text-sm text-[#E8C14B] rb-shadow">
+              STADIUM FIELD DESIGNER
+            </h2>
+            <p className="text-[8px] text-white/80 mt-1">
+              {homeTeam.name.toUpperCase()} · TURF, ENDZONE &amp; LIGHTS
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="rb-pixel-btn bg-[#7F1D1D] text-white px-3 py-1.5 text-[9px]"
+          >
+            CLOSE
+          </button>
+        </div>
+
+        <div className="bg-[#041D48] border-2 border-white p-2 mb-3 flex flex-col items-center">
+          <canvas
+            ref={previewRef}
+            width={420}
+            height={148}
+            className="w-full max-w-[420px] h-auto pixelated border border-white/30"
+          />
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label className="block text-[8px] text-[#E8C14B] mb-1.5">SURFACE &amp; STRIPES</label>
+            <div className="flex gap-2">
+              {(['TURF', 'GRASS'] as const).map((s) => (
+                <button
+                  key={s}
+                  type="button"
+                  onClick={() => {
+                    retroAudio.play('click');
+                    setCfg({ ...cfg, surface: s });
+                  }}
+                  className={`rb-pixel-btn flex-1 py-1.5 text-[8px] ${
+                    cfg.surface === s ? 'bg-[#E8C14B] text-black' : 'bg-[#041D48] text-white'
+                  }`}
+                >
+                  {s}
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={() => {
+                  retroAudio.play('click');
+                  setCfg({ ...cfg, mowedStripes: !cfg.mowedStripes });
+                }}
+                className={`rb-pixel-btn flex-1 py-1.5 text-[8px] ${
+                  cfg.mowedStripes ? 'bg-[#16A34A] text-white' : 'bg-[#041D48] text-white/75'
+                }`}
+              >
+                STRIPES: {cfg.mowedStripes ? 'ON' : 'OFF'}
+              </button>
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-[8px] text-[#E8C14B] mb-1.5">MIDFIELD EMBLEM</label>
+            <div className="flex gap-1.5">
+              {(['TEAM_LOGO', 'STATE_OUTLINE', 'CUSTOM_TEXT'] as FieldMidfieldType[]).map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => setCfg({ ...cfg, midfieldType: m })}
+                  className={`rb-pixel-btn flex-1 py-1.5 text-[8px] ${
+                    cfg.midfieldType === m ? 'bg-[#E8C14B] text-black' : 'bg-[#041D48] text-white'
+                  }`}
+                >
+                  {m === 'TEAM_LOGO' ? 'LOGO' : m === 'STATE_OUTLINE' ? 'STATE' : 'TEXT'}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-[8px] text-[#E8C14B] mb-1.5">ENDZONE WORDMARK</label>
+            <input
+              type="text"
+              maxLength={16}
+              value={cfg.endzoneText}
+              onChange={(e) => setCfg({ ...cfg, endzoneText: e.target.value.toUpperCase() })}
+              className="w-full px-2.5 py-2 bg-[#041D48] border-2 border-white text-white text-[9px]"
+            />
+          </div>
+
+          <div>
+            <label className="block text-[8px] text-[#E8C14B] mb-1.5">25-YD SPONSOR</label>
+            <input
+              type="text"
+              maxLength={24}
+              value={cfg.sponsorText}
+              onChange={(e) => setCfg({ ...cfg, sponsorText: e.target.value.toUpperCase() })}
+              className="w-full px-2.5 py-2 bg-[#041D48] border-2 border-white text-white text-[9px]"
+            />
+            <div className="flex flex-wrap gap-1 mt-1.5">
+              {SPONSOR_PRESETS.slice(0, 3).map((sp) => (
+                <button
+                  key={sp}
+                  type="button"
+                  onClick={() => setCfg({ ...cfg, sponsorText: sp })}
+                  className="px-2 py-1 bg-[#041D48] border border-white/60 text-[7px] text-white hover:bg-[#2855FF] cursor-pointer"
+                >
+                  {sp}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="min-w-0">
+            <label className="block text-[8px] text-[#E8C14B] mb-1.5">CONFERENCE LOGO</label>
+            <select
+              value={cfg.conferenceBadge}
+              onChange={(e) => setCfg({ ...cfg, conferenceBadge: e.target.value })}
+              className="w-full max-w-full min-w-0 truncate px-2 py-2 bg-[#041D48] border-2 border-white text-white text-[9px]"
+            >
+              {CONFERENCE_BADGE_OPTIONS.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="min-w-0">
+            <label className="block text-[8px] text-[#E8C14B] mb-1.5">FIELD STAMP</label>
+            <select
+              value={cfg.commemorativeStamp}
+              onChange={(e) =>
+                setCfg({ ...cfg, commemorativeStamp: e.target.value as FieldCommemorativeStamp })
+              }
+              className="w-full max-w-full min-w-0 truncate px-2 py-2 bg-[#041D48] border-2 border-white text-white text-[9px]"
+            >
+              {STAMP_OPTIONS.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-[8px] text-[#E8C14B] mb-1.5">COLORS (TURF / EZ / TRIM)</label>
+            <div className="flex items-center gap-2">
+              <input
+                type="color"
+                value={cfg.turfPrimary}
+                onChange={(e) => setCfg({ ...cfg, turfPrimary: e.target.value })}
+                className="w-9 h-8 border-2 border-white bg-transparent cursor-pointer"
+                title="Turf Primary"
+              />
+              <input
+                type="color"
+                value={cfg.turfSecondary}
+                onChange={(e) => setCfg({ ...cfg, turfSecondary: e.target.value })}
+                className="w-9 h-8 border-2 border-white bg-transparent cursor-pointer"
+                title="Turf Secondary"
+              />
+              <input
+                type="color"
+                value={cfg.endzoneBg}
+                onChange={(e) => setCfg({ ...cfg, endzoneBg: e.target.value })}
+                className="w-9 h-8 border-2 border-white bg-transparent cursor-pointer"
+                title="Endzone Fill"
+              />
+              <input
+                type="color"
+                value={cfg.endzoneBorderColor}
+                onChange={(e) => setCfg({ ...cfg, endzoneBorderColor: e.target.value })}
+                className="w-9 h-8 border-2 border-white bg-transparent cursor-pointer"
+                title="Endzone Trim"
+              />
+            </div>
+          </div>
+
+          <div className="min-w-0">
+            <label className="block text-[8px] text-[#E8C14B] mb-1.5">ATMOSPHERE</label>
+            <select
+              value={cfg.atmosphere}
+              onChange={(e) => setCfg({ ...cfg, atmosphere: e.target.value as FieldAtmosphere })}
+              className="w-full max-w-full min-w-0 truncate px-2 py-2 bg-[#041D48] border-2 border-white text-white text-[9px]"
+            >
+              {ATMOSPHERE_OPTIONS.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.label}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap justify-between gap-2 mt-4 pt-3 border-t-2 border-white/25">
+          <button
+            type="button"
+            onClick={() => setCfg(buildDefaultFieldConfig(homeTeam, 'SUN'))}
+            className="rb-pixel-btn px-3 py-2 bg-[#041D48] text-white text-[9px]"
+          >
+            RESET
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              retroAudio.play('click');
+              onSave(cfg);
+              onClose();
+            }}
+            className="rb-pixel-btn px-5 py-2 bg-[#16A34A] text-[#E8C14B] text-[9px]"
+          >
+            SAVE FIELD ▶
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};

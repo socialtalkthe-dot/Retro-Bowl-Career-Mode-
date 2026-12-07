@@ -1,60 +1,408 @@
-import React, { useState } from 'react';
-import { CareerSave, DilemmaChoice, PlayerAttributes } from '../../types/career';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  CareerSave,
+  DilemmaChoice,
+  PlayerAttributes,
+  StandingsRow,
+} from '../../types/career';
 import { getTeamById } from '../../data/teams';
-import { getLifestylePerks, NRG_DRINK_PRICE } from '../../data/shopping';
+import { NRG_DRINK_PRICE } from '../../data/shopping';
 import {
   calculateStarRating,
   evaluateHighSchoolRecruiting,
-  getMoraleInfo,
-  getPlayerLegacyScore,
-  getPlayerRank,
   getSkillLabel,
-  getTeamRank,
+  sortStandingsRows,
 } from '../../engine/careerEngine';
-import { PixelPortrait } from '../shared/PixelPortrait';
-import { PixelJerseyPreview } from '../shared/PixelJerseyPreview';
-import { RetroSprite } from '../shared/RetroSprite';
+import { TeamLogo } from '../shared/TeamLogo';
+import { MoraleFace, PixelStars, TrackBar, WireBox } from '../shared/RetroUi';
 import { retroAudio } from '../../audio/retroAudio';
-import { getWeatherMeta } from '../../engine/weatherEngine';
-import { ArrowUpCircle, Play, Users } from 'lucide-react';
 
 interface CareerHubProps {
   save: CareerSave;
   onUpdateSave: (next: CareerSave) => void;
   onPlayGame: () => void;
+  onOpenRoster?: () => void;
+  onOpenShop?: () => void;
+  onOpenOptions?: () => void;
 }
+
+function clamp100(v: number): number {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return 50;
+  return Math.max(0, Math.min(100, Math.round(n)));
+}
+
+/* 16-Bit Playable Training Minigames (QB Target Pass, RB Juke Gauntlet, FG Wind Challenge) */
+type MinigameKind = 'QB_PASS' | 'RB_JUKE' | 'FG_WIND';
+
+const TrainingMinigameCanvas: React.FC<{
+  kind: MinigameKind;
+  onComplete: (result: { xp: number; moraleBoost: number; condDelta: number; skillPoint: boolean; summary: string }) => void;
+}> = ({ kind, onComplete }) => {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [hudText, setHudText] = useState<string>(
+    kind === 'QB_PASS'
+      ? 'CLICK OR TAP TARGET RINGS TO THROW!'
+      : kind === 'RB_JUKE'
+        ? 'UP / DOWN ARROWS TO DODGE TACKLERS!'
+        : 'CLICK / SPACE TO LOCK POWER & WIND!'
+  );
+  const [finished, setFinished] = useState(false);
+
+  const stateRef = useRef<{
+    score: number;
+    reps: number;
+    maxReps: number;
+    targetX: number;
+    targetY: number;
+    targetVy: number;
+    ballActive: boolean;
+    ballX: number;
+    ballY: number;
+    ballTx: number;
+    ballTy: number;
+    rbY: number;
+    defenders: Array<{ x: number; y: number; spd: number }>;
+    tick: number;
+    fgPhase: 'AIM' | 'POWER' | 'KICKED' | 'DONE';
+    fgAim: number;
+    fgPower: number;
+    fgWind: number;
+    fgBallX: number;
+    fgBallY: number;
+  }>({
+    score: 0,
+    reps: 0,
+    maxReps: 5,
+    targetX: 280,
+    targetY: 95,
+    targetVy: 1.9,
+    ballActive: false,
+    ballX: 48,
+    ballY: 110,
+    ballTx: 280,
+    ballTy: 95,
+    rbY: 110,
+    defenders: [
+      { x: 320, y: 55, spd: 2.3 },
+      { x: 430, y: 150, spd: 2.7 },
+    ],
+    tick: 0,
+    fgPhase: 'AIM',
+    fgAim: 0,
+    fgPower: 50,
+    fgWind: Math.round((Math.random() - 0.5) * 14),
+    fgBallX: 210,
+    fgBallY: 195,
+  });
+
+  useEffect(() => {
+    const cvs = canvasRef.current;
+    if (!cvs) return;
+    const ctx = cvs.getContext('2d');
+    if (!ctx) return;
+
+    const finishDrill = () => {
+      if (finished) return;
+      setFinished(true);
+      const s = stateRef.current;
+      const pts = s.score;
+      const xp = 45 + pts * 22;
+      const sp = pts >= 4;
+      retroAudio.play('starrating');
+      onComplete({
+        xp,
+        moraleBoost: pts >= 3 ? 6 : 2,
+        condDelta: -4,
+        skillPoint: sp,
+        summary: `DRILL COMPLETE: ${pts}/5 HITS · +${xp} XP${sp ? ' · +1 SKILL PT!' : ''}`,
+      });
+    };
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      const s = stateRef.current;
+      if (finished) return;
+      if (kind === 'RB_JUKE') {
+        if (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W') {
+          s.rbY = Math.max(24, s.rbY - 26);
+        } else if (e.key === 'ArrowDown' || e.key === 's' || e.key === 'S') {
+          s.rbY = Math.min(196, s.rbY + 26);
+        }
+      } else if (kind === 'FG_WIND' && e.code === 'Space') {
+        e.preventDefault();
+        triggerCanvasAction(210, 110);
+      } else if (kind === 'QB_PASS' && e.code === 'Space') {
+        e.preventDefault();
+        triggerCanvasAction(s.targetX, s.targetY);
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+
+    let raf = 0;
+    const loop = () => {
+      const s = stateRef.current;
+      s.tick += 1;
+
+      ctx.imageSmoothingEnabled = false;
+      ctx.fillStyle = '#1D6938';
+      ctx.fillRect(0, 0, cvs.width, cvs.height);
+      for (let i = 0; i < 8; i++) {
+        if (i % 2 === 0) {
+          ctx.fillStyle = '#247C42';
+          ctx.fillRect(i * 55, 0, 55, cvs.height);
+        }
+        ctx.fillStyle = 'rgba(255,255,255,0.35)';
+        ctx.fillRect(i * 55, 0, 2, cvs.height);
+      }
+
+      if (kind === 'QB_PASS') {
+        // Moving target rings
+        s.targetY += s.targetVy;
+        if (s.targetY < 32 || s.targetY > 188) s.targetVy *= -1;
+        s.targetX = 240 + Math.sin(s.tick * 0.03) * 95;
+
+        // QB sprite block
+        ctx.fillStyle = '#E8C14B';
+        ctx.fillRect(34, 96, 18, 22);
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(36, 98, 14, 8);
+
+        // Receiver target
+        ctx.strokeStyle = '#E8C14B';
+        ctx.lineWidth = 3;
+        ctx.strokeRect(s.targetX - 18, s.targetY - 18, 36, 36);
+        ctx.fillStyle = '#EF4444';
+        ctx.fillRect(s.targetX - 6, s.targetY - 6, 12, 12);
+
+        if (s.ballActive) {
+          s.ballX += (s.ballTx - s.ballX) * 0.22;
+          s.ballY += (s.ballTy - s.ballY) * 0.22;
+          ctx.fillStyle = '#92400E';
+          ctx.fillRect(s.ballX - 5, s.ballY - 3, 10, 6);
+
+          if (Math.hypot(s.ballTx - s.ballX, s.ballTy - s.ballY) < 9) {
+            s.ballActive = false;
+            const hit = Math.hypot(s.ballTx - s.targetX, s.ballTy - s.targetY) <= 28;
+            if (hit) {
+              s.score += 1;
+              retroAudio.play('success');
+              setHudText(`BULLSEYE! ${s.score}/${s.reps} (${s.maxReps - s.reps} LEFT)`);
+            } else {
+              retroAudio.play('error');
+              setHudText(`MISS! ${s.score}/${s.reps} (${s.maxReps - s.reps} LEFT)`);
+            }
+            if (s.reps >= s.maxReps) finishDrill();
+          }
+        }
+      } else if (kind === 'RB_JUKE') {
+        // RB Runner
+        ctx.fillStyle = '#2855FF';
+        ctx.fillRect(54, s.rbY - 12, 20, 22);
+        ctx.fillStyle = '#E8C14B';
+        ctx.fillRect(57, s.rbY - 10, 14, 7);
+
+        s.defenders.forEach((d) => {
+          d.x -= d.spd;
+          if (d.x < -16) {
+            d.x = cvs.width + 20 + Math.random() * 60;
+            d.y = 26 + Math.random() * 168;
+            d.spd = 2.4 + Math.random() * 1.6;
+            s.reps += 1;
+            s.score += 1;
+            retroAudio.play('click');
+            setHudText(`JUKED! ${s.score}/${s.maxReps} TACKLERS CLEARED`);
+            if (s.reps >= s.maxReps) finishDrill();
+          }
+          // Collision check
+          if (Math.abs(d.x - 64) < 18 && Math.abs(d.y - s.rbY) < 18) {
+            d.x = cvs.width + 50;
+            d.y = 26 + Math.random() * 168;
+            s.reps += 1;
+            retroAudio.play('error');
+            setHudText(`TACKLED! ${s.score}/${s.reps} SURVIVED`);
+            if (s.reps >= s.maxReps) finishDrill();
+          }
+
+          ctx.fillStyle = '#EF4444';
+          ctx.fillRect(d.x - 10, d.y - 10, 20, 20);
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillRect(d.x - 7, d.y - 8, 14, 6);
+        });
+      } else if (kind === 'FG_WIND') {
+        // Goalposts
+        ctx.fillStyle = '#E8C14B';
+        ctx.fillRect(160, 16, 6, 72);
+        ctx.fillRect(254, 16, 6, 72);
+        ctx.fillRect(160, 82, 100, 6);
+        ctx.fillRect(207, 88, 6, 26);
+
+        // Wind Arrow
+        ctx.fillStyle = '#062B66';
+        ctx.fillRect(10, 10, 118, 24);
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.strokeRect(10, 10, 118, 24);
+        ctx.fillStyle = '#E8C14B';
+        ctx.font = '8px "Press Start 2P", monospace';
+        ctx.fillText(`WIND:${s.fgWind >= 0 ? '>' : '<'}${Math.abs(s.fgWind)}MPH`, 18, 26);
+
+        if (s.fgPhase === 'AIM') {
+          s.fgAim = Math.sin(s.tick * 0.08) * 58;
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillRect(210 + s.fgAim - 3, 118, 6, 24);
+        } else if (s.fgPhase === 'POWER') {
+          s.fgPower = 50 + Math.sin(s.tick * 0.11) * 48;
+          ctx.fillStyle = '#000';
+          ctx.fillRect(340, 50, 24, 130);
+          ctx.fillStyle = '#16A34A';
+          ctx.fillRect(342, 74, 20, 40);
+          ctx.fillStyle = '#E8C14B';
+          ctx.fillRect(336, 176 - (s.fgPower / 100) * 124, 32, 6);
+        } else if (s.fgPhase === 'KICKED') {
+          s.fgBallY -= 5.5;
+          s.fgBallX += (s.fgAim * 0.045) + s.fgWind * 0.09;
+          ctx.fillStyle = '#92400E';
+          ctx.fillRect(s.fgBallX - 5, s.fgBallY - 6, 10, 12);
+          if (s.fgBallY <= 44) {
+            const good = s.fgBallX >= 166 && s.fgBallX <= 254 && s.fgPower >= 40;
+            s.reps += 1;
+            if (good) {
+              s.score += 1;
+              retroAudio.play('success');
+              setHudText(`IT'S GOOD! ${s.score}/${s.reps}`);
+            } else {
+              retroAudio.play('error');
+              setHudText(`WIDE! ${s.score}/${s.reps}`);
+            }
+            if (s.reps >= s.maxReps) {
+              s.fgPhase = 'DONE';
+              finishDrill();
+            } else {
+              s.fgPhase = 'AIM';
+              s.fgBallX = 210;
+              s.fgBallY = 195;
+              s.fgWind = Math.round((Math.random() - 0.5) * 14);
+            }
+          }
+        }
+      }
+
+      if (!finished) {
+        raf = requestAnimationFrame(loop);
+      }
+    };
+
+    raf = requestAnimationFrame(loop);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [kind, finished, onComplete]);
+
+  const triggerCanvasAction = (relX: number, relY: number) => {
+    const s = stateRef.current;
+    if (finished) return;
+    if (kind === 'QB_PASS') {
+      if (s.ballActive) return;
+      s.ballActive = true;
+      s.ballX = 48;
+      s.ballY = 110;
+      s.ballTx = relX;
+      s.ballTy = relY;
+      s.reps += 1;
+    } else if (kind === 'RB_JUKE') {
+      s.rbY = relY < 110 ? Math.max(24, s.rbY - 26) : Math.min(196, s.rbY + 26);
+    } else if (kind === 'FG_WIND') {
+      if (s.fgPhase === 'AIM') {
+        s.fgPhase = 'POWER';
+        setHudText('NOW LOCK POWER IN THE GREEN ZONE!');
+      } else if (s.fgPhase === 'POWER') {
+        s.fgPhase = 'KICKED';
+      }
+    }
+  };
+
+  return (
+    <div className="space-y-3">
+      <div className="bg-[#041D48] border-2 border-white px-3 py-2 text-center text-[9px] text-[#E8C14B]">
+        {hudText}
+      </div>
+      <canvas
+        ref={canvasRef}
+        width={440}
+        height={220}
+        onClick={(e) => {
+          const rect = e.currentTarget.getBoundingClientRect();
+          const x = ((e.clientX - rect.left) / rect.width) * 440;
+          const y = ((e.clientY - rect.top) / rect.height) * 220;
+          triggerCanvasAction(x, y);
+        }}
+        className="w-full h-auto border-2 border-white pixelated cursor-crosshair block bg-[#1D6938]"
+      />
+      {kind === 'RB_JUKE' && (
+        <div className="flex justify-center gap-3">
+          <button
+            type="button"
+            onClick={() => triggerCanvasAction(200, 40)}
+            className="rb-pixel-btn bg-[#062B66] text-white px-5 py-2 text-[9px]"
+          >
+            ▲ JUKE UP
+          </button>
+          <button
+            type="button"
+            onClick={() => triggerCanvasAction(200, 180)}
+            className="rb-pixel-btn bg-[#062B66] text-white px-5 py-2 text-[9px]"
+          >
+            ▼ JUKE DOWN
+          </button>
+        </div>
+      )}
+    </div>
+  );
+};
 
 export const CareerHub: React.FC<CareerHubProps> = ({
   save,
   onUpdateSave,
   onPlayGame,
+  onOpenRoster,
+  onOpenShop,
+  onOpenOptions,
 }) => {
-  const [dilemmaFeedback, setDilemmaFeedback] = useState<string | null>(null);
-  const [trainingFocus, setTrainingFocus] = useState<keyof PlayerAttributes>('skill');
-  const [trainingNotice, setTrainingNotice] = useState<string | null>(null);
   const myTeam = getTeamById(save.teamId);
-  const nextGame = save.schedule.find((g) => g.week === save.week && !g.played);
-  const oppTeam = nextGame ? getTeamById(nextGame.opponentId) : null;
-  const myRow = save.standings[save.teamId] ?? { wins: 0, losses: 0, ties: 0 };
-  const activeUni = myTeam.uniforms[save.uniformChoice];
-  const myTeamRank = getTeamRank(save, myTeam.id);
-  const oppTeamRank = oppTeam ? getTeamRank(save, oppTeam.id) : null;
-  const playerRank = getPlayerRank(save);
 
-  const hsRecruiting =
-    save.era === 'HIGH_SCHOOL' ? evaluateHighSchoolRecruiting(save) : null;
-  const perks = getLifestylePerks(save.player.ownedItemIds ?? []);
-  const legacyScore = getPlayerLegacyScore(save);
-  const curQtrLen: 2 | 2.5 | 3 =
-    save.quarterLength === 2 ? 2 : save.quarterLength === 3 ? 3 : 2.5;
-  const hasLifestyleBuffs =
-    perks.attrBoost.speed > 0 ||
-    perks.attrBoost.strength > 0 ||
-    perks.attrBoost.stamina > 0 ||
-    perks.attrBoost.skill > 0 ||
-    perks.xpBonusPct > 0 ||
-    perks.conditionRegenBonus > 0 ||
-    perks.weeklyNetUpkeep < 0;
+  const [showLevelUpModal, setShowLevelUpModal] = useState(false);
+  const [showTrainingModal, setShowTrainingModal] = useState(false);
+  const [activeDrill, setActiveDrill] = useState<MinigameKind>('QB_PASS');
+  const [drillSessionId, setDrillSessionId] = useState(1);
+  const [drillBanner, setDrillBanner] = useState<string | null>(null);
+  const [dilemmaFeedback, setDilemmaFeedback] = useState<string | null>(null);
+
+  const nextGame = save.schedule.find((g) => g.week === save.week && !g.played);
+  const myRow = save.standings[save.teamId] ?? {
+    teamId: save.teamId,
+    wins: 0,
+    losses: 0,
+    ties: 0,
+    pointsFor: 0,
+    pointsAgainst: 0,
+  };
+
+  // 3-Week Timeline Window inside gold bar
+  const timelineWeeks = useMemo(() => {
+    const startIdx = Math.max(0, Math.min(save.schedule.length - 3, save.week - 2));
+    return save.schedule.slice(startIdx, startIdx + 3);
+  }, [save.schedule, save.week]);
+
+  // Conference Standings rows (clean monochrome/gold table)
+  const standingsRows = useMemo(() => {
+    const allRows: StandingsRow[] = Object.values(save.standings);
+    const sameConf = allRows.filter((r) => getTeamById(r.teamId).conference === myTeam.conference);
+    const sorted = sortStandingsRows(sameConf.length >= 2 ? sameConf : allRows);
+    return sorted.slice(0, 6);
+  }, [save.standings, myTeam.conference]);
+
+  const hsRecruit = save.era === 'HIGH_SCHOOL' ? evaluateHighSchoolRecruiting(save) : null;
 
   const handleResolveDilemma = (choice: DilemmaChoice) => {
     retroAudio.play('click');
@@ -64,7 +412,8 @@ export const CareerHub: React.FC<CareerHubProps> = ({
     next.player.relationships.teammates = clamp100(next.player.relationships.teammates + (e.teammates ?? 0));
     next.player.relationships.fans = clamp100(next.player.relationships.fans + (e.fans ?? 0));
     next.player.relationships.agent = clamp100(next.player.relationships.agent + (e.agent ?? 0));
-    next.player.relationships.gpa = Math.round(Math.max(1.5, Math.min(4.0, next.player.relationships.gpa + (e.gpa ?? 0))) * 100) / 100;
+    next.player.relationships.gpa =
+      Math.round(Math.max(1.5, Math.min(4.0, next.player.relationships.gpa + (e.gpa ?? 0))) * 100) / 100;
     next.player.morale = clamp100(next.player.morale + (e.morale ?? 0));
     next.player.condition = clamp100(next.player.condition + (e.condition ?? 0));
     next.player.cash = Math.max(0, next.player.cash + (e.cash ?? 0));
@@ -77,9 +426,6 @@ export const CareerHub: React.FC<CareerHubProps> = ({
         next.player.xpToNext = Math.round(next.player.xpToNext * 1.16 + 25);
       }
     }
-    if (e.starBoost && next.era === 'HIGH_SCHOOL') {
-      next.player.recruitingStars = Math.min(5, Math.round(next.player.recruitingStars + e.starBoost));
-    }
     next.pendingDilemma = null;
     setDilemmaFeedback(choice.outcomeText);
     onUpdateSave(next);
@@ -87,51 +433,46 @@ export const CareerHub: React.FC<CareerHubProps> = ({
 
   const handleUpgradeAttr = (attr: keyof PlayerAttributes) => {
     if (save.player.skillPoints <= 0) return;
-    if (save.player.attributes[attr] >= save.player.maxAttributes[attr]) return;
+    const curVal = save.player.attributes[attr] ?? 5;
+    const maxVal = save.player.maxAttributes[attr] ?? 8;
+    if (curVal >= maxVal) return;
     retroAudio.play('starrating');
     const next: CareerSave = JSON.parse(JSON.stringify(save));
-    next.player.attributes[attr] += 1;
+    next.player.attributes[attr] = (next.player.attributes[attr] ?? 5) + 1;
     next.player.skillPoints -= 1;
     next.player.starRating = calculateStarRating(next.player.attributes, next.player.position);
     onUpdateSave(next);
   };
 
-  const handleExtraPractice = () => {
-    if (save.weeklyTrainingDone || save.player.condition < 40) {
+  const handleDrinkNrg = () => {
+    if (save.player.nrgDrinks <= 0 && save.player.cash < NRG_DRINK_PRICE) {
       retroAudio.play('error');
-      setTrainingNotice(save.player.condition < 40 ? 'Condition too low (<40%). Use NRG or play first!' : null);
       return;
     }
+    retroAudio.play('success');
+    const next: CareerSave = JSON.parse(JSON.stringify(save));
+    if (next.player.nrgDrinks > 0) {
+      next.player.nrgDrinks -= 1;
+    } else {
+      next.player.cash -= NRG_DRINK_PRICE;
+    }
+    next.player.condition = clamp100(next.player.condition + 22);
+    onUpdateSave(next);
+  };
+
+  const handleCompleteTraining = (res: {
+    xp: number;
+    moraleBoost: number;
+    condDelta: number;
+    skillPoint: boolean;
+    summary: string;
+  }) => {
     const next: CareerSave = JSON.parse(JSON.stringify(save));
     next.weeklyTrainingDone = true;
-    next.player.condition = clamp100(next.player.condition - 10);
-    next.player.xp += 35;
-    next.player.relationships.coach = clamp100(next.player.relationships.coach + 4);
-
-    if (!next.player.trainingProgress) {
-      next.player.trainingProgress = { speed: 0, strength: 0, stamina: 0, skill: 0 };
-    }
-    const label = trainingFocus === 'skill' ? getSkillLabel(next.player.position) : trainingFocus.charAt(0).toUpperCase() + trainingFocus.slice(1);
-    const curVal = next.player.attributes[trainingFocus];
-    const maxVal = next.player.maxAttributes[trainingFocus];
-
-    if (curVal < maxVal) {
-      next.player.trainingProgress[trainingFocus] = (next.player.trainingProgress[trainingFocus] ?? 0) + 34;
-      if (next.player.trainingProgress[trainingFocus] >= 100) {
-        next.player.trainingProgress[trainingFocus] -= 100;
-        next.player.attributes[trainingFocus] += 1;
-        next.player.starRating = calculateStarRating(next.player.attributes, next.player.position);
-        retroAudio.play('starrating');
-        setTrainingNotice(`Breakthrough! ${label} improved to ${next.player.attributes[trainingFocus]}/${maxVal}!`);
-      } else {
-        retroAudio.play('success');
-        setTrainingNotice(`${label} drill complete (${next.player.trainingProgress[trainingFocus]}% to next +1, +35 XP).`);
-      }
-    } else {
-      retroAudio.play('success');
-      setTrainingNotice(`${label} already capped (+35 XP & +4 Coach Trust earned).`);
-    }
-
+    next.player.morale = clamp100(next.player.morale + res.moraleBoost);
+    next.player.condition = clamp100(next.player.condition + res.condDelta);
+    next.player.xp += res.xp;
+    if (res.skillPoint) next.player.skillPoints += 1;
     while (next.player.xp >= next.player.xpToNext) {
       next.player.xp -= next.player.xpToNext;
       next.player.level += 1;
@@ -139,544 +480,394 @@ export const CareerHub: React.FC<CareerHubProps> = ({
       next.player.xpToNext = Math.round(next.player.xpToNext * 1.16 + 25);
     }
     onUpdateSave(next);
+    setDrillBanner(res.summary);
   };
 
-  const handleMeetTeammates = () => {
-    if (save.weeklyMeetingDone) return;
-    retroAudio.play('beep');
-    const next: CareerSave = JSON.parse(JSON.stringify(save));
-    next.weeklyMeetingDone = true;
-    next.player.relationships.teammates = clamp100(next.player.relationships.teammates + 6);
-    next.player.morale = clamp100(next.player.morale + 5);
-    next.player.condition = clamp100(next.player.condition - 4);
-    onUpdateSave(next);
-  };
-
-  const handleDrinkNRG = () => {
-    if (save.player.nrgDrinks <= 0) {
-      if (save.player.cash < NRG_DRINK_PRICE) {
-        retroAudio.play('error');
-        return;
-      }
-      retroAudio.play('purchase');
-      const next: CareerSave = JSON.parse(JSON.stringify(save));
-      next.player.cash -= NRG_DRINK_PRICE;
-      next.player.nrgDrinks += 1;
-      onUpdateSave(next);
-      return;
-    }
-    retroAudio.play('drink');
-    const next: CareerSave = JSON.parse(JSON.stringify(save));
-    next.player.nrgDrinks -= 1;
-    next.player.condition = clamp100(next.player.condition + 22);
-    onUpdateSave(next);
-  };
-
-  const handleCycleUniform = () => {
-    retroAudio.play('click');
-    const order: ('home' | 'away' | 'alt')[] = ['home', 'away', 'alt'];
-    const idx = (order.indexOf(save.uniformChoice) + 1) % order.length;
-    onUpdateSave({ ...save, uniformChoice: order[idx] });
-  };
-
-  const handleCycleQuarterLength = () => {
-    retroAudio.play('click');
-    const nextLen: 2 | 2.5 | 3 = curQtrLen === 2 ? 2.5 : curQtrLen === 2.5 ? 3 : 2;
-    onUpdateSave({ ...save, quarterLength: nextLen });
-  };
-
-  const handleCycleDriveDirection = () => {
-    retroAudio.play('click');
-    const order: ('BOTH' | 'RIGHT' | 'LEFT')[] = ['BOTH', 'RIGHT', 'LEFT'];
-    const cur = save.driveDirection ?? 'BOTH';
-    const nextDir = order[(order.indexOf(cur) + 1) % order.length];
-    onUpdateSave({ ...save, driveDirection: nextDir });
-  };
-
-  const eraLabel =
+  const eraPill =
     save.era === 'HIGH_SCHOOL'
-      ? `High School Year ${save.eraYear} · ${save.selectedState}`
+      ? `Y${save.seasonNumber} · HS`
       : save.era === 'COLLEGE'
-        ? `College Year ${save.eraYear} · ${myTeam.conference}`
-        : `NFL Year ${save.eraYear} · ${myTeam.division}`;
-
-  const starFrame = Math.max(1, Math.min(10, Math.round(save.player.starRating * 2)));
-  const moraleMeta = getMoraleInfo(save.player.morale);
+        ? `Y${save.seasonNumber} · ${myTeam.subdivision ?? 'CFB'}`
+        : `Y${save.seasonNumber} · PRO`;
 
   return (
-    <div className="max-w-[1200px] mx-auto px-4 py-6 flex flex-col gap-6">
-      {/* Top Matchup & Player Hero Split */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-        {/* Next Matchup Card (7 cols) */}
-        <div className="lg:col-span-7 rb-panel p-6 flex flex-col justify-between gap-5">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <div className="font-pixel text-[10px] text-[#fde047]">
-                {nextGame?.isPlayoff
-                  ? nextGame.playoffRoundName?.toUpperCase()
-                  : `WEEK ${save.week} OF ${save.totalWeeks}`}
-                {' · '}
-                {eraLabel}
-              </div>
-              <h1 className="font-display text-3xl sm:text-4xl font-extrabold text-white mt-1">
-                {myTeamRank.hasGames && (
-                  <span className="font-pixel text-lg text-[#fde047] mr-2">#{myTeamRank.rank}</span>
-                )}
-                {myTeam.name} ({myRow.wins}-{myRow.losses})
-              </h1>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={handleCycleDriveDirection}
-                className="rb-btn-slate px-3 py-1.5 font-pixel text-[9px]"
-                title="Drive Direction: Both (switches each quarter), Right, or Left"
-              >
-                DIR: {save.driveDirection ?? 'BOTH'}
-              </button>
-              <button
-                type="button"
-                onClick={handleCycleQuarterLength}
-                className="rb-btn-slate px-3 py-1.5 font-pixel text-[9px]"
-                title="Change Quarter Length (2:00 / 2:30 / 3:00)"
-              >
-                QTR: {curQtrLen === 2.5 ? '2:30' : `${curQtrLen}:00`}
-              </button>
-              <button
-                type="button"
-                onClick={handleCycleUniform}
-                className="rb-btn-slate px-3 py-1.5 font-pixel text-[9px]"
-              >
-                KIT: {save.uniformChoice.toUpperCase()}
-              </button>
-            </div>
+    <div className="flex-1 w-full flex flex-col justify-between select-none pb-6">
+      {/* Top RBC 27 Header Strip: [CC Pill] | *** TEAM *** | [Y#] */}
+      <div className="max-w-[1060px] w-full mx-auto px-4 pt-4 pb-3 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2">
+          <div className="border-2 border-white bg-black/45 px-3 py-1.5 flex items-center gap-2 text-[9px]">
+            <span className="inline-block w-3 h-3 bg-[#E8C14B] border border-black" />
+            <span className="text-[#E8C14B]">${(Number(save.player.cash) || 0).toLocaleString()}</span>
           </div>
-
-          {nextGame && oppTeam ? (
-            <div className="rb-panel-inset p-5 flex flex-wrap items-center justify-between gap-4">
-              <div className="flex items-center gap-4">
-                <PixelJerseyPreview
-                  uniform={activeUni}
-                  jerseyNumber={save.player.jersey}
-                  skinTone={save.player.skinTone}
-                  position={save.player.position}
-                  size={74}
-                  animate
-                />
-                <div>
-                  <div className="font-pixel text-[9px] text-slate-400 flex items-center gap-2">
-                    {(() => {
-                      const venueTeam = nextGame.isHome ? myTeam : oppTeam;
-                      const wm = getWeatherMeta(nextGame.weather, venueTeam.roof === 1);
-                      return (
-                        <>
-                          <RetroSprite name="spr_weather" frame={wm.sprWeatherFrame} scale={2} />
-                          <span>{nextGame.isHome ? 'HOME' : 'AWAY'} ·</span>
-                          <span className={wm.badgeClass}>{wm.label}</span>
-                          <span className="hidden sm:inline text-slate-500 font-sans text-[11px]">
-                            ({wm.impactNote})
-                          </span>
-                        </>
-                      );
-                    })()}
-                  </div>
-                  <div className="font-display text-2xl font-bold text-white mt-1">
-                    {nextGame.isHome ? 'vs' : '@'}{' '}
-                    {oppTeamRank?.hasGames ? `#${oppTeamRank.rank} ` : ''}
-                    {oppTeam.name}
-                  </div>
-                  <div className="text-xs font-mono-num text-slate-400 mt-0.5">
-                    Opp ({oppTeamRank?.wins}-{oppTeamRank?.losses}): OFF {oppTeam.offense} / DEF {oppTeam.defense} · {oppTeam.city}
-                  </div>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                disabled={!!save.pendingDilemma}
-                onClick={() => {
-                  retroAudio.play('click');
-                  onPlayGame();
-                }}
-                className="rb-btn-green inline-flex items-center gap-2 px-6 py-3 disabled:opacity-40 font-pixel text-[10px] whitespace-nowrap shrink-0"
-              >
-                <Play className="w-3.5 h-3.5 fill-current" />
-                {save.pendingDilemma ? 'RESOLVE DILEMMA' : 'PLAY GAME'}
-              </button>
-            </div>
-          ) : (
-            <div className="rb-panel-inset p-5 text-sm text-slate-300">
-              Regular season complete. Check postseason or offseason status.
-            </div>
-          )}
-
-          {/* Classic Retro Bowl Dilemma Dialog */}
-          {save.pendingDilemma && (
-            <div className="bg-[#0b1322] border-4 border-[#facc15] shadow-[0_6px_0_#05080f] overflow-hidden">
-              <div className="bg-[#182742] border-b-2 border-[#364b6e] px-4 py-2.5 flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <RetroSprite
-                    name={
-                      save.pendingDilemma.category === 'COACH'
-                        ? 'spr_coach'
-                        : save.pendingDilemma.category === 'MEDIA'
-                          ? 'spr_fans'
-                          : save.pendingDilemma.category === 'ACADEMICS'
-                            ? 'spr_gpa'
-                            : 'spr_attitude'
-                    }
-                    frame={0}
-                    scale={1.5}
-                  />
-                  <span className="font-pixel text-[10px] text-[#fde047]">
-                    RETRO BOWL DILEMMA · {save.pendingDilemma.category.replace('_', ' ')}
-                  </span>
-                </div>
-                <span className="font-pixel text-[9px] text-slate-400">DECISION REQUIRED</span>
-              </div>
-
-              <div className="p-5 flex flex-col gap-4">
-                <div className="flex items-start gap-4">
-                  <PixelPortrait
-                    skinTone={save.player.skinTone}
-                    hairColor={save.player.hairColor}
-                    faceStyle={save.player.faceStyle + 2}
-                    jerseyColor={myTeam.uniforms.home.shirt}
-                    sleeveColor={myTeam.uniforms.home.sleeve}
-                    helmetColor={myTeam.uniforms.home.helmet}
-                    size={58}
-                    isCoach={save.pendingDilemma.category === 'COACH'}
-                    coachIndex={0}
-                  />
-                  <div className="min-w-0 flex-1">
-                    <div className="font-pixel text-xs text-white leading-snug">
-                      {save.pendingDilemma.title.toUpperCase()}
-                    </div>
-                    <p className="text-sm text-slate-200 mt-1.5 leading-relaxed">
-                      {save.pendingDilemma.prompt}
-                    </p>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  {save.pendingDilemma.choices.map((c, idx) => (
-                    <button
-                      key={c.id}
-                      type="button"
-                      onClick={() => handleResolveDilemma(c)}
-                      className={`${idx === 0 ? 'rb-btn-green' : 'rb-btn-slate'} p-3.5 text-left`}
-                    >
-                      <div className="font-pixel text-[10px] text-white">{c.label.toUpperCase()}</div>
-                      <div className="text-xs text-[#fde047] font-semibold mt-1">{c.summary}</div>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
-          )}
-
-          {!save.pendingDilemma && dilemmaFeedback && (
-            <div className="bg-[#0e2618] border-2 border-[#22c55e] px-4 py-3 text-xs text-emerald-200 flex items-center justify-between gap-2">
-              <span>{dilemmaFeedback}</span>
-              <button
-                type="button"
-                onClick={() => setDilemmaFeedback(null)}
-                className="text-emerald-300 font-semibold hover:underline"
-              >
-                Dismiss
-              </button>
+          {save.era !== 'NFL' && (
+            <div className="border-2 border-white bg-black/45 px-2.5 py-1.5 text-[8px] text-white">
+              GPA {(Number(save.player.relationships.gpa) || 3.0).toFixed(2)}
             </div>
           )}
         </div>
 
-        {/* Player Card & XP / Attributes (5 cols) */}
-        <div className="lg:col-span-5 rb-panel p-6 flex flex-col justify-between gap-4">
-          <div className="flex items-center gap-4">
-            <PixelPortrait
-              skinTone={save.player.skinTone}
-              hairColor={save.player.hairColor}
-              faceStyle={save.player.faceStyle}
-              jerseyColor={activeUni.shirt}
-              sleeveColor={activeUni.sleeve}
-              helmetColor={activeUni.helmet}
-              jerseyNumber={save.player.jersey}
-              size={64}
-            />
-            <div className="min-w-0 flex-1">
-              <div className="font-display text-2xl font-bold text-white truncate">
-                {save.player.firstName} {save.player.lastName}
-              </div>
-              <div className="text-xs text-slate-300">
-                {save.player.position} · Jersey #{save.player.jersey} · {save.player.archetype}
-              </div>
-              <div className="flex flex-wrap items-center gap-2 mt-1.5">
-                <RetroSprite name="spr_star_rating_b" frame={starFrame} scale={2} alt="Star rating" />
-                <span className="font-mono-num text-xs text-[#fde047]">
-                  Lvl {save.player.level}
+        <div className="text-center">
+          <div className="text-xs sm:text-sm text-white rb-shadow">
+            <span className="text-[#EF4444]">*</span>
+            <span className="text-white">*</span>
+            <span className="text-[#94A3B8]">*</span>
+            <span className="mx-2">{myTeam.name.toUpperCase()}</span>
+            <span className="text-[#94A3B8]">*</span>
+            <span className="text-white">*</span>
+            <span className="text-[#EF4444]">*</span>
+          </div>
+          <div className="text-[8px] text-[#E8C14B] mt-1">
+            #{save.player.jersey} {save.player.firstName.toUpperCase()} {save.player.lastName.toUpperCase()} · {save.player.position} ({Number(myRow.wins) || 0}-{Number(myRow.losses) || 0})
+          </div>
+        </div>
+
+        <div className="border-2 border-white bg-black/45 px-3 py-1.5 text-[9px] text-white">
+          {eraPill}
+        </div>
+      </div>
+
+      {/* Full-Width Gold Horizontal Week Timeline Strip */}
+      <div className="w-full bg-[#E8C14B] border-y-2 border-black py-3.5 px-4">
+        <div className="max-w-[980px] mx-auto relative flex items-center justify-between gap-3">
+          <div className="absolute left-8 right-8 top-1/2 -translate-y-1/2 h-1 bg-black/35 z-0" />
+          {timelineWeeks.map((wk) => {
+            const opp = getTeamById(wk.opponentId);
+            const isCurrent = wk.week === save.week && !wk.played;
+            const won = wk.played && (wk.playerTeamScore ?? 0) > (wk.opponentScore ?? 0);
+            return (
+              <button
+                key={wk.week}
+                type="button"
+                onClick={isCurrent ? onPlayGame : undefined}
+                className={`relative z-10 flex flex-col items-center px-3 sm:px-5 py-2 border-2 shadow-[3px_3px_0_#000] min-w-[96px] sm:min-w-[146px] ${
+                  isCurrent
+                    ? 'bg-white text-black border-black cursor-pointer scale-105'
+                    : wk.played
+                      ? won
+                        ? 'bg-[#16A34A] text-white border-black'
+                        : 'bg-[#7F1D1D] text-white border-black'
+                      : 'bg-[#062B66] text-white border-black'
+                }`}
+              >
+                <span className="text-[7px] opacity-80">
+                  {wk.isPlayoff ? 'POST' : `WK ${wk.week}`}
                 </span>
-                <span className="font-pixel text-[8px] px-1.5 py-0.5 bg-[#0e1624] border border-[#364b6e] text-[#4ade80]">
-                  #{playerRank.rank}/{playerRank.poolSize} {playerRank.label.toUpperCase()}
+                <span className="text-[9px] sm:text-[10px] mt-1 inline-flex items-center gap-1.5">
+                  <TeamLogo team={opp} size="xs" />
+                  <span>{wk.isHome ? 'VS' : '@'} {opp.shortName}</span>
                 </span>
-                <span className="font-pixel text-[8px] px-1.5 py-0.5 bg-[#0e1624] border border-[#eab308]/50 text-[#fde047]">
-                  LEGACY {legacyScore.toLocaleString()}
+                <span className="text-[8px] mt-1 tabular-nums">
+                  {wk.played
+                    ? `${won ? 'W' : 'L'} ${wk.playerTeamScore}-${wk.opponentScore}`
+                    : isCurrent
+                      ? 'PLAY >'
+                      : 'NEXT'}
                 </span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Main 2-Column Wireframe Body */}
+      <div className="max-w-[1060px] w-full mx-auto px-4 pt-5 space-y-4 flex-1">
+        {save.pendingDilemma && (
+          <WireBox title={`EVENT · ${save.pendingDilemma.title.toUpperCase()}`} className="bg-black/35 space-y-3">
+            <p className="text-[9px] text-white leading-relaxed">{save.pendingDilemma.prompt}</p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {save.pendingDilemma.choices.map((ch) => (
+                <button
+                  key={ch.id}
+                  type="button"
+                  onClick={() => handleResolveDilemma(ch)}
+                  className="rb-pixel-btn bg-[#062B66] p-3 text-left"
+                >
+                  <div className="text-[9px] text-[#E8C14B]">{ch.label.toUpperCase()}</div>
+                  <div className="text-[8px] text-white/85 mt-1 leading-relaxed">{ch.summary}</div>
+                </button>
+              ))}
+            </div>
+          </WireBox>
+        )}
+
+        {dilemmaFeedback && (
+          <div className="border-2 border-[#4ADE80] bg-[#062B66] px-4 py-2 text-[8px] text-white flex items-center justify-between">
+            <span>{dilemmaFeedback.toUpperCase()}</span>
+            <button
+              type="button"
+              onClick={() => setDilemmaFeedback(null)}
+              className="text-[#E8C14B] ml-3 cursor-pointer"
+            >
+              OK
+            </button>
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+          {/* Left: CONF Standings WireBox */}
+          <WireBox
+            title={myTeam.conference.toUpperCase()}
+            rightLabel="W  L  T"
+            className="lg:col-span-7 flex flex-col justify-between"
+          >
+            <div className="space-y-1.5">
+              {standingsRows.map((row) => {
+                const t = getTeamById(row.teamId);
+                const isMe = row.teamId === save.teamId;
+                return (
+                  <div
+                    key={row.teamId}
+                    className={`flex items-center justify-between py-1 px-1 text-[9px] sm:text-[10px] ${
+                      isMe ? 'text-[#E8C14B]' : 'text-white'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <TeamLogo team={t} size="xs" />
+                      <span className="truncate">{t.name.toUpperCase()}</span>
+                    </div>
+                    <span className="tabular-nums shrink-0 tracking-widest">
+                      {String(Number(row.wins) || 0).padStart(2, ' ')} {String(Number(row.losses) || 0).padStart(2, ' ')} {Number(row.ties) || 0}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+            {hsRecruit && (
+              <div className="mt-3 pt-2 border-t border-white/40 flex items-center justify-between text-[8px]">
+                <span>RECRUITING STOCK</span>
+                <span className="text-[#E8C14B]">{hsRecruit.stars}★ · {hsRecruit.tierLabel}</span>
               </div>
+            )}
+          </WireBox>
+
+          {/* Right: FANS %, MORALE, CONDITION, OFFENSE, DEFENSE */}
+          <div className="lg:col-span-5 flex flex-col gap-3 justify-between">
+            <WireBox title={`FANS ${clamp100(save.player.relationships.fans)}%`}>
+              <TrackBar value={Math.round(clamp100(save.player.relationships.fans) / 10)} max={10} cap={10} heightClass="h-5" />
+            </WireBox>
+
+            <div className="grid grid-cols-2 gap-3">
+              <WireBox title="MORALE">
+                <div className="flex items-center justify-between pt-0.5">
+                  <span className="text-xs text-[#E8C14B]">{clamp100(save.player.morale)}%</span>
+                  <MoraleFace morale={save.player.morale} size={22} />
+                </div>
+              </WireBox>
+              <WireBox title="CONDITION">
+                <div className="flex items-center justify-between gap-1 pt-0.5">
+                  <span className="text-xs text-[#38BDF8]">{clamp100(save.player.condition)}%</span>
+                  <button
+                    type="button"
+                    onClick={handleDrinkNrg}
+                    className="px-1.5 py-1 bg-[#F97316] border border-white text-[7px] text-white cursor-pointer"
+                  >
+                    NRG({save.player.nrgDrinks})
+                  </button>
+                </div>
+              </WireBox>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <WireBox title="OFFENSE">
+                <div className="pt-0.5">
+                  <PixelStars rating={myTeam.offense / 2} color="#38BDF8" />
+                </div>
+              </WireBox>
+              <WireBox title="DEFENSE">
+                <div className="pt-0.5">
+                  <PixelStars rating={myTeam.defense / 2} color="#EF4444" />
+                </div>
+              </WireBox>
             </div>
           </div>
+        </div>
+      </div>
 
-          {hasLifestyleBuffs && (
-            <div className="rb-panel-inset px-3 py-2 text-[11px] flex flex-wrap items-center gap-x-3 gap-y-1 border-[#38bdf8]/40">
-              <span className="font-pixel text-[8px] text-[#38bdf8]">LIFESTYLE PERKS:</span>
-              {perks.attrBoost.speed > 0 && <span className="text-emerald-300">+{perks.attrBoost.speed} SPD</span>}
-              {perks.attrBoost.strength > 0 && <span className="text-emerald-300">+{perks.attrBoost.strength} STR</span>}
-              {perks.attrBoost.stamina > 0 && <span className="text-emerald-300">+{perks.attrBoost.stamina} STA</span>}
-              {perks.attrBoost.skill > 0 && <span className="text-emerald-300">+{perks.attrBoost.skill} SKL</span>}
-              {perks.xpBonusPct > 0 && <span className="text-[#fde047]">+{perks.xpBonusPct}% XP</span>}
-              {perks.conditionRegenBonus > 0 && <span className="text-sky-300">+{perks.conditionRegenBonus}% Recov</span>}
-              {perks.weeklyNetUpkeep < 0 && (
-                <span className="text-[#4ade80]">+${Math.abs(perks.weeklyNetUpkeep).toLocaleString()}/wk Passive</span>
+      {/* Bottom Retro Bowl Action Bar */}
+      <div className="max-w-[1060px] w-full mx-auto px-4 pt-5 flex flex-wrap items-center justify-between gap-2.5">
+        <div className="flex flex-wrap items-center gap-2">
+          {onOpenOptions && (
+            <button
+              type="button"
+              onClick={onOpenOptions}
+              className="rb-pixel-btn bg-[#062B66] text-white px-3.5 py-3 text-[10px]"
+              title="Options"
+            >
+              OPTIONS
+            </button>
+          )}
+          {onOpenRoster && (
+            <button
+              type="button"
+              onClick={onOpenRoster}
+              className="rb-pixel-btn bg-[#062B66] text-white px-4 py-3 text-[10px]"
+            >
+              ROSTER ({save.roster.length + 1})
+            </button>
+          )}
+          {onOpenShop && (
+            <button
+              type="button"
+              onClick={onOpenShop}
+              className="rb-pixel-btn bg-[#062B66] text-white px-4 py-3 text-[10px]"
+            >
+              STATS &amp; SHOP
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              setDrillBanner(null);
+              setDrillSessionId((v) => v + 1);
+              setShowTrainingModal(true);
+            }}
+            className="rb-pixel-btn bg-[#062B66] text-[#E8C14B] px-4 py-3 text-[10px]"
+          >
+            TRAINING {!save.weeklyTrainingDone ? '!' : ''}
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowLevelUpModal(true)}
+            className={`rb-pixel-btn px-4 py-3 text-[10px] ${
+              save.player.skillPoints > 0
+                ? 'bg-[#E8C14B] text-black'
+                : 'bg-[#062B66] text-white'
+            }`}
+          >
+            {save.player.skillPoints > 0 ? `LEVEL UP! (${save.player.skillPoints})` : `LVL ${save.player.level}`}
+          </button>
+        </div>
+
+        <button
+          type="button"
+          onClick={onPlayGame}
+          disabled={!nextGame}
+          className="rb-pixel-btn bg-[#16A34A] text-[#E8C14B] px-7 py-3 text-xs disabled:opacity-50"
+        >
+          CONTINUE ▶
+        </button>
+      </div>
+
+      {/* LEVEL UP! Attribute Upgrade Modal */}
+      {showLevelUpModal && (
+        <div className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-4">
+          <div className="w-full max-w-lg bg-[#062B66] border-2 border-white shadow-[5px_5px_0_#000] p-5 space-y-4">
+            <div className="flex items-center justify-between border-b-2 border-white/30 pb-2">
+              <div className="text-xs text-[#E8C14B]">
+                LEVEL UP! · {save.player.skillPoints} SP AVAILABLE
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowLevelUpModal(false)}
+                className="rb-pixel-btn bg-[#7F1D1D] text-white px-3 py-1 text-[9px]"
+              >
+                X
+              </button>
+            </div>
+            <div className="space-y-2.5">
+              {(['skill', 'speed', 'strength', 'stamina', 'footballIq', 'clutch'] as (keyof PlayerAttributes)[]).map(
+                (attr) => {
+                  const val = save.player.attributes[attr] ?? 5;
+                  const maxVal = save.player.maxAttributes[attr] ?? 8;
+                  const lbl =
+                    attr === 'skill'
+                      ? getSkillLabel(save.player.position).toUpperCase()
+                      : attr === 'footballIq'
+                        ? 'IQ'
+                        : attr.toUpperCase();
+                  return (
+                    <div key={attr} className="bg-[#041D48] border-2 border-white/50 p-2.5 flex items-center gap-3">
+                      <div className="flex-1 space-y-1">
+                        <div className="flex justify-between text-[8px] text-white">
+                          <span>{lbl}</span>
+                          <span className="text-[#E8C14B]">{val}/{maxVal}</span>
+                        </div>
+                        <TrackBar value={val} cap={maxVal} max={10} heightClass="h-4" />
+                      </div>
+                      <button
+                        type="button"
+                        disabled={save.player.skillPoints <= 0 || val >= maxVal}
+                        onClick={() => handleUpgradeAttr(attr)}
+                        className="rb-pixel-btn bg-[#16A34A] text-white px-3 py-2 text-[9px] disabled:opacity-35"
+                      >
+                        +1
+                      </button>
+                    </div>
+                  );
+                }
               )}
             </div>
-          )}
-
-          {/* High School Recruiting Stock Banner */}
-          {hsRecruiting && (
-            <div className="rb-panel-inset px-3.5 py-2.5 flex items-center justify-between gap-3 border-[#eab308]/50">
-              <div>
-                <div className="font-pixel text-[8px] text-[#fde047]">COLLEGE RECRUITING STOCK</div>
-                <div className="text-xs font-bold text-white mt-0.5">{hsRecruiting.tierLabel}</div>
-                <div className="text-[11px] text-slate-400">
-                  {hsRecruiting.highlightsSummary || 'Play varsity snaps to build film'}
-                </div>
-              </div>
-              <div className="text-right shrink-0">
-                <div className="font-pixel text-sm text-[#4ade80] tabular-nums">{hsRecruiting.score}</div>
-                <div className="text-[10px] text-slate-400">GRADE</div>
-              </div>
-            </div>
-          )}
-
-          {/* Condition / Morale / XP */}
-          <div className="grid grid-cols-3 gap-2.5 text-xs">
-            <MeterBox
-              label="Condition"
-              value={`${save.player.condition}%`}
-              pct={save.player.condition}
-              color="bg-emerald-500"
-              icon={<RetroSprite name="spr_condition" frame={0} scale={2} />}
-            />
-            <MeterBox
-              label="Morale"
-              value={`${save.player.morale}% (${moraleMeta.label})`}
-              pct={save.player.morale}
-              color="bg-sky-400"
-              icon={<RetroSprite name="spr_attitude" frame={moraleMeta.frame} scale={1.8} />}
-            />
-            <MeterBox
-              label="XP"
-              value={`${save.player.xp}/${save.player.xpToNext}`}
-              pct={Math.round((save.player.xp / save.player.xpToNext) * 100)}
-              color="bg-amber-400"
-              icon={<RetroSprite name="spr_xp" frame={0} scale={2} />}
-            />
-          </div>
-
-          {/* Attributes with Skill Point upgrades & Weekly Drill Progress */}
-          <div className="flex flex-col gap-2">
-            <div className="flex items-center justify-between text-xs">
-              <span className="text-slate-400 font-semibold">Build Your Player</span>
-              <span className="font-pixel text-[9px] text-[#fde047]">
-                {save.player.skillPoints} PT{save.player.skillPoints === 1 ? '' : 'S'} READY
-              </span>
-            </div>
-            {(
-              [
-                { key: 'skill', label: getSkillLabel(save.player.position) },
-                { key: 'speed', label: 'Speed' },
-                { key: 'strength', label: 'Strength' },
-                { key: 'stamina', label: 'Stamina' },
-              ] as const
-            ).map(({ key, label }) => {
-              const cur = save.player.attributes[key];
-              const max = save.player.maxAttributes[key];
-              const drillPct = save.player.trainingProgress?.[key] ?? 0;
-              const canUpgrade = save.player.skillPoints > 0 && cur < max;
-              const isFocused = trainingFocus === key;
-              return (
-                <div key={key} className="flex flex-col gap-0.5">
-                  <div className="flex items-center justify-between gap-2.5">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        retroAudio.play('click');
-                        setTrainingFocus(key);
-                      }}
-                      className={`text-left text-xs w-24 truncate px-1.5 py-0.5 border ${
-                        isFocused
-                          ? 'bg-[#1b2b44] border-[#fde047] text-[#fde047] font-bold'
-                          : 'border-transparent text-slate-300 hover:text-white'
-                      }`}
-                      title="Select as Weekly Training Focus"
-                    >
-                      {label}
-                    </button>
-                    <div className="flex gap-1 flex-1">
-                      {Array.from({ length: 10 }).map((_, idx) => (
-                        <span
-                          key={idx}
-                          className={`h-2.5 flex-1 ${
-                            idx < cur ? 'bg-[#eab308]' : idx < max ? 'bg-[#2a3b57]' : 'bg-[#0b101b]'
-                          }`}
-                        />
-                      ))}
-                    </div>
-                    <span className="font-mono-num text-[10px] text-slate-400 w-8 text-right">
-                      {cur}/{max}
-                    </span>
-                    <button
-                      type="button"
-                      disabled={!canUpgrade}
-                      onClick={() => handleUpgradeAttr(key)}
-                      className="p-1 text-[#fde047] hover:bg-[#24344d] disabled:opacity-20"
-                      aria-label={`Upgrade ${label}`}
-                    >
-                      <ArrowUpCircle className="w-4 h-4" />
-                    </button>
-                  </div>
-                  {cur < max && (
-                    <div className="flex items-center gap-2 pl-24 pr-10">
-                      <div className="flex-1 h-1 bg-[#0b101b] overflow-hidden">
-                        <div className="h-full bg-[#38bdf8]" style={{ width: `${Math.min(100, drillPct)}%` }} />
-                      </div>
-                      <span className="font-mono-num text-[9px] text-sky-400">{drillPct}%</span>
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-
-          {trainingNotice && (
-            <div className="rb-panel-inset px-3 py-2 text-[11px] text-[#4ade80]">
-              {trainingNotice}
-            </div>
-          )}
-
-          {/* Weekly Actions */}
-          <div className="grid grid-cols-3 gap-2 pt-2 border-t-2 border-[#24344d]">
-            <button
-              type="button"
-              disabled={save.weeklyTrainingDone}
-              onClick={handleExtraPractice}
-              className="rb-btn-slate py-2 px-2 disabled:opacity-40 text-xs font-bold"
-              title="Click a stat label above to focus weekly training drills"
-            >
-              {save.weeklyTrainingDone
-                ? 'Drilled'
-                : `Train ${trainingFocus === 'skill' ? getSkillLabel(save.player.position) : trainingFocus.charAt(0).toUpperCase() + trainingFocus.slice(1)}`}
-            </button>
-            <button
-              type="button"
-              disabled={save.weeklyMeetingDone}
-              onClick={handleMeetTeammates}
-              className="rb-btn-slate py-2 px-2 disabled:opacity-40 text-xs font-bold inline-flex items-center justify-center gap-1"
-            >
-              <Users className="w-3.5 h-3.5" />
-              {save.weeklyMeetingDone ? 'Bonded' : 'Bond Squad'}
-            </button>
-            <button
-              type="button"
-              onClick={handleDrinkNRG}
-              className="rb-btn-green py-2 px-2 text-xs font-bold inline-flex items-center justify-center gap-1.5"
-            >
-              <RetroSprite name="spr_nrg" frame={0} scale={1.5} />
-              <span>{save.player.nrgDrinks > 0 ? `NRG (${save.player.nrgDrinks})` : `$${NRG_DRINK_PRICE} NRG`}</span>
-            </button>
           </div>
         </div>
-      </div>
+      )}
 
-      {/* Bottom Split: Relationships + Locker Room News */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        <div className="lg:col-span-5 rb-panel p-5 flex flex-col gap-3">
-          <h2 className="font-pixel text-[10px] text-[#fde047]">RELATIONSHIPS & STANDING</h2>
-          <div className="grid grid-cols-2 gap-3 text-xs">
-            <RelItem label="Head Coach Trust" value={`${save.player.relationships.coach}%`} status={statusText(save.player.relationships.coach)} />
-            <RelItem label="Teammate Chemistry" value={`${save.player.relationships.teammates}%`} status={statusText(save.player.relationships.teammates)} />
-            <RelItem label="Fan & Media Buzz" value={`${save.player.relationships.fans}%`} status={statusText(save.player.relationships.fans)} />
-            {save.era === 'NFL' ? (
-              <RelItem label="Agent Leverage" value={`${save.player.relationships.agent}%`} status={statusText(save.player.relationships.agent)} />
-            ) : (
-              <RelItem label="Academic GPA" value={save.player.relationships.gpa.toFixed(2)} status={save.player.relationships.gpa >= 2.2 ? 'NCAA Eligible' : 'At Risk'} />
+      {/* 3 Playable 16-Bit Training Minigames Modal */}
+      {showTrainingModal && (
+        <div className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-4">
+          <div className="w-full max-w-xl bg-[#062B66] border-2 border-white shadow-[5px_5px_0_#000] p-5 space-y-4">
+            <div className="flex items-center justify-between border-b-2 border-white/30 pb-2">
+              <div className="text-xs text-[#E8C14B]">WEEKLY TRAINING MINIGAMES</div>
+              <button
+                type="button"
+                onClick={() => setShowTrainingModal(false)}
+                className="rb-pixel-btn bg-[#7F1D1D] text-white px-3 py-1 text-[9px]"
+              >
+                CLOSE
+              </button>
+            </div>
+
+            <div className="grid grid-cols-3 gap-2">
+              {(
+                [
+                  { id: 'QB_PASS', label: 'TARGET PASS' },
+                  { id: 'RB_JUKE', label: 'JUKE DRILL' },
+                  { id: 'FG_WIND', label: 'FG WIND' },
+                ] as const
+              ).map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => {
+                    setActiveDrill(t.id);
+                    setDrillBanner(null);
+                    setDrillSessionId((v) => v + 1);
+                  }}
+                  className={`rb-pixel-btn py-2 text-[8px] ${
+                    activeDrill === t.id ? 'bg-[#E8C14B] text-black' : 'bg-[#041D48] text-white'
+                  }`}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
+
+            {drillBanner && (
+              <div className="border-2 border-[#4ADE80] bg-[#041D48] p-3 text-center text-[9px] text-[#4ADE80]">
+                {drillBanner}
+              </div>
             )}
-          </div>
-          <div className="pt-2 border-t-2 border-[#24344d] flex items-center justify-between text-xs text-slate-300">
-            <span>Cash: <strong className="font-mono-num text-[#4ade80]">${save.player.cash.toLocaleString()}</strong></span>
-            <span>
-              {save.era === 'HIGH_SCHOOL'
-                ? 'Varsity Amateur'
-                : save.era === 'COLLEGE'
-                  ? `NIL: $${save.player.contract.salaryPerYear.toLocaleString()}/yr`
-                  : `Contract: $${(save.player.contract.salaryPerYear / 1000000).toFixed(1)}M/yr (${save.player.contract.yearsLeft}y)`}
-            </span>
-          </div>
-        </div>
 
-        <div className="lg:col-span-7 rb-panel p-5 flex flex-col gap-3">
-          <h2 className="font-pixel text-[10px] text-[#fde047]">AROUND THE LEAGUE</h2>
-          <div className="flex flex-col gap-2.5 max-h-48 overflow-y-auto pr-1">
-            {save.newsFeed.map((item) => (
-              <div key={item.id} className="border-b border-[#24344d] pb-2 last:border-b-0">
-                <div className="text-xs font-semibold text-white">
-                  <span className="font-pixel text-[9px] text-[#fde047] mr-2">WK {item.week}</span>
-                  {item.headline}
-                </div>
-                <div className="text-xs text-slate-400 mt-0.5">{item.body}</div>
-              </div>
-            ))}
+            <TrainingMinigameCanvas
+              key={`${activeDrill}_${drillSessionId}`}
+              kind={activeDrill}
+              onComplete={handleCompleteTraining}
+            />
+
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => {
+                  setDrillBanner(null);
+                  setDrillSessionId((v) => v + 1);
+                }}
+                className="rb-pixel-btn bg-[#2855FF] text-white px-4 py-2 text-[8px]"
+              >
+                PLAY AGAIN
+              </button>
+            </div>
           </div>
         </div>
-      </div>
+      )}
     </div>
   );
 };
-
-function clamp100(v: number) {
-  return Math.max(0, Math.min(100, v));
-}
-
-function statusText(val: number) {
-  if (val >= 85) return 'Exceptional';
-  if (val >= 70) return 'Strong';
-  if (val >= 50) return 'Steady';
-  return 'Strained';
-}
-
-const MeterBox: React.FC<{
-  label: string;
-  value: string;
-  pct: number;
-  color: string;
-  icon?: React.ReactNode;
-}> = ({ label, value, pct, color, icon }) => (
-  <div className="rb-panel-inset p-2.5">
-    <div className="flex items-center justify-between gap-1">
-      <span className="text-[11px] text-slate-400">{label}</span>
-      {icon}
-    </div>
-    <div className="font-mono-num text-sm font-bold text-white mt-0.5">{value}</div>
-    <div className="w-full h-1.5 bg-[#1d2b42] mt-1.5 overflow-hidden">
-      <div className={`h-full ${color}`} style={{ width: `${Math.max(0, Math.min(100, pct))}%` }} />
-    </div>
-  </div>
-);
-
-const RelItem: React.FC<{ label: string; value: string; status: string }> = ({ label, value, status }) => (
-  <div className="rb-panel-inset p-3">
-    <div className="text-slate-400">{label}</div>
-    <div className="font-mono-num text-base font-bold text-white mt-0.5">
-      {value} <span className="text-xs font-normal text-slate-400">· {status}</span>
-    </div>
-  </div>
-);

@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { CareerSave, ScheduleGame, StatLine } from './types/career';
+import { ChangeEvent, useEffect, useRef, useState } from 'react';
+import { CareerSave, DifficultyMode, ScheduleGame, StatLine } from './types/career';
 import { applyMatchOutcome } from './engine/careerEngine';
 import { CareerCreator } from './components/career/CareerCreator';
 import { CareerHub } from './components/career/CareerHub';
@@ -7,23 +7,59 @@ import { RosterStandingsView } from './components/career/RosterStandingsView';
 import { LifeAndLegacyView } from './components/career/LifeAndLegacyView';
 import { OffseasonView } from './components/career/OffseasonView';
 import { MatchDayView } from './components/game/MatchDayView';
+import { ExhibitionSetupView } from './components/game/ExhibitionSetupView';
 import { OnlineArenaView } from './components/multiplayer/OnlineArenaView';
+import { LeaguesTourneysView } from './components/multiplayer/LeaguesTourneysView';
 import { RankingsView } from './components/rankings/RankingsView';
 import { AccountGateView, ModeSelectView } from './components/auth/AccountGateView';
+import { AppRetroSettings, OptionsModal } from './components/shared/OptionsModal';
+import { getStageBgColor } from './components/shared/RetroUi';
 import {
   clearStoredAccountToken,
+  exportAccountBackupJson,
   fetchCurrentAccount,
+  importAccountBackupJson,
   PlayerAccount,
   syncSavesToServer,
 } from './services/accountService';
-import { auth, onAuthStateChanged } from './firebase';
-import { fetchMyRankingProfile, upsertMyRankingProfile } from './services/rankingsService';
 import { retroAudio } from './audio/retroAudio';
 
 const STORAGE_KEY = 'rb_career_mode_saves_v1';
+const OPTIONS_STORAGE_KEY = 'rb_retro_options_v1';
+const SYNC_CHANNEL_NAME = 'rb_career_sync_v1';
 
-type AppMode = 'CAREER' | 'ONLINE' | 'RANKINGS';
+type AppMode = 'CAREER' | 'ONLINE' | 'EXHIBITION' | 'LEAGUES' | 'RANKINGS';
 type NavTab = 'HUB' | 'CLUBHOUSE' | 'LIFE';
+
+const DEFAULT_SETTINGS: AppRetroSettings = {
+  quarterMinutes: 2.5,
+  camZoom: 'NORMAL',
+  scanlines: false,
+  weatherEnabled: true,
+  musicEnabled: true,
+  sfxEnabled: true,
+  rosterLimit: 12,
+  driveDirection: 'RIGHT',
+  difficulty: 'DYNAMIC',
+};
+
+function loadRetroSettings(): AppRetroSettings {
+  try {
+    const raw = localStorage.getItem(OPTIONS_STORAGE_KEY);
+    if (!raw) return DEFAULT_SETTINGS;
+    return { ...DEFAULT_SETTINGS, ...(JSON.parse(raw) as Partial<AppRetroSettings>) };
+  } catch {
+    return DEFAULT_SETTINGS;
+  }
+}
+
+function toSaveDifficulty(mode: DifficultyMode): CareerSave['difficulty'] {
+  if (mode === 'EASY') return 'Easy';
+  if (mode === 'MEDIUM') return 'Medium';
+  if (mode === 'HARD') return 'Hard';
+  if (mode === 'EXTREME') return 'Extreme';
+  return 'Dynamic';
+}
 
 export default function App() {
   const [saves, setSaves] = useState<CareerSave[]>(() => {
@@ -47,10 +83,15 @@ export default function App() {
   const [tab, setTab] = useState<NavTab>('HUB');
   const [inMatch, setInMatch] = useState(false);
   const [activeMatchGame, setActiveMatchGame] = useState<ScheduleGame | null>(null);
-  const [signedInUid, setSignedInUid] = useState<string | null>(auth.currentUser?.uid ?? null);
   const [account, setAccount] = useState<PlayerAccount | null>(null);
   const [authChecking, setAuthChecking] = useState(true);
   const [showModeSelect, setShowModeSelect] = useState(false);
+  const [showOptions, setShowOptions] = useState(false);
+  const [retroSettings, setRetroSettings] = useState<AppRetroSettings>(loadRetroSettings);
+  const [backupNotice, setBackupNotice] = useState<{ kind: 'ok' | 'err'; text: string } | null>(
+    null
+  );
+  const importInputRef = useRef<HTMLInputElement | null>(null);
 
   const persistSaves = (nextSaves: CareerSave[]) => {
     try {
@@ -63,6 +104,21 @@ export default function App() {
   useEffect(() => {
     persistSaves(saves);
   }, [saves]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(OPTIONS_STORAGE_KEY, JSON.stringify(retroSettings));
+    } catch {
+      // Ignore storage error
+    }
+  }, [retroSettings]);
+
+  const activeSave = saves.find((s) => s.id === activeSaveId) ?? null;
+  const stageBg = getStageBgColor(activeSave, appMode);
+
+  useEffect(() => {
+    document.documentElement.style.setProperty('--rb-stage-bg', stageBg);
+  }, [stageBg]);
 
   useEffect(() => {
     let active = true;
@@ -84,7 +140,25 @@ export default function App() {
     };
   }, []);
 
-  // Automatically keep saves & Career Legacy synced to server account
+  useEffect(() => {
+    if (typeof BroadcastChannel === 'undefined') return;
+    const ch = new BroadcastChannel(SYNC_CHANNEL_NAME);
+    ch.onmessage = async (event: MessageEvent<{ type?: string }>) => {
+      if (event.data?.type !== 'ACCOUNTS_UPDATED') return;
+      const latest = await fetchCurrentAccount();
+      if (latest) {
+        setAccount(latest);
+        if (latest.saves && latest.saves.length > 0) {
+          setSaves(latest.saves);
+          persistSaves(latest.saves);
+        }
+      }
+    };
+    return () => {
+      ch.close();
+    };
+  }, []);
+
   useEffect(() => {
     if (!account) return;
     const timer = setTimeout(async () => {
@@ -92,50 +166,15 @@ export default function App() {
       if (updatedAcc) {
         setAccount(updatedAcc);
       }
-    }, 600);
+    }, 500);
     return () => clearTimeout(timer);
   }, [account?.id, saves]);
 
   useEffect(() => {
-    const unsub = onAuthStateChanged(auth, (u) => {
-      setSignedInUid(u?.uid ?? null);
-    });
-    return () => unsub();
-  }, []);
-
-  const activeSave = saves.find((s) => s.id === activeSaveId) ?? null;
-
-  // Optionally sync Career Legacy Score to Firestore if user also linked Google
-  useEffect(() => {
-    if (!signedInUid || !activeSave || !auth.currentUser?.emailVerified) return;
-    const timer = setTimeout(async () => {
-      try {
-        const existing = await fetchMyRankingProfile(signedInUid);
-        await upsertMyRankingProfile({
-          displayName:
-            existing?.displayName ??
-            (`${activeSave.player.firstName} ${activeSave.player.lastName}` ||
-              account?.username ||
-              auth.currentUser?.displayName ||
-              'Player'),
-          region: existing?.region ?? 'US',
-          countryCode: existing?.countryCode ?? 'US',
-          save: activeSave,
-        });
-      } catch {
-        // Ignore silent background sync errors
-      }
-    }, 1200);
+    if (!backupNotice) return;
+    const timer = setTimeout(() => setBackupNotice(null), 4000);
     return () => clearTimeout(timer);
-  }, [
-    signedInUid,
-    account?.username,
-    activeSave?.id,
-    activeSave?.careerStats.games,
-    activeSave?.trophies.length,
-    activeSave?.era,
-    activeSave?.player.starRating,
-  ]);
+  }, [backupNotice]);
 
   const handleAccountAuthenticated = (acc: PlayerAccount) => {
     setAccount(acc);
@@ -159,6 +198,68 @@ export default function App() {
     setActiveMatchGame(null);
   };
 
+  const handleExportBackup = () => {
+    if (!account) return;
+    retroAudio.play('click');
+    try {
+      const json = exportAccountBackupJson(account, saves);
+      const blob = new Blob([json], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `retro-bowl-career-${account.username.toLowerCase()}.json`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      retroAudio.play('success');
+      setBackupNotice({
+        kind: 'ok',
+        text: `SAVED ${saves.length} CAREER FILE${saves.length === 1 ? '' : 'S'}.`,
+      });
+    } catch {
+      retroAudio.play('error');
+      setBackupNotice({ kind: 'err', text: 'UNABLE TO EXPORT BACKUP.' });
+    }
+  };
+
+  const handleImportBackupFile = async (file: File) => {
+    try {
+      const text = await file.text();
+      const { saves: importedSaves, importedCount } = importAccountBackupJson(text);
+      const importedIds = new Set(importedSaves.map((s) => s.id));
+      const merged = [...importedSaves, ...saves.filter((s) => !importedIds.has(s.id))];
+      setSaves(merged);
+      persistSaves(merged);
+      if (importedSaves[0]) {
+        setActiveSaveId(importedSaves[0].id);
+      }
+      const updatedAcc = await syncSavesToServer(merged);
+      if (updatedAcc) {
+        setAccount(updatedAcc);
+      }
+      retroAudio.play('success');
+      setBackupNotice({
+        kind: 'ok',
+        text: `LOADED ${importedCount} CAREER SAVE${importedCount === 1 ? '' : 'S'}.`,
+      });
+    } catch (err) {
+      retroAudio.play('error');
+      setBackupNotice({
+        kind: 'err',
+        text: err instanceof Error ? err.message.toUpperCase() : 'UNABLE TO READ BACKUP.',
+      });
+    }
+  };
+
+  const handleImportInputChange = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (file) {
+      void handleImportBackupFile(file);
+    }
+  };
+
   const updateActiveSave = (next: CareerSave) => {
     setSaves((prev) => {
       const updated = prev.map((s) => (s.id === next.id ? next : s));
@@ -167,13 +268,44 @@ export default function App() {
     });
   };
 
+  const handleUpdateRetroSettings = (patch: Partial<AppRetroSettings>) => {
+    retroAudio.play('click');
+    const merged: AppRetroSettings = { ...retroSettings, ...patch };
+    setRetroSettings(merged);
+    if (activeSave) {
+      updateActiveSave({
+        ...activeSave,
+        quarterLength: merged.quarterMinutes,
+        camZoom: merged.camZoom,
+        scanlines: merged.scanlines,
+        weatherEnabled: merged.weatherEnabled,
+        musicEnabled: merged.musicEnabled,
+        sfxEnabled: merged.sfxEnabled,
+        rosterLimit: merged.rosterLimit,
+        driveDirection: merged.driveDirection,
+        difficulty: toSaveDifficulty(merged.difficulty),
+      });
+    }
+  };
+
   const handleCreateSave = (save: CareerSave) => {
+    const enriched: CareerSave = {
+      ...save,
+      quarterLength: retroSettings.quarterMinutes,
+      camZoom: retroSettings.camZoom,
+      scanlines: retroSettings.scanlines,
+      weatherEnabled: retroSettings.weatherEnabled,
+      musicEnabled: retroSettings.musicEnabled,
+      sfxEnabled: retroSettings.sfxEnabled,
+      rosterLimit: retroSettings.rosterLimit,
+      driveDirection: retroSettings.driveDirection,
+    };
     setSaves((prev) => {
-      const updated = [save, ...prev];
+      const updated = [enriched, ...prev];
       persistSaves(updated);
       return updated;
     });
-    setActiveSaveId(save.id);
+    setActiveSaveId(enriched.id);
     setAppMode('CAREER');
     setTab('HUB');
     setInMatch(false);
@@ -226,10 +358,30 @@ export default function App() {
 
   const nextGame = activeSave?.schedule.find((g) => g.week === activeSave.week && !g.played);
 
+  const effectiveSettings: AppRetroSettings = activeSave
+    ? {
+        quarterMinutes: activeSave.quarterLength ?? retroSettings.quarterMinutes,
+        camZoom:
+          activeSave.camZoom === 'WIDE' || activeSave.camZoom === true
+            ? 'WIDE'
+            : retroSettings.camZoom,
+        scanlines: activeSave.scanlines ?? retroSettings.scanlines,
+        weatherEnabled: activeSave.weatherEnabled ?? retroSettings.weatherEnabled,
+        musicEnabled: activeSave.musicEnabled ?? retroSettings.musicEnabled,
+        sfxEnabled: activeSave.sfxEnabled ?? retroSettings.sfxEnabled,
+        rosterLimit:
+          activeSave.rosterLimit === 10 || activeSave.rosterLimit === 30
+            ? activeSave.rosterLimit
+            : retroSettings.rosterLimit,
+        driveDirection: activeSave.driveDirection ?? retroSettings.driveDirection,
+        difficulty: (activeSave.difficulty?.toUpperCase() as DifficultyMode) || retroSettings.difficulty,
+      }
+    : retroSettings;
+
   if (authChecking) {
     return (
-      <div className="min-h-screen bg-[#1d4972] text-slate-100 flex items-center justify-center px-4">
-        <div className="rb-panel px-6 py-5 font-pixel text-xs text-[#fde047]">
+      <div className="min-h-screen bg-[#2855FF] text-white flex items-center justify-center px-4">
+        <div className="rb-panel px-6 py-5 text-[10px] text-[#E8C14B] rb-shadow">
           LOADING ACCOUNT...
         </div>
       </div>
@@ -237,38 +389,78 @@ export default function App() {
   }
 
   if (!account) {
-    return <AccountGateView onAuthenticated={handleAccountAuthenticated} />;
+    return (
+      <>
+        <AccountGateView onAuthenticated={handleAccountAuthenticated} />
+        {effectiveSettings.scanlines && (
+          <div className="fixed inset-0 pointer-events-none z-[60] rb-scanlines" />
+        )}
+      </>
+    );
   }
 
   if (showModeSelect) {
     return (
-      <ModeSelectView
-        account={account}
-        saveCount={saves.length}
-        onPickCareer={() => {
-          setAppMode('CAREER');
-          setShowModeSelect(false);
-        }}
-        onPickOnline={() => {
-          setAppMode('ONLINE');
-          setShowModeSelect(false);
-        }}
-        onPickRankings={() => {
-          setAppMode('RANKINGS');
-          setShowModeSelect(false);
-        }}
-        onSignOut={handleSignOutAccount}
-      />
+      <>
+        <input
+          ref={importInputRef}
+          type="file"
+          accept=".json,application/json"
+          onChange={handleImportInputChange}
+          className="hidden"
+        />
+        <ModeSelectView
+          account={account}
+          saveCount={saves.length}
+          onPickCareer={() => {
+            setAppMode('CAREER');
+            setShowModeSelect(false);
+          }}
+          onPickOnline={() => {
+            setAppMode('ONLINE');
+            setShowModeSelect(false);
+          }}
+          onPickExhibition={() => {
+            setAppMode('EXHIBITION');
+            setShowModeSelect(false);
+          }}
+          onPickLeagues={() => {
+            setAppMode('LEAGUES');
+            setShowModeSelect(false);
+          }}
+          onPickRankings={() => {
+            setAppMode('RANKINGS');
+            setShowModeSelect(false);
+          }}
+          onSignOut={handleSignOutAccount}
+          onExportBackup={handleExportBackup}
+          onImportBackup={() => importInputRef.current?.click()}
+          backupNotice={backupNotice}
+        />
+        {effectiveSettings.scanlines && (
+          <div className="fixed inset-0 pointer-events-none z-[60] rb-scanlines" />
+        )}
+      </>
     );
   }
 
   return (
-    <div className="min-h-screen bg-[#1d4972] text-slate-100 flex flex-col">
-      {/* 3-Zone Top Bar */}
+    <div
+      className="rb-stage-screen text-white flex flex-col"
+      style={{ ['--rb-stage-bg' as string]: stageBg }}
+    >
+      <input
+        ref={importInputRef}
+        type="file"
+        accept=".json,application/json"
+        onChange={handleImportInputChange}
+        className="hidden"
+      />
+
+      {/* Crisp Deep-Navy Retro Bowl Top Navigation Bar */}
       {!(appMode === 'CAREER' && inMatch) && (
-        <header className="border-b-2 border-[#3c6fa1] bg-[#143554] sticky top-0 z-30">
-          <div className="max-w-[1200px] mx-auto px-4 h-16 flex items-center justify-between gap-4 sm:gap-8">
-            {/* Zone 1: Single-line Wordmark */}
+        <header className="border-b-2 border-white bg-[#062B66] sticky top-0 z-30">
+          <div className="max-w-[1220px] mx-auto px-3 sm:px-4 h-14 flex items-center justify-between gap-3">
             <button
               type="button"
               onClick={() => {
@@ -277,13 +469,12 @@ export default function App() {
                 setInMatch(false);
                 setTab('HUB');
               }}
-              className="font-pixel text-xs sm:text-sm tracking-wide text-[#fde047] whitespace-nowrap shrink-0 hover:text-white transition-colors drop-shadow-[2px_2px_0_#000]"
+              className="text-[10px] sm:text-xs text-[#E8C14B] whitespace-nowrap shrink-0 hover:text-white rb-shadow cursor-pointer"
             >
-              RETRO BOWL CAREER
+              ★ RETRO BOWL
             </button>
 
-            {/* Zone 2: Primary Mode & Career Nav Links */}
-            <nav className="hidden md:flex items-center gap-5 text-sm font-semibold text-slate-300">
+            <nav className="hidden lg:flex items-center gap-2 text-[9px]">
               {appMode === 'CAREER' && activeSave && (
                 <>
                   <button
@@ -292,11 +483,11 @@ export default function App() {
                       retroAudio.play('click');
                       setTab('HUB');
                     }}
-                    className={`whitespace-nowrap shrink-0 hover:text-white transition-colors ${
-                      tab === 'HUB' ? 'text-[#fde047] underline underline-offset-4' : ''
+                    className={`rb-pixel-btn px-2.5 py-1.5 ${
+                      tab === 'HUB' ? 'bg-[#E8C14B] text-black' : 'bg-[#0B1E3D] text-white'
                     }`}
                   >
-                    Career Hub
+                    HUB
                   </button>
                   <button
                     type="button"
@@ -304,11 +495,11 @@ export default function App() {
                       retroAudio.play('click');
                       setTab('CLUBHOUSE');
                     }}
-                    className={`whitespace-nowrap shrink-0 hover:text-white transition-colors ${
-                      tab === 'CLUBHOUSE' ? 'text-[#fde047] underline underline-offset-4' : ''
+                    className={`rb-pixel-btn px-2.5 py-1.5 ${
+                      tab === 'CLUBHOUSE' ? 'bg-[#E8C14B] text-black' : 'bg-[#0B1E3D] text-white'
                     }`}
                   >
-                    Roster & Standings
+                    ROSTER
                   </button>
                   <button
                     type="button"
@@ -316,13 +507,12 @@ export default function App() {
                       retroAudio.play('click');
                       setTab('LIFE');
                     }}
-                    className={`whitespace-nowrap shrink-0 hover:text-white transition-colors ${
-                      tab === 'LIFE' ? 'text-[#fde047] underline underline-offset-4' : ''
+                    className={`rb-pixel-btn px-2.5 py-1.5 ${
+                      tab === 'LIFE' ? 'bg-[#E8C14B] text-black' : 'bg-[#0B1E3D] text-white'
                     }`}
                   >
-                    Stats & Shop
+                    STATS
                   </button>
-                  <span className="text-[#3c6fa1]">|</span>
                 </>
               )}
 
@@ -333,53 +523,57 @@ export default function App() {
                     retroAudio.play('click');
                     setAppMode('CAREER');
                   }}
-                  className="whitespace-nowrap shrink-0 hover:text-white transition-colors"
+                  className="rb-pixel-btn bg-[#0B1E3D] text-white px-2.5 py-1.5"
                 >
-                  Career Mode
+                  CAREER
                 </button>
               )}
 
-              <button
-                type="button"
-                onClick={() => {
-                  retroAudio.play('click');
-                  setAppMode('ONLINE');
-                }}
-                className={`whitespace-nowrap shrink-0 hover:text-white transition-colors ${
-                  appMode === 'ONLINE' ? 'text-[#fde047] underline underline-offset-4' : ''
-                }`}
-              >
-                Online Arena
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  retroAudio.play('click');
-                  setAppMode('RANKINGS');
-                }}
-                className={`whitespace-nowrap shrink-0 hover:text-white transition-colors ${
-                  appMode === 'RANKINGS' ? 'text-[#fde047] underline underline-offset-4' : ''
-                }`}
-              >
-                Rankings
-              </button>
+              {(
+                [
+                  { id: 'ONLINE', label: 'ARENA' },
+                  { id: 'EXHIBITION', label: 'EXHIBITION' },
+                  { id: 'LEAGUES', label: 'LEAGUES' },
+                  { id: 'RANKINGS', label: 'RANKS' },
+                ] as const
+              ).map((nav) => (
+                <button
+                  key={nav.id}
+                  type="button"
+                  onClick={() => {
+                    retroAudio.play('click');
+                    setAppMode(nav.id);
+                  }}
+                  className={`rb-pixel-btn px-2.5 py-1.5 ${
+                    appMode === nav.id ? 'bg-[#E8C14B] text-black' : 'bg-[#0B1E3D] text-white'
+                  }`}
+                >
+                  {nav.label}
+                </button>
+              ))}
             </nav>
 
-            {/* Zone 3: Account, Modes & Switch Career Actions */}
-            <div className="shrink-0 flex items-center gap-2">
-              <span className="hidden lg:inline-block px-2.5 py-1 bg-[#0e253b] border border-[#3c6fa1] text-[11px] font-bold text-[#fde047]">
-                {account.username}
-              </span>
+            <div className="shrink-0 flex items-center gap-1.5 text-[8px]">
+              <button
+                type="button"
+                onClick={() => {
+                  retroAudio.play('click');
+                  setShowOptions(true);
+                }}
+                title="Options"
+                className="rb-pixel-btn bg-[#2855FF] text-white px-2.5 py-1.5"
+              >
+                OPT
+              </button>
               <button
                 type="button"
                 onClick={() => {
                   retroAudio.play('click');
                   setShowModeSelect(true);
                 }}
-                className="rb-btn-slate px-3 py-2 text-xs font-bold whitespace-nowrap shrink-0"
+                className="rb-pixel-btn bg-[#0B1E3D] text-white px-2.5 py-1.5"
               >
-                Modes
+                MODES
               </button>
               {appMode === 'CAREER' && activeSave ? (
                 <button
@@ -389,92 +583,142 @@ export default function App() {
                     setActiveSaveId(null);
                     setTab('HUB');
                   }}
-                  className="rb-btn-slate px-3 py-2 text-xs font-bold whitespace-nowrap shrink-0"
+                  className="rb-pixel-btn bg-[#0B1E3D] text-[#E8C14B] px-2.5 py-1.5"
                 >
-                  Switch Career
-                </button>
-              ) : appMode !== 'CAREER' ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    retroAudio.play('click');
-                    setAppMode('CAREER');
-                  }}
-                  className="rb-btn-slate px-3 py-2 text-xs font-bold whitespace-nowrap shrink-0"
-                >
-                  Career
+                  SAVES
                 </button>
               ) : null}
               <button
                 type="button"
                 onClick={handleSignOutAccount}
-                className="rb-btn-slate px-3 py-2 text-xs font-bold whitespace-nowrap shrink-0"
+                className="rb-pixel-btn bg-[#7F1D1D] text-white px-2.5 py-1.5"
               >
-                Sign Out
+                EXIT
               </button>
             </div>
           </div>
 
           {/* Mobile quick sub-nav */}
-          <div className="md:hidden border-t border-[#24344d] px-4 py-2 flex items-center gap-4 overflow-x-auto text-xs font-semibold text-slate-300">
+          <div className="lg:hidden border-t border-white/40 px-3 py-1.5 flex items-center gap-2 overflow-x-auto text-[8px]">
             <button
               type="button"
               onClick={() => setAppMode('CAREER')}
-              className={appMode === 'CAREER' ? 'text-[#fde047] whitespace-nowrap' : 'whitespace-nowrap'}
+              className={`px-2 py-1 border border-white whitespace-nowrap ${
+                appMode === 'CAREER' ? 'bg-[#E8C14B] text-black' : 'bg-[#0B1E3D] text-white'
+              }`}
             >
-              Career
+              CAREER
             </button>
             {appMode === 'CAREER' && activeSave && (
               <>
                 <button
                   type="button"
                   onClick={() => setTab('HUB')}
-                  className={tab === 'HUB' ? 'text-[#fde047] whitespace-nowrap' : 'whitespace-nowrap'}
+                  className={`px-2 py-1 border border-white whitespace-nowrap ${
+                    tab === 'HUB' ? 'bg-[#E8C14B] text-black' : 'bg-[#0B1E3D] text-white'
+                  }`}
                 >
-                  Hub
+                  HUB
                 </button>
                 <button
                   type="button"
                   onClick={() => setTab('CLUBHOUSE')}
-                  className={tab === 'CLUBHOUSE' ? 'text-[#fde047] whitespace-nowrap' : 'whitespace-nowrap'}
+                  className={`px-2 py-1 border border-white whitespace-nowrap ${
+                    tab === 'CLUBHOUSE' ? 'bg-[#E8C14B] text-black' : 'bg-[#0B1E3D] text-white'
+                  }`}
                 >
-                  Roster
+                  ROSTER
                 </button>
                 <button
                   type="button"
                   onClick={() => setTab('LIFE')}
-                  className={tab === 'LIFE' ? 'text-[#fde047] whitespace-nowrap' : 'whitespace-nowrap'}
+                  className={`px-2 py-1 border border-white whitespace-nowrap ${
+                    tab === 'LIFE' ? 'bg-[#E8C14B] text-black' : 'bg-[#0B1E3D] text-white'
+                  }`}
                 >
-                  Shop
+                  STATS
                 </button>
               </>
             )}
             <button
               type="button"
               onClick={() => setAppMode('ONLINE')}
-              className={appMode === 'ONLINE' ? 'text-[#fde047] whitespace-nowrap' : 'whitespace-nowrap'}
+              className={`px-2 py-1 border border-white whitespace-nowrap ${
+                appMode === 'ONLINE' ? 'bg-[#E8C14B] text-black' : 'bg-[#0B1E3D] text-white'
+              }`}
             >
-              Online Arena
+              ARENA
+            </button>
+            <button
+              type="button"
+              onClick={() => setAppMode('EXHIBITION')}
+              className={`px-2 py-1 border border-white whitespace-nowrap ${
+                appMode === 'EXHIBITION' ? 'bg-[#E8C14B] text-black' : 'bg-[#0B1E3D] text-white'
+              }`}
+            >
+              EXHIBITION
+            </button>
+            <button
+              type="button"
+              onClick={() => setAppMode('LEAGUES')}
+              className={`px-2 py-1 border border-white whitespace-nowrap ${
+                appMode === 'LEAGUES' ? 'bg-[#E8C14B] text-black' : 'bg-[#0B1E3D] text-white'
+              }`}
+            >
+              LEAGUES
             </button>
             <button
               type="button"
               onClick={() => setAppMode('RANKINGS')}
-              className={appMode === 'RANKINGS' ? 'text-[#fde047] whitespace-nowrap' : 'whitespace-nowrap'}
+              className={`px-2 py-1 border border-white whitespace-nowrap ${
+                appMode === 'RANKINGS' ? 'bg-[#E8C14B] text-black' : 'bg-[#0B1E3D] text-white'
+              }`}
             >
-              Rankings
+              RANKS
             </button>
           </div>
         </header>
       )}
 
+      {backupNotice && !(appMode === 'CAREER' && inMatch) && (
+        <div className="max-w-[1220px] w-full mx-auto px-4 pt-3">
+          <div
+            className={`px-4 py-2 border-2 text-[9px] shadow-[3px_3px_0_#000] ${
+              backupNotice.kind === 'ok'
+                ? 'bg-[#062B66] border-[#4ADE80] text-[#4ADE80]'
+                : 'bg-[#7F1D1D] border-[#F87171] text-white'
+            }`}
+          >
+            {backupNotice.text}
+          </div>
+        </div>
+      )}
+
       {/* Main Content */}
-      <main className="flex-1">
+      <main className="flex-1 flex flex-col">
         {appMode === 'ONLINE' ? (
           <OnlineArenaView
             activeSave={activeSave}
             account={account}
             onAccountUpdated={setAccount}
             onOpenRankings={() => setAppMode('RANKINGS')}
+            onGoCareerOrExhibition={() => setAppMode('EXHIBITION')}
+          />
+        ) : appMode === 'EXHIBITION' ? (
+          <ExhibitionSetupView
+            onBack={() => {
+              setAppMode('CAREER');
+              setShowModeSelect(true);
+            }}
+          />
+        ) : appMode === 'LEAGUES' ? (
+          <LeaguesTourneysView
+            account={account}
+            activeSave={activeSave}
+            onBack={() => {
+              setAppMode('CAREER');
+              setShowModeSelect(true);
+            }}
           />
         ) : appMode === 'RANKINGS' ? (
           <RankingsView
@@ -498,10 +742,12 @@ export default function App() {
             game={activeMatchGame}
             onSaveMatchResult={handleSaveMatchResult}
             onFinishGame={handleFinishMatch}
+            onUpdateSave={updateActiveSave}
             onAbortMatch={() => {
               setInMatch(false);
               setActiveMatchGame(null);
             }}
+            onOpenOptions={() => setShowOptions(true)}
           />
         ) : isOffseason ? (
           <OffseasonView
@@ -510,13 +756,20 @@ export default function App() {
             onReturnHome={() => setActiveSaveId(null)}
           />
         ) : tab === 'CLUBHOUSE' ? (
-          <RosterStandingsView save={activeSave} />
+          <RosterStandingsView
+            save={activeSave}
+            onUpdateSave={updateActiveSave}
+            onBack={() => setTab('HUB')}
+          />
         ) : tab === 'LIFE' ? (
           <LifeAndLegacyView save={activeSave} onUpdateSave={updateActiveSave} />
         ) : (
           <CareerHub
             save={activeSave}
             onUpdateSave={updateActiveSave}
+            onOpenRoster={() => setTab('CLUBHOUSE')}
+            onOpenShop={() => setTab('LIFE')}
+            onOpenOptions={() => setShowOptions(true)}
             onPlayGame={() => {
               if (nextGame) {
                 setActiveMatchGame(nextGame);
@@ -526,6 +779,37 @@ export default function App() {
           />
         )}
       </main>
+
+      <OptionsModal
+        isOpen={showOptions}
+        settings={effectiveSettings}
+        onUpdateSettings={handleUpdateRetroSettings}
+        onExitGame={() => {
+          setInMatch(false);
+          setActiveMatchGame(null);
+          setShowModeSelect(true);
+        }}
+        onExportSaveJson={() => exportAccountBackupJson(account, saves)}
+        onImportSaveJson={(jsonStr) => {
+          try {
+            const { saves: importedSaves } = importAccountBackupJson(jsonStr);
+            const importedIds = new Set(importedSaves.map((s) => s.id));
+            const merged = [...importedSaves, ...saves.filter((s) => !importedIds.has(s.id))];
+            setSaves(merged);
+            persistSaves(merged);
+            if (importedSaves[0]) setActiveSaveId(importedSaves[0].id);
+            void syncSavesToServer(merged);
+            return true;
+          } catch {
+            return false;
+          }
+        }}
+        onClose={() => setShowOptions(false)}
+      />
+
+      {effectiveSettings.scanlines && (
+        <div className="fixed inset-0 pointer-events-none z-[60] rb-scanlines" />
+      )}
     </div>
   );
 }

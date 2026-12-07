@@ -241,6 +241,38 @@ class RetroAudioEngine {
     this.play('audience_fg', 0.95);
     setTimeout(() => this.playBrass(), 140);
   }
+
+  public whistle() {
+    this.play('timeout', 0.85);
+  }
+
+  public audible() {
+    this.play('audible', 0.9);
+  }
+
+  public throwBall() {
+    this.play('throw', 0.95);
+  }
+
+  public kick() {
+    this.play('kick', 0.95);
+  }
+
+  public tackle() {
+    this.play('tackle', 0.95);
+  }
+
+  public oof() {
+    this.playOof();
+  }
+
+  public td() {
+    this.playTouchdown();
+  }
+
+  public crowdCheer() {
+    this.play('audience_fg', 0.85);
+  }
 }
 
 export const retroAudio = new RetroAudioEngine();

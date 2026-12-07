@@ -1,0 +1,72 @@
+import React, { useEffect, useState } from 'react';
+import { LeagueTeam } from '../../types/career';
+
+interface TeamLogoProps {
+  team: LeagueTeam;
+  size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl';
+  className?: string;
+}
+
+const SIZE_CLASSES: Record<NonNullable<TeamLogoProps['size']>, string> = {
+  xs: 'w-5 h-5 text-[7px]',
+  sm: 'w-7 h-7 text-[8px]',
+  md: 'w-10 h-10 text-[9px]',
+  lg: 'w-14 h-14 text-[11px]',
+  xl: 'w-20 h-20 text-xs',
+};
+
+function getContrastTextColor(hex: string): string {
+  const clean = hex.replace('#', '');
+  if (clean.length !== 6) return '#ffffff';
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+  const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+  return luminance > 0.65 ? '#0f172a' : '#ffffff';
+}
+
+export const TeamLogo: React.FC<TeamLogoProps> = ({ team, size = 'md', className = '' }) => {
+  const [imgFailed, setImgFailed] = useState(false);
+
+  useEffect(() => {
+    setImgFailed(false);
+  }, [team.id, team.logoUrl]);
+
+  const sizeCls = SIZE_CLASSES[size];
+
+  if (team.logoUrl && !imgFailed) {
+    return (
+      <div
+        className={`relative inline-flex items-center justify-center shrink-0 select-none ${sizeCls} ${className}`}
+        title={team.name}
+      >
+        <img
+          src={team.logoUrl}
+          alt={team.name}
+          loading="lazy"
+          onError={() => setImgFailed(true)}
+          className="w-full h-full object-contain pixelated drop-shadow-[2px_2px_0_rgba(0,0,0,0.85)]"
+        />
+      </div>
+    );
+  }
+
+  const bg = team.uniforms?.home?.shirt || '#102b54';
+  const border = team.uniforms?.home?.stripe || '#ffffff';
+  const textColor = getContrastTextColor(bg);
+  const label = (team.shortName || team.name.slice(0, 3)).replace(/\./g, '').slice(0, 4).toUpperCase();
+
+  return (
+    <div
+      className={`relative inline-flex items-center justify-center shrink-0 select-none border-2 shadow-[2px_2px_0_#000] font-pixel leading-none ${sizeCls} ${className}`}
+      style={{
+        backgroundColor: bg,
+        borderColor: border === bg ? '#ffffff' : border,
+        color: textColor,
+      }}
+      title={team.name}
+    >
+      <span className="tracking-tighter">{label}</span>
+    </div>
+  );
+};

@@ -25,7 +25,14 @@ export const PixelJerseyPreview: React.FC<PixelJerseyPreviewProps> = ({
   const bodySuffix =
     position === 'OL' || position === 'DL' || position === 'TE'
       ? '_bulky'
-      : position === 'WR' || position === 'CB' || position === 'S' || position === 'K'
+      : position === 'WR' ||
+          position === 'DB' ||
+          position === 'CB' ||
+          position === 'S' ||
+          position === 'K' ||
+          position === 'P' ||
+          position === 'KR' ||
+          position === 'PR'
         ? '_thin'
         : '';
 

@@ -1,15 +1,3 @@
-import {
-  collection,
-  doc,
-  getDoc,
-  getDocs,
-  limit,
-  query,
-  serverTimestamp,
-  setDoc,
-  where,
-} from 'firebase/firestore';
-import { auth, db, handleFirestoreError, OperationType } from '../firebase';
 import { CareerSave, Position } from '../types/career';
 
 export type RankLeague =
@@ -44,6 +32,9 @@ export interface RankingProfile {
   isPublic: boolean;
 }
 
+const LOCAL_RANKINGS_KEY = 'rb_local_rankings_store_v2';
+
+
 export function getEloLeague(elo: number): RankLeague {
   if (elo >= 2200) return 'Retro Legend';
   if (elo >= 1900) return 'All-Pro';
@@ -67,19 +58,19 @@ export function getCareerLeague(legacyScore: number): RankLeague {
 export function getLeagueBadgeColor(league: RankLeague): string {
   switch (league) {
     case 'Retro Legend':
-      return 'bg-[#eab308]/25 border-[#fde047] text-[#fde047]';
+      return 'bg-[#ffdd00] border-[#000000] text-[#000000]';
     case 'All-Pro':
-      return 'bg-[#ef4444]/20 border-[#f87171] text-[#fca5a5]';
+      return 'bg-[#dc2626] border-[#000000] text-white';
     case 'Diamond':
-      return 'bg-[#38bdf8]/20 border-[#38bdf8] text-[#7dd3fc]';
+      return 'bg-[#0284c7] border-[#000000] text-white';
     case 'Platinum':
-      return 'bg-[#a855f7]/20 border-[#c084fc] text-[#e9d5ff]';
+      return 'bg-[#7e22ce] border-[#000000] text-white';
     case 'Gold':
-      return 'bg-[#f59e0b]/20 border-[#fbbf24] text-[#fde68a]';
+      return 'bg-[#d97706] border-[#000000] text-white';
     case 'Silver':
-      return 'bg-slate-400/20 border-slate-300 text-slate-200';
+      return 'bg-[#64748b] border-[#000000] text-white';
     default:
-      return 'bg-amber-900/30 border-amber-700 text-amber-300';
+      return 'bg-[#78350f] border-[#000000] text-[#fde68a]';
   }
 }
 
@@ -88,7 +79,8 @@ export function calculateLegacyScore(save: CareerSave | null): number {
   const c = save.careerStats;
   const yards = c.passYards + c.rushYards + c.recYards;
   const tds = c.passTD + c.rushTD + c.recTD;
-  const defImpact = c.tackles * 18 + c.sacks * 110 + c.defInt * 160 + c.tfl * 45 + c.forcedFumbles * 140;
+  const defImpact =
+    c.tackles * 18 + c.sacks * 110 + c.defInt * 160 + c.tfl * 45 + c.forcedFumbles * 140;
   const kickImpact = c.fgMade * 85 + c.xpMade * 15;
   const olImpact = c.blocks * 22 + c.pancakes * 95;
   const titlesScore = save.trophies.length * 1400;
@@ -126,72 +118,64 @@ export function calculateNewElo(
   return Math.max(100, Math.min(4000, myElo + delta));
 }
 
-function sanitizeCountryCode(raw: string): string {
-  const cleaned = raw.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4);
-  return cleaned.length >= 2 ? cleaned : 'US';
-}
-
-function sanitizeDisplayName(raw: string): string {
-  const cleaned = raw.trim().slice(0, 40);
-  return cleaned.length > 0 ? cleaned : 'Player';
-}
-
-export async function fetchGlobalRankings(regionFilter: 'ALL' | GlobalRegion = 'ALL'): Promise<RankingProfile[]> {
-  const path = 'rankings';
+function readLocalRankingsMap(): Record<string, RankingProfile> {
   try {
-    const q = query(
-      collection(db, path),
-      where('isPublic', '==', true),
-      limit(100)
-    );
-    const snap = await getDocs(q);
-    const rows: RankingProfile[] = [];
-    snap.forEach((d) => {
-      const data = d.data() as RankingProfile;
-      if (regionFilter === 'ALL' || data.region === regionFilter) {
-        rows.push(data);
+    const raw = localStorage.getItem(LOCAL_RANKINGS_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, RankingProfile>;
+    if (!parsed || typeof parsed !== 'object') return {};
+    const cleaned: Record<string, RankingProfile> = {};
+    for (const [uid, profile] of Object.entries(parsed)) {
+      if (!uid.startsWith('seed_') && profile && !String(profile.uid || '').startsWith('seed_')) {
+        cleaned[uid] = profile;
       }
-    });
-    return rows;
-  } catch (err) {
-    handleFirestoreError(err, OperationType.LIST, path);
+    }
+    return cleaned;
+  } catch {
+    return {};
   }
+}
+
+export function upsertLocalRankingRecord(profile: RankingProfile) {
+  try {
+    const map = readLocalRankingsMap();
+    map[profile.uid] = profile;
+    localStorage.setItem(LOCAL_RANKINGS_KEY, JSON.stringify(map));
+  } catch {
+    // Ignore storage quota issues
+  }
+}
+
+export function getAllSeededAndLocalRankings(
+  regionFilter: 'ALL' | GlobalRegion = 'ALL'
+): RankingProfile[] {
+  const local = readLocalRankingsMap();
+  return Object.values(local).filter(
+    (p) => !p.uid.startsWith('seed_') && (regionFilter === 'ALL' || p.region === regionFilter)
+  );
+}
+
+export async function fetchGlobalRankings(
+  regionFilter: 'ALL' | GlobalRegion = 'ALL'
+): Promise<RankingProfile[]> {
+  return getAllSeededAndLocalRankings(regionFilter);
 }
 
 export async function fetchMyRankingProfile(uid: string): Promise<RankingProfile | null> {
-  const path = `rankings/${uid}`;
-  try {
-    const snap = await getDoc(doc(db, 'rankings', uid));
-    if (!snap.exists()) return null;
-    return snap.data() as RankingProfile;
-  } catch (err) {
-    handleFirestoreError(err, OperationType.GET, path);
-  }
+  const map = readLocalRankingsMap();
+  return map[uid] ?? null;
 }
 
 export async function upsertMyRankingProfile(params: {
+  uid?: string;
   displayName: string;
   region: GlobalRegion;
   countryCode: string;
   save: CareerSave | null;
   onlineEloDelta?: { won: boolean; oppElo: number; margin: number };
 }): Promise<RankingProfile | null> {
-  const user = auth.currentUser;
-  if (!user || !user.emailVerified) return null;
-
-  const uid = user.uid;
-  const rankPath = `rankings/${uid}`;
-  const privPath = `users/${uid}/private/profile`;
-
-  let existing: RankingProfile | null = null;
-  try {
-    const existingSnap = await getDoc(doc(db, 'rankings', uid));
-    if (existingSnap.exists()) {
-      existing = existingSnap.data() as RankingProfile;
-    }
-  } catch (err) {
-    handleFirestoreError(err, OperationType.GET, rankPath);
-  }
+  const uid = params.uid || 'local_player';
+  const existing = readLocalRankingsMap()[uid] ?? null;
 
   let onlineElo = existing?.onlineElo ?? 1000;
   let onlineWins = existing?.onlineWins ?? 0;
@@ -221,55 +205,32 @@ export async function upsertMyRankingProfile(params: {
     save ? save.careerStats.passTD + save.careerStats.rushTD + save.careerStats.recTD : 0
   );
   const careerGames = Math.max(existing?.careerGames ?? 0, save?.careerStats.games ?? 0);
-
-  const countryCode = sanitizeCountryCode(params.countryCode || (params.region === 'US' ? 'US' : 'CA'));
+  const countryCode = (params.countryCode || 'US').toUpperCase().slice(0, 4) || 'US';
   const region: GlobalRegion = countryCode === 'US' ? 'US' : params.region;
 
-  const payload = {
+  const profile: RankingProfile = {
     uid,
-    displayName: sanitizeDisplayName(params.displayName || user.displayName || 'Player'),
+    displayName: params.displayName.trim().slice(0, 40) || 'Player',
     region,
     countryCode,
-    favoriteTeamId: (save?.teamId || existing?.favoriteTeamId || 'kc').slice(0, 64),
-    onlineElo: Math.max(100, Math.min(4000, Math.round(onlineElo))),
-    onlineWins: Math.max(0, Math.min(100000, Math.round(onlineWins))),
-    onlineLosses: Math.max(0, Math.min(100000, Math.round(onlineLosses))),
+    favoriteTeamId: save?.teamId || existing?.favoriteTeamId || 'nfl_kc',
+    onlineElo,
+    onlineWins,
+    onlineLosses,
     onlineLeague: getEloLeague(onlineElo),
-    legacyScore: Math.max(0, Math.min(100000, Math.round(legacyScore))),
+    legacyScore,
     careerLeague: getCareerLeague(legacyScore),
-    careerTitles: Math.max(0, Math.min(100, Math.round(careerTitles))),
-    careerYards: Math.max(0, Math.min(500000, Math.round(careerYards))),
-    careerTDs: Math.max(0, Math.min(5000, Math.round(careerTDs))),
-    careerGames: Math.max(0, Math.min(1000, Math.round(careerGames))),
-    position: (save?.player.position || existing?.position || 'QB') as Position,
-    starRating: Math.max(1, Math.min(5, Number((save?.player.starRating ?? existing?.starRating ?? 3.0).toFixed(1)))),
+    careerTitles,
+    careerYards,
+    careerTDs,
+    careerGames,
+    position: save?.player.position || existing?.position || 'QB',
+    starRating: Number((save?.player.starRating ?? existing?.starRating ?? 3.0).toFixed(1)),
     isPublic: true,
-    createdAt: existing ? (existing as RankingProfile & { createdAt: unknown }).createdAt : serverTimestamp(),
-    updatedAt: serverTimestamp(),
   };
 
-  try {
-    await setDoc(doc(db, 'rankings', uid), payload);
-  } catch (err) {
-    handleFirestoreError(err, existing ? OperationType.UPDATE : OperationType.CREATE, rankPath);
-  }
-
-  // Keep owner-only private PII isolated in /users/{uid}/private/profile
-  try {
-    const privSnap = await getDoc(doc(db, 'users', uid, 'private', 'profile'));
-    const privPayload = {
-      uid,
-      email: (user.email || 'player@retrobowl.app').slice(0, 120),
-      preferredRegion: region,
-      createdAt: privSnap.exists() ? privSnap.data().createdAt : serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    };
-    await setDoc(doc(db, 'users', uid, 'private', 'profile'), privPayload);
-  } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, privPath);
-  }
-
-  return payload as unknown as RankingProfile;
+  upsertLocalRankingRecord(profile);
+  return profile;
 }
 
 export async function recordOnlineMatchResult(params: {
@@ -281,30 +242,12 @@ export async function recordOnlineMatchResult(params: {
   awayScore: number;
   participantUids: string[];
 }): Promise<void> {
-  const user = auth.currentUser;
-  if (!user || !user.emailVerified) return;
-
-  const cleanMatchId = params.matchId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128);
-  if (!cleanMatchId) return;
-
-  const uniqueParticipants = Array.from(
-    new Set([user.uid, ...params.participantUids.filter((id) => /^[a-zA-Z0-9_-]{1,128}$/.test(id))])
-  ).slice(0, 10);
-
-  const path = `onlineMatches/${cleanMatchId}`;
   try {
-    await setDoc(doc(db, 'onlineMatches', cleanMatchId), {
-      matchId: cleanMatchId,
-      hostUid: user.uid,
-      mode: params.mode,
-      homeTeamName: params.homeTeamName.trim().slice(0, 48) || 'Home',
-      awayTeamName: params.awayTeamName.trim().slice(0, 48) || 'Away',
-      homeScore: Math.max(0, Math.min(200, Math.round(params.homeScore))),
-      awayScore: Math.max(0, Math.min(200, Math.round(params.awayScore))),
-      participantUids: uniqueParticipants,
-      createdAt: serverTimestamp(),
-    });
-  } catch (err) {
-    handleFirestoreError(err, OperationType.CREATE, path);
+    const key = 'rb_online_match_history_v1';
+    const existing = JSON.parse(localStorage.getItem(key) || '[]') as unknown[];
+    existing.unshift({ ...params, recordedAt: Date.now() });
+    localStorage.setItem(key, JSON.stringify(existing.slice(0, 50)));
+  } catch {
+    // Ignore quota issues
   }
 }

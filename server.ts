@@ -15,7 +15,7 @@ type WeatherType = 'SUN' | 'RAIN' | 'SNOW' | 'WIND' | 'STORM' | 'FOG' | 'BLIZZAR
 
 const VALID_POSITIONS = new Set<Position>(['QB', 'RB', 'WR', 'TE', 'OL', 'DL', 'LB', 'CB', 'S', 'K']);
 const VALID_WEATHERS = new Set<WeatherType>(['SUN', 'RAIN', 'SNOW', 'WIND', 'STORM', 'FOG', 'BLIZZARD']);
-const QUICKMATCH_TEAMS = ['kc', 'phi', 'buf', 'sf', 'bal', 'det', 'cin', 'dal', 'min', 'mia', 'gb', 'hou'];
+const QUICKMATCH_TEAMS = ['nfl_kc', 'nfl_phi', 'nfl_buf', 'nfl_sf', 'nfl_bal', 'nfl_det', 'nfl_cin', 'nfl_dal', 'nfl_min', 'nfl_mia', 'nfl_gb', 'nfl_hou'];
 
 interface RoomMember {
   clientId: string;
@@ -209,7 +209,7 @@ function computeSaveLegacyStats(saves: unknown[]): {
   let bestGames = 0;
   let bestPos: Position = 'QB';
   let bestStars = 3.0;
-  let bestTeam = 'kc';
+  let bestTeam = 'nfl_kc';
 
   for (const raw of saves) {
     if (!raw || typeof raw !== 'object') continue;
@@ -548,7 +548,7 @@ async function startServer() {
       passwordHash: hash,
       region: countryCode === 'US' ? 'US' : 'INTL',
       countryCode,
-      favoriteTeamId: 'kc',
+      favoriteTeamId: 'nfl_kc',
       onlineElo: 1000,
       onlineWins: 0,
       onlineLosses: 0,
@@ -788,8 +788,8 @@ async function startServer() {
           mode,
           status: 'LOBBY',
           quarterLength,
-          teamAId: typeof msg.teamAId === 'string' && msg.teamAId.trim() ? msg.teamAId.slice(0, 48) : 'kc',
-          teamBId: typeof msg.teamBId === 'string' && msg.teamBId.trim() ? msg.teamBId.slice(0, 48) : 'phi',
+          teamAId: typeof msg.teamAId === 'string' && msg.teamAId.trim() ? msg.teamAId.slice(0, 48) : 'nfl_kc',
+          teamBId: typeof msg.teamBId === 'string' && msg.teamBId.trim() ? msg.teamBId.slice(0, 48) : 'nfl_phi',
           weather: weatherRaw,
           hostClientId: meta.clientId,
           quarter: 1,

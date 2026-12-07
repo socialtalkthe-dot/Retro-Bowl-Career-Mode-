@@ -1,0 +1,1212 @@
+import {
+  CareerSave,
+  CustomFieldConfig,
+  LeagueTeam,
+  Position,
+  ScheduleGame,
+  StatLine,
+  Teammate,
+} from '../types/career';
+import {
+  COLLEGE_TEAMS,
+  getTeamById,
+  getTeamsForEra,
+  NFL_TEAMS,
+} from '../data/teams';
+import { REAL_ROSTERS_BY_TEAM } from '../data/realRosters';
+import { emptyStats } from './careerEngine';
+
+export const GM_SAVE_INI_KEY = 'RetroBowl.0.savedata.ini';
+export const GM_CUSTOM_UNIFORMS_KEY = 'RetroBowl.0.uniforms_custom_1.txt';
+export const RB_BRIDGE_CONFIG_KEY = 'rb_retro_bridge_config_v1';
+
+export interface BridgeRosterSlot {
+  firstName: string;
+  lastName: string;
+  gmPos: number;
+  speed: number;
+  strength: number;
+  skill: number;
+  stamina: number;
+  isUser?: boolean;
+}
+
+export interface BridgeConfigPayload {
+  era: string;
+  myTeamId: string;
+  myTeamName: string;
+  myShortName: string;
+  oppTeamId: string;
+  oppTeamName: string;
+  oppShortName: string;
+  isHome: boolean;
+  uniformChoice: 'home' | 'away' | 'alt';
+  weatherType: 0 | 1 | 2;
+  position: Position;
+  gmPos: number;
+  qbMode: number;
+  difficulty: number;
+  matchLength: number;
+  playerFirstName: string;
+  playerLastName: string;
+  playerJersey: number;
+  playerAttributes: {
+    speed: number;
+    strength: number;
+    skill: number;
+    stamina: number;
+    footballIq: number;
+    clutch: number;
+  };
+  starRating: number;
+  customField?: CustomFieldConfig;
+  awayKit?: LeagueTeam['uniforms']['home'];
+  homeKit?: LeagueTeam['uniforms']['home'];
+  awayEndzoneHex?: string;
+  homeEndzoneHex?: string;
+  awayShortName?: string;
+  homeShortName?: string;
+  homeLogoUrl?: string;
+  awayLogoUrl?: string;
+  musicEnabled?: boolean;
+  sfxEnabled?: boolean;
+  camZoom?: boolean;
+  rosterSlots: BridgeRosterSlot[];
+  opponentTendencies?: {
+    runRate: number;
+    passAggression: number;
+    defAggression: number;
+  };
+  autoLaunchMatch: boolean;
+  teamsTxt: string;
+  uniformsDefaultTxt: string;
+  updatedAt: number;
+}
+
+export interface DecodedGmRosterStats {
+  lname: string;
+  pos: number;
+  statAttempts: number;
+  statComplete: number;
+  statYards: number;
+  statLongest: number;
+  statTouchdowns: number;
+  statFumbles: number;
+  statInt: number;
+  statSacks: number;
+  statTackles: number;
+  statRushAttempts: number;
+  statRushYards: number;
+  statRushLongest: number;
+  statRushTouchdowns: number;
+  statReturnYards: number;
+  statReturnLongest: number;
+  statReturnTds: number;
+  statReturnAttempts: number;
+  seasonGames: number;
+}
+
+export interface RetroBowlSaveSnapshot {
+  matchcount: number;
+  week: number;
+  year: number;
+  fans: number;
+  coachCredit: number;
+  playedFixturesCount: number;
+  rosterSignature: string;
+  rosterEntries: DecodedGmRosterStats[];
+  lastFixtureScore: { myScore: number; oppScore: number } | null;
+}
+
+export interface PositionObjective {
+  id: string;
+  label: string;
+  target: string;
+  xpBonus: number;
+}
+
+function toGmHex(hex: string | undefined, fallback = '#ffffff'): string {
+  const clean = (hex || fallback).trim().replace(/^#/, '').replace(/^\$/, '');
+  if (/^[0-9a-fA-F]{6}$/.test(clean)) return `$${clean.toLowerCase()}`;
+  return '$ffffff';
+}
+
+function toGmTla(shortName: string | undefined, fallback = 'RBL'): string {
+  const clean = (shortName || fallback)
+    .toUpperCase()
+    .replace(/[^A-Z0-9\.]/g, '')
+    .slice(0, 3);
+  return clean.length >= 2 ? clean : fallback;
+}
+
+function sanitizeTeamName(name: string): string {
+  return name.replace(/[\t\r\n]/g, ' ').trim().slice(0, 22) || 'Team';
+}
+
+function buildLeague32Teams(
+  myTeam: LeagueTeam,
+  oppTeam: LeagueTeam,
+  era: 'HIGH_SCHOOL' | 'COLLEGE' | 'NFL',
+  selectedState?: string
+): LeagueTeam[] {
+  const sourcePool =
+    era === 'HIGH_SCHOOL'
+      ? [...getTeamsForEra('HIGH_SCHOOL', selectedState), ...COLLEGE_TEAMS]
+      : era === 'COLLEGE'
+        ? [
+            ...COLLEGE_TEAMS.filter((t) => t.conference === myTeam.conference),
+            ...COLLEGE_TEAMS,
+          ]
+        : NFL_TEAMS;
+
+  const unique: LeagueTeam[] = [myTeam];
+  const seen = new Set<string>([myTeam.id]);
+  if (!seen.has(oppTeam.id)) {
+    unique.push(oppTeam);
+    seen.add(oppTeam.id);
+  }
+  for (const t of sourcePool) {
+    if (unique.length >= 32) break;
+    if (!seen.has(t.id)) {
+      unique.push(t);
+      seen.add(t.id);
+    }
+  }
+  for (const t of NFL_TEAMS) {
+    if (unique.length >= 32) break;
+    if (!seen.has(t.id)) {
+      unique.push(t);
+      seen.add(t.id);
+    }
+  }
+  return unique.slice(0, 32);
+}
+
+export function buildRetroBowlTeamsTxt(
+  teams32: LeagueTeam[],
+  myTeamChoice: 'home' | 'away' | 'alt' = 'home'
+): string {
+  const header =
+    'uid\tname\tconference\tdivision\tcolhelmet\tcolshirt\tcolpants\tcoltertiary\ttla\toffense\tdefense\twins\tlosses\tties\troof\trainfall\tsnowfall\thelmet';
+  const rows = teams32.map((t, uid) => {
+    const conf = uid < 16 ? 0 : 1;
+    const div = Math.floor((uid % 16) / 4);
+    const u = uid === 0 ? t.uniforms[myTeamChoice] : t.uniforms.home;
+    const off = Math.max(1, Math.min(10, Math.round(t.offense)));
+    const def = Math.max(1, Math.min(10, Math.round(t.defense)));
+    const roof = Math.max(0, Math.min(2, Math.round(t.roof ?? 0)));
+    const rain = Math.max(0, Math.min(100, Math.round(t.rainfall ?? 25)));
+    const snow = Math.max(0, Math.min(100, Math.round(t.snowfall ?? 0)));
+    return [
+      uid,
+      sanitizeTeamName(t.name),
+      conf,
+      div,
+      toGmHex(u.helmet),
+      toGmHex(u.shirt),
+      toGmHex(u.pants),
+      toGmHex(u.stripe),
+      toGmTla(t.shortName),
+      off,
+      def,
+      0,
+      0,
+      0,
+      roof,
+      rain,
+      snow,
+      uid % 3 === 0 ? 1 : 0,
+    ].join('\t');
+  });
+  return [header, ...rows, ''].join('\n');
+}
+
+export function buildRetroBowlUniformsTxt(teams32: LeagueTeam[]): string {
+  const header =
+    '\tname\ttla\thome_helmet\thome_logo\thome_shirt\thome_sleeve\thome_pants\thome_stripe\thome_socks1\thome_socks2\taway_helmet\taway_logo\taway_shirt\taway_sleeve\taway_pants\taway_stripe\taway_socks1\taway_socks2\talt_helmet\talt_logo\talt_shirt\talt_sleeve\talt_pants\talt_stripe\talt_socks1\talt_socks2\trush_helmet\trush_logo\trush_shirt\trush_sleeve\trush_pants\trush_stripe\trush_socks1\trush_socks2\troof\trainfall\tsnowfall\tendzone';
+
+  const rows = teams32.map((t, uid) => {
+    const h = t.uniforms.home;
+    const a = t.uniforms.away;
+    const al = t.uniforms.alt;
+    const ez = toGmHex(t.uniforms.endzone, h.shirt);
+    const roof = Math.max(0, Math.min(2, Math.round(t.roof ?? 0)));
+    const rain = Math.max(0, Math.min(100, Math.round(t.rainfall ?? 25)));
+    const snow = Math.max(0, Math.min(100, Math.round(t.snowfall ?? 0)));
+
+    return [
+      uid,
+      sanitizeTeamName(t.name),
+      toGmTla(t.shortName),
+      toGmHex(h.helmet),
+      toGmHex(h.logo),
+      toGmHex(h.shirt),
+      toGmHex(h.sleeve),
+      toGmHex(h.pants),
+      toGmHex(h.stripe),
+      toGmHex(h.socks1),
+      toGmHex(h.socks2),
+      toGmHex(a.helmet),
+      toGmHex(a.logo),
+      toGmHex(a.shirt),
+      toGmHex(a.sleeve),
+      toGmHex(a.pants),
+      toGmHex(a.stripe),
+      toGmHex(a.socks1),
+      toGmHex(a.socks2),
+      toGmHex(al.helmet),
+      toGmHex(al.logo),
+      toGmHex(al.shirt),
+      toGmHex(al.sleeve),
+      toGmHex(al.pants),
+      toGmHex(al.stripe),
+      toGmHex(al.socks1),
+      toGmHex(al.socks2),
+      toGmHex(al.helmet),
+      toGmHex(al.logo),
+      toGmHex(al.shirt),
+      toGmHex(al.sleeve),
+      toGmHex(al.pants),
+      toGmHex(al.stripe),
+      toGmHex(al.socks1),
+      toGmHex(al.socks2),
+      roof,
+      rain,
+      snow,
+      ez,
+    ].join('\t');
+  });
+
+  return [header, ...rows, ''].join('\n');
+}
+
+export function mapDifficultyToGm(diff: CareerSave['difficulty']): number {
+  switch (diff) {
+    case 'Easy':
+      return 1;
+    case 'Medium':
+      return 2;
+    case 'Hard':
+      return 3;
+    case 'Extreme':
+      return 4;
+    default:
+      return 0; // Dynamic
+  }
+}
+
+export function mapQuarterLengthToGm(qtr: 2 | 2.5 | 3): number {
+  if (qtr === 2) return 0;
+  if (qtr === 3) return 2;
+  return 1;
+}
+
+export function mapPositionToGm(pos: Position): number {
+  switch (pos) {
+    case 'QB':
+      return 1;
+    case 'RB':
+      return 2;
+    case 'TE':
+      return 3;
+    case 'WR':
+      return 4;
+    case 'OL':
+      return 5;
+    case 'DL':
+      return 6;
+    case 'LB':
+      return 7;
+    case 'DB':
+    case 'CB':
+    case 'S':
+      return 8;
+    case 'K':
+    case 'P':
+      return 10;
+    case 'KR':
+    case 'PR':
+      return 4;
+    default:
+      return 1;
+  }
+}
+
+function mapWeatherToGm(weather: ScheduleGame['weather'] | undefined, isDome: boolean): 0 | 1 | 2 {
+  if (isDome) return 0;
+  if (weather === 'RAIN' || weather === 'STORM' || weather === 'WIND') return 1;
+  if (weather === 'SNOW' || weather === 'BLIZZARD') return 2;
+  return 0;
+}
+
+export function parseGmIni(raw: string): Record<string, string> {
+  const result: Record<string, string> = {};
+  if (!raw) return result;
+  const lines = raw.split(/\r?\n/);
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('[')) continue;
+    const eq = trimmed.indexOf('=');
+    if (eq <= 0) continue;
+    const key = trimmed.slice(0, eq).trim();
+    let val = trimmed.slice(eq + 1).trim();
+    if (val.startsWith('"') && val.endsWith('"') && val.length >= 2) {
+      val = val.slice(1, -1);
+    }
+    result[key] = val;
+  }
+  return result;
+}
+
+function updateGmIniKeys(rawIni: string, updates: Record<string, string | number>): string {
+  const lines = rawIni ? rawIni.split(/\r?\n/) : ['[savegame]'];
+  if (!lines.some((l) => l.trim().toLowerCase() === '[savegame]')) {
+    lines.unshift('[savegame]');
+  }
+  const seen = new Set<string>();
+  const out = lines.map((line) => {
+    const trimmed = line.trim();
+    const eq = trimmed.indexOf('=');
+    if (eq <= 0) return line;
+    const key = trimmed.slice(0, eq).trim();
+    if (Object.prototype.hasOwnProperty.call(updates, key)) {
+      seen.add(key);
+      return `${key}="${updates[key]}"`;
+    }
+    return line;
+  });
+  for (const [k, v] of Object.entries(updates)) {
+    if (!seen.has(k)) {
+      out.push(`${k}="${v}"`);
+    }
+  }
+  return out.join('\n');
+}
+
+export function decodeGmDsMapHex(hexStr: string): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  if (!hexStr || hexStr.length < 16 || !/^[0-9a-fA-F]+$/.test(hexStr)) {
+    return out;
+  }
+  try {
+    const bytes = new Uint8Array(hexStr.length / 2);
+    for (let i = 0; i < bytes.length; i++) {
+      bytes[i] = parseInt(hexStr.slice(i * 2, i * 2 + 2), 16);
+    }
+    const view = new DataView(bytes.buffer);
+    let offset = 0;
+    const magic = view.getUint32(offset, true);
+    offset += 4;
+    if (magic !== 403 && magic !== 402 && magic !== 401) {
+      return out;
+    }
+    const count = view.getUint32(offset, true);
+    offset += 4;
+    const decoder = new TextDecoder('utf-8');
+
+    const readValue = (): unknown => {
+      if (offset + 4 > bytes.length) return undefined;
+      const type = view.getUint32(offset, true);
+      offset += 4;
+      if (type === 0) {
+        if (offset + 8 > bytes.length) return 0;
+        const val = view.getFloat64(offset, true);
+        offset += 8;
+        return val;
+      }
+      if (type === 1) {
+        if (offset + 4 > bytes.length) return '';
+        const len = view.getUint32(offset, true);
+        offset += 4;
+        if (offset + len > bytes.length) return '';
+        const str = decoder.decode(bytes.subarray(offset, offset + len));
+        offset += len;
+        return str;
+      }
+      if (type === 2) {
+        if (offset + 4 > bytes.length) return [];
+        const arrLen = view.getUint32(offset, true);
+        offset += 4;
+        const arr: unknown[] = [];
+        for (let i = 0; i < arrLen && i < 64; i++) {
+          arr.push(readValue());
+        }
+        return arr;
+      }
+      if (type === 3 || type === 10) {
+        if (offset + 8 > bytes.length) return 0;
+        const lo = view.getUint32(offset, true);
+        const hi = view.getInt32(offset + 4, true);
+        offset += 8;
+        return hi * 4294967296 + lo;
+      }
+      if (type === 5) {
+        return undefined;
+      }
+      if (type === 7) {
+        if (offset + 4 > bytes.length) return 0;
+        const val = view.getInt32(offset, true);
+        offset += 4;
+        return val;
+      }
+      if (type === 12) {
+        if (offset + 8 > bytes.length) return false;
+        const val = view.getFloat64(offset, true);
+        offset += 8;
+        return val !== 0;
+      }
+      return undefined;
+    };
+
+    for (let i = 0; i < count && i < 200; i++) {
+      if (offset >= bytes.length) break;
+      const k = readValue();
+      const v = readValue();
+      if (typeof k === 'string') {
+        out[k] = v;
+      }
+    }
+  } catch {
+    // Ignore decode issues
+  }
+  return out;
+}
+
+const GM_SAVE_KEYS = [
+  GM_SAVE_INI_KEY,
+  'RetroBowl.0.savedata2.ini',
+  'RetroBowl.0.savedata3.ini',
+  'RetroBowl.0.savedata4.ini',
+  'RetroBowl.0.savedata5.ini',
+];
+
+function parseSnapshotFromRawIni(raw: string): RetroBowlSaveSnapshot {
+  const ini = parseGmIni(raw);
+  const matchcount = Number(ini.matchcount ?? 0) || 0;
+  const week = Number(ini.week ?? 1) || 1;
+  const year = Number(ini.year ?? 1) || 1;
+  const fans = Number(ini.fans ?? 50) || 50;
+  const coachCredit = Number(ini.coach_credit ?? 0) || 0;
+
+  const rosterCount = Math.min(12, Math.max(0, Number(ini.roster ?? 0) || 0));
+  const rosterEntries: DecodedGmRosterStats[] = [];
+  for (let i = 0; i < rosterCount; i++) {
+    const hex = ini[`roster_${i}`];
+    if (!hex) continue;
+    const m = decodeGmDsMapHex(hex);
+    rosterEntries.push({
+      lname: String(m.lname ?? ''),
+      pos: Number(m.position ?? 0) || 0,
+      statAttempts: Math.round(Number(m.stat_attempts ?? 0) || 0),
+      statComplete: Math.round(Number(m.stat_complete ?? 0) || 0),
+      statYards: Math.round(Number(m.stat_yards ?? 0) || 0),
+      statLongest: Math.round(Number(m.stat_longest ?? 0) || 0),
+      statTouchdowns: Math.round(Number(m.stat_touchdowns ?? 0) || 0),
+      statFumbles: Math.round(Number(m.stat_fumbles ?? 0) || 0),
+      statInt: Math.round(Number(m.stat_int ?? 0) || 0),
+      statSacks: Math.round(Number(m.stat_sacks ?? 0) || 0),
+      statTackles: Math.round(Number(m.stat_tackles ?? 0) || 0),
+      statRushAttempts: Math.round(Number(m.stat_rush_attempts ?? 0) || 0),
+      statRushYards: Math.round(Number(m.stat_rush_yards ?? 0) || 0),
+      statRushLongest: Math.round(Number(m.stat_rush_longest ?? 0) || 0),
+      statRushTouchdowns: Math.round(Number(m.stat_rush_touchdowns ?? 0) || 0),
+      statReturnYards: Math.round(Number(m.stat_return_yards ?? 0) || 0),
+      statReturnLongest: Math.round(Number(m.stat_return_longest ?? 0) || 0),
+      statReturnTds: Math.round(Number(m.stat_return_tds ?? 0) || 0),
+      statReturnAttempts: Math.round(Number(m.stat_return_attempts ?? 0) || 0),
+      seasonGames: Math.round(Number(m.season_games ?? 0) || 0),
+    });
+  }
+
+  let playedFixturesCount = 0;
+  let lastFixtureScore: { myScore: number; oppScore: number } | null = null;
+  const schedCount = Math.min(30, Math.max(0, Number(ini.schedule ?? 0) || 0));
+  const myTeamIdGm = Number(ini.myteam_id ?? 0) || 0;
+  for (let i = 0; i < schedCount; i++) {
+    const hex = ini[`schedule_${i}`];
+    if (!hex) continue;
+    const m = decodeGmDsMapHex(hex);
+    const awayTeam = Number(m.away_team ?? -1);
+    const homeTeam = Number(m.home_team ?? -1);
+    const awayScore = Number(m.away_score ?? -1);
+    const homeScore = Number(m.home_score ?? -1);
+    if (
+      (awayTeam === myTeamIdGm || homeTeam === myTeamIdGm) &&
+      awayScore >= 0 &&
+      homeScore >= 0 &&
+      (awayScore > 0 || homeScore > 0)
+    ) {
+      playedFixturesCount++;
+      lastFixtureScore =
+        homeTeam === myTeamIdGm
+          ? { myScore: homeScore, oppScore: awayScore }
+          : { myScore: awayScore, oppScore: homeScore };
+    }
+  }
+
+  const rosterSignature = rosterEntries
+    .map(
+      (r) =>
+        `${r.lname}:${r.seasonGames}:${r.statYards}:${r.statRushYards}:${r.statTackles}:${r.statReturnYards}`
+    )
+    .join('|');
+
+  return {
+    matchcount,
+    week,
+    year,
+    fans,
+    coachCredit,
+    playedFixturesCount,
+    rosterSignature,
+    rosterEntries,
+    lastFixtureScore,
+  };
+}
+
+export function snapshotRetroBowlSavedata(): RetroBowlSaveSnapshot {
+  let best: RetroBowlSaveSnapshot | null = null;
+  for (const key of GM_SAVE_KEYS) {
+    let raw = '';
+    try {
+      raw = localStorage.getItem(key) ?? '';
+    } catch {
+      raw = '';
+    }
+    if (!raw) continue;
+    const snap = parseSnapshotFromRawIni(raw);
+    if (
+      !best ||
+      snap.matchcount > best.matchcount ||
+      snap.playedFixturesCount > best.playedFixturesCount ||
+      (snap.matchcount === best.matchcount && snap.rosterEntries.length > best.rosterEntries.length)
+    ) {
+      best = snap;
+    }
+  }
+  return best ?? parseSnapshotFromRawIni('');
+}
+
+function buildBridgeRosterSlots(params: {
+  playerFirstName: string;
+  playerLastName: string;
+  gmPos: number;
+  speed: number;
+  strength: number;
+  skill: number;
+  stamina: number;
+  teamOffense: number;
+  teamDefense: number;
+  teamId?: string;
+  roster?: Teammate[];
+}): BridgeRosterSlot[] {
+  const offBase = Math.max(4, Math.min(9, Math.round(params.teamOffense || 6)));
+  const defBase = Math.max(4, Math.min(9, Math.round(params.teamDefense || 6)));
+
+  const candidatePool: Array<{
+    gmPos: number;
+    firstName: string;
+    lastName: string;
+    speed: number;
+    strength: number;
+    skill: number;
+    stamina: number;
+    rating: number;
+    used?: boolean;
+  }> = [];
+
+  if (Array.isArray(params.roster) && params.roster.length > 0) {
+    for (const tm of params.roster) {
+      const parts = String(tm.name || '').trim().split(/\s+/);
+      const firstName = parts[0] || 'Player';
+      const lastName = parts.slice(1).join(' ') || parts[0] || 'One';
+      candidatePool.push({
+        gmPos: mapPositionToGm(tm.position),
+        firstName,
+        lastName,
+        speed: Math.max(1, Math.min(10, Math.round(tm.attributes?.speed ?? offBase))),
+        strength: Math.max(1, Math.min(10, Math.round(tm.attributes?.strength ?? offBase))),
+        skill: Math.max(1, Math.min(10, Math.round(tm.attributes?.skill ?? offBase))),
+        stamina: Math.max(1, Math.min(10, Math.round(tm.attributes?.stamina ?? 7))),
+        rating: Number(tm.rating) || 3,
+      });
+    }
+  } else if (params.teamId && Array.isArray(REAL_ROSTERS_BY_TEAM[params.teamId])) {
+    for (const rp of REAL_ROSTERS_BY_TEAM[params.teamId]) {
+      if (rp.f === 'TBD' && rp.l === 'TBD') continue;
+      candidatePool.push({
+        gmPos: mapPositionToGm(rp.p as Position),
+        firstName: rp.f,
+        lastName: rp.l,
+        speed: Math.max(1, Math.min(10, Math.round(rp.sp || offBase))),
+        strength: Math.max(1, Math.min(10, Math.round(rp.st || offBase))),
+        skill: Math.max(1, Math.min(10, Math.round(rp.s || offBase))),
+        stamina: Math.max(1, Math.min(10, Math.round(rp.stm || 7))),
+        rating: Number(rp.r) || 3,
+      });
+    }
+  }
+
+  // Sort best players first so starters fill the 11 active Retro Bowl slots
+  candidatePool.sort((a, b) => b.rating - a.rating);
+
+  const fallbackFirsts = ['Marcus', 'Jalen', 'Devon', 'Caleb', 'Trey', 'Malik', 'Cole', 'Darius', 'Austin', 'Brandon', 'Connor'];
+  const fallbackLasts = ['Hayes', 'Brooks', 'Turner', 'Carter', 'Mitchell', 'Parker', 'Reed', 'Bennett', 'Price', 'Foster', 'Grant'];
+  const seedHash = (params.teamId || params.playerLastName || 'RBL')
+    .split('')
+    .reduce((acc, ch) => acc + ch.charCodeAt(0), 0);
+
+  const slotTemplates: Array<{ gmPos: number; firstName: string; lastName: string; off: boolean }> = [
+    { gmPos: 1, firstName: fallbackFirsts[(seedHash + 0) % fallbackFirsts.length], lastName: fallbackLasts[(seedHash + 0) % fallbackLasts.length], off: true },
+    { gmPos: 2, firstName: fallbackFirsts[(seedHash + 1) % fallbackFirsts.length], lastName: fallbackLasts[(seedHash + 1) % fallbackLasts.length], off: true },
+    { gmPos: 3, firstName: fallbackFirsts[(seedHash + 2) % fallbackFirsts.length], lastName: fallbackLasts[(seedHash + 2) % fallbackLasts.length], off: true },
+    { gmPos: 4, firstName: fallbackFirsts[(seedHash + 3) % fallbackFirsts.length], lastName: fallbackLasts[(seedHash + 3) % fallbackLasts.length], off: true },
+    { gmPos: 4, firstName: fallbackFirsts[(seedHash + 4) % fallbackFirsts.length], lastName: fallbackLasts[(seedHash + 4) % fallbackLasts.length], off: true },
+    { gmPos: 5, firstName: fallbackFirsts[(seedHash + 5) % fallbackFirsts.length], lastName: fallbackLasts[(seedHash + 5) % fallbackLasts.length], off: true },
+    { gmPos: 6, firstName: fallbackFirsts[(seedHash + 6) % fallbackFirsts.length], lastName: fallbackLasts[(seedHash + 6) % fallbackLasts.length], off: false },
+    { gmPos: 7, firstName: fallbackFirsts[(seedHash + 7) % fallbackFirsts.length], lastName: fallbackLasts[(seedHash + 7) % fallbackLasts.length], off: false },
+    { gmPos: 8, firstName: fallbackFirsts[(seedHash + 8) % fallbackFirsts.length], lastName: fallbackLasts[(seedHash + 8) % fallbackLasts.length], off: false },
+    { gmPos: 9, firstName: fallbackFirsts[(seedHash + 9) % fallbackFirsts.length], lastName: fallbackLasts[(seedHash + 9) % fallbackLasts.length], off: false },
+    { gmPos: 10, firstName: fallbackFirsts[(seedHash + 10) % fallbackFirsts.length], lastName: fallbackLasts[(seedHash + 10) % fallbackLasts.length], off: true },
+  ];
+
+  let replaced = false;
+  return slotTemplates.map((slot) => {
+    const targetMatch =
+      !replaced &&
+      (slot.gmPos === params.gmPos ||
+        (params.gmPos === 11 && slot.gmPos === 10) ||
+        (params.gmPos === 8 && slot.gmPos === 9));
+    if (targetMatch) {
+      replaced = true;
+      return {
+        firstName: params.playerFirstName || slot.firstName,
+        lastName: params.playerLastName || slot.lastName,
+        gmPos: params.gmPos,
+        speed: Math.max(1, Math.min(10, Math.round(params.speed))),
+        strength: Math.max(1, Math.min(10, Math.round(params.strength))),
+        skill: Math.max(1, Math.min(10, Math.round(params.skill))),
+        stamina: Math.max(1, Math.min(10, Math.round(params.stamina))),
+        isUser: true,
+      };
+    }
+
+    const matchCandidate = candidatePool.find(
+      (c) =>
+        !c.used &&
+        c.firstName !== 'TBD' &&
+        c.lastName !== 'TBD' &&
+        (c.gmPos === slot.gmPos || (slot.gmPos === 9 && c.gmPos === 8))
+    );
+    if (matchCandidate) {
+      matchCandidate.used = true;
+      return {
+        firstName: matchCandidate.firstName,
+        lastName: matchCandidate.lastName,
+        gmPos: slot.gmPos,
+        speed: matchCandidate.speed,
+        strength: matchCandidate.strength,
+        skill: matchCandidate.skill,
+        stamina: matchCandidate.stamina,
+        isUser: false,
+      };
+    }
+
+    const base = slot.off ? offBase : defBase;
+    return {
+      firstName: slot.firstName,
+      lastName: slot.lastName,
+      gmPos: slot.gmPos,
+      speed: base,
+      strength: base,
+      skill: base,
+      stamina: Math.max(5, base),
+      isUser: false,
+    };
+  });
+}
+
+export function prepareRetroBowlCareerMatch(
+  save: CareerSave,
+  game: ScheduleGame
+): { config: BridgeConfigPayload; snapshot: RetroBowlSaveSnapshot } {
+  const era = save.era === 'RETIRED' ? 'NFL' : save.era;
+  const myTeam = getTeamById(save.teamId);
+  const oppTeam = getTeamById(game.opponentId);
+  const teams32 = buildLeague32Teams(myTeam, oppTeam, era, save.selectedState);
+  const uniformsDefaultTxt = buildRetroBowlUniformsTxt(teams32);
+  const teamsTxt = buildRetroBowlTeamsTxt(teams32, save.uniformChoice);
+
+  const qbMode = save.player.position === 'QB' ? 1 : 0;
+  const gmPos = mapPositionToGm(save.player.position);
+  const difficulty = mapDifficultyToGm(save.difficulty);
+  const matchLength = mapQuarterLengthToGm(save.quarterLength);
+  const isDome = (game.isHome ? myTeam.roof : oppTeam.roof) === 1;
+  const weatherType = mapWeatherToGm(game.weather, isDome);
+
+  const awayTeamObj = game.isHome ? oppTeam : myTeam;
+  const homeTeamObj = game.isHome ? myTeam : oppTeam;
+  const awayKit = game.isHome ? oppTeam.uniforms.away : myTeam.uniforms[save.uniformChoice];
+  const homeKit = game.isHome ? myTeam.uniforms[save.uniformChoice] : oppTeam.uniforms.home;
+
+  const config: BridgeConfigPayload = {
+    era,
+    myTeamId: myTeam.id,
+    myTeamName: myTeam.name,
+    myShortName: toGmTla(myTeam.shortName),
+    oppTeamId: oppTeam.id,
+    oppTeamName: oppTeam.name,
+    oppShortName: toGmTla(oppTeam.shortName),
+    isHome: Boolean(game.isHome),
+    uniformChoice: save.uniformChoice,
+    weatherType,
+    position: save.player.position,
+    gmPos,
+    qbMode,
+    difficulty,
+    matchLength,
+    playerFirstName: save.player.firstName,
+    playerLastName: save.player.lastName,
+    playerJersey: save.player.jersey,
+    playerAttributes: {
+      speed: save.player.attributes.speed,
+      strength: save.player.attributes.strength,
+      skill: save.player.attributes.skill,
+      stamina: save.player.attributes.stamina,
+      footballIq: save.player.attributes.footballIq ?? 5,
+      clutch: save.player.attributes.clutch ?? 5,
+    },
+    starRating: save.player.starRating,
+    customField: save.customField,
+    awayKit,
+    homeKit,
+    awayEndzoneHex: awayTeamObj.uniforms.endzone || awayKit.shirt,
+    homeEndzoneHex: save.customField?.endzoneBg || homeTeamObj.uniforms.endzone || homeKit.shirt,
+    awayShortName: toGmTla(awayTeamObj.shortName),
+    homeShortName: toGmTla(homeTeamObj.shortName),
+    homeLogoUrl: homeTeamObj.logoUrl || '',
+    awayLogoUrl: awayTeamObj.logoUrl || '',
+    musicEnabled: save.musicEnabled ?? true,
+    sfxEnabled: save.sfxEnabled ?? true,
+    camZoom: save.camZoom === 'NORMAL' ? false : (save.camZoom ?? true) ? true : false,
+    rosterSlots: buildBridgeRosterSlots({
+      playerFirstName: save.player.firstName,
+      playerLastName: save.player.lastName,
+      gmPos,
+      speed: save.player.attributes.speed,
+      strength: save.player.attributes.strength,
+      skill: save.player.attributes.skill,
+      stamina: save.player.attributes.stamina,
+      teamOffense: myTeam.offense,
+      teamDefense: myTeam.defense,
+      teamId: myTeam.id,
+      roster: save.roster,
+    }),
+    opponentTendencies: {
+      runRate: Math.max(0.2, Math.min(0.65, 0.35 + (oppTeam.offense - oppTeam.defense) * 0.02)),
+      passAggression: Math.max(0.25, Math.min(0.85, oppTeam.offense / 10)),
+      defAggression: Math.max(0.25, Math.min(0.85, oppTeam.defense / 10)),
+    },
+    autoLaunchMatch: true,
+    teamsTxt,
+    uniformsDefaultTxt,
+    updatedAt: Date.now(),
+  };
+
+  try {
+    localStorage.setItem(GM_CUSTOM_UNIFORMS_KEY, uniformsDefaultTxt);
+    localStorage.setItem(RB_BRIDGE_CONFIG_KEY, JSON.stringify(config));
+
+    const existingIni = localStorage.getItem(GM_SAVE_INI_KEY) ?? '';
+    // Never write qb_mode=1 into savedata.ini pre-boot because startup deletes the save if qb_mode==1.
+    const patchedIni = updateGmIniKeys(existingIni, {
+      qb_mode: 0,
+      intro: '0',
+      gamestarts: '2',
+      myteam_id: '0',
+      op_difficulty: difficulty,
+      op_matchlength: matchLength,
+      fname: save.player.firstName,
+      lname: save.player.lastName,
+      fname_coach: save.coaches.hc.name.split(' ')[0] || 'Coach',
+      lname_coach: save.coaches.hc.name.split(' ').slice(1).join(' ') || 'Retro',
+    });
+    localStorage.setItem(GM_SAVE_INI_KEY, patchedIni);
+  } catch {
+    // Ignore storage issues
+  }
+
+  return {
+    config,
+    snapshot: snapshotRetroBowlSavedata(),
+  };
+}
+
+export function prepareRetroBowlExhibitionMatch(params: {
+  teamAId: string;
+  teamBId: string;
+  position: Position;
+  quarterLength: 2 | 2.5 | 3;
+  difficulty?: CareerSave['difficulty'];
+  isHome?: boolean;
+  uniformChoice?: 'home' | 'away' | 'alt';
+  weatherType?: 0 | 1 | 2;
+  customField?: CustomFieldConfig;
+  playerJersey?: number;
+  opponentTendencies?: {
+    runRate: number;
+    passAggression: number;
+    defAggression: number;
+  };
+}): { config: BridgeConfigPayload; snapshot: RetroBowlSaveSnapshot } {
+  const teamA = getTeamById(params.teamAId);
+  const teamB = getTeamById(params.teamBId);
+  const era = teamA.era;
+  const uni = params.uniformChoice ?? 'home';
+  const isHome = params.isHome ?? true;
+  const teams32 = buildLeague32Teams(teamA, teamB, era);
+  const uniformsDefaultTxt = buildRetroBowlUniformsTxt(teams32);
+  const teamsTxt = buildRetroBowlTeamsTxt(teams32, uni);
+  const gmPos = mapPositionToGm(params.position);
+  const difficulty = mapDifficultyToGm(params.difficulty ?? 'Dynamic');
+  const matchLength = mapQuarterLengthToGm(params.quarterLength);
+
+  const awayTeamObj = isHome ? teamB : teamA;
+  const homeTeamObj = isHome ? teamA : teamB;
+  const awayKit = isHome ? teamB.uniforms.away : teamA.uniforms[uni];
+  const homeKit = isHome ? teamA.uniforms[uni] : teamB.uniforms.home;
+
+  const config: BridgeConfigPayload = {
+    era,
+    myTeamId: teamA.id,
+    myTeamName: teamA.name,
+    myShortName: toGmTla(teamA.shortName),
+    oppTeamId: teamB.id,
+    oppTeamName: teamB.name,
+    oppShortName: toGmTla(teamB.shortName),
+    isHome,
+    uniformChoice: uni,
+    weatherType: params.weatherType ?? 0,
+    position: params.position,
+    gmPos,
+    qbMode: params.position === 'QB' ? 1 : 0,
+    difficulty,
+    matchLength,
+    playerFirstName: 'Player',
+    playerLastName: 'One',
+    playerJersey: params.playerJersey ?? 1,
+    playerAttributes: {
+      speed: 7,
+      strength: 7,
+      skill: 8,
+      stamina: 8,
+      footballIq: 7,
+      clutch: 7,
+    },
+    starRating: 4.0,
+    customField: params.customField,
+    awayKit,
+    homeKit,
+    awayEndzoneHex: awayTeamObj.uniforms.endzone || awayKit.shirt,
+    homeEndzoneHex: params.customField?.endzoneBg || homeTeamObj.uniforms.endzone || homeKit.shirt,
+    awayShortName: toGmTla(awayTeamObj.shortName),
+    homeShortName: toGmTla(homeTeamObj.shortName),
+    homeLogoUrl: homeTeamObj.logoUrl || '',
+    awayLogoUrl: awayTeamObj.logoUrl || '',
+    musicEnabled: true,
+    sfxEnabled: true,
+    camZoom: true,
+    rosterSlots: buildBridgeRosterSlots({
+      playerFirstName: 'Player',
+      playerLastName: 'One',
+      gmPos,
+      speed: 7,
+      strength: 7,
+      skill: 8,
+      stamina: 8,
+      teamOffense: teamA.offense,
+      teamDefense: teamA.defense,
+      teamId: teamA.id,
+    }),
+    opponentTendencies: params.opponentTendencies ?? {
+      runRate: 0.38,
+      passAggression: Math.max(0.3, Math.min(0.85, teamB.offense / 10)),
+      defAggression: Math.max(0.3, Math.min(0.85, teamB.defense / 10)),
+    },
+    autoLaunchMatch: true,
+    teamsTxt,
+    uniformsDefaultTxt,
+    updatedAt: Date.now(),
+  };
+
+  try {
+    localStorage.setItem(GM_CUSTOM_UNIFORMS_KEY, uniformsDefaultTxt);
+    localStorage.setItem(RB_BRIDGE_CONFIG_KEY, JSON.stringify(config));
+    const existingIni = localStorage.getItem(GM_SAVE_INI_KEY) ?? '';
+    const patchedIni = updateGmIniKeys(existingIni, {
+      qb_mode: 0,
+      intro: '0',
+      gamestarts: '2',
+      myteam_id: '0',
+      op_difficulty: difficulty,
+      op_matchlength: matchLength,
+      fname: 'Player',
+      lname: 'One',
+    });
+    localStorage.setItem(GM_SAVE_INI_KEY, patchedIni);
+  } catch {
+    // Ignore storage errors
+  }
+
+  return {
+    config,
+    snapshot: snapshotRetroBowlSavedata(),
+  };
+}
+
+export function buildPositionStatsFromMatchScore(
+  save: CareerSave,
+  myScore: number,
+  oppScore: number,
+  gmAfter?: RetroBowlSaveSnapshot
+): { stats: StatLine; gameRating: number } {
+  const stats = emptyStats();
+  stats.games = 1;
+  const pos = save.player.position;
+  const skill = save.player.attributes.skill;
+  const speed = save.player.attributes.speed;
+  const strength = save.player.attributes.strength;
+  const iq = save.player.attributes.footballIq ?? 5;
+  const clutch = save.player.attributes.clutch ?? 5;
+
+  // Match Retro Bowl's actual position IDs (1=QB, 2=RB, 3=TE, 4=WR, 5=OL, 6=DL, 7=LB, 8/9=DB, 10=K, 11=P)
+  const gmEntries = gmAfter?.rosterEntries ?? [];
+  const gmQb = gmEntries.find((r) => r.pos === 1);
+  const gmRb = gmEntries.find((r) => r.pos === 2);
+  const gmTe = gmEntries.find((r) => r.pos === 3);
+  const gmWr = gmEntries.find((r) => r.pos === 4);
+  const gmOl = gmEntries.find((r) => r.pos === 5);
+  const gmDef = gmEntries.filter((r) => [6, 7, 8, 9].includes(r.pos));
+  const gmK = gmEntries.find((r) => r.pos === 10 || r.pos === 11);
+  const gmKr = gmEntries.find((r) => r.statReturnAttempts > 0 || r.statReturnYards > 0);
+
+  const estimatedTds = Math.max(1, Math.floor(myScore / 7));
+
+  if (pos === 'QB') {
+    if (gmQb && (gmQb.statYards > 0 || gmQb.statAttempts > 0)) {
+      stats.passAtt = Math.round(gmQb.statAttempts);
+      stats.passComp = Math.round(gmQb.statComplete);
+      stats.passYards = Math.round(gmQb.statYards);
+      stats.passTD = Math.round(gmQb.statTouchdowns);
+      stats.interceptions = Math.round(gmQb.statInt);
+      stats.rushAtt = Math.round(gmQb.statRushAttempts);
+      stats.rushYards = Math.round(gmQb.statRushYards);
+      stats.rushTD = Math.round(gmQb.statRushTouchdowns);
+      stats.longestPlay = Math.round(Math.max(gmQb.statLongest, gmQb.statRushLongest));
+    } else {
+      const tds = Math.max(1, Math.round(estimatedTds * 0.72));
+      stats.passAtt = Math.round(22 + skill * 1.4);
+      stats.passComp = Math.round(stats.passAtt * (0.58 + skill * 0.025));
+      stats.passYards = Math.round(Math.max(110, myScore * 9 + skill * 10 + Math.random() * 65));
+      stats.passTD = tds;
+      stats.rushAtt = Math.round(3 + speed * 0.5);
+      stats.rushYards = Math.round(12 + speed * 5);
+      stats.longestPlay = Math.round(24 + speed * 3);
+    }
+  } else if (pos === 'RB') {
+    if (gmRb && (gmRb.statRushYards > 0 || gmRb.statYards > 0)) {
+      stats.rushAtt = Math.round(gmRb.statRushAttempts || gmRb.statAttempts);
+      stats.rushYards = Math.round(gmRb.statRushYards || gmRb.statYards);
+      stats.rushTD = Math.round(gmRb.statRushTouchdowns || gmRb.statTouchdowns);
+      stats.fumbles = Math.round(gmRb.statFumbles);
+      stats.longestPlay = Math.round(Math.max(gmRb.statRushLongest, gmRb.statLongest));
+    } else {
+      stats.rushAtt = Math.round(15 + save.player.attributes.stamina * 1.1);
+      stats.rushYards = Math.round(Math.max(55, myScore * 4 + speed * 8 + strength * 4));
+      stats.rushTD = Math.max(0, Math.floor(estimatedTds * 0.55));
+      stats.receptions = 2 + Math.floor(skill / 3);
+      stats.targets = stats.receptions + 1;
+      stats.recYards = Math.round(stats.receptions * (7 + speed * 0.7));
+      stats.longestPlay = Math.round(18 + speed * 4);
+    }
+  } else if (pos === 'WR' || pos === 'TE') {
+    const src = pos === 'WR' ? gmWr : gmTe;
+    if (src && (src.statYards > 0 || src.statComplete > 0)) {
+      stats.targets = Math.round(src.statAttempts || src.statComplete + 2);
+      stats.receptions = Math.round(src.statComplete);
+      stats.recYards = Math.round(src.statYards);
+      stats.recTD = Math.round(src.statTouchdowns);
+      stats.longestPlay = Math.round(src.statLongest);
+    } else {
+      stats.receptions = (pos === 'WR' ? 5 : 4) + Math.floor(skill * 0.5);
+      stats.targets = stats.receptions + 2;
+      stats.recYards = Math.round(stats.receptions * (12 + speed * 1.1) + myScore * 1.5);
+      stats.recTD = Math.max(0, Math.round(estimatedTds * 0.45));
+      stats.longestPlay = Math.round(22 + speed * 3);
+      if (pos === 'TE') stats.blocks = Math.round(6 + strength);
+    }
+  } else if (pos === 'OL') {
+    stats.blocks = Math.round((gmOl?.statTackles ?? 0) > 0 ? gmOl!.statTackles : 14 + strength + iq);
+    stats.pancakes = Math.max(1, Math.floor((strength + skill) / 3));
+    stats.sacksAllowed = oppScore > myScore + 14 ? 1 : 0;
+  } else if (pos === 'DL' || pos === 'LB' || pos === 'DB' || pos === 'CB' || pos === 'S') {
+    const picked = gmDef[0];
+    if (picked && picked.statTackles > 0) {
+      stats.tackles = Math.round(picked.statTackles);
+      stats.sacks = Math.round(picked.statSacks);
+      stats.defInt = Math.round(picked.statInt);
+      stats.forcedFumbles = Math.round(picked.statFumbles);
+      stats.tfl = Math.max(1, Math.floor(picked.statTackles / 4));
+      stats.passDeflections = pos === 'DB' || pos === 'CB' || pos === 'S' ? 2 : 1;
+    } else {
+      stats.tackles = (pos === 'LB' ? 7 : 5) + Math.floor((strength + iq) * 0.5);
+      stats.tfl = pos === 'DL' || pos === 'LB' ? 1 + Math.floor(skill / 4) : 1;
+      stats.sacks = pos === 'DL' ? 1 + (skill >= 7 ? 1 : 0) : pos === 'LB' && Math.random() < 0.5 ? 1 : 0;
+      stats.defInt = (pos === 'DB' || pos === 'CB' || pos === 'S') && Math.random() < 0.45 + clutch * 0.03 ? 1 : 0;
+      stats.passDeflections = pos === 'DB' || pos === 'CB' || pos === 'S' ? 2 : 1;
+    }
+  } else if (pos === 'K' || pos === 'P') {
+    if (gmK && (gmK.statAttempts > 0 || gmK.statComplete > 0)) {
+      stats.fgAtt = Math.round(gmK.statAttempts);
+      stats.fgMade = Math.round(gmK.statComplete);
+      stats.fgLong = Math.round(gmK.statLongest || 42);
+      stats.xpMade = Math.max(0, Math.floor(myScore / 7));
+      stats.xpAtt = stats.xpMade;
+    } else {
+      stats.fgAtt = pos === 'K' ? 2 + (myScore >= 17 ? 1 : 0) : 0;
+      stats.fgMade = pos === 'K' ? Math.max(1, stats.fgAtt - (skill < 6 ? 1 : 0)) : 0;
+      stats.fgLong = pos === 'K' ? Math.round(38 + skill * 2) : 0;
+      stats.xpMade = Math.floor(myScore / 7);
+      stats.xpAtt = stats.xpMade;
+      if (pos === 'P') {
+        stats.tackles = 1;
+        stats.longestPlay = Math.round(44 + strength * 2);
+      }
+    }
+  } else if (pos === 'KR' || pos === 'PR') {
+    if (gmKr && gmKr.statReturnYards > 0) {
+      stats.recYards = Math.round(gmKr.statReturnYards);
+      stats.receptions = Math.round(gmKr.statReturnAttempts || 3);
+      stats.recTD = Math.round(gmKr.statReturnTds);
+      stats.longestPlay = Math.round(gmKr.statReturnLongest);
+    } else {
+      stats.receptions = 3 + Math.floor(oppScore / 14);
+      stats.targets = stats.receptions;
+      stats.recYards = Math.round(stats.receptions * (20 + speed * 2));
+      stats.recTD = speed >= 8 && Math.random() < 0.25 + clutch * 0.02 ? 1 : 0;
+      stats.longestPlay = Math.round(32 + speed * 4);
+    }
+  }
+
+  const diff = myScore - oppScore;
+  const ratingRaw =
+    6.2 +
+    (diff > 0 ? Math.min(2.4, diff * 0.12) : Math.max(-2.0, diff * 0.08)) +
+    (clutch >= 7 && diff > 0 && diff <= 7 ? 0.9 : 0);
+  const gameRating = Math.max(3, Math.min(10, Math.round(ratingRaw)));
+
+  return { stats, gameRating };
+}
+
+export function extractMatchResultIfDetected(
+  save: CareerSave,
+  before: RetroBowlSaveSnapshot
+): {
+  detected: boolean;
+  myScore: number;
+  oppScore: number;
+  stats: StatLine;
+  gameRating: number;
+} {
+  const after = snapshotRetroBowlSavedata();
+  const countIncreased = after.matchcount > before.matchcount;
+  const fixtureAdded = after.playedFixturesCount > before.playedFixturesCount;
+  const rosterMoved = after.rosterSignature !== before.rosterSignature && after.rosterEntries.length > 0;
+
+  if (!countIncreased && !fixtureAdded && !rosterMoved) {
+    return {
+      detected: false,
+      myScore: 0,
+      oppScore: 0,
+      stats: emptyStats(),
+      gameRating: 7,
+    };
+  }
+
+  const myScore = after.lastFixtureScore?.myScore ?? 24;
+  const oppScore = after.lastFixtureScore?.oppScore ?? 17;
+  const built = buildPositionStatsFromMatchScore(save, myScore, oppScore, after);
+  return {
+    detected: true,
+    myScore,
+    oppScore,
+    stats: built.stats,
+    gameRating: built.gameRating,
+  };
+}
+
+export function getPositionObjectives(position: Position, era: string): PositionObjective[] {
+  switch (position) {
+    case 'QB':
+      return [
+        { id: 'qb_yds', label: 'Aerial Yardage', target: '220+ Pass Yds', xpBonus: 45 },
+        { id: 'qb_tds', label: 'Red Zone Strike', target: '2+ Total TDs', xpBonus: 55 },
+        { id: 'qb_clean', label: 'Protect The Rock', target: '0 Interceptions', xpBonus: 40 },
+      ];
+    case 'RB':
+      return [
+        { id: 'rb_yds', label: 'Ground & Pound', target: '85+ Rush Yds', xpBonus: 50 },
+        { id: 'rb_td', label: 'Paydirt Punch', target: '1+ Rush TD', xpBonus: 45 },
+        { id: 'rb_sec', label: 'Ball Security', target: '0 Fumbles', xpBonus: 35 },
+      ];
+    case 'WR':
+    case 'TE':
+      return [
+        { id: 'rec_yds', label: 'Route Dominance', target: '80+ Rec Yds', xpBonus: 50 },
+        { id: 'rec_catches', label: 'Chain Mover', target: '5+ Receptions', xpBonus: 40 },
+        { id: 'rec_td', label: 'Endzone Fade', target: '1+ Rec TD', xpBonus: 50 },
+      ];
+    case 'OL':
+      return [
+        { id: 'ol_clean', label: 'Brick Wall', target: '0 Sacks Allowed', xpBonus: 55 },
+        { id: 'ol_pancake', label: 'Road Grader', target: '2+ Pancake Blocks', xpBonus: 50 },
+        { id: 'ol_team', label: 'Offense Rolling', target: '21+ Team Points', xpBonus: 40 },
+      ];
+    case 'DL':
+    case 'LB':
+      return [
+        { id: 'def_tck', label: 'Tackle Machine', target: '6+ Tackles', xpBonus: 45 },
+        { id: 'def_sack', label: 'Backfield Wreck', target: '1+ Sack / TFL', xpBonus: 55 },
+        { id: 'def_hold', label: 'Lockdown Unit', target: 'Hold Opp <= 20 Pts', xpBonus: 50 },
+      ];
+    case 'DB':
+    case 'CB':
+    case 'S':
+      return [
+        { id: 'db_pd', label: 'No Fly Zone', target: '2+ Pass Deflections', xpBonus: 45 },
+        { id: 'db_int', label: 'Ball Hawk', target: '1+ Interception', xpBonus: 65 },
+        { id: 'db_tck', label: 'Open-Field Stop', target: '4+ Solo Tackles', xpBonus: 35 },
+      ];
+    case 'K':
+      return [
+        { id: 'k_fg', label: 'Ice In Veins', target: '2+ FG Made', xpBonus: 50 },
+        { id: 'k_pat', label: 'Automatic', target: '100% PAT Accuracy', xpBonus: 40 },
+        { id: 'k_long', label: 'Big Boot', target: '45+ Yd Field Goal', xpBonus: 55 },
+      ];
+    case 'P':
+      return [
+        { id: 'p_avg', label: 'Flip Field', target: '45+ Yd Punt Long', xpBonus: 50 },
+        { id: 'p_pin', label: 'Coffin Corner', target: 'Pin Inside 20', xpBonus: 55 },
+        { id: 'p_hold', label: 'Defense Aided', target: 'Win Field Position', xpBonus: 35 },
+      ];
+    case 'KR':
+    case 'PR':
+      return [
+        { id: 'kr_yds', label: 'Electric Spark', target: '90+ Return Yds', xpBonus: 50 },
+        { id: 'kr_big', label: 'Breakaway Burst', target: '35+ Yd Return', xpBonus: 50 },
+        { id: 'kr_td', label: 'House Call', target: `Score ${position} TD (${era})`, xpBonus: 75 },
+      ];
+    default:
+      return [];
+  }
+}
