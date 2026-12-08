@@ -23,7 +23,7 @@ function ensureLegibleStageHex(hex: string | undefined, fallback = '#2855FF'): s
 
 export function getStageBgColor(save: CareerSave | null, viewMode: string): string {
   if (!save) return '#2855FF';
-  const royalTabs = ['EXHIBITION', 'ONLINE', 'LEAGUES', 'RANKINGS', 'OPTIONS'];
+  const royalTabs = ['EXHIBITION', 'ONLINE', 'LEAGUES', 'RANKINGS', 'OPTIONS', 'CUSTOM'];
   if (royalTabs.includes(viewMode)) return '#2855FF';
   if (save.era === 'NFL') return '#2855FF';
   const team = getTeamById(save.teamId);

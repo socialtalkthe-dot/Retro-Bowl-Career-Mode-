@@ -143,6 +143,54 @@ function sanitizeTeamName(name: string): string {
   return name.replace(/[\t\r\n]/g, ' ').trim().slice(0, 22) || 'Team';
 }
 
+const PIXEL_CREST_CACHE = new Map<string, string>();
+
+function buildPixelCrestDataUrl(team: LeagueTeam): string {
+  if (team.logoUrl && team.logoUrl.trim().length > 0) return team.logoUrl.trim();
+  const primary = team.uniforms?.home?.shirt || '#1d4ed8';
+  const accent = team.uniforms?.home?.stripe || team.uniforms?.home?.helmet || '#E8C14B';
+  const trim = team.uniforms?.home?.logo || '#ffffff';
+  const tla = toGmTla(team.shortName, 'RBL');
+  const cacheKey = `${team.id}|${tla}|${primary}|${accent}|${trim}`;
+  const cached = PIXEL_CREST_CACHE.get(cacheKey);
+  if (cached !== undefined) return cached;
+  if (typeof document === 'undefined') return '';
+  try {
+    const cvs = document.createElement('canvas');
+    cvs.width = 64;
+    cvs.height = 64;
+    const ctx = cvs.getContext('2d');
+    if (!ctx) return '';
+    ctx.imageSmoothingEnabled = false;
+    // Pixel shield silhouette
+    ctx.fillStyle = trim;
+    ctx.fillRect(10, 6, 44, 34);
+    ctx.fillRect(14, 40, 36, 8);
+    ctx.fillRect(18, 48, 28, 6);
+    ctx.fillRect(24, 54, 16, 4);
+    ctx.fillStyle = primary;
+    ctx.fillRect(14, 10, 36, 28);
+    ctx.fillRect(18, 38, 28, 8);
+    ctx.fillRect(22, 46, 20, 6);
+    ctx.fillRect(26, 52, 12, 3);
+    // Accent horizontal bar
+    ctx.fillStyle = accent;
+    ctx.fillRect(14, 12, 36, 6);
+    ctx.fillRect(26, 48, 12, 4);
+    // Crisp monogram
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 17px monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(tla, 32, 33);
+    const dataUrl = cvs.toDataURL('image/png');
+    PIXEL_CREST_CACHE.set(cacheKey, dataUrl);
+    return dataUrl;
+  } catch {
+    return '';
+  }
+}
+
 function buildLeague32Teams(
   myTeam: LeagueTeam,
   oppTeam: LeagueTeam,
@@ -784,8 +832,8 @@ export function prepareRetroBowlCareerMatch(
     homeEndzoneHex: save.customField?.endzoneBg || homeTeamObj.uniforms.endzone || homeKit.shirt,
     awayShortName: toGmTla(awayTeamObj.shortName),
     homeShortName: toGmTla(homeTeamObj.shortName),
-    homeLogoUrl: homeTeamObj.logoUrl || '',
-    awayLogoUrl: awayTeamObj.logoUrl || '',
+    homeLogoUrl: buildPixelCrestDataUrl(homeTeamObj),
+    awayLogoUrl: buildPixelCrestDataUrl(awayTeamObj),
     musicEnabled: save.musicEnabled ?? true,
     sfxEnabled: save.sfxEnabled ?? true,
     camZoom: save.camZoom === 'NORMAL' ? false : (save.camZoom ?? true) ? true : false,
@@ -911,8 +959,8 @@ export function prepareRetroBowlExhibitionMatch(params: {
     homeEndzoneHex: params.customField?.endzoneBg || homeTeamObj.uniforms.endzone || homeKit.shirt,
     awayShortName: toGmTla(awayTeamObj.shortName),
     homeShortName: toGmTla(homeTeamObj.shortName),
-    homeLogoUrl: homeTeamObj.logoUrl || '',
-    awayLogoUrl: awayTeamObj.logoUrl || '',
+    homeLogoUrl: buildPixelCrestDataUrl(homeTeamObj),
+    awayLogoUrl: buildPixelCrestDataUrl(awayTeamObj),
     musicEnabled: true,
     sfxEnabled: true,
     camZoom: true,

@@ -378,6 +378,38 @@ export interface CareerSave {
   preferredNetwork?: BroadcastNetwork;
   useMaxPrepsSpreads?: boolean;
   customField?: CustomFieldConfig;
+  frontOffice?: FrontOfficeState;
+  playerRecords?: PlayerRecords;
+}
+
+export interface FrontOfficeState {
+  cc: number;
+  salaryCapM: number;
+  stadiumLevel: number;
+  trainingLevel: number;
+  rehabLevel: number;
+  draftPicks: [number, number, number];
+}
+
+export interface PlayerRecords {
+  longestPassPlay: number;
+  longestRushPlay: number;
+  longestPassTd: number;
+  longestRushTd: number;
+  longestPassAir: number;
+  longestFg: number;
+  bestPassGame: number;
+  bestPassSeason: number;
+  bestPassCareer: number;
+  bestRecGame: number;
+  bestRecSeason: number;
+  bestRecCareer: number;
+  bestRushGame: number;
+  bestRushSeason: number;
+  bestRushCareer: number;
+  mostTacklesGame: number;
+  mostSacksGame: number;
+  mostIntsGame: number;
 }
 
 export type DifficultyMode = 'DYNAMIC' | 'EASY' | 'MEDIUM' | 'HARD' | 'EXTREME';

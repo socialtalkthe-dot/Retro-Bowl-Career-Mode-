@@ -4,16 +4,21 @@ import { applyMatchOutcome } from './engine/careerEngine';
 import { CareerCreator } from './components/career/CareerCreator';
 import { CareerHub } from './components/career/CareerHub';
 import { RosterStandingsView } from './components/career/RosterStandingsView';
+import { FrontOfficeView } from './components/career/FrontOfficeView';
+import { HallOfFameRecordsView } from './components/career/HallOfFameRecordsView';
 import { LifeAndLegacyView } from './components/career/LifeAndLegacyView';
 import { OffseasonView } from './components/career/OffseasonView';
 import { MatchDayView } from './components/game/MatchDayView';
 import { ExhibitionSetupView } from './components/game/ExhibitionSetupView';
 import { OnlineArenaView } from './components/multiplayer/OnlineArenaView';
 import { LeaguesTourneysView } from './components/multiplayer/LeaguesTourneysView';
+import { CustomLeagueBuilderView } from './components/custom/CustomLeagueBuilderView';
 import { RankingsView } from './components/rankings/RankingsView';
 import { AccountGateView, ModeSelectView } from './components/auth/AccountGateView';
 import { AppRetroSettings, OptionsModal } from './components/shared/OptionsModal';
 import { getStageBgColor } from './components/shared/RetroUi';
+import { TeamLogo } from './components/shared/TeamLogo';
+import { getTeamById } from './data/teams';
 import {
   clearStoredAccountToken,
   exportAccountBackupJson,
@@ -28,8 +33,8 @@ const STORAGE_KEY = 'rb_career_mode_saves_v1';
 const OPTIONS_STORAGE_KEY = 'rb_retro_options_v1';
 const SYNC_CHANNEL_NAME = 'rb_career_sync_v1';
 
-type AppMode = 'CAREER' | 'ONLINE' | 'EXHIBITION' | 'LEAGUES' | 'RANKINGS';
-type NavTab = 'HUB' | 'CLUBHOUSE' | 'LIFE';
+type AppMode = 'CAREER' | 'ONLINE' | 'EXHIBITION' | 'LEAGUES' | 'CUSTOM' | 'RANKINGS';
+type NavTab = 'HUB' | 'CLUBHOUSE' | 'STANDINGS' | 'FRONT_OFFICE' | 'HALL_OF_FAME' | 'LIFE';
 
 const DEFAULT_SETTINGS: AppRetroSettings = {
   quarterMinutes: 2.5,
@@ -428,6 +433,10 @@ export default function App() {
             setAppMode('LEAGUES');
             setShowModeSelect(false);
           }}
+          onPickCustom={() => {
+            setAppMode('CUSTOM');
+            setShowModeSelect(false);
+          }}
           onPickRankings={() => {
             setAppMode('RANKINGS');
             setShowModeSelect(false);
@@ -461,18 +470,34 @@ export default function App() {
       {!(appMode === 'CAREER' && inMatch) && (
         <header className="border-b-2 border-white bg-[#062B66] sticky top-0 z-30">
           <div className="max-w-[1220px] mx-auto px-3 sm:px-4 h-14 flex items-center justify-between gap-3">
-            <button
-              type="button"
-              onClick={() => {
-                retroAudio.play('click');
-                setAppMode('CAREER');
-                setInMatch(false);
-                setTab('HUB');
-              }}
-              className="text-[10px] sm:text-xs text-[#E8C14B] whitespace-nowrap shrink-0 hover:text-white rb-shadow cursor-pointer"
-            >
-              ★ RETRO BOWL
-            </button>
+            <div className="flex items-center gap-2.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  retroAudio.play('click');
+                  setAppMode('CAREER');
+                  setInMatch(false);
+                  setTab('HUB');
+                }}
+                className="text-[10px] sm:text-xs text-[#E8C14B] whitespace-nowrap shrink-0 hover:text-white rb-shadow cursor-pointer"
+              >
+                ★ RETRO BOWL
+              </button>
+              {appMode === 'CAREER' && activeSave && (() => {
+                const hudTeam = getTeamById(activeSave.teamId);
+                const hudRow = activeSave.standings?.[activeSave.teamId];
+                const w = Number(hudRow?.wins ?? 0) || 0;
+                const l = Number(hudRow?.losses ?? 0) || 0;
+                return (
+                  <div className="hidden sm:flex items-center gap-1.5 border border-white/50 bg-[#041D48] px-2 py-1">
+                    <TeamLogo team={hudTeam} size="xs" />
+                    <span className="text-[8px] text-white whitespace-nowrap">
+                      {hudTeam.shortName} ({w}-{l})
+                    </span>
+                  </div>
+                );
+              })()}
+            </div>
 
             <nav className="hidden lg:flex items-center gap-2 text-[9px]">
               {appMode === 'CAREER' && activeSave && (
@@ -500,6 +525,42 @@ export default function App() {
                     }`}
                   >
                     ROSTER
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      retroAudio.play('click');
+                      setTab('STANDINGS');
+                    }}
+                    className={`rb-pixel-btn px-2.5 py-1.5 ${
+                      tab === 'STANDINGS' ? 'bg-[#E8C14B] text-black' : 'bg-[#0B1E3D] text-white'
+                    }`}
+                  >
+                    STANDINGS
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      retroAudio.play('click');
+                      setTab('FRONT_OFFICE');
+                    }}
+                    className={`rb-pixel-btn px-2.5 py-1.5 ${
+                      tab === 'FRONT_OFFICE' ? 'bg-[#E8C14B] text-black' : 'bg-[#0B1E3D] text-white'
+                    }`}
+                  >
+                    OFFICE
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      retroAudio.play('click');
+                      setTab('HALL_OF_FAME');
+                    }}
+                    className={`rb-pixel-btn px-2.5 py-1.5 ${
+                      tab === 'HALL_OF_FAME' ? 'bg-[#E8C14B] text-black' : 'bg-[#0B1E3D] text-white'
+                    }`}
+                  >
+                    HOF
                   </button>
                   <button
                     type="button"
@@ -534,6 +595,7 @@ export default function App() {
                   { id: 'ONLINE', label: 'ARENA' },
                   { id: 'EXHIBITION', label: 'EXHIBITION' },
                   { id: 'LEAGUES', label: 'LEAGUES' },
+                  { id: 'CUSTOM', label: 'CUSTOM' },
                   { id: 'RANKINGS', label: 'RANKS' },
                 ] as const
               ).map((nav) => (
@@ -631,6 +693,33 @@ export default function App() {
                 </button>
                 <button
                   type="button"
+                  onClick={() => setTab('STANDINGS')}
+                  className={`px-2 py-1 border border-white whitespace-nowrap ${
+                    tab === 'STANDINGS' ? 'bg-[#E8C14B] text-black' : 'bg-[#0B1E3D] text-white'
+                  }`}
+                >
+                  STANDINGS
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTab('FRONT_OFFICE')}
+                  className={`px-2 py-1 border border-white whitespace-nowrap ${
+                    tab === 'FRONT_OFFICE' ? 'bg-[#E8C14B] text-black' : 'bg-[#0B1E3D] text-white'
+                  }`}
+                >
+                  OFFICE
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTab('HALL_OF_FAME')}
+                  className={`px-2 py-1 border border-white whitespace-nowrap ${
+                    tab === 'HALL_OF_FAME' ? 'bg-[#E8C14B] text-black' : 'bg-[#0B1E3D] text-white'
+                  }`}
+                >
+                  HOF
+                </button>
+                <button
+                  type="button"
                   onClick={() => setTab('LIFE')}
                   className={`px-2 py-1 border border-white whitespace-nowrap ${
                     tab === 'LIFE' ? 'bg-[#E8C14B] text-black' : 'bg-[#0B1E3D] text-white'
@@ -666,6 +755,15 @@ export default function App() {
               }`}
             >
               LEAGUES
+            </button>
+            <button
+              type="button"
+              onClick={() => setAppMode('CUSTOM')}
+              className={`px-2 py-1 border border-white whitespace-nowrap ${
+                appMode === 'CUSTOM' ? 'bg-[#E8C14B] text-black' : 'bg-[#0B1E3D] text-white'
+              }`}
+            >
+              CUSTOM
             </button>
             <button
               type="button"
@@ -720,6 +818,13 @@ export default function App() {
               setShowModeSelect(true);
             }}
           />
+        ) : appMode === 'CUSTOM' ? (
+          <CustomLeagueBuilderView
+            onBack={() => {
+              setAppMode('CAREER');
+              setShowModeSelect(true);
+            }}
+          />
         ) : appMode === 'RANKINGS' ? (
           <RankingsView
             activeSave={activeSave}
@@ -758,6 +863,26 @@ export default function App() {
         ) : tab === 'CLUBHOUSE' ? (
           <RosterStandingsView
             save={activeSave}
+            initialView="ROSTER"
+            onUpdateSave={updateActiveSave}
+            onBack={() => setTab('HUB')}
+          />
+        ) : tab === 'STANDINGS' ? (
+          <RosterStandingsView
+            save={activeSave}
+            initialView="LEAGUE"
+            onUpdateSave={updateActiveSave}
+            onBack={() => setTab('HUB')}
+          />
+        ) : tab === 'FRONT_OFFICE' ? (
+          <FrontOfficeView
+            save={activeSave}
+            onUpdateSave={updateActiveSave}
+            onGoHome={() => setTab('HUB')}
+          />
+        ) : tab === 'HALL_OF_FAME' ? (
+          <HallOfFameRecordsView
+            save={activeSave}
             onUpdateSave={updateActiveSave}
             onBack={() => setTab('HUB')}
           />
@@ -768,6 +893,9 @@ export default function App() {
             save={activeSave}
             onUpdateSave={updateActiveSave}
             onOpenRoster={() => setTab('CLUBHOUSE')}
+            onOpenStandings={() => setTab('STANDINGS')}
+            onOpenFrontOffice={() => setTab('FRONT_OFFICE')}
+            onOpenHallOfFame={() => setTab('HALL_OF_FAME')}
             onOpenShop={() => setTab('LIFE')}
             onOpenOptions={() => setShowOptions(true)}
             onPlayGame={() => {

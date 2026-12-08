@@ -3,6 +3,7 @@ import {
   ChevronRight,
   Download,
   Globe,
+  Hammer,
   Shield,
   Swords,
   Trophy,
@@ -21,25 +22,10 @@ interface AccountGateViewProps {
   onAuthenticated: (account: PlayerAccount) => void;
 }
 
-const COUNTRY_OPTIONS = [
-  { code: 'US', label: 'UNITED STATES (US)' },
-  { code: 'CA', label: 'CANADA (CA)' },
-  { code: 'GB', label: 'UNITED KINGDOM (GB)' },
-  { code: 'DE', label: 'GERMANY (DE)' },
-  { code: 'MX', label: 'MEXICO (MX)' },
-  { code: 'AU', label: 'AUSTRALIA (AU)' },
-  { code: 'JP', label: 'JAPAN (JP)' },
-  { code: 'FR', label: 'FRANCE (FR)' },
-  { code: 'BR', label: 'BRAZIL (BR)' },
-  { code: 'KR', label: 'SOUTH KOREA (KR)' },
-];
-
 export const AccountGateView: React.FC<AccountGateViewProps> = ({ onAuthenticated }) => {
   const [authTab, setAuthTab] = useState<'SIGNUP' | 'LOGIN'>('SIGNUP');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
-  const [countryCode, setCountryCode] = useState('US');
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -55,17 +41,13 @@ export const AccountGateView: React.FC<AccountGateViewProps> = ({ onAuthenticate
       setErrorMsg('PASSWORD MUST BE AT LEAST 4 CHARS.');
       return;
     }
-    if (authTab === 'SIGNUP' && password !== confirmPassword) {
-      setErrorMsg('PASSWORDS DO NOT MATCH.');
-      return;
-    }
 
     setBusy(true);
     try {
       retroAudio.play('click');
       const account =
         authTab === 'SIGNUP'
-          ? await registerAccount({ username: cleanUser, password, countryCode })
+          ? await registerAccount({ username: cleanUser, password, countryCode: 'US' })
           : await loginAccount({ username: cleanUser, password });
       retroAudio.play('success');
       onAuthenticated(account);
@@ -164,39 +146,6 @@ export const AccountGateView: React.FC<AccountGateViewProps> = ({ onAuthenticate
               />
             </label>
 
-            {authTab === 'SIGNUP' && (
-              <>
-                <label className="block space-y-1">
-                  <span className="text-[8px] text-[#E8C14B] block">CONFIRM</span>
-                  <input
-                    type="password"
-                    required
-                    maxLength={64}
-                    value={confirmPassword}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
-                    placeholder="REPEAT PASS"
-                    autoComplete="new-password"
-                    className="w-full bg-[#041D48] border-2 border-white px-3 py-2.5 text-[10px] text-white focus:outline-none focus:border-[#E8C14B]"
-                  />
-                </label>
-
-                <label className="block space-y-1 min-w-0">
-                  <span className="text-[8px] text-[#E8C14B] block">REGION</span>
-                  <select
-                    value={countryCode}
-                    onChange={(e) => setCountryCode(e.target.value)}
-                    className="w-full max-w-full min-w-0 truncate bg-[#041D48] border-2 border-white px-3 py-2.5 text-[9px] text-white focus:outline-none focus:border-[#E8C14B]"
-                  >
-                    {COUNTRY_OPTIONS.map((c) => (
-                      <option key={c.code} value={c.code}>
-                        {c.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              </>
-            )}
-
             <button
               type="submit"
               disabled={busy}
@@ -220,6 +169,7 @@ interface ModeSelectViewProps {
   onPickOnline: () => void;
   onPickExhibition: () => void;
   onPickLeagues: () => void;
+  onPickCustom: () => void;
   onPickRankings: () => void;
   onSignOut: () => void;
   onExportBackup?: () => void;
@@ -234,6 +184,7 @@ export const ModeSelectView: React.FC<ModeSelectViewProps> = ({
   onPickOnline,
   onPickExhibition,
   onPickLeagues,
+  onPickCustom,
   onPickRankings,
   onSignOut,
   onExportBackup,
@@ -426,9 +377,9 @@ export const ModeSelectView: React.FC<ModeSelectViewProps> = ({
                 retroAudio.play('click');
                 onPickLeagues();
               }}
-              className="flex-1 rb-pixel-btn bg-[#062B66] p-5 text-left flex items-center justify-between gap-4 group"
+              className="flex-1 rb-pixel-btn bg-[#062B66] p-4 sm:p-5 text-left flex items-center justify-between gap-4 group"
             >
-              <div className="space-y-2">
+              <div className="space-y-1.5">
                 <div className="flex items-center gap-2">
                   <Shield className="w-5 h-5 text-[#E8C14B]" />
                   <h3 className="text-xs sm:text-sm text-white group-hover:text-[#E8C14B] rb-shadow">
@@ -441,6 +392,30 @@ export const ModeSelectView: React.FC<ModeSelectViewProps> = ({
               </div>
               <span className="px-3 py-2 bg-[#2855FF] border-2 border-white text-[9px] text-[#E8C14B] shrink-0">
                 PLAY &gt;
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                retroAudio.play('click');
+                onPickCustom();
+              }}
+              className="flex-1 rb-pixel-btn bg-[#062B66] p-4 sm:p-5 text-left flex items-center justify-between gap-4 group"
+            >
+              <div className="space-y-1.5">
+                <div className="flex items-center gap-2">
+                  <Hammer className="w-5 h-5 text-[#E8C14B]" />
+                  <h3 className="text-xs sm:text-sm text-white group-hover:text-[#E8C14B] rb-shadow">
+                    CUSTOM LEAGUES &amp; TEAMS
+                  </h3>
+                </div>
+                <p className="text-[8px] text-white/80 leading-relaxed">
+                  BUILD CUSTOM UNIFORMS, ROSTERS &amp; SEASON SCHEDULES.
+                </p>
+              </div>
+              <span className="px-3 py-2 bg-[#2855FF] border-2 border-white text-[9px] text-[#E8C14B] shrink-0">
+                BUILD &gt;
               </span>
             </button>
           </div>

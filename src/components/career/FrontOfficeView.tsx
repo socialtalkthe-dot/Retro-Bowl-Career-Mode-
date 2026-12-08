@@ -1,0 +1,576 @@
+import React, { useMemo, useState } from 'react';
+import {
+  CareerSave,
+  Coordinator,
+  FrontOfficeState,
+  Position,
+  Teammate,
+} from '../../types/career';
+import { getTeamById } from '../../data/teams';
+import {
+  calculateStarRating,
+  getDefaultFrontOffice,
+  POSITION_RATING_CAPS,
+} from '../../engine/careerEngine';
+import { MoraleFace, PixelStars, TrackBar, WireBox } from '../shared/RetroUi';
+import { PixelPortrait } from '../shared/PixelPortrait';
+import { retroAudio } from '../../audio/retroAudio';
+
+interface FrontOfficeViewProps {
+  save: CareerSave;
+  onUpdateSave: (next: CareerSave) => void;
+  onGoHome: () => void;
+}
+
+const STAFF_CANDIDATES: Array<{
+  name: string;
+  role: 'OF' | 'DF';
+  rating: number;
+  trait: string;
+  costCc: number;
+  age: number;
+}> = [
+  { name: 'Shanahan', role: 'OF', rating: 4.5, trait: 'Talent Spotter', costCc: 18, age: 42 },
+  { name: 'McVay', role: 'OF', rating: 4.0, trait: 'Motivator', costCc: 14, age: 39 },
+  { name: 'Ben Johnson', role: 'OF', rating: 3.5, trait: 'Positive', costCc: 10, age: 38 },
+  { name: 'Spagnuolo', role: 'DF', rating: 4.5, trait: 'Physio', costCc: 18, age: 58 },
+  { name: 'Macdonald', role: 'DF', rating: 4.0, trait: 'Likeable', costCc: 14, age: 37 },
+  { name: 'Minter', role: 'DF', rating: 3.5, trait: 'Experience', costCc: 10, age: 41 },
+];
+
+const FREE_AGENT_POOL: Array<{
+  id: string;
+  name: string;
+  position: Position;
+  jersey: number;
+  age: number;
+  rating: number;
+  potential: number;
+  salaryM: number;
+  costCc: number;
+}> = [
+  { id: 'fa_wr_1', name: 'D. Hopkins', position: 'WR', jersey: 10, age: 27, rating: 4.0, potential: 4.5, salaryM: 18, costCc: 12 },
+  { id: 'fa_rb_1', name: 'T. Pollard', position: 'RB', jersey: 20, age: 26, rating: 3.5, potential: 4.0, salaryM: 12, costCc: 9 },
+  { id: 'fa_dl_1', name: 'M. Judon', position: 'DL', jersey: 99, age: 28, rating: 4.0, potential: 4.0, salaryM: 16, costCc: 11 },
+  { id: 'fa_db_1', name: 'C. Ward', position: 'DB', jersey: 21, age: 25, rating: 4.0, potential: 4.5, salaryM: 15, costCc: 11 },
+  { id: 'fa_ol_1', name: 'Z. Martin', position: 'OL', jersey: 70, age: 28, rating: 4.5, potential: 4.5, salaryM: 17, costCc: 13 },
+  { id: 'fa_k_1', name: 'B. Aubrey', position: 'K', jersey: 17, age: 27, rating: 4.0, potential: 4.5, salaryM: 6, costCc: 7 },
+];
+
+export const FrontOfficeView: React.FC<FrontOfficeViewProps> = ({
+  save,
+  onUpdateSave,
+  onGoHome,
+}) => {
+  const myTeam = getTeamById(save.teamId);
+  const fo: FrontOfficeState = useMemo(
+    () =>
+      save.frontOffice
+        ? { ...getDefaultFrontOffice(save.era), ...save.frontOffice }
+        : getDefaultFrontOffice(save.era),
+    [save.frontOffice, save.era]
+  );
+
+  const [showInfo, setShowInfo] = useState(false);
+  const [showFreeAgents, setShowFreeAgents] = useState(false);
+  const [showStaffHires, setShowStaffHires] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const usedCapM = useMemo(() => {
+    const rosterSalary = save.roster.reduce(
+      (sum, tm) => sum + (Number(tm.salaryM) || Math.round((Number(tm.rating) || 2.5) * 4)),
+      0
+    );
+    const playerM =
+      save.era === 'NFL'
+        ? Math.max(2, Math.round((Number(save.player.contract.salaryPerYear) || 1400000) / 1000000))
+        : 5;
+    return Math.min(fo.salaryCapM, rosterSalary + playerM);
+  }, [save.roster, save.player.contract.salaryPerYear, save.era, fo.salaryCapM]);
+
+  const stadiumCost = Math.min(18, Math.max(2, fo.stadiumLevel + 1));
+  const trainingCost = Math.min(18, Math.max(2, fo.trainingLevel + 1));
+  const rehabCost = Math.min(18, Math.max(2, fo.rehabLevel + 1));
+  const capCost = 25;
+
+  const commitFrontOffice = (updater: (next: CareerSave, nextFo: FrontOfficeState) => void) => {
+    const next: CareerSave = JSON.parse(JSON.stringify(save));
+    const nextFo: FrontOfficeState = next.frontOffice
+      ? { ...getDefaultFrontOffice(next.era), ...next.frontOffice }
+      : getDefaultFrontOffice(next.era);
+    updater(next, nextFo);
+    next.frontOffice = nextFo;
+    onUpdateSave(next);
+  };
+
+  const handleUpgradeFacility = (key: 'stadiumLevel' | 'trainingLevel' | 'rehabLevel', cost: number, label: string) => {
+    if (fo[key] >= 10) {
+      retroAudio.play('error');
+      setNotice(`${label} ALREADY MAXED!`);
+      return;
+    }
+    if (fo.cc < cost) {
+      retroAudio.play('error');
+      setNotice(`NEED ${cost} CC FOR ${label}`);
+      return;
+    }
+    retroAudio.play('starrating');
+    commitFrontOffice((next, nextFo) => {
+      nextFo.cc -= cost;
+      nextFo[key] = Math.min(10, nextFo[key] + 1);
+      if (key === 'stadiumLevel') {
+        next.player.relationships.fans = Math.min(100, next.player.relationships.fans + 6);
+      }
+    });
+    setNotice(`${label} UPGRADED TO LVL ${fo[key] + 1}!`);
+  };
+
+  const handleIncreaseCap = () => {
+    if (fo.cc < capCost) {
+      retroAudio.play('error');
+      setNotice(`NEED ${capCost} CC TO RAISE CAP`);
+      return;
+    }
+    retroAudio.play('starrating');
+    commitFrontOffice((_next, nextFo) => {
+      nextFo.cc -= capCost;
+      nextFo.salaryCapM += 25;
+    });
+    setNotice(`SALARY CAP RAISED TO $${fo.salaryCapM + 25}M!`);
+  };
+
+  const handleHireStaff = (cand: (typeof STAFF_CANDIDATES)[number]) => {
+    if (fo.cc < cand.costCc) {
+      retroAudio.play('error');
+      setNotice(`NEED ${cand.costCc} CC TO HIRE ${cand.name.toUpperCase()}`);
+      return;
+    }
+    retroAudio.play('success');
+    commitFrontOffice((next, nextFo) => {
+      nextFo.cc -= cand.costCc;
+      const newCoach: Coordinator = {
+        name: cand.name,
+        role: cand.role,
+        rating: cand.rating,
+        trait: cand.trait,
+        age: cand.age,
+      };
+      if (cand.role === 'OF') next.coaches.of = newCoach;
+      else next.coaches.df = newCoach;
+    });
+    setShowStaffHires(false);
+    setNotice(`HIRED ${cand.role}: ${cand.name.toUpperCase()}!`);
+  };
+
+  const handleSignFreeAgent = (fa: (typeof FREE_AGENT_POOL)[number]) => {
+    if (fo.cc < fa.costCc) {
+      retroAudio.play('error');
+      setNotice(`NEED ${fa.costCc} CC TO SIGN ${fa.name.toUpperCase()}`);
+      return;
+    }
+    if (usedCapM + fa.salaryM > fo.salaryCapM) {
+      retroAudio.play('error');
+      setNotice('OVER SALARY CAP! INCREASE CAP FIRST');
+      return;
+    }
+    retroAudio.play('success');
+    const caps = POSITION_RATING_CAPS[fa.position];
+    const ratio = Math.min(1, fa.rating / 5);
+    const potRatio = Math.min(1, fa.potential / 5);
+    const attrs = {
+      speed: Math.max(3, Math.round(caps.speed * ratio)),
+      strength: Math.max(3, Math.round(caps.strength * ratio)),
+      stamina: Math.max(3, Math.round(caps.stamina * ratio)),
+      skill: Math.max(3, Math.round(caps.skill * ratio)),
+      footballIq: Math.max(3, Math.round(caps.footballIq * ratio)),
+      clutch: Math.max(3, Math.round(caps.clutch * ratio)),
+    };
+    const maxAttributes = {
+      speed: Math.max(4, Math.round(caps.speed * potRatio)),
+      strength: Math.max(4, Math.round(caps.strength * potRatio)),
+      stamina: Math.max(4, Math.round(caps.stamina * potRatio)),
+      skill: Math.max(4, Math.round(caps.skill * potRatio)),
+      footballIq: Math.max(4, Math.round(caps.footballIq * potRatio)),
+      clutch: Math.max(4, Math.round(caps.clutch * potRatio)),
+    };
+    const newTeammate: Teammate = {
+      id: `${fa.id}_${Date.now()}`,
+      name: fa.name,
+      position: fa.position,
+      jersey: fa.jersey,
+      age: fa.age,
+      rating: calculateStarRating(attrs, fa.position),
+      potential: fa.potential,
+      attributes: attrs,
+      maxAttributes,
+      morale: 85,
+      condition: 96,
+      faceId: Math.floor(Math.random() * 5),
+      skinTone: '#c68642',
+      hairColor: '#18181b',
+      isStar: true,
+      salaryM: fa.salaryM,
+      contractYears: 2,
+      stats: { yards: 0, tds: 0, tackles: 0 },
+    };
+
+    commitFrontOffice((next, nextFo) => {
+      nextFo.cc -= fa.costCc;
+      next.roster.push(newTeammate);
+    });
+    setShowFreeAgents(false);
+    setNotice(`SIGNED ${fa.position} ${fa.name.toUpperCase()}!`);
+  };
+
+  const activeUni = myTeam.uniforms[save.uniformChoice];
+  const capPctBars = Math.max(1, Math.min(10, Math.round((usedCapM / Math.max(1, fo.salaryCapM)) * 10)));
+
+  return (
+    <div className="flex-1 w-full p-4 sm:p-6 flex flex-col justify-between max-w-[1100px] mx-auto select-none">
+      {/* Top Header: [CC Pill] | *** FRONT OFFICE *** | [i] */}
+      <div className="flex items-center justify-between gap-3">
+        <div className="border-2 border-white bg-black/45 px-3 py-1.5 flex items-center gap-2 text-[10px]">
+          <span className="text-white tabular-nums">{fo.cc}</span>
+          <span className="inline-block w-4 h-4 bg-[#E8C14B] border border-black text-black text-[6px] flex items-center justify-center">
+            CC
+          </span>
+        </div>
+
+        <div className="text-center text-xs sm:text-base text-white rb-shadow">
+          <span className="text-[#EF4444]">*</span>
+          <span className="text-white">*</span>
+          <span className="text-[#94A3B8]">*</span>
+          <span className="mx-3">FRONT OFFICE</span>
+          <span className="text-[#94A3B8]">*</span>
+          <span className="text-white">*</span>
+          <span className="text-[#EF4444]">*</span>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => setShowInfo((v) => !v)}
+          className="rb-pixel-btn bg-[#062B66] text-white w-8 h-8 text-[10px] flex items-center justify-center"
+          title="Front Office Guide"
+        >
+          i
+        </button>
+      </div>
+
+      {showInfo && (
+        <div className="my-2 border-2 border-[#E8C14B] bg-[#062B66] p-3 text-[8px] text-white leading-relaxed">
+          STADIUM BOOSTS FAN SUPPORT · TRAINING BOOSTS XP GAIN · REHAB SPEEDS CONDITION RECOVERY · EARN CC EVERY GAME!
+        </div>
+      )}
+
+      {notice && (
+        <div className="my-2 border-2 border-[#4ADE80] bg-[#062B66] px-3 py-1.5 text-center text-[8px] text-[#4ADE80]">
+          {notice}
+        </div>
+      )}
+
+      {/* Main 2-Column Layout matching image(2).png */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 my-auto py-4 items-stretch">
+        {/* Left Side: Salary Cap + 3 Facilities with CC buttons */}
+        <div className="lg:col-span-7 flex flex-col gap-3.5 justify-between">
+          <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-center">
+            <WireBox
+              title={`SALARY CAP ${usedCapM}M / ${fo.salaryCapM}M`}
+              className="sm:col-span-9"
+            >
+              <TrackBar value={capPctBars} max={10} cap={10} heightClass="h-5" />
+            </WireBox>
+            <WireBox title="MORALE" className="sm:col-span-3">
+              <div className="flex items-center justify-between pt-0.5">
+                <span className="text-[10px] text-[#E8C14B]">{Math.round(save.player.morale)}%</span>
+                <MoraleFace morale={save.player.morale} size={20} />
+              </div>
+            </WireBox>
+          </div>
+
+          {/* STADIUM */}
+          <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-stretch">
+            <WireBox title="STADIUM" className="sm:col-span-9">
+              <TrackBar
+                value={fo.stadiumLevel}
+                max={10}
+                cap={10}
+                fillHex={fo.stadiumLevel <= 1 ? '#EF4444' : '#E8C14B'}
+                heightClass="h-5"
+              />
+            </WireBox>
+            <button
+              type="button"
+              onClick={() => handleUpgradeFacility('stadiumLevel', stadiumCost, 'STADIUM')}
+              disabled={fo.stadiumLevel >= 10}
+              className="sm:col-span-3 rb-pixel-btn bg-[#2855FF] text-white flex items-center justify-center gap-2 py-3 text-[10px] disabled:opacity-45"
+            >
+              <span>{fo.stadiumLevel >= 10 ? 'MAX' : stadiumCost}</span>
+              {fo.stadiumLevel < 10 && (
+                <span className="w-4 h-4 bg-[#E8C14B] border border-black text-black text-[6px] flex items-center justify-center">
+                  CC
+                </span>
+              )}
+            </button>
+          </div>
+
+          {/* TRAINING FACILITIES */}
+          <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-stretch">
+            <WireBox title="TRAINING FACILITIES" className="sm:col-span-9">
+              <TrackBar
+                value={fo.trainingLevel}
+                max={10}
+                cap={10}
+                fillHex={fo.trainingLevel <= 1 ? '#EF4444' : '#E8C14B'}
+                heightClass="h-5"
+              />
+            </WireBox>
+            <button
+              type="button"
+              onClick={() => handleUpgradeFacility('trainingLevel', trainingCost, 'TRAINING')}
+              disabled={fo.trainingLevel >= 10}
+              className="sm:col-span-3 rb-pixel-btn bg-[#2855FF] text-white flex items-center justify-center gap-2 py-3 text-[10px] disabled:opacity-45"
+            >
+              <span>{fo.trainingLevel >= 10 ? 'MAX' : trainingCost}</span>
+              {fo.trainingLevel < 10 && (
+                <span className="w-4 h-4 bg-[#E8C14B] border border-black text-black text-[6px] flex items-center justify-center">
+                  CC
+                </span>
+              )}
+            </button>
+          </div>
+
+          {/* REHAB FACILITIES */}
+          <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-stretch">
+            <WireBox title="REHAB FACILITIES" className="sm:col-span-9">
+              <TrackBar
+                value={fo.rehabLevel}
+                max={10}
+                cap={10}
+                fillHex={fo.rehabLevel <= 1 ? '#EF4444' : '#E8C14B'}
+                heightClass="h-5"
+              />
+            </WireBox>
+            <button
+              type="button"
+              onClick={() => handleUpgradeFacility('rehabLevel', rehabCost, 'REHAB')}
+              disabled={fo.rehabLevel >= 10}
+              className="sm:col-span-3 rb-pixel-btn bg-[#2855FF] text-white flex items-center justify-center gap-2 py-3 text-[10px] disabled:opacity-45"
+            >
+              <span>{fo.rehabLevel >= 10 ? 'MAX' : rehabCost}</span>
+              {fo.rehabLevel < 10 && (
+                <span className="w-4 h-4 bg-[#E8C14B] border border-black text-black text-[6px] flex items-center justify-center">
+                  CC
+                </span>
+              )}
+            </button>
+          </div>
+        </div>
+
+        {/* Right Side: COORDINATORS + DRAFT PICKS */}
+        <div className="lg:col-span-5 flex flex-col gap-3.5 justify-between">
+          <WireBox title="COORDINATORS" className="flex-1 flex flex-col justify-between gap-3">
+            <div className="grid grid-cols-2 gap-3">
+              {/* OF Card */}
+              <div className="flex flex-col gap-2">
+                <div className="border-2 border-white bg-[#52525B] overflow-hidden shadow-[3px_3px_0_#000]">
+                  <div className="bg-[#5BC0EB] p-2 flex flex-col items-center relative">
+                    <div className="w-full flex items-center justify-between">
+                      <span className="text-[8px] text-white rb-shadow">OF</span>
+                      <MoraleFace morale={82} size={16} />
+                    </div>
+                    <PixelPortrait
+                      skinTone="#f5d0b5"
+                      hairColor="#451a03"
+                      faceStyle={1}
+                      jerseyColor={activeUni.shirt}
+                      sleeveColor={activeUni.sleeve}
+                      helmetColor={activeUni.helmet}
+                      jerseyNumber={0}
+                      size={44}
+                    />
+                  </div>
+                  <div className="p-2 text-center bg-[#52525B] border-t-2 border-black">
+                    <div className="text-[8px] text-white truncate">
+                      {save.coaches.of.name.split(' ').slice(-1)[0]}
+                    </div>
+                    <div className="mt-1 flex justify-center">
+                      <PixelStars rating={save.coaches.of.rating} />
+                    </div>
+                  </div>
+                </div>
+                <WireBox title="OFFENSE">
+                  <div className="flex justify-center pt-0.5">
+                    <PixelStars rating={myTeam.offense / 2} color="#38BDF8" />
+                  </div>
+                </WireBox>
+              </div>
+
+              {/* DF Card */}
+              <div className="flex flex-col gap-2">
+                <div className="border-2 border-white bg-[#52525B] overflow-hidden shadow-[3px_3px_0_#000]">
+                  <div className="bg-[#EF4444] p-2 flex flex-col items-center relative">
+                    <div className="w-full flex items-center justify-between">
+                      <span className="text-[8px] text-white rb-shadow">DF</span>
+                      <MoraleFace morale={68} size={16} />
+                    </div>
+                    <PixelPortrait
+                      skinTone="#c68642"
+                      hairColor="#18181b"
+                      faceStyle={2}
+                      jerseyColor={activeUni.shirt}
+                      sleeveColor={activeUni.sleeve}
+                      helmetColor={activeUni.helmet}
+                      jerseyNumber={0}
+                      size={44}
+                    />
+                  </div>
+                  <div className="p-2 text-center bg-[#52525B] border-t-2 border-black">
+                    <div className="text-[8px] text-white truncate">
+                      {save.coaches.df.name.split(' ').slice(-1)[0]}
+                    </div>
+                    <div className="mt-1 flex justify-center">
+                      <PixelStars rating={save.coaches.df.rating} />
+                    </div>
+                  </div>
+                </div>
+                <WireBox title="DEFENSE">
+                  <div className="flex justify-center pt-0.5">
+                    <PixelStars rating={myTeam.defense / 2} color="#EF4444" />
+                  </div>
+                </WireBox>
+              </div>
+            </div>
+          </WireBox>
+
+          <WireBox title="DRAFT PICKS" rightLabel="RD 1-2-3">
+            <div className="text-center text-xs text-[#E8C14B] py-1">
+              {fo.draftPicks[0]} - {fo.draftPicks[1]} - {fo.draftPicks[2]}
+            </div>
+          </WireBox>
+        </div>
+      </div>
+
+      {/* Bottom Action Bar */}
+      <div className="pt-3 flex flex-wrap items-center justify-between gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            onClick={onGoHome}
+            className="rb-pixel-btn bg-white text-[#062B66] px-4 py-3 text-xs"
+            title="Home"
+          >
+            HOME
+          </button>
+          <button
+            type="button"
+            onClick={handleIncreaseCap}
+            className="rb-pixel-btn bg-[#2855FF] text-white px-4 py-3 text-[9px] leading-tight"
+          >
+            INCREASE SALARY CAP ({capCost} CC)
+          </button>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => setShowFreeAgents(true)}
+            className="rb-pixel-btn bg-[#2855FF] text-white px-4 py-3 text-[9px]"
+          >
+            FREE AGENTS
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowStaffHires(true)}
+            className="rb-pixel-btn bg-[#2855FF] text-white px-4 py-3 text-[9px]"
+          >
+            STAFF HIRES
+          </button>
+        </div>
+      </div>
+
+      {/* FREE AGENTS MODAL */}
+      {showFreeAgents && (
+        <div className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-4">
+          <div className="w-full max-w-lg bg-[#062B66] border-2 border-white shadow-[5px_5px_0_#000] p-5 space-y-3">
+            <div className="flex items-center justify-between border-b-2 border-white/30 pb-2">
+              <span className="text-xs text-[#E8C14B]">FREE AGENTS · {fo.cc} CC</span>
+              <button
+                type="button"
+                onClick={() => setShowFreeAgents(false)}
+                className="rb-pixel-btn bg-[#7F1D1D] text-white px-3 py-1 text-[9px]"
+              >
+                X
+              </button>
+            </div>
+            <div className="space-y-2 max-h-[340px] overflow-y-auto">
+              {FREE_AGENT_POOL.map((fa) => (
+                <div
+                  key={fa.id}
+                  className="bg-[#041D48] border-2 border-white/50 p-2.5 flex items-center justify-between gap-2"
+                >
+                  <div>
+                    <div className="text-[9px] text-white">
+                      {fa.position} #{fa.jersey} {fa.name.toUpperCase()}
+                    </div>
+                    <div className="text-[7px] text-[#E8C14B] mt-1">
+                      {fa.rating.toFixed(1)}★ · AGE {fa.age} · ${fa.salaryM}M CAP
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleSignFreeAgent(fa)}
+                    className="rb-pixel-btn bg-[#16A34A] text-white px-3 py-2 text-[8px]"
+                  >
+                    SIGN ({fa.costCc} CC)
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* STAFF HIRES MODAL */}
+      {showStaffHires && (
+        <div className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-4">
+          <div className="w-full max-w-lg bg-[#062B66] border-2 border-white shadow-[5px_5px_0_#000] p-5 space-y-3">
+            <div className="flex items-center justify-between border-b-2 border-white/30 pb-2">
+              <span className="text-xs text-[#E8C14B]">STAFF HIRES · {fo.cc} CC</span>
+              <button
+                type="button"
+                onClick={() => setShowStaffHires(false)}
+                className="rb-pixel-btn bg-[#7F1D1D] text-white px-3 py-1 text-[9px]"
+              >
+                X
+              </button>
+            </div>
+            <div className="space-y-2 max-h-[340px] overflow-y-auto">
+              {STAFF_CANDIDATES.map((cand) => (
+                <div
+                  key={`${cand.role}_${cand.name}`}
+                  className="bg-[#041D48] border-2 border-white/50 p-2.5 flex items-center justify-between gap-2"
+                >
+                  <div>
+                    <div className="text-[9px] text-white">
+                      {cand.role} · {cand.name.toUpperCase()} ({cand.rating.toFixed(1)}★)
+                    </div>
+                    <div className="text-[7px] text-[#E8C14B] mt-1">
+                      TRAIT: {cand.trait.toUpperCase()} · AGE {cand.age}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleHireStaff(cand)}
+                    className="rb-pixel-btn bg-[#2855FF] text-white px-3 py-2 text-[8px]"
+                  >
+                    HIRE ({cand.costCc} CC)
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

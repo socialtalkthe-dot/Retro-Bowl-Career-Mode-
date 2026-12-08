@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { CareerSave, OfferOption } from '../../types/career';
-import { getTeamById } from '../../data/teams';
+import { formatDivisionTitle, getTeamById } from '../../data/teams';
 import {
   DraftBoardPick,
   evaluateCollegeDraftStock,
@@ -9,6 +9,7 @@ import {
   startNextSeasonSameTeam,
 } from '../../engine/careerEngine';
 import { PixelJerseyPreview } from '../shared/PixelJerseyPreview';
+import { TeamLogo } from '../shared/TeamLogo';
 import { PixelStars, WireBox } from '../shared/RetroUi';
 import { retroAudio } from '../../audio/retroAudio';
 
@@ -475,9 +476,12 @@ export const OffseasonView: React.FC<OffseasonViewProps> = ({
                 size={96}
                 animate
               />
-              <h2 className="text-lg sm:text-2xl text-white rb-shadow">
-                {getTeamById(save.draftInfo.teamId).name.toUpperCase()}
-              </h2>
+              <div className="flex items-center justify-center gap-3">
+                <TeamLogo team={getTeamById(save.draftInfo.teamId)} size="md" />
+                <h2 className="text-lg sm:text-2xl text-white rb-shadow">
+                  {getTeamById(save.draftInfo.teamId).name.toUpperCase()}
+                </h2>
+              </div>
               {draftReport && (
                 <p className="text-[8px] text-[#4ADE80] max-w-lg leading-relaxed">
                   {draftReport.toUpperCase()}
@@ -538,10 +542,7 @@ export const OffseasonView: React.FC<OffseasonViewProps> = ({
                           <span className="text-[#E8C14B] w-9 shrink-0 tabular-nums">
                             #{p.overall}
                           </span>
-                          <span
-                            className="w-2.5 h-5 border border-white/40 shrink-0"
-                            style={{ backgroundColor: tm.uniforms.home.shirt }}
-                          />
+                          <TeamLogo team={tm} size="xs" />
                           <div className="min-w-0">
                             <div className="truncate">
                               {tm.shortName} ·{' '}
@@ -644,8 +645,13 @@ export const OffseasonView: React.FC<OffseasonViewProps> = ({
                       position={save.player.position}
                       size={58}
                     />
-                    <div className="min-w-0">
-                      <div className="text-[7px] text-[#E8C14B]">{t.division.toUpperCase()}</div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5">
+                        <TeamLogo team={t} size="xs" />
+                        <span className="text-[7px] text-[#E8C14B] truncate">
+                          {t.era === 'NFL' ? formatDivisionTitle(t.conference, t.division) : t.division.toUpperCase()}
+                        </span>
+                      </div>
                       <div className="text-[11px] text-white mt-1 truncate">{t.name.toUpperCase()}</div>
                       <div className="text-[8px] text-[#4ADE80] mt-1 tabular-nums">
                         ${(adjSalary / 1000000).toFixed(2)}M/YR · {off.years}Y

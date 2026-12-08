@@ -10,7 +10,9 @@ import {
   getTeamById,
   HIGH_SCHOOL_TEAMS,
   NFL_TEAMS,
+  US_STATES,
 } from '../../data/teams';
+import { loadCustomTeams } from '../../services/customLeagueService';
 import { POSITIONS } from '../../engine/careerEngine';
 import {
   buildDefaultFieldConfig,
@@ -35,14 +37,43 @@ interface ExhibitionSetupViewProps {
 const DIFFICULTIES: CareerSave['difficulty'][] = ['Dynamic', 'Easy', 'Medium', 'Hard', 'Extreme'];
 
 export const ExhibitionSetupView: React.FC<ExhibitionSetupViewProps> = ({ onBack }) => {
+  const customTeams = useMemo(() => loadCustomTeams(), []);
   const [era, setEra] = useState<'HIGH_SCHOOL' | 'COLLEGE' | 'NFL'>('COLLEGE');
+  const [hsState, setHsState] = useState<string>('ALL');
   const [collegeSub, setCollegeSub] = useState<'ALL' | 'FBS' | 'FCS' | 'D2'>('ALL');
+  const [collegeConf, setCollegeConf] = useState<string>('ALL');
+  const [customOnly, setCustomOnly] = useState<boolean>(false);
+
+  const collegeConferences = useMemo(() => {
+    const subPool =
+      collegeSub === 'ALL'
+        ? COLLEGE_TEAMS
+        : COLLEGE_TEAMS.filter((t) => (t.subdivision ?? 'FBS') === collegeSub);
+    return ['ALL', ...Array.from(new Set(subPool.map((t) => t.conference))).sort()];
+  }, [collegeSub]);
+
   const pool = useMemo(() => {
-    if (era === 'HIGH_SCHOOL') return HIGH_SCHOOL_TEAMS;
-    if (era === 'NFL') return NFL_TEAMS;
-    if (collegeSub === 'ALL') return COLLEGE_TEAMS;
-    return COLLEGE_TEAMS.filter((t) => (t.subdivision ?? 'FBS') === collegeSub);
-  }, [era, collegeSub]);
+    const matchingCustom = customTeams.filter((t) => t.era === era);
+    if (customOnly && matchingCustom.length > 0) {
+      return matchingCustom;
+    }
+    if (era === 'HIGH_SCHOOL') {
+      const base =
+        hsState === 'ALL'
+          ? HIGH_SCHOOL_TEAMS
+          : HIGH_SCHOOL_TEAMS.filter((t) => t.state === hsState);
+      return [...matchingCustom, ...base];
+    }
+    if (era === 'NFL') {
+      return [...matchingCustom, ...NFL_TEAMS];
+    }
+    const baseCollege = COLLEGE_TEAMS.filter((t) => {
+      if (collegeSub !== 'ALL' && (t.subdivision ?? 'FBS') !== collegeSub) return false;
+      if (collegeConf !== 'ALL' && t.conference !== collegeConf) return false;
+      return true;
+    });
+    return [...matchingCustom, ...baseCollege];
+  }, [era, hsState, collegeSub, collegeConf, customOnly, customTeams]);
 
   const [awayId, setAwayId] = useState<string>(COLLEGE_TEAMS[0].id);
   const [homeId, setHomeId] = useState<string>(COLLEGE_TEAMS[1].id);
@@ -53,8 +84,10 @@ export const ExhibitionSetupView: React.FC<ExhibitionSetupViewProps> = ({ onBack
   const [preferredNetwork, setPreferredNetwork] = useState<BroadcastNetwork>('AUTO');
   const [showDesigner, setShowDesigner] = useState(false);
 
-  const awayTeam = getTeamById(pool.some((t) => t.id === awayId) ? awayId : pool[0].id);
-  const homeTeam = getTeamById(pool.some((t) => t.id === homeId) ? homeId : pool[1]?.id ?? pool[0].id);
+  const safeFirst = pool[0] ?? NFL_TEAMS[0];
+  const safeSecond = pool[1] ?? safeFirst;
+  const awayTeam = getTeamById(pool.some((t) => t.id === awayId) ? awayId : safeFirst.id);
+  const homeTeam = getTeamById(pool.some((t) => t.id === homeId) ? homeId : safeSecond.id);
 
   const [customField, setCustomField] = useState<CustomFieldConfig>(() =>
     buildDefaultFieldConfig(homeTeam, 'SUN')
@@ -65,9 +98,14 @@ export const ExhibitionSetupView: React.FC<ExhibitionSetupViewProps> = ({ onBack
   const handleChangeEra = (nextEra: 'HIGH_SCHOOL' | 'COLLEGE' | 'NFL') => {
     retroAudio.play('click');
     setEra(nextEra);
+    setHsState('ALL');
     setCollegeSub('ALL');
-    const nextPool =
+    setCollegeConf('ALL');
+    setCustomOnly(false);
+    const matchingCustom = customTeams.filter((t) => t.era === nextEra);
+    const basePool =
       nextEra === 'HIGH_SCHOOL' ? HIGH_SCHOOL_TEAMS : nextEra === 'COLLEGE' ? COLLEGE_TEAMS : NFL_TEAMS;
+    const nextPool = [...matchingCustom, ...basePool];
     setAwayId(nextPool[0].id);
     setHomeId(nextPool[1]?.id ?? nextPool[0].id);
     setCustomField(buildDefaultFieldConfig(nextPool[1] ?? nextPool[0], 'SUN'));
@@ -161,6 +199,48 @@ export const ExhibitionSetupView: React.FC<ExhibitionSetupViewProps> = ({ onBack
           ))}
         </div>
 
+        {era === 'HIGH_SCHOOL' && (
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[8px] text-[#E8C14B]">STATE:</span>
+            <select
+              value={hsState}
+              onChange={(e) => {
+                retroAudio.play('click');
+                const nextSt = e.target.value;
+                setHsState(nextSt);
+                const nextPool =
+                  nextSt === 'ALL'
+                    ? HIGH_SCHOOL_TEAMS
+                    : HIGH_SCHOOL_TEAMS.filter((t) => t.state === nextSt);
+                if (nextPool.length >= 2) {
+                  setAwayId(nextPool[0].id);
+                  setHomeId(nextPool[1].id);
+                  setCustomField(buildDefaultFieldConfig(nextPool[1], 'SUN'));
+                }
+              }}
+              className="bg-[#062B66] border-2 border-white px-3 py-1.5 text-[8px] text-white"
+            >
+              <option value="ALL">ALL 50 STATES</option>
+              {US_STATES.map((st) => (
+                <option key={st} value={st}>
+                  {st.toUpperCase()}
+                </option>
+              ))}
+            </select>
+            {customTeams.some((t) => t.era === 'HIGH_SCHOOL') && (
+              <button
+                type="button"
+                onClick={() => setCustomOnly((v) => !v)}
+                className={`rb-pixel-btn px-3 py-1.5 text-[8px] ${
+                  customOnly ? 'bg-[#E8C14B] text-black' : 'bg-[#062B66] text-white'
+                }`}
+              >
+                CUSTOM ONLY
+              </button>
+            )}
+          </div>
+        )}
+
         {era === 'COLLEGE' && (
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-[8px] text-[#E8C14B]">DIVISION:</span>
@@ -171,6 +251,7 @@ export const ExhibitionSetupView: React.FC<ExhibitionSetupViewProps> = ({ onBack
                 onClick={() => {
                   retroAudio.play('click');
                   setCollegeSub(sub);
+                  setCollegeConf('ALL');
                   const nextPool =
                     sub === 'ALL'
                       ? COLLEGE_TEAMS
@@ -188,6 +269,56 @@ export const ExhibitionSetupView: React.FC<ExhibitionSetupViewProps> = ({ onBack
                 {sub}
               </button>
             ))}
+            <select
+              value={collegeConf}
+              onChange={(e) => {
+                retroAudio.play('click');
+                const nextCf = e.target.value;
+                setCollegeConf(nextCf);
+                const nextPool = COLLEGE_TEAMS.filter((t) => {
+                  if (collegeSub !== 'ALL' && (t.subdivision ?? 'FBS') !== collegeSub) return false;
+                  if (nextCf !== 'ALL' && t.conference !== nextCf) return false;
+                  return true;
+                });
+                if (nextPool.length >= 2) {
+                  setAwayId(nextPool[0].id);
+                  setHomeId(nextPool[1].id);
+                  setCustomField(buildDefaultFieldConfig(nextPool[1], 'SUN'));
+                }
+              }}
+              className="bg-[#062B66] border-2 border-white px-3 py-1.5 text-[8px] text-[#E8C14B]"
+            >
+              {collegeConferences.map((cf) => (
+                <option key={cf} value={cf}>
+                  {cf === 'ALL' ? 'ALL CONFERENCES' : cf.toUpperCase()}
+                </option>
+              ))}
+            </select>
+            {customTeams.some((t) => t.era === 'COLLEGE') && (
+              <button
+                type="button"
+                onClick={() => setCustomOnly((v) => !v)}
+                className={`rb-pixel-btn px-3 py-1.5 text-[8px] ${
+                  customOnly ? 'bg-[#E8C14B] text-black' : 'bg-[#062B66] text-white'
+                }`}
+              >
+                CUSTOM ONLY
+              </button>
+            )}
+          </div>
+        )}
+
+        {era === 'NFL' && customTeams.some((t) => t.era === 'NFL') && (
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setCustomOnly((v) => !v)}
+              className={`rb-pixel-btn px-3 py-1.5 text-[8px] ${
+                customOnly ? 'bg-[#E8C14B] text-black' : 'bg-[#062B66] text-white'
+              }`}
+            >
+              CUSTOM PRO TEAMS ONLY
+            </button>
           </div>
         )}
 

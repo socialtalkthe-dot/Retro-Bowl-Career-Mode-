@@ -1,6 +1,6 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { CareerSave, PlayerAttributes, Position, Teammate } from '../../types/career';
-import { getTeamById } from '../../data/teams';
+import { formatDivisionTitle, getTeamById } from '../../data/teams';
 import {
   calculateStarRating,
   getMoraleInfo,
@@ -16,6 +16,7 @@ import { retroAudio } from '../../audio/retroAudio';
 
 interface RosterStandingsViewProps {
   save: CareerSave;
+  initialView?: 'ROSTER' | 'LEAGUE' | 'SCHEDULE' | 'PLAYOFFS';
   onUpdateSave?: (next: CareerSave) => void;
   onBack?: () => void;
 }
@@ -115,10 +116,16 @@ function getPosFullName(pos: Position): string {
 
 export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
   save,
+  initialView = 'ROSTER',
   onUpdateSave,
   onBack,
 }) => {
-  const [viewMode, setViewMode] = useState<'ROSTER' | 'LEAGUE' | 'SCHEDULE' | 'PLAYOFFS'>('ROSTER');
+  const [viewMode, setViewMode] = useState<'ROSTER' | 'LEAGUE' | 'SCHEDULE' | 'PLAYOFFS'>(initialView);
+
+  useEffect(() => {
+    setViewMode(initialView);
+    setSelectedCardId(null);
+  }, [initialView]);
   const [pageIdx, setPageIdx] = useState(0);
   const [selectedCardId, setSelectedCardId] = useState<string | null>(null);
   const [showStatsModal, setShowStatsModal] = useState(false);
@@ -314,15 +321,25 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
       const t = getTeamById(r.teamId);
       const key =
         save.era === 'NFL'
-          ? `${t.conference.toUpperCase()} ${t.division.toUpperCase()}`
+          ? formatDivisionTitle(t.conference, t.division)
           : t.conference.toUpperCase();
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key)!.push(r);
     });
-    return Array.from(groups.entries()).map(([groupName, groupRows]) => ({
-      groupName,
-      rows: sortStandingsRows(groupRows),
-    }));
+    const divOrder = ['EAST', 'WEST', 'NORTH', 'SOUTH'];
+    return Array.from(groups.entries())
+      .sort(([a], [b]) => {
+        if (save.era === 'NFL') {
+          const ia = divOrder.findIndex((d) => a.endsWith(d));
+          const ib = divOrder.findIndex((d) => b.endsWith(d));
+          if (ia !== -1 && ib !== -1) return ia - ib;
+        }
+        return a.localeCompare(b);
+      })
+      .map(([groupName, groupRows]) => ({
+        groupName,
+        rows: sortStandingsRows(groupRows),
+      }));
   }, [save.standings, save.era, leagueTab]);
 
   // PLAYER DETAIL SCREEN (Matches exact "RB - AIDEN FLORA" Screenshot!)
@@ -662,7 +679,10 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
                             isMine ? 'text-[#E8C14B]' : 'text-white'
                           }`}
                         >
-                          <span className="truncate pr-2">{t.name.toUpperCase()}</span>
+                          <div className="flex items-center gap-1.5 min-w-0 pr-2">
+                            <TeamLogo team={t} size="xs" />
+                            <span className="truncate">{t.name.toUpperCase()}</span>
+                          </div>
                           <span className="tabular-nums shrink-0 tracking-widest">
                             {String(Number(row.wins) || 0).padStart(2, ' ')} {String(Number(row.losses) || 0).padStart(2, ' ')} {Number(row.ties) || 0}
                           </span>
@@ -853,20 +873,7 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
       {/* Main Content: Left Sidebar + 2x5 Trading Card Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 my-auto py-4 items-center">
         {/* Left Sidebar */}
-        <div className="lg:col-span-2 flex lg:flex-col items-center justify-between lg:justify-center gap-3">
-          <button
-            type="button"
-            onClick={() => {
-              retroAudio.play('click');
-              setViewMode('LEAGUE');
-            }}
-            className="rb-pixel-btn bg-[#062B66] text-white px-3 py-2.5 text-[8px] leading-relaxed text-center w-full max-w-[140px]"
-          >
-            LEAGUE
-            <br />
-            STANDINGS
-          </button>
-
+        <div className="lg:col-span-2 flex lg:flex-col items-center justify-between lg:justify-center gap-4">
           <div className="text-center text-[8px] space-y-1">
             <div className="text-white/80">ACTIVE</div>
             <div className="text-[#E8C14B]">

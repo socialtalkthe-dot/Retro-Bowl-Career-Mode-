@@ -1,8 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import { Archetype, CareerSave, PlayerAttributes, Position } from '../../types/career';
 import {
-  addCustomHighSchool,
   COLLEGE_TEAMS,
+  formatDivisionTitle,
   getTeamById,
   getTeamsForEra,
   HIGH_SCHOOL_TEAMS,
@@ -24,7 +24,7 @@ import { PixelJerseyPreview } from '../shared/PixelJerseyPreview';
 import { TeamLogo } from '../shared/TeamLogo';
 import { PixelStars, TrackBar, WireBox } from '../shared/RetroUi';
 import { retroAudio } from '../../audio/retroAudio';
-import { Plus, RefreshCw, Trash2 } from 'lucide-react';
+import { RefreshCw, Trash2 } from 'lucide-react';
 
 interface CareerCreatorProps {
   saves: CareerSave[];
@@ -64,20 +64,13 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
   const [selectedState, setSelectedState] = useState<string>('Texas');
   const [hsDivision, setHsDivision] = useState<string>('ALL');
   const [hsQuery, setHsQuery] = useState<string>('');
-  const [customHsTick, setCustomHsTick] = useState(0);
-  const [showCustomHsForm, setShowCustomHsForm] = useState(false);
-  const [customHsName, setCustomHsName] = useState('');
-  const [customHsMascot, setCustomHsMascot] = useState('Eagles');
-  const [customHsCity, setCustomHsCity] = useState('');
-  const [customHsPrimary, setCustomHsPrimary] = useState('#1d4ed8');
-  const [customHsSecondary, setCustomHsSecondary] = useState('#E8C14B');
 
   const [collegeSub, setCollegeSub] = useState<'FBS' | 'FCS' | 'D2'>('FBS');
   const [collegeConf, setCollegeConf] = useState<string>('ALL');
 
   const stateSchools = useMemo(
     () => getTeamsForEra('HIGH_SCHOOL', selectedState),
-    [selectedState, customHsTick]
+    [selectedState]
   );
   const stateDivisions = useMemo(() => {
     const divs = Array.from(new Set(stateSchools.map((s) => s.division)));
@@ -221,27 +214,6 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
     onCreateSave(save);
   };
 
-  const handleCreateCustomHighSchool = () => {
-    const cleanName = customHsName.trim();
-    if (!cleanName) return;
-    retroAudio.play('success');
-    const created = addCustomHighSchool({
-      name: cleanName,
-      mascot: customHsMascot.trim() || 'Eagles',
-      city: customHsCity.trim() || `${selectedState} Hometown`,
-      state: selectedState,
-      primaryColor: customHsPrimary,
-      secondaryColor: customHsSecondary,
-    });
-    setCustomHsTick((t) => t + 1);
-    setHighSchoolId(created.id);
-    setHsDivision('ALL');
-    setHsQuery('');
-    setShowCustomHsForm(false);
-    setCustomHsName('');
-    setCustomHsCity('');
-  };
-
   // Authentic Choose Team Grid Screen matching RBC 27 / Retro Bowl screenshot
   if (showCreator && showTeamPicker) {
     return (
@@ -313,87 +285,9 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
                   placeholder="SEARCH SCHOOL..."
                   className="bg-[#062B66] border-2 border-white px-3 py-2 text-[9px] text-white placeholder:text-white/50"
                 />
-                <button
-                  type="button"
-                  onClick={() => setShowCustomHsForm((v) => !v)}
-                  className="rb-pixel-btn bg-[#16A34A] text-white px-3 py-2 text-[9px] inline-flex items-center gap-1"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  ADD ANY HS
-                </button>
               </div>
             )}
           </div>
-
-          {startEra === 'HIGH_SCHOOL' && showCustomHsForm && (
-            <WireBox title={`ADD CUSTOM HS · ${selectedState.toUpperCase()}`} stageBg="#2855FF" className="bg-[#062B66] space-y-3">
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                <input
-                  type="text"
-                  maxLength={28}
-                  value={customHsName}
-                  onChange={(e) => setCustomHsName(e.target.value)}
-                  placeholder="SCHOOL NAME"
-                  className="bg-[#041D48] border-2 border-white px-2.5 py-2 text-[9px] text-white"
-                />
-                <input
-                  type="text"
-                  maxLength={20}
-                  value={customHsMascot}
-                  onChange={(e) => setCustomHsMascot(e.target.value)}
-                  placeholder="MASCOT"
-                  className="bg-[#041D48] border-2 border-white px-2.5 py-2 text-[9px] text-white"
-                />
-                <input
-                  type="text"
-                  maxLength={28}
-                  value={customHsCity}
-                  onChange={(e) => setCustomHsCity(e.target.value)}
-                  placeholder="CITY"
-                  className="bg-[#041D48] border-2 border-white px-2.5 py-2 text-[9px] text-white"
-                />
-              </div>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-3 text-[8px]">
-                  <label className="flex items-center gap-1.5">
-                    <span>PRIMARY</span>
-                    <input
-                      type="color"
-                      value={customHsPrimary}
-                      onChange={(e) => setCustomHsPrimary(e.target.value)}
-                      className="w-7 h-6 border border-white bg-transparent cursor-pointer"
-                    />
-                  </label>
-                  <label className="flex items-center gap-1.5">
-                    <span>TRIM</span>
-                    <input
-                      type="color"
-                      value={customHsSecondary}
-                      onChange={(e) => setCustomHsSecondary(e.target.value)}
-                      className="w-7 h-6 border border-white bg-transparent cursor-pointer"
-                    />
-                  </label>
-                </div>
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setShowCustomHsForm(false)}
-                    className="rb-pixel-btn bg-[#0B1E3D] text-white px-3 py-1.5 text-[8px]"
-                  >
-                    CANCEL
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleCreateCustomHighSchool}
-                    disabled={!customHsName.trim()}
-                    className="rb-pixel-btn bg-[#E8C14B] text-black px-3 py-1.5 text-[8px] disabled:opacity-40"
-                  >
-                    SAVE &amp; PICK
-                  </button>
-                </div>
-              </div>
-            </WireBox>
-          )}
 
           {startEra === 'COLLEGE' && (
             <div className="flex flex-wrap items-center justify-center gap-1.5">
@@ -452,7 +346,9 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
                     <div className="min-w-0">
                       <div className="text-[9px] truncate">{team.name.toUpperCase()}</div>
                       <div className={`text-[7px] truncate mt-0.5 ${selected ? 'text-black/75' : 'text-[#E8C14B]'}`}>
-                        {team.conference.toUpperCase()} · {team.division.toUpperCase()}
+                        {team.era === 'NFL'
+                          ? formatDivisionTitle(team.conference, team.division)
+                          : `${team.conference.toUpperCase()} · ${team.division.toUpperCase()}`}
                       </div>
                     </div>
                   </div>
@@ -751,12 +647,14 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
                     <div className="min-w-0">
                       <div className="text-[9px] text-white truncate">{activeTeam.name.toUpperCase()}</div>
                       <div className="text-[7px] text-[#E8C14B] truncate mt-0.5">
-                        {activeTeam.conference.toUpperCase()} · {activeTeam.division.toUpperCase()}
+                        {activeTeam.era === 'NFL'
+                          ? formatDivisionTitle(activeTeam.conference, activeTeam.division)
+                          : `${activeTeam.conference.toUpperCase()} · ${activeTeam.division.toUpperCase()}`}
                       </div>
                     </div>
                   </div>
                   <span className="px-2 py-1 bg-[#2855FF] border border-white text-[8px] text-[#E8C14B] shrink-0">
-                    PICK
+                    SELECT TEAM
                   </span>
                 </button>
 

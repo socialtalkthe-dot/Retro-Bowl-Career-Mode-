@@ -155,6 +155,7 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
   const [disguiseShell, setDisguiseShell] = useState<DisguiseShell>('BASE');
   const [leverage, setLeverage] = useState<'PRESS' | 'OFF'>('OFF');
   const [showDefBar, setShowDefBar] = useState<boolean>(isDefensePos);
+  const [showStatsHud, setShowStatsHud] = useState<boolean>(false);
   const [bufferState, setBufferState] = useState<{ label: string; until: number } | null>(null);
   const [bufferNow, setBufferNow] = useState<number>(() => Date.now());
 
@@ -440,154 +441,231 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
   const s = liveState.playerStats;
 
   return (
-    <div className="fixed inset-0 w-screen h-screen overflow-hidden bg-black select-none">
-      {!gameLoaded && (
-        <div className="fixed inset-0 z-20 bg-[#2855FF] flex flex-col items-center justify-center gap-3 pointer-events-none">
-          <div className="text-sm text-[#E8C14B] rb-shadow">
-            LOADING KICKOFF...
-          </div>
-          <div className="text-[10px] text-white">
-            {awayTeam.shortName} AT {homeTeam.shortName}
-          </div>
-        </div>
-      )}
-
-      <iframe
-        ref={iframeRef}
-        key={reloadNonce}
-        src={`/retrobowl/classic.html?session=${reloadNonce}`}
-        title="Retro Bowl"
-        onLoad={() => {
-          setGameLoaded(true);
-          sendCommandToEngine({ type: 'RB_PING' });
-          sendCommandToEngine({ type: 'RB_SET_SIDELINE_WATCH', enabled: sidelineWatch });
-          if (isDefensePos) {
-            sendCommandToEngine({
-              type: 'RB_SET_COVERAGE',
-              coverageIdx,
-              coverageLabel: activeCoverage.label,
-            });
-            sendCommandToEngine({
-              type: 'RB_SET_DISGUISE_SHELL',
-              shell: disguiseShell,
-              leverage,
-            });
-          }
-        }}
-        className="w-screen h-screen border-0 block overflow-hidden bg-black"
-        allow="autoplay; fullscreen"
-      />
-
-      {/* Top-Left Lock Badge & SET Pre-Snap Indicator */}
-      <div className="fixed top-2.5 left-3 z-30 flex items-center gap-2 pointer-events-none">
-        <div className="bg-[#062B66]/95 border-2 border-white px-2.5 py-1 shadow-[2px_2px_0_#000] flex items-center gap-2">
-          <span className="text-[8px] text-[#E8C14B]">
-            {position} #{jersey}
-          </span>
-          <span className="text-[8px] text-white truncate max-w-[110px]">
-            {playerName.toUpperCase()}
-          </span>
-        </div>
-        {isDefensePos && (
-          <div className="bg-[#062B66]/95 border-2 border-[#E8C14B] px-2 py-1 shadow-[2px_2px_0_#000]">
+    <div className="fixed inset-0 w-screen h-screen overflow-hidden bg-[#070B14] flex flex-col select-none">
+      {/* Slim Top HUD Strip (outside field canvas so top sidelines are never covered) */}
+      <div className="shrink-0 w-full bg-[#062B66] border-b-2 border-white px-2.5 py-1 flex flex-wrap items-center justify-between gap-2 z-30">
+        <div className="flex items-center gap-1.5 pointer-events-none">
+          <div className="bg-[#041D48] border-2 border-white px-2 py-0.5 flex items-center gap-1.5">
             <span className="text-[8px] text-[#E8C14B]">
-              {activeCoverage.label}
-              {disguiseShell !== 'BASE' ? ` · ${disguiseShell}` : ''} · {leverage}
+              {position} #{jersey}
+            </span>
+            <span className="hidden sm:inline text-[8px] text-white truncate max-w-[110px]">
+              {playerName.toUpperCase()}
             </span>
           </div>
-        )}
-        {liveState.isPreSnapLock && (
-          <div className="bg-[#16A34A] border-2 border-white px-2 py-1 shadow-[2px_2px_0_#000]">
-            <span className="text-[8px] text-white">SET</span>
-          </div>
-        )}
-      </div>
-
-      {/* Top-Right Stat Ticker + Sideline Toggle + OPTIONS + PAUSE */}
-      <div className="fixed top-2.5 right-3 z-30 flex items-center gap-1.5">
-        <div className="hidden md:flex items-center bg-[#062B66]/95 border-2 border-white px-2.5 py-1 text-[8px] text-[#E8C14B] pointer-events-none shadow-[2px_2px_0_#000] tabular-nums">
-          {position === 'QB' && `PASS ${Math.round(s.passYds)} · ${Math.round(s.tds)} TD`}
-          {position === 'RB' && `RUSH ${Math.round(s.rushYds)} · ${Math.round(s.tds)} TD`}
-          {(position === 'WR' || position === 'TE') &&
-            `REC ${Math.round(s.recYds)} · ${Math.round(s.tds)} TD`}
-          {position === 'OL' &&
-            `BLK ${Math.round(s.blocks)} · ${myTeam.shortName} ${isHome ? Math.round(liveState.homeScore) : Math.round(liveState.awayScore)}`}
-          {isDefensePos &&
-            `${Math.round(s.tackles)} TCK · ${Math.round(s.sacks)} SCK · ${Math.round(s.ints)} INT`}
-          {position === 'K' &&
-            `FG ${Math.round(s.fgMade)}/${Math.round(s.fgAtt)} · LNG ${Math.round(s.fgLong)}Y`}
-          {position === 'P' &&
-            `PUNT ${Math.round(s.punts)} · ${Math.round(s.puntYds)}Y · ${Math.round(s.puntIn20)} I20`}
-          {(position === 'KR' || position === 'PR') &&
-            `RET ${Math.round(s.retYds)}Y · ${Math.round(s.tds)} TD`}
-        </div>
-
-        <button
-          type="button"
-          onClick={handleToggleSidelineWatch}
-          className={`px-2 py-1.5 border-2 text-[7px] cursor-pointer shadow-[2px_2px_0_#000] ${
-            sidelineWatch
-              ? 'bg-[#2855FF] border-[#E8C14B] text-[#E8C14B]'
-              : 'bg-[#062B66]/95 border-white text-white'
-          }`}
-        >
-          SIM: {sidelineWatch ? 'WATCH' : 'AUTO'}
-        </button>
-
-        {isDefensePos && (
-          <button
-            type="button"
-            onClick={() => setShowDefBar((v) => !v)}
-            className="px-2 py-1.5 bg-[#062B66]/95 border-2 border-[#E8C14B] text-[8px] text-[#E8C14B] cursor-pointer"
-          >
-            COV
-          </button>
-        )}
-
-        {onOpenOptions && (
-          <button
-            type="button"
-            onClick={onOpenOptions}
-            className="px-2 py-1.5 bg-[#2855FF] border-2 border-white text-[8px] text-white cursor-pointer shadow-[2px_2px_0_#000]"
-          >
-            OPT
-          </button>
-        )}
-
-        <button
-          type="button"
-          onClick={() => setIsPaused(true)}
-          className="px-2.5 py-1.5 bg-[#062B66] border-2 border-white text-[8px] text-white cursor-pointer shadow-[2px_2px_0_#000]"
-        >
-          PAUSE
-        </button>
-      </div>
-
-      {/* 5-Second Sim-to-Snap Transition Buffer Banner */}
-      {!isPaused && bufferState && bufferState.until > bufferNow && (
-        <div className="fixed top-12 left-1/2 -translate-x-1/2 z-30 pointer-events-none flex flex-col items-center gap-1.5">
-          <div className="bg-[#062B66] border-2 border-[#E8C14B] px-4 py-1.5 shadow-[3px_3px_0_#000]">
-            <span className="text-[9px] sm:text-[10px] text-[#E8C14B]">
-              {bufferState.label} — SNAP IN {Math.max(1, Math.ceil((bufferState.until - bufferNow) / 1000))}S
-            </span>
-          </div>
-          {phaseSummary && (
-            <div className="bg-black border border-white px-3 py-1 shadow-[2px_2px_0_#000]">
-              <span className="text-[7px] text-white">{phaseSummary.toUpperCase()}</span>
+          {isDefensePos && (
+            <div className="bg-[#041D48] border-2 border-[#E8C14B] px-2 py-0.5">
+              <span className="text-[8px] text-[#E8C14B]">{activeCoverage.label}</span>
+            </div>
+          )}
+          {liveState.isPreSnapLock && (
+            <div className="bg-[#16A34A] border-2 border-white px-2 py-0.5">
+              <span className="text-[8px] text-white">SET</span>
             </div>
           )}
         </div>
-      )}
 
-      {!isPaused && (!bufferState || bufferState.until <= bufferNow) && phaseSummary && (
-        <div className="fixed top-12 left-1/2 -translate-x-1/2 z-30 pointer-events-none">
-          <div className="bg-[#062B66] border-2 border-[#E8C14B] px-4 py-1.5 shadow-[3px_3px_0_#000]">
-            <span className="text-[8px] sm:text-[9px] text-[#E8C14B]">
-              {phaseSummary.toUpperCase()}
-            </span>
-          </div>
+        <div className="flex items-center gap-1.5">
+          {showStatsHud && (
+            <div className="bg-[#041D48] border-2 border-white px-2.5 py-0.5 text-[8px] text-[#E8C14B] pointer-events-none tabular-nums">
+              {position === 'QB' && `PASS ${Math.round(s.passYds)} · ${Math.round(s.tds)} TD`}
+              {position === 'RB' && `RUSH ${Math.round(s.rushYds)} · ${Math.round(s.tds)} TD`}
+              {(position === 'WR' || position === 'TE') &&
+                `REC ${Math.round(s.recYds)} · ${Math.round(s.tds)} TD`}
+              {position === 'OL' &&
+                `BLK ${Math.round(s.blocks)} · ${myTeam.shortName} ${isHome ? Math.round(liveState.homeScore) : Math.round(liveState.awayScore)}`}
+              {isDefensePos &&
+                `${Math.round(s.tackles)} TCK · ${Math.round(s.sacks)} SCK · ${Math.round(s.ints)} INT`}
+              {position === 'K' &&
+                `FG ${Math.round(s.fgMade)}/${Math.round(s.fgAtt)} · LNG ${Math.round(s.fgLong)}Y`}
+              {position === 'P' &&
+                `PUNT ${Math.round(s.punts)} · ${Math.round(s.puntYds)}Y · ${Math.round(s.puntIn20)} I20`}
+              {(position === 'KR' || position === 'PR') &&
+                `RET ${Math.round(s.retYds)}Y · ${Math.round(s.tds)} TD`}
+            </div>
+          )}
+
+          <button
+            type="button"
+            onClick={() => setShowStatsHud((v) => !v)}
+            className={`px-2 py-0.5 border-2 text-[7px] cursor-pointer ${
+              showStatsHud
+                ? 'bg-[#E8C14B] border-white text-black'
+                : 'bg-[#041D48] border-white text-[#E8C14B]'
+            }`}
+          >
+            STATS
+          </button>
+
+          <button
+            type="button"
+            onClick={handleToggleSidelineWatch}
+            className={`px-2 py-0.5 border-2 text-[7px] cursor-pointer ${
+              sidelineWatch
+                ? 'bg-[#2855FF] border-[#E8C14B] text-[#E8C14B]'
+                : 'bg-[#041D48] border-white text-white'
+            }`}
+          >
+            SIM:{sidelineWatch ? 'WATCH' : 'AUTO'}
+          </button>
+
+          {isDefensePos && (
+            <button
+              type="button"
+              onClick={() => setShowDefBar((v) => !v)}
+              className="px-2 py-0.5 bg-[#041D48] border-2 border-[#E8C14B] text-[7px] text-[#E8C14B] cursor-pointer"
+            >
+              COV
+            </button>
+          )}
+
+          {onOpenOptions && (
+            <button
+              type="button"
+              onClick={onOpenOptions}
+              className="px-2 py-0.5 bg-[#2855FF] border-2 border-white text-[7px] text-white cursor-pointer"
+            >
+              OPT
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => setIsPaused(true)}
+            className="px-2 py-0.5 bg-[#041D48] border-2 border-white text-[7px] text-white cursor-pointer"
+          >
+            PAUSE
+          </button>
         </div>
-      )}
+      </div>
+
+      {/* Unobstructed Engine Field Stage */}
+      <div className="flex-1 min-h-0 relative w-full bg-[#142f18] overflow-hidden">
+        {!gameLoaded && (
+          <div className="absolute inset-0 z-20 bg-[#2855FF] flex flex-col items-center justify-center gap-3 pointer-events-none">
+            <div className="text-sm text-[#E8C14B] rb-shadow">
+              LOADING KICKOFF...
+            </div>
+            <div className="text-[10px] text-white">
+              {awayTeam.shortName} AT {homeTeam.shortName}
+            </div>
+          </div>
+        )}
+
+        <iframe
+          ref={iframeRef}
+          key={reloadNonce}
+          src={`/retrobowl/classic.html?session=${reloadNonce}`}
+          title="Retro Bowl"
+          onLoad={() => {
+            setGameLoaded(true);
+            sendCommandToEngine({ type: 'RB_PING' });
+            sendCommandToEngine({ type: 'RB_SET_SIDELINE_WATCH', enabled: sidelineWatch });
+            if (isDefensePos) {
+              sendCommandToEngine({
+                type: 'RB_SET_COVERAGE',
+                coverageIdx,
+                coverageLabel: activeCoverage.label,
+              });
+              sendCommandToEngine({
+                type: 'RB_SET_DISGUISE_SHELL',
+                shell: disguiseShell,
+                leverage,
+              });
+            }
+          }}
+          className="w-full h-full border-0 block overflow-hidden bg-[#142f18]"
+          allow="autoplay; fullscreen"
+        />
+
+        {/* 5-Second Sim-to-Snap Transition Buffer Banner */}
+        {!isPaused && bufferState && bufferState.until > bufferNow && (
+          <div className="absolute top-2 left-1/2 -translate-x-1/2 z-30 pointer-events-none flex flex-col items-center gap-1.5">
+            <div className="bg-[#062B66] border-2 border-[#E8C14B] px-4 py-1.5 shadow-[3px_3px_0_#000]">
+              <span className="text-[9px] sm:text-[10px] text-[#E8C14B]">
+                {bufferState.label} — SNAP IN {Math.max(1, Math.ceil((bufferState.until - bufferNow) / 1000))}S
+              </span>
+            </div>
+            {phaseSummary && (
+              <div className="bg-black border border-white px-3 py-1 shadow-[2px_2px_0_#000]">
+                <span className="text-[7px] text-white">{phaseSummary.toUpperCase()}</span>
+              </div>
+            )}
+          </div>
+        )}
+
+        {!isPaused && (!bufferState || bufferState.until <= bufferNow) && phaseSummary && (
+          <div className="absolute top-2 left-1/2 -translate-x-1/2 z-30 pointer-events-none">
+            <div className="bg-[#062B66] border-2 border-[#E8C14B] px-4 py-1.5 shadow-[3px_3px_0_#000]">
+              <span className="text-[8px] sm:text-[9px] text-[#E8C14B]">
+                {phaseSummary.toUpperCase()}
+              </span>
+            </div>
+          </div>
+        )}
+
+        {/* Defensive Play-Call Bar */}
+        {isDefensePos && showDefBar && (
+          <div className="absolute bottom-2 left-1/2 -translate-x-1/2 z-30 flex flex-col items-center bg-[#062B66]/95 border-2 border-[#E8C14B] shadow-[3px_3px_0_#000] px-1.5 py-1 gap-1 max-w-[96vw]">
+            <div className="flex flex-wrap items-center justify-center gap-1">
+              {COVERAGE_OPTIONS.map((opt) => {
+                const active = coverageIdx === opt.idx;
+                return (
+                  <button
+                    key={opt.label}
+                    type="button"
+                    onClick={() => handleSelectCoverage(opt.idx, opt.label)}
+                    className={`px-2 py-1 border text-[8px] cursor-pointer ${
+                      active
+                        ? 'bg-[#E8C14B] text-black border-white'
+                        : 'bg-[#041D48] text-white border-white/60'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+              <button
+                type="button"
+                onClick={() => setShowDefBar(false)}
+                className="px-2 py-1 text-[8px] bg-[#7F1D1D] text-white border border-white cursor-pointer"
+              >
+                X
+              </button>
+            </div>
+            <div className="flex flex-wrap items-center justify-center gap-1">
+              {DISGUISE_OPTIONS.map((shell) => {
+                const active = disguiseShell === shell;
+                return (
+                  <button
+                    key={shell}
+                    type="button"
+                    onClick={() => handleSelectDisguise(shell)}
+                    className={`px-1.5 py-0.5 border text-[7px] cursor-pointer ${
+                      active
+                        ? 'bg-[#B45309] text-[#E8C14B] border-[#E8C14B]'
+                        : 'bg-[#041D48] text-white border-white/40'
+                    }`}
+                  >
+                    {shell}
+                  </button>
+                );
+              })}
+              <button
+                type="button"
+                onClick={handleToggleLeverage}
+                className={`px-2 py-0.5 border text-[7px] cursor-pointer ${
+                  leverage === 'PRESS'
+                    ? 'bg-[#16A34A] text-white border-white'
+                    : 'bg-[#041D48] text-[#E8C14B] border-white/60'
+                }`}
+              >
+                {leverage}
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
 
       {/* 1-PT vs 2-PT CONVERSION MODAL */}
       {conversionPrompt && (
@@ -619,75 +697,15 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
         </div>
       )}
 
-      {/* Defensive Play-Call Bar */}
-      {isDefensePos && showDefBar && (
-        <div className="fixed bottom-16 left-1/2 -translate-x-1/2 z-30 flex flex-col items-center bg-[#062B66]/95 border-2 border-[#E8C14B] shadow-[3px_3px_0_#000] px-1.5 py-1 gap-1 max-w-[96vw]">
-          <div className="flex flex-wrap items-center justify-center gap-1">
-            {COVERAGE_OPTIONS.map((opt) => {
-              const active = coverageIdx === opt.idx;
-              return (
-                <button
-                  key={opt.label}
-                  type="button"
-                  onClick={() => handleSelectCoverage(opt.idx, opt.label)}
-                  className={`px-2 py-1 border text-[8px] cursor-pointer ${
-                    active
-                      ? 'bg-[#E8C14B] text-black border-white'
-                      : 'bg-[#041D48] text-white border-white/60'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              );
-            })}
-            <button
-              type="button"
-              onClick={() => setShowDefBar(false)}
-              className="px-2 py-1 text-[8px] bg-[#7F1D1D] text-white border border-white cursor-pointer"
-            >
-              X
-            </button>
-          </div>
-          <div className="flex flex-wrap items-center justify-center gap-1">
-            {DISGUISE_OPTIONS.map((shell) => {
-              const active = disguiseShell === shell;
-              return (
-                <button
-                  key={shell}
-                  type="button"
-                  onClick={() => handleSelectDisguise(shell)}
-                  className={`px-1.5 py-0.5 border text-[7px] cursor-pointer ${
-                    active
-                      ? 'bg-[#B45309] text-[#E8C14B] border-[#E8C14B]'
-                      : 'bg-[#041D48] text-white border-white/40'
-                  }`}
-                >
-                  {shell}
-                </button>
-              );
-            })}
-            <button
-              type="button"
-              onClick={handleToggleLeverage}
-              className={`px-2 py-0.5 border text-[7px] cursor-pointer ${
-                leverage === 'PRESS'
-                  ? 'bg-[#16A34A] text-white border-white'
-                  : 'bg-[#041D48] text-[#E8C14B] border-white/60'
-              }`}
-            >
-              {leverage}
-            </button>
-          </div>
+      {/* Docked Broadcast Scorebug Below the Field (Never Blocks Field View) */}
+      <div className="shrink-0 w-full bg-[#070B14] border-t-2 border-white py-1 px-2 flex items-center justify-center z-30">
+        <div className="scale-[0.88] sm:scale-95 origin-center">
+          <BroadcastScorebug
+            data={liveScorebug}
+            preferredNetwork={preferredNetwork}
+            onChangeNetwork={onChangeNetwork}
+          />
         </div>
-      )}
-
-      {/* Bottom Broadcast Scorebug */}
-      <div className="fixed bottom-1.5 left-1/2 -translate-x-1/2 z-30 pointer-events-none opacity-95 scale-95 origin-bottom">
-        <BroadcastScorebug
-          data={liveScorebug}
-          preferredNetwork={preferredNetwork}
-          onChangeNetwork={onChangeNetwork}
-        />
       </div>
 
       {/* Pause Modal */}

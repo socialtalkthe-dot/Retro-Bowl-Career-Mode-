@@ -9,11 +9,14 @@ import {
 } from '../../types/career';
 import { getTeamById } from '../../data/teams';
 import {
+  calcMatchXp,
   calculatePointSpread,
   calculateStarRating,
+  getDefaultFrontOffice,
   getSkillLabel,
   getTeamRank,
 } from '../../engine/careerEngine';
+import { getLifestylePerks } from '../../data/shopping';
 import { getWeatherMeta } from '../../engine/weatherEngine';
 import {
   buildPositionStatsFromMatchScore,
@@ -306,9 +309,12 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
   if (stage === 'POSTGAME' && finalResult) {
     const won = finalResult.myScore > finalResult.oppScore;
     const st = finalResult.stats;
-    const xpGained = Math.round(
-      75 + (won ? 45 : 15) + finalResult.gameRating * 14 + (save.player.attributes.footballIq ?? 5) * 4
-    );
+    const perks = getLifestylePerks(save.player.ownedItemIds ?? []);
+    const fo = save.frontOffice
+      ? { ...getDefaultFrontOffice(save.era), ...save.frontOffice }
+      : getDefaultFrontOffice(save.era);
+    const facilityXpPct = Math.max(0, (fo.trainingLevel - 1) * 4);
+    const xpGained = calcMatchXp(finalResult.gameRating, won, perks.xpBonusPct + facilityXpPct);
 
     return (
       <div
@@ -493,13 +499,13 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
     >
       {/* Top Header: WEEK X flanked by team logos */}
       <div className="max-w-5xl w-full mx-auto flex items-center justify-center gap-5 pt-1">
-        <TeamLogo team={awayTeam} size="sm" />
+        <TeamLogo team={awayTeam} size="md" />
         <h1 className="text-lg sm:text-2xl text-white rb-shadow tracking-wider text-center">
           {lockedGame.isPlayoff
             ? lockedGame.playoffRoundName?.toUpperCase() || `WEEK ${lockedGame.week}`
             : `WEEK ${lockedGame.week}`}
         </h1>
-        <TeamLogo team={homeTeam} size="sm" />
+        <TeamLogo team={homeTeam} size="md" />
       </div>
 
       {/* Main Center Stage */}
@@ -507,7 +513,7 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
         {/* AWAY COLUMN */}
         <div className="md:col-span-4 flex flex-col items-center text-center">
           <div className="relative h-36 sm:h-44 w-full flex items-center justify-center">
-            <div className="opacity-35 scale-125 pointer-events-none select-none -translate-x-5 -translate-y-2">
+            <div className="opacity-70 scale-125 pointer-events-none select-none -translate-x-7 -translate-y-2">
               <TeamLogo team={awayTeam} size="xl" />
             </div>
             <div className="absolute inset-0 flex flex-col items-center justify-center">
@@ -630,7 +636,7 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
         {/* HOME COLUMN */}
         <div className="md:col-span-4 flex flex-col items-center text-center">
           <div className="relative h-36 sm:h-44 w-full flex items-center justify-center">
-            <div className="opacity-35 scale-125 pointer-events-none select-none translate-x-5 -translate-y-2">
+            <div className="opacity-70 scale-125 pointer-events-none select-none translate-x-7 -translate-y-2">
               <TeamLogo team={homeTeam} size="xl" />
             </div>
             <div className="absolute inset-0 flex flex-col items-center justify-center">

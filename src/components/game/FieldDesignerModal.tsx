@@ -139,19 +139,50 @@ export const FieldDesignerModal: React.FC<FieldDesignerModalProps> = ({
       ctx.fillText(cfg.conferenceBadge.slice(0, 5), ezW + stripeW * 2, 22);
     }
     if (cfg.commemorativeStamp !== 'NONE') {
-      const lbl =
-        cfg.commemorativeStamp === 'AMERICA_250'
-          ? 'USA 250'
-          : cfg.commemorativeStamp === 'STATE_FINALS'
-            ? 'FINALS'
-            : cfg.commemorativeStamp === 'CFP'
-              ? 'CFP'
-              : 'BOWL';
-      ctx.fillStyle = '#b91c1c';
-      ctx.fillRect(W - ezW - stripeW * 2 - 16, 16, 32, 12);
-      ctx.fillStyle = '#ffffff';
-      ctx.font = 'bold 7px monospace';
-      ctx.fillText(lbl, W - ezW - stripeW * 2, 22);
+      const sx = Math.round(W - ezW - stripeW * 2);
+      const sy = 22;
+      if (cfg.commemorativeStamp === 'AMERICA_250') {
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(sx - 16, sy - 10, 32, 20);
+        ctx.fillStyle = '#1e3a8a';
+        ctx.fillRect(sx - 14, sy - 8, 28, 9);
+        ctx.fillStyle = '#dc2626';
+        ctx.fillRect(sx - 14, sy + 2, 28, 3);
+        ctx.fillRect(sx - 14, sy + 6, 28, 2);
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 7px monospace';
+        ctx.fillText('250', sx, sy - 3);
+      } else if (cfg.commemorativeStamp === 'STATE_FINALS') {
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(sx - 13, sy - 11, 26, 22);
+        ctx.strokeStyle = '#E8C14B';
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(sx - 13, sy - 11, 26, 22);
+        ctx.fillStyle = '#E8C14B';
+        ctx.fillRect(sx - 6, sy - 7, 12, 6);
+        ctx.fillRect(sx - 2, sy - 1, 4, 5);
+        ctx.fillRect(sx - 7, sy + 4, 14, 3);
+      } else if (cfg.commemorativeStamp === 'CFP') {
+        ctx.fillStyle = '#1e3a8a';
+        ctx.fillRect(sx - 15, sy - 10, 30, 20);
+        ctx.strokeStyle = '#E8C14B';
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(sx - 15, sy - 10, 30, 20);
+        ctx.fillStyle = '#E8C14B';
+        ctx.font = 'bold 7px monospace';
+        ctx.fillText('CFP', sx, sy);
+      } else {
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(sx - 15, sy - 11, 30, 22);
+        ctx.strokeStyle = '#cbd5e1';
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(sx - 15, sy - 11, 30, 22);
+        ctx.fillStyle = '#cbd5e1';
+        ctx.fillRect(sx - 5, sy - 8, 10, 5);
+        ctx.fillRect(sx - 2, sy - 3, 4, 8);
+        ctx.fillStyle = '#E8C14B';
+        ctx.fillRect(sx - 6, sy + 5, 12, 3);
+      }
     }
 
     if (cfg.atmosphere === 'FRIDAY_NIGHT') {

@@ -3,9 +3,11 @@ import {
   CareerEra,
   CareerSave,
   Coordinator,
+  FrontOfficeState,
   LeagueTeam,
   OfferOption,
   PlayerAttributes,
+  PlayerRecords,
   Position,
   ScheduleGame,
   StandingsRow,
@@ -197,6 +199,101 @@ export function addStats(a: StatLine, b: Partial<StatLine>): StatLine {
     }
   });
   return next;
+}
+
+export function calcNextLevelXp(curXpToNext: number): number {
+  const cur = Number.isFinite(Number(curXpToNext)) && Number(curXpToNext) > 0 ? Number(curXpToNext) : 260;
+  return Math.max(120, Math.round(cur * 1.24 + 55));
+}
+
+export function calcMatchXp(gameRating: number, won: boolean, xpBonusPct = 0): number {
+  const r = Math.max(1, Math.min(10, Number(gameRating) || 5));
+  const baseXP = Math.round(18 + r * 4.5 + (won ? 10 : 3));
+  return Math.max(10, Math.round(baseXP * (1 + (Number(xpBonusPct) || 0) / 100)));
+}
+
+export function calcTrainingDrillXp(pts: number, xpBonusPct = 0): number {
+  const cleanPts = Math.max(0, Math.min(5, Math.round(Number(pts) || 0)));
+  const baseXP = Math.round(24 + cleanPts * 8);
+  return Math.max(10, Math.round(baseXP * (1 + (Number(xpBonusPct) || 0) / 100)));
+}
+
+export function getDefaultFrontOffice(era: CareerEra): FrontOfficeState {
+  return {
+    cc: era === 'HIGH_SCHOOL' ? 8 : era === 'COLLEGE' ? 12 : 15,
+    salaryCapM: era === 'NFL' ? 200 : 150,
+    stadiumLevel: 2,
+    trainingLevel: 2,
+    rehabLevel: 2,
+    draftPicks: [1, 1, 1],
+  };
+}
+
+export function getDefaultPlayerRecords(): PlayerRecords {
+  return {
+    longestPassPlay: 0,
+    longestRushPlay: 0,
+    longestPassTd: 0,
+    longestRushTd: 0,
+    longestPassAir: 0,
+    longestFg: 0,
+    bestPassGame: 0,
+    bestPassSeason: 0,
+    bestPassCareer: 0,
+    bestRecGame: 0,
+    bestRecSeason: 0,
+    bestRecCareer: 0,
+    bestRushGame: 0,
+    bestRushSeason: 0,
+    bestRushCareer: 0,
+    mostTacklesGame: 0,
+    mostSacksGame: 0,
+    mostIntsGame: 0,
+  };
+}
+
+export function recordPlayerStatRecords(
+  existing: PlayerRecords | undefined,
+  matchStats: Partial<StatLine>,
+  seasonStats: StatLine,
+  careerStats: StatLine
+): PlayerRecords {
+  const cur = { ...getDefaultPlayerRecords(), ...(existing || {}) };
+  const passYds = Math.max(0, Math.round(Number(matchStats.passYards) || 0));
+  const rushYds = Math.max(0, Math.round(Number(matchStats.rushYards) || 0));
+  const recYds = Math.max(0, Math.round(Number(matchStats.recYards) || 0));
+  const longPlay = Math.max(0, Math.round(Number(matchStats.longestPlay) || 0));
+  const fgLong = Math.max(0, Math.round(Number(matchStats.fgLong) || 0));
+  const tackles = Math.max(0, Math.round(Number(matchStats.tackles) || 0));
+  const sacks = Math.max(0, Math.round(Number(matchStats.sacks) || 0));
+  const defInt = Math.max(0, Math.round(Number(matchStats.defInt) || 0));
+
+  const longPass = passYds > 0 ? longPlay : 0;
+  const longRush = rushYds > 0 ? longPlay : 0;
+  const longPassTd = (Number(matchStats.passTD) || 0) > 0 ? longPlay : 0;
+  const longRushTd = (Number(matchStats.rushTD) || 0) > 0 ? longPlay : 0;
+  const longAir = passYds > 0 ? Math.min(72, Math.max(0, Math.round(longPlay * 0.78))) : 0;
+
+  return {
+    longestPassPlay: Math.max(cur.longestPassPlay || 0, longPass),
+    longestRushPlay: Math.max(cur.longestRushPlay || 0, longRush),
+    longestPassTd: Math.max(cur.longestPassTd || 0, longPassTd),
+    longestRushTd: Math.max(cur.longestRushTd || 0, longRushTd),
+    longestPassAir: Math.max(cur.longestPassAir || 0, longAir),
+    longestFg: Math.max(cur.longestFg || 0, fgLong),
+    bestPassGame: Math.max(cur.bestPassGame || 0, passYds),
+    bestPassSeason: Math.max(cur.bestPassSeason || 0, Math.round(Number(seasonStats.passYards) || 0)),
+    bestPassCareer: Math.max(cur.bestPassCareer || 0, Math.round(Number(careerStats.passYards) || 0)),
+    bestRecGame: Math.max(cur.bestRecGame || 0, recYds),
+    bestRecSeason: Math.max(cur.bestRecSeason || 0, Math.round(Number(seasonStats.recYards) || 0)),
+    bestRecCareer: Math.max(cur.bestRecCareer || 0, Math.round(Number(careerStats.recYards) || 0)),
+    bestRushGame: Math.max(cur.bestRushGame || 0, rushYds),
+    bestRushSeason: Math.max(cur.bestRushSeason || 0, Math.round(Number(seasonStats.rushYards) || 0)),
+    bestRushCareer: Math.max(cur.bestRushCareer || 0, Math.round(Number(careerStats.rushYards) || 0)),
+    mostTacklesGame: Math.max(cur.mostTacklesGame || 0, tackles),
+    mostSacksGame: Math.max(cur.mostSacksGame || 0, sacks),
+    mostIntsGame: Math.max(cur.mostIntsGame || 0, defInt),
+  };
 }
 
 function pick<T>(arr: T[]): T {
@@ -1254,7 +1351,7 @@ export function createNewCareer(config: NewCareerConfig): CareerSave {
       recruitingStars: era === 'HIGH_SCHOOL' ? 3 : 4,
       level: 1,
       xp: 0,
-      xpToNext: 190,
+      xpToNext: 260,
       skillPoints: startingSkillPoints,
       attributes: attrs,
       maxAttributes: max,
@@ -1314,6 +1411,8 @@ export function createNewCareer(config: NewCareerConfig): CareerSave {
     driveDirection: 'BOTH',
     preferredNetwork: 'AUTO',
     useMaxPrepsSpreads: era !== 'HIGH_SCHOOL',
+    frontOffice: getDefaultFrontOffice(era),
+    playerRecords: getDefaultPlayerRecords(),
   };
 
   return save;
@@ -1537,28 +1636,44 @@ export function applyMatchOutcome(
     };
   });
 
-  // Balanced XP & Leveling + Lifestyle Perks
+  // Ensure Front Office & Player Records exist on older saves
+  const fo = next.frontOffice
+    ? { ...getDefaultFrontOffice(next.era), ...next.frontOffice }
+    : getDefaultFrontOffice(next.era);
+  fo.cc = Math.max(0, (Number(fo.cc) || 0) + (won ? 2 : 1) + (safeRating >= 8 ? 1 : 0));
+  next.frontOffice = fo;
+  next.playerRecords = recordPlayerStatRecords(
+    next.playerRecords,
+    matchStats,
+    next.seasonStats,
+    next.careerStats
+  );
+
+  // Balanced XP & Leveling + Lifestyle + Front Office Facility Perks
   const perks = getLifestylePerks(next.player.ownedItemIds ?? []);
-  const baseXP = Math.round(28 + gameRating * 7.5 + (won ? 18 : 6));
-  const earnedXP = Math.round(baseXP * (1 + perks.xpBonusPct / 100));
+  const facilityXpPct = Math.max(0, (fo.trainingLevel - 1) * 4);
+  const facilityRehabBonus = Math.max(0, (fo.rehabLevel - 1) * 1.5);
+  const facilityFansBonus = Math.max(0, Math.floor((fo.stadiumLevel - 1) / 2));
+
+  const earnedXP = calcMatchXp(safeRating, won, perks.xpBonusPct + facilityXpPct);
   next.player.xp += earnedXP;
   while (next.player.xp >= next.player.xpToNext) {
     next.player.xp -= next.player.xpToNext;
     next.player.level += 1;
     next.player.skillPoints += 1;
-    next.player.xpToNext = Math.round(next.player.xpToNext * 1.16 + 25);
+    next.player.xpToNext = calcNextLevelXp(next.player.xpToNext);
     if (next.player.level === 4 && next.player.traits.length === 0) {
       next.player.traits.push(pick(PLAYER_TRAITS));
     }
   }
 
-  // Condition, Morale, Relationships, Payday (with Lifestyle Recovery & Outside-Life Perks)
+  // Condition, Morale, Relationships, Payday (with Lifestyle Recovery & Front Office Perks)
   const staminaFactor = Math.max(0.5, 1.15 - (next.player.attributes.stamina + perks.attrBoost.stamina) * 0.05);
-  const condDrain = Math.max(3, Math.round(12 * staminaFactor - perks.conditionRegenBonus * 0.45));
+  const condDrain = Math.max(3, Math.round(12 * staminaFactor - (perks.conditionRegenBonus + facilityRehabBonus) * 0.45));
   next.player.condition = Math.max(35, Math.min(100, next.player.condition - condDrain));
-  next.player.morale = Math.min(100, Math.max(15, next.player.morale + (won ? 5 : -4) + (gameRating >= 7 ? 3 : -2)));
-  next.player.relationships.coach = Math.min(100, Math.max(10, next.player.relationships.coach + (gameRating >= 7 ? 4 : -2) + (won ? 2 : -1) + Math.round(perks.coachBonus * 0.5)));
-  next.player.relationships.fans = Math.min(100, Math.max(10, next.player.relationships.fans + (won ? 4 : -3) + (gameRating >= 8 ? 4 : 0) + Math.round(perks.fansBonus * 0.5)));
+  next.player.morale = Math.min(100, Math.max(15, next.player.morale + (won ? 5 : -4) + (safeRating >= 7 ? 3 : -2)));
+  next.player.relationships.coach = Math.min(100, Math.max(10, next.player.relationships.coach + (safeRating >= 7 ? 4 : -2) + (won ? 2 : -1) + Math.round(perks.coachBonus * 0.5)));
+  next.player.relationships.fans = Math.min(100, Math.max(10, next.player.relationships.fans + (won ? 4 : -3) + (safeRating >= 8 ? 4 : 0) + Math.round(perks.fansBonus * 0.5) + facilityFansBonus));
   next.player.relationships.agent = Math.min(100, Math.max(10, next.player.relationships.agent + Math.round(perks.agentBonus * 0.5)));
   next.player.relationships.gpa = Number(Math.min(4.0, Math.max(1.5, next.player.relationships.gpa + perks.gpaBonus * 0.35)).toFixed(2));
 
