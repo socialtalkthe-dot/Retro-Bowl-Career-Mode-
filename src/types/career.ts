@@ -303,6 +303,7 @@ export interface PlayerProfile {
   injuryWeeks: number;
   injuryType: string;
   traits: string[];
+  unlockedBadges?: string[];
   relationships: PlayerRelationships;
   cash: number;
   nrgDrinks: number;
@@ -374,6 +375,7 @@ export interface CareerSave {
   weatherEnabled?: boolean;
   musicEnabled?: boolean;
   sfxEnabled?: boolean;
+  replaysMode?: 'OFF' | 'BIG_PLAYS' | 'ALL';
   rosterLimit?: 10 | 12 | 24 | 30;
   preferredNetwork?: BroadcastNetwork;
   useMaxPrepsSpreads?: boolean;

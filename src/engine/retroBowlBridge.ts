@@ -15,6 +15,7 @@ import {
 } from '../data/teams';
 import { REAL_ROSTERS_BY_TEAM } from '../data/realRosters';
 import { emptyStats } from './careerEngine';
+import { DifficultyProfile, getBadgeIdsForPlayer, getDifficultyProfile } from './badges';
 
 export const GM_SAVE_INI_KEY = 'RetroBowl.0.savedata.ini';
 export const GM_CUSTOM_UNIFORMS_KEY = 'RetroBowl.0.uniforms_custom_1.txt';
@@ -77,6 +78,15 @@ export interface BridgeConfigPayload {
     passAggression: number;
     defAggression: number;
   };
+  controlMode?: 'PLAYER_LOCK' | 'TEAM_USER' | 'HUMAN_VS_HUMAN' | 'CPU_VS_CPU';
+  playBothSides?: boolean;
+  evenTeams?: boolean;
+  replaysMode?: 'OFF' | 'BIG_PLAYS' | 'ALL';
+  practiceMode?: 0 | 1 | 2 | 3;
+  activeBadges?: string[];
+  awayEra?: string;
+  homeEra?: string;
+  difficultyProfile?: DifficultyProfile;
   autoLaunchMatch: boolean;
   teamsTxt: string;
   uniformsDefaultTxt: string;
@@ -195,7 +205,8 @@ function buildLeague32Teams(
   myTeam: LeagueTeam,
   oppTeam: LeagueTeam,
   era: 'HIGH_SCHOOL' | 'COLLEGE' | 'NFL',
-  selectedState?: string
+  selectedState?: string,
+  evenTeams?: boolean
 ): LeagueTeam[] {
   const sourcePool =
     era === 'HIGH_SCHOOL'
@@ -207,23 +218,26 @@ function buildLeague32Teams(
           ]
         : NFL_TEAMS;
 
-  const unique: LeagueTeam[] = [myTeam];
+  const normalizeTeam = (t: LeagueTeam): LeagueTeam =>
+    evenTeams ? { ...t, offense: 7, defense: 7 } : t;
+
+  const unique: LeagueTeam[] = [normalizeTeam(myTeam)];
   const seen = new Set<string>([myTeam.id]);
   if (!seen.has(oppTeam.id)) {
-    unique.push(oppTeam);
+    unique.push(normalizeTeam(oppTeam));
     seen.add(oppTeam.id);
   }
   for (const t of sourcePool) {
     if (unique.length >= 32) break;
     if (!seen.has(t.id)) {
-      unique.push(t);
+      unique.push(normalizeTeam(t));
       seen.add(t.id);
     }
   }
   for (const t of NFL_TEAMS) {
     if (unique.length >= 32) break;
     if (!seen.has(t.id)) {
-      unique.push(t);
+      unique.push(normalizeTeam(t));
       seen.add(t.id);
     }
   }
@@ -797,6 +811,16 @@ export function prepareRetroBowlCareerMatch(
   const awayKit = game.isHome ? oppTeam.uniforms.away : myTeam.uniforms[save.uniformChoice];
   const homeKit = game.isHome ? myTeam.uniforms[save.uniformChoice] : oppTeam.uniforms.home;
 
+  const diffProfile = getDifficultyProfile(save.difficulty);
+  const activeBadges =
+    save.player.unlockedBadges && save.player.unlockedBadges.length > 0
+      ? save.player.unlockedBadges
+      : getBadgeIdsForPlayer(
+          save.player.position,
+          save.player.level,
+          save.player.attributes as unknown as Record<string, number>
+        );
+
   const config: BridgeConfigPayload = {
     era,
     myTeamId: myTeam.id,
@@ -811,7 +835,7 @@ export function prepareRetroBowlCareerMatch(
     position: save.player.position,
     gmPos,
     qbMode,
-    difficulty,
+    difficulty: diffProfile.rbDifficultyLevel,
     matchLength,
     playerFirstName: save.player.firstName,
     playerLastName: save.player.lastName,
@@ -855,6 +879,15 @@ export function prepareRetroBowlCareerMatch(
       passAggression: Math.max(0.25, Math.min(0.85, oppTeam.offense / 10)),
       defAggression: Math.max(0.25, Math.min(0.85, oppTeam.defense / 10)),
     },
+    controlMode: 'PLAYER_LOCK',
+    playBothSides: false,
+    evenTeams: false,
+    replaysMode: save.replaysMode ?? 'BIG_PLAYS',
+    practiceMode: 0,
+    activeBadges,
+    awayEra: awayTeamObj.era,
+    homeEra: homeTeamObj.era,
+    difficultyProfile: diffProfile,
     autoLaunchMatch: true,
     teamsTxt,
     uniformsDefaultTxt,
@@ -901,28 +934,50 @@ export function prepareRetroBowlExhibitionMatch(params: {
   weatherType?: 0 | 1 | 2;
   customField?: CustomFieldConfig;
   playerJersey?: number;
+  controlMode?: 'PLAYER_LOCK' | 'TEAM_USER' | 'HUMAN_VS_HUMAN' | 'CPU_VS_CPU';
+  playBothSides?: boolean;
+  evenTeams?: boolean;
+  replaysMode?: 'OFF' | 'BIG_PLAYS' | 'ALL';
   opponentTendencies?: {
     runRate: number;
     passAggression: number;
     defAggression: number;
   };
 }): { config: BridgeConfigPayload; snapshot: RetroBowlSaveSnapshot } {
-  const teamA = getTeamById(params.teamAId);
-  const teamB = getTeamById(params.teamBId);
+  const rawTeamA = getTeamById(params.teamAId);
+  const rawTeamB = getTeamById(params.teamBId);
+  const evenTeams = Boolean(params.evenTeams);
+  const teamA = evenTeams ? { ...rawTeamA, offense: 7, defense: 7 } : rawTeamA;
+  const teamB = evenTeams ? { ...rawTeamB, offense: 7, defense: 7 } : rawTeamB;
   const era = teamA.era;
   const uni = params.uniformChoice ?? 'home';
   const isHome = params.isHome ?? true;
-  const teams32 = buildLeague32Teams(teamA, teamB, era);
+  const teams32 = buildLeague32Teams(teamA, teamB, era, undefined, evenTeams);
   const uniformsDefaultTxt = buildRetroBowlUniformsTxt(teams32);
   const teamsTxt = buildRetroBowlTeamsTxt(teams32, uni);
   const gmPos = mapPositionToGm(params.position);
-  const difficulty = mapDifficultyToGm(params.difficulty ?? 'Dynamic');
+  const diffProfile = getDifficultyProfile(params.difficulty ?? 'Dynamic');
+  const difficulty = diffProfile.rbDifficultyLevel;
   const matchLength = mapQuarterLengthToGm(params.quarterLength);
 
   const awayTeamObj = isHome ? teamB : teamA;
   const homeTeamObj = isHome ? teamA : teamB;
   const awayKit = isHome ? teamB.uniforms.away : teamA.uniforms[uni];
   const homeKit = isHome ? teamA.uniforms[uni] : teamB.uniforms.home;
+
+  const baseAttrVal = evenTeams ? 7 : Math.max(5, Math.min(9, Math.round(teamA.offense)));
+  const playerAttrs = {
+    speed: baseAttrVal,
+    strength: baseAttrVal,
+    skill: Math.max(6, baseAttrVal),
+    stamina: 8,
+    footballIq: 7,
+    clutch: 7,
+  };
+  const activeBadges = getBadgeIdsForPlayer(params.position, 4, playerAttrs);
+
+  const controlMode = params.controlMode ?? 'TEAM_USER';
+  const playBothSides = params.playBothSides ?? (controlMode === 'TEAM_USER' || controlMode === 'HUMAN_VS_HUMAN');
 
   const config: BridgeConfigPayload = {
     era,
@@ -937,20 +992,13 @@ export function prepareRetroBowlExhibitionMatch(params: {
     weatherType: params.weatherType ?? 0,
     position: params.position,
     gmPos,
-    qbMode: params.position === 'QB' ? 1 : 0,
+    qbMode: controlMode === 'PLAYER_LOCK' && params.position === 'QB' ? 1 : 0,
     difficulty,
     matchLength,
     playerFirstName: 'Player',
     playerLastName: 'One',
     playerJersey: params.playerJersey ?? 1,
-    playerAttributes: {
-      speed: 7,
-      strength: 7,
-      skill: 8,
-      stamina: 8,
-      footballIq: 7,
-      clutch: 7,
-    },
+    playerAttributes: playerAttrs,
     starRating: 4.0,
     customField: params.customField,
     awayKit,
@@ -968,10 +1016,10 @@ export function prepareRetroBowlExhibitionMatch(params: {
       playerFirstName: 'Player',
       playerLastName: 'One',
       gmPos,
-      speed: 7,
-      strength: 7,
-      skill: 8,
-      stamina: 8,
+      speed: playerAttrs.speed,
+      strength: playerAttrs.strength,
+      skill: playerAttrs.skill,
+      stamina: playerAttrs.stamina,
       teamOffense: teamA.offense,
       teamDefense: teamA.defense,
       teamId: teamA.id,
@@ -981,6 +1029,15 @@ export function prepareRetroBowlExhibitionMatch(params: {
       passAggression: Math.max(0.3, Math.min(0.85, teamB.offense / 10)),
       defAggression: Math.max(0.3, Math.min(0.85, teamB.defense / 10)),
     },
+    controlMode,
+    playBothSides,
+    evenTeams,
+    replaysMode: params.replaysMode ?? 'BIG_PLAYS',
+    practiceMode: 0,
+    activeBadges,
+    awayEra: awayTeamObj.era,
+    homeEra: homeTeamObj.era,
+    difficultyProfile: diffProfile,
     autoLaunchMatch: true,
     teamsTxt,
     uniformsDefaultTxt,
@@ -1000,6 +1057,124 @@ export function prepareRetroBowlExhibitionMatch(params: {
       op_matchlength: matchLength,
       fname: 'Player',
       lname: 'One',
+    });
+    localStorage.setItem(GM_SAVE_INI_KEY, patchedIni);
+  } catch {
+    // Ignore storage errors
+  }
+
+  return {
+    config,
+    snapshot: snapshotRetroBowlSavedata(),
+  };
+}
+
+export function prepareRetroBowlPracticeDrill(params: {
+  teamId: string;
+  position: Position;
+  drillType: 1 | 2 | 3;
+  customField?: CustomFieldConfig;
+  uniformChoice?: 'home' | 'away' | 'alt';
+  playerFirstName?: string;
+  playerLastName?: string;
+  playerJersey?: number;
+  playerAttributes?: BridgeConfigPayload['playerAttributes'];
+  musicEnabled?: boolean;
+  sfxEnabled?: boolean;
+  camZoom?: boolean;
+}): { config: BridgeConfigPayload; snapshot: RetroBowlSaveSnapshot } {
+  const myTeam = getTeamById(params.teamId);
+  const oppPool = getTeamsForEra(myTeam.era, myTeam.state);
+  const oppTeam = oppPool.find((t) => t.id !== myTeam.id) ?? myTeam;
+  const uni = params.uniformChoice ?? 'home';
+  const teams32 = buildLeague32Teams(myTeam, oppTeam, myTeam.era, myTeam.state);
+  const uniformsDefaultTxt = buildRetroBowlUniformsTxt(teams32);
+  const teamsTxt = buildRetroBowlTeamsTxt(teams32, uni);
+  const gmPos = mapPositionToGm(params.position);
+  const attrs = params.playerAttributes ?? {
+    speed: 7,
+    strength: 7,
+    skill: 7,
+    stamina: 8,
+    footballIq: 7,
+    clutch: 7,
+  };
+  const myKit = myTeam.uniforms[uni];
+  const oppKit = oppTeam.uniforms.away;
+
+  const config: BridgeConfigPayload = {
+    era: myTeam.era,
+    myTeamId: myTeam.id,
+    myTeamName: myTeam.name,
+    myShortName: toGmTla(myTeam.shortName),
+    oppTeamId: oppTeam.id,
+    oppTeamName: oppTeam.name,
+    oppShortName: toGmTla(oppTeam.shortName),
+    isHome: true,
+    uniformChoice: uni,
+    weatherType: 0,
+    position: params.position,
+    gmPos,
+    qbMode: 0,
+    difficulty: 2,
+    matchLength: 1,
+    playerFirstName: params.playerFirstName || 'Player',
+    playerLastName: params.playerLastName || 'One',
+    playerJersey: params.playerJersey ?? 1,
+    playerAttributes: attrs,
+    starRating: 4.0,
+    customField: params.customField,
+    awayKit: oppKit,
+    homeKit: myKit,
+    awayEndzoneHex: oppTeam.uniforms.endzone || oppKit.shirt,
+    homeEndzoneHex: params.customField?.endzoneBg || myTeam.uniforms.endzone || myKit.shirt,
+    awayShortName: toGmTla(oppTeam.shortName),
+    homeShortName: toGmTla(myTeam.shortName),
+    homeLogoUrl: buildPixelCrestDataUrl(myTeam),
+    awayLogoUrl: buildPixelCrestDataUrl(oppTeam),
+    musicEnabled: params.musicEnabled ?? true,
+    sfxEnabled: params.sfxEnabled ?? true,
+    camZoom: params.camZoom ?? true,
+    rosterSlots: buildBridgeRosterSlots({
+      playerFirstName: params.playerFirstName || 'Player',
+      playerLastName: params.playerLastName || 'One',
+      gmPos,
+      speed: attrs.speed,
+      strength: attrs.strength,
+      skill: attrs.skill,
+      stamina: attrs.stamina,
+      teamOffense: myTeam.offense,
+      teamDefense: myTeam.defense,
+      teamId: myTeam.id,
+    }),
+    controlMode: 'TEAM_USER',
+    playBothSides: false,
+    evenTeams: false,
+    replaysMode: 'OFF',
+    practiceMode: params.drillType,
+    activeBadges: getBadgeIdsForPlayer(params.position, 4, attrs),
+    awayEra: oppTeam.era,
+    homeEra: myTeam.era,
+    difficultyProfile: getDifficultyProfile('Medium'),
+    autoLaunchMatch: true,
+    teamsTxt,
+    uniformsDefaultTxt,
+    updatedAt: Date.now(),
+  };
+
+  try {
+    localStorage.setItem(GM_CUSTOM_UNIFORMS_KEY, uniformsDefaultTxt);
+    localStorage.setItem(RB_BRIDGE_CONFIG_KEY, JSON.stringify(config));
+    const existingIni = localStorage.getItem(GM_SAVE_INI_KEY) ?? '';
+    const patchedIni = updateGmIniKeys(existingIni, {
+      qb_mode: 0,
+      intro: '0',
+      gamestarts: '2',
+      myteam_id: '0',
+      op_difficulty: 2,
+      op_matchlength: 1,
+      fname: params.playerFirstName || 'Player',
+      lname: params.playerLastName || 'One',
     });
     localStorage.setItem(GM_SAVE_INI_KEY, patchedIni);
   } catch {
