@@ -1,3 +1,16 @@
+import {
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  limit,
+  query,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  where,
+} from 'firebase/firestore';
+import { auth, db, handleFirestoreError, OperationType } from '../firebase';
 import { CareerSave, Position } from '../types/career';
 
 export type GlobalRegion = 'US' | 'INTL';
@@ -33,6 +46,76 @@ export interface RankingProfile {
 }
 
 const RANKINGS_STORAGE_KEY = 'rb_local_rankings_store_v1';
+
+const VALID_POSITIONS = new Set<Position>([
+  'QB',
+  'RB',
+  'WR',
+  'TE',
+  'OL',
+  'DL',
+  'LB',
+  'DB',
+  'CB',
+  'S',
+  'K',
+  'P',
+  'KR',
+  'PR',
+]);
+
+export function sanitizeFirestoreId(raw: string): string {
+  const clean = String(raw || '')
+    .replace(/[^a-zA-Z0-9_-]/g, '_')
+    .slice(0, 128);
+  return clean || 'player_anon';
+}
+
+function clampInt(val: unknown, min: number, max: number, fallback = min): number {
+  const n = Math.round(Number(val));
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(min, Math.min(max, n));
+}
+
+function normalizeCountryCode(code?: string): string {
+  const c = String(code || 'US')
+    .toUpperCase()
+    .replace(/[^A-Z]/g, '')
+    .slice(0, 4);
+  return c.length >= 2 ? c : 'US';
+}
+
+function sanitizeRankingPayload(profile: RankingProfile, uid: string) {
+  const countryCode = normalizeCountryCode(profile.countryCode);
+  const region: GlobalRegion = countryCode === 'US' ? 'US' : profile.region === 'US' ? 'US' : 'INTL';
+  const onlineElo = clampInt(profile.onlineElo, 100, 4000, 1000);
+  const legacyScore = clampInt(profile.legacyScore, 0, 100000, 0);
+  const position: Position = VALID_POSITIONS.has(profile.position) ? profile.position : 'QB';
+  const starRating = Math.max(
+    1.0,
+    Math.min(5.0, Math.round((Number(profile.starRating) || 3.0) * 10) / 10)
+  );
+  return {
+    uid,
+    displayName: (String(profile.displayName || 'Player').trim() || 'Player').slice(0, 40),
+    region,
+    countryCode,
+    favoriteTeamId: String(profile.favoriteTeamId || 'nfl_kc').slice(0, 64) || 'nfl_kc',
+    onlineElo,
+    onlineWins: clampInt(profile.onlineWins, 0, 100000, 0),
+    onlineLosses: clampInt(profile.onlineLosses, 0, 100000, 0),
+    onlineLeague: getEloLeague(onlineElo),
+    legacyScore,
+    careerLeague: getCareerLeague(legacyScore),
+    careerTitles: clampInt(profile.careerTitles, 0, 100, 0),
+    careerYards: clampInt(profile.careerYards, 0, 500000, 0),
+    careerTDs: clampInt(profile.careerTDs, 0, 5000, 0),
+    careerGames: clampInt(profile.careerGames, 0, 1000, 0),
+    position,
+    starRating,
+    isPublic: profile.isPublic !== false,
+  };
+}
 
 export function getEloLeague(elo: number): RankLeague {
   if (elo >= 2200) return 'Retro Legend';
@@ -170,6 +253,124 @@ export function getAllSeededAndLocalRankings(
   return all.filter((p) => p.region === region);
 }
 
+export async function upsertRankingToFirestore(profile: RankingProfile): Promise<void> {
+  const user = auth?.currentUser;
+  if (!db || !user || !user.emailVerified) return;
+  const safeUid = sanitizeFirestoreId(user.uid);
+  if (profile.uid !== user.uid && profile.uid !== safeUid) return;
+
+  const docRef = doc(db, 'rankings', safeUid);
+  const payload = sanitizeRankingPayload(profile, safeUid);
+
+  try {
+    const snap = await getDoc(docRef);
+    if (snap.exists()) {
+      const { uid: _uid, ...mutableFields } = payload;
+      await updateDoc(docRef, {
+        ...mutableFields,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(docRef, {
+        ...payload,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (err) {
+    try {
+      handleFirestoreError(err, OperationType.WRITE, `rankings/${safeUid}`);
+    } catch {
+      // Logged structured FirestoreErrorInfo without breaking local fallback
+    }
+  }
+}
+
+export async function fetchMyRankingFromFirestore(uid: string): Promise<RankingProfile | null> {
+  if (!db) return null;
+  const safeUid = sanitizeFirestoreId(uid);
+  try {
+    const snap = await getDoc(doc(db, 'rankings', safeUid));
+    if (!snap.exists()) return null;
+    const data = snap.data() as RankingProfile;
+    upsertLocalRankingRecord(data);
+    return data;
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchFirestoreRankings(
+  region: 'ALL' | GlobalRegion = 'ALL'
+): Promise<RankingProfile[]> {
+  if (!db) return getAllSeededAndLocalRankings(region);
+  try {
+    const q = query(
+      collection(db, 'rankings'),
+      where('isPublic', '==', true),
+      limit(100)
+    );
+    const snap = await getDocs(q);
+    const remote: RankingProfile[] = [];
+    snap.forEach((docSnap) => {
+      const data = docSnap.data() as RankingProfile;
+      if (data && data.uid) {
+        remote.push(data);
+        upsertLocalRankingRecord(data);
+      }
+    });
+    const mergedByUid = new Map<string, RankingProfile>();
+    for (const local of readLocalRankings()) mergedByUid.set(local.uid, local);
+    for (const r of remote) mergedByUid.set(r.uid, r);
+    const all = Array.from(mergedByUid.values());
+    return region === 'ALL' ? all : all.filter((p) => p.region === region);
+  } catch (err) {
+    try {
+      handleFirestoreError(err, OperationType.LIST, 'rankings');
+    } catch {
+      // Fallback safely to cached rankings
+    }
+    return getAllSeededAndLocalRankings(region);
+  }
+}
+
+export async function recordOnlineMatchToFirestore(params: {
+  mode: 'SOLO_PVP' | 'COOP_VS_PVP';
+  homeTeamName: string;
+  awayTeamName: string;
+  homeScore: number;
+  awayScore: number;
+  participantUids?: string[];
+}): Promise<void> {
+  const user = auth?.currentUser;
+  if (!db || !user || !user.emailVerified) return;
+  const safeUid = sanitizeFirestoreId(user.uid);
+  const matchId = sanitizeFirestoreId(`m_${Date.now()}_${safeUid.slice(0, 12)}`);
+  const participants = Array.from(
+    new Set([safeUid, ...(params.participantUids || []).map(sanitizeFirestoreId)])
+  ).slice(0, 10);
+
+  try {
+    await setDoc(doc(db, 'onlineMatches', matchId), {
+      matchId,
+      hostUid: safeUid,
+      mode: params.mode,
+      homeTeamName: (params.homeTeamName || 'HOME').slice(0, 48),
+      awayTeamName: (params.awayTeamName || 'AWAY').slice(0, 48),
+      homeScore: clampInt(params.homeScore, 0, 200, 0),
+      awayScore: clampInt(params.awayScore, 0, 200, 0),
+      participantUids: participants,
+      createdAt: serverTimestamp(),
+    });
+  } catch (err) {
+    try {
+      handleFirestoreError(err, OperationType.CREATE, `onlineMatches/${matchId}`);
+    } catch {
+      // Non-fatal log
+    }
+  }
+}
+
 export async function upsertMyRankingProfile(params: {
   uid: string;
   displayName: string;
@@ -234,5 +435,6 @@ export async function upsertMyRankingProfile(params: {
     isPublic: true,
   };
   upsertLocalRankingRecord(profile);
+  void upsertRankingToFirestore(profile);
   return profile;
 }

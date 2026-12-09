@@ -52,6 +52,7 @@ export interface BridgeConfigPayload {
   playerFirstName: string;
   playerLastName: string;
   playerJersey: number;
+  playerSkinTone?: string;
   playerAttributes: {
     speed: number;
     strength: number;
@@ -84,6 +85,7 @@ export interface BridgeConfigPayload {
   evenTeams?: boolean;
   replaysMode?: 'OFF' | 'BIG_PLAYS' | 'ALL';
   practiceMode?: 0 | 1 | 2 | 3;
+  practiceSequence?: 'ALL' | 'PASS' | 'RUSH' | 'KICK';
   activeBadges?: string[];
   awayEra?: string;
   homeEra?: string;
@@ -847,6 +849,7 @@ export function prepareRetroBowlCareerMatch(
     playerFirstName: save.player.firstName,
     playerLastName: save.player.lastName,
     playerJersey: save.player.jersey,
+    playerSkinTone: save.player.skinTone,
     playerAttributes: {
       speed: save.player.attributes.speed,
       strength: save.player.attributes.strength,
@@ -1005,6 +1008,7 @@ export function prepareRetroBowlExhibitionMatch(params: {
     playerFirstName: 'Player',
     playerLastName: 'One',
     playerJersey: params.playerJersey ?? 1,
+    playerSkinTone: '#e0ac82',
     playerAttributes: playerAttrs,
     starRating: 4.0,
     customField: params.customField,
@@ -1080,11 +1084,13 @@ export function prepareRetroBowlPracticeDrill(params: {
   teamId: string;
   position: Position;
   drillType: 1 | 2 | 3;
+  practiceSequence?: 'ALL' | 'PASS' | 'RUSH' | 'KICK';
   customField?: CustomFieldConfig;
   uniformChoice?: 'home' | 'away' | 'alt';
   playerFirstName?: string;
   playerLastName?: string;
   playerJersey?: number;
+  playerSkinTone?: string;
   playerAttributes?: BridgeConfigPayload['playerAttributes'];
   musicEnabled?: boolean;
   sfxEnabled?: boolean;
@@ -1128,6 +1134,7 @@ export function prepareRetroBowlPracticeDrill(params: {
     playerFirstName: params.playerFirstName || 'Player',
     playerLastName: params.playerLastName || 'One',
     playerJersey: params.playerJersey ?? 1,
+    playerSkinTone: params.playerSkinTone || '#f5d0b5',
     playerAttributes: attrs,
     starRating: 4.0,
     customField: params.customField,
@@ -1159,6 +1166,9 @@ export function prepareRetroBowlPracticeDrill(params: {
     evenTeams: false,
     replaysMode: 'OFF',
     practiceMode: params.drillType,
+    practiceSequence:
+      params.practiceSequence ??
+      (params.drillType === 3 ? 'PASS' : params.drillType === 2 ? 'RUSH' : 'KICK'),
     activeBadges: getBadgeIdsForPlayer(params.position, 4, attrs),
     awayEra: oppTeam.era,
     homeEra: myTeam.era,

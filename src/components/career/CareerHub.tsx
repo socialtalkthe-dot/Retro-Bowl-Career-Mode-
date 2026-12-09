@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   CareerSave,
   DilemmaChoice,
@@ -9,13 +9,20 @@ import { formatDivisionTitle, getTeamById } from '../../data/teams';
 import { getLifestylePerks, NRG_DRINK_PRICE } from '../../data/shopping';
 import {
   calcNextLevelXp,
-  calcTrainingDrillXp,
   calculateStarRating,
   evaluateHighSchoolRecruiting,
   getDefaultFrontOffice,
   getSkillLabel,
+  MAX_WEEKLY_TRAINING_REPS,
   sortStandingsRows,
 } from '../../engine/careerEngine';
+import {
+  BridgeConfigPayload,
+  prepareRetroBowlPracticeDrill,
+  RetroBowlSaveSnapshot,
+} from '../../engine/retroBowlBridge';
+import { buildDefaultFieldConfig } from '../../engine/fieldDesigner';
+import { RetroBowlEngineFrame } from '../game/RetroBowlEngineFrame';
 import { TeamLogo } from '../shared/TeamLogo';
 import { MoraleFace, PixelStars, TrackBar, WireBox } from '../shared/RetroUi';
 import { retroAudio } from '../../audio/retroAudio';
@@ -40,587 +47,58 @@ function clamp100(v: number): number {
   return Math.max(0, Math.min(100, Math.round(n)));
 }
 
-/* Authentic 16-Bit Retro Bowl Training Drills */
-type MinigameKind = 'QB_PASS' | 'RB_JUKE' | 'FG_WIND';
-
-const TrainingMinigameCanvas: React.FC<{
-  kind: MinigameKind;
-  xpBonusPct: number;
-  onComplete: (result: {
-    xp: number;
-    moraleBoost: number;
-    condDelta: number;
-    skillPoint: boolean;
-    summary: string;
-  }) => void;
-}> = ({ kind, xpBonusPct, onComplete }) => {
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const [bulletMode, setBulletMode] = useState(false);
-  const bulletRef = useRef(false);
-  bulletRef.current = bulletMode;
-
-  const [hudText, setHudText] = useState<string>(
-    kind === 'QB_PASS'
-      ? 'PASSING DRILL: DRAG BACK TO AIM ARC & HIT MOVING ROUTES!'
-      : kind === 'RB_JUKE'
-        ? 'RUSHING & JUKE DRILL: DODGE DEFENDERS & DIVE INTO ENDZONE!'
-        : 'KICKING DRILL: LOCK ANGLE & GREEN-ZONE POWER!'
-  );
-  const [finished, setFinished] = useState(false);
-
-  const stateRef = useRef<{
-    score: number;
-    reps: number;
-    maxReps: number;
-    receivers: Array<{
-      x: number;
-      y: number;
-      vx: number;
-      vy: number;
-      label: string;
-      route: 'GO' | 'POST' | 'SLANT';
-      phase: number;
-    }>;
-    dbDef: { x: number; y: number; vy: number };
-    targetZone: { x: number; y: number };
-    dragStart: { x: number; y: number } | null;
-    dragCur: { x: number; y: number } | null;
-    ballActive: boolean;
-    ballX: number;
-    ballY: number;
-    ballVx: number;
-    ballVy: number;
-    ballTick: number;
-    ballBullet: boolean;
-    rbY: number;
-    rushYards: number;
-    stiffArmTick: number;
-    diveTick: number;
-    turfScroll: number;
-    blockers: Array<{ x: number; y: number }>;
-    defenders: Array<{ x: number; y: number; spd: number }>;
-    tick: number;
-    fgPhase: 'AIM' | 'POWER' | 'KICKED' | 'DONE';
-    fgAim: number;
-    fgPower: number;
-    fgWind: number;
-    fgBallX: number;
-    fgBallY: number;
-  }>({
-    score: 0,
-    reps: 0,
-    maxReps: 5,
-    receivers: [
-      { x: 145, y: 52, vx: 1.85, vy: 0.45, label: 'WR1', route: 'POST', phase: 0 },
-      { x: 160, y: 158, vx: 1.55, vy: -0.65, label: 'WR2', route: 'SLANT', phase: 0 },
-    ],
-    dbDef: { x: 295, y: 105, vy: 1.35 },
-    targetZone: { x: 340, y: 74 },
-    dragStart: null,
-    dragCur: null,
-    ballActive: false,
-    ballX: 52,
-    ballY: 112,
-    ballVx: 0,
-    ballVy: 0,
-    ballTick: 0,
-    ballBullet: false,
-    rbY: 112,
-    rushYards: 0,
-    stiffArmTick: 0,
-    diveTick: 0,
-    turfScroll: 0,
-    blockers: [
-      { x: 112, y: 76 },
-      { x: 112, y: 148 },
-    ],
-    defenders: [
-      { x: 315, y: 56, spd: 2.35 },
-      { x: 425, y: 154, spd: 2.75 },
-    ],
-    tick: 0,
-    fgPhase: 'AIM',
-    fgAim: 0,
-    fgPower: 50,
-    fgWind: Math.round((Math.random() - 0.5) * 14),
-    fgBallX: 220,
-    fgBallY: 196,
-  });
-
-  useEffect(() => {
-    const cvs = canvasRef.current;
-    if (!cvs) return;
-    const ctx = cvs.getContext('2d');
-    if (!ctx) return;
-
-    const resetPassingRep = () => {
-      const s = stateRef.current;
-      s.receivers = [
-        { x: 132, y: 46 + Math.random() * 24, vx: 1.8 + Math.random() * 0.4, vy: 0.5, label: 'WR1', route: 'POST', phase: 0 },
-        { x: 142, y: 152 + Math.random() * 24, vx: 1.6 + Math.random() * 0.35, vy: -0.6, label: 'WR2', route: 'SLANT', phase: 0 },
-      ];
-      s.targetZone = {
-        x: 270 + Math.random() * 115,
-        y: 44 + Math.random() * 130,
-      };
-      s.dbDef = { x: 265, y: 110, vy: 1.4 };
-    };
-
-    const finishDrill = () => {
-      if (finished) return;
-      setFinished(true);
-      const s = stateRef.current;
-      const pts = Math.min(s.maxReps, s.score);
-      const xp = calcTrainingDrillXp(pts, xpBonusPct);
-      const sp = pts >= 4;
-      retroAudio.play('starrating');
-      onComplete({
-        xp,
-        moraleBoost: pts >= 3 ? 6 : 2,
-        condDelta: -4,
-        skillPoint: sp,
-        summary: `${kind === 'QB_PASS' ? 'PASSING DRILL' : kind === 'RB_JUKE' ? 'RUSHING & JUKE DRILL' : 'KICKING DRILL'}: ${pts}/5 · +${xp} XP${sp ? ' · +1 SKILL PT!' : ''}`,
-      });
-    };
-
-    const onKeyDown = (e: KeyboardEvent) => {
-      const s = stateRef.current;
-      if (finished) return;
-      if (kind === 'RB_JUKE') {
-        if (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W') {
-          s.rbY = Math.max(24, s.rbY - 26);
-        } else if (e.key === 'ArrowDown' || e.key === 's' || e.key === 'S') {
-          s.rbY = Math.min(196, s.rbY + 26);
-        } else if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') {
-          s.diveTick = 16;
-        } else if (e.code === 'Space') {
-          e.preventDefault();
-          s.stiffArmTick = 18;
-        }
-      } else if (kind === 'FG_WIND' && e.code === 'Space') {
-        e.preventDefault();
-        triggerTapAction(220, 110);
-      } else if (kind === 'QB_PASS' && e.code === 'Space') {
-        e.preventDefault();
-        const leadWr = s.receivers[0];
-        if (leadWr) launchPassToward(leadWr.x + 28, leadWr.y);
-      }
-    };
-
-    window.addEventListener('keydown', onKeyDown);
-
-    let raf = 0;
-    const loop = () => {
-      const s = stateRef.current;
-      s.tick += 1;
-      if (s.stiffArmTick > 0) s.stiffArmTick -= 1;
-      if (s.diveTick > 0) s.diveTick -= 1;
-
-      ctx.imageSmoothingEnabled = false;
-      ctx.fillStyle = '#1D6938';
-      ctx.fillRect(0, 0, cvs.width, cvs.height);
-
-      const stripeOffset = kind === 'RB_JUKE' ? s.turfScroll % 110 : 0;
-      for (let i = -1; i < 9; i++) {
-        const sx = i * 55 - stripeOffset;
-        if ((i + 10) % 2 === 0) {
-          ctx.fillStyle = '#247C42';
-          ctx.fillRect(sx, 0, 55, cvs.height);
-        }
-        ctx.fillStyle = 'rgba(255,255,255,0.38)';
-        ctx.fillRect(sx, 0, 2, cvs.height);
-      }
-      // Sidelines
-      ctx.fillStyle = '#FFFFFF';
-      ctx.fillRect(0, 6, cvs.width, 3);
-      ctx.fillRect(0, cvs.height - 9, cvs.width, 3);
-
-      if (kind === 'QB_PASS') {
-        // Glowing Target Zone ring downfield
-        ctx.strokeStyle = '#4ADE80';
-        ctx.lineWidth = 2;
-        ctx.strokeRect(s.targetZone.x - 20, s.targetZone.y - 20, 40, 40);
-        ctx.fillStyle = 'rgba(74, 222, 128, 0.2)';
-        ctx.fillRect(s.targetZone.x - 18, s.targetZone.y - 18, 36, 36);
-
-        // Animate both receivers running live routes
-        s.receivers.forEach((wr) => {
-          wr.phase += 1;
-          wr.x += wr.vx;
-          if (wr.phase > 45) {
-            wr.y += wr.vy;
-          }
-          if (wr.x > 410) wr.x = 128;
-          if (wr.y < 24 || wr.y > 196) wr.vy *= -1;
-
-          // Dotted route stem ahead of WR
-          ctx.fillStyle = '#E8C14B';
-          for (let d = 1; d <= 4; d++) {
-            ctx.fillRect(wr.x + d * 11, wr.y + wr.vy * d * 7, 4, 2);
-          }
-          // Receiver sprite + catch circle
-          ctx.strokeStyle = '#E8C14B';
-          ctx.lineWidth = 1.5;
-          ctx.strokeRect(wr.x - 14, wr.y - 14, 28, 28);
-          ctx.fillStyle = '#2855FF';
-          ctx.fillRect(wr.x - 7, wr.y - 8, 14, 16);
-          ctx.fillStyle = '#FFFFFF';
-          ctx.fillRect(wr.x - 5, wr.y - 6, 10, 5);
-        });
-
-        // Roaming DB defender
-        s.dbDef.y += s.dbDef.vy;
-        if (s.dbDef.y < 32 || s.dbDef.y > 188) s.dbDef.vy *= -1;
-        ctx.fillStyle = '#EF4444';
-        ctx.fillRect(s.dbDef.x - 8, s.dbDef.y - 8, 16, 16);
-        ctx.fillStyle = '#FFFFFF';
-        ctx.fillRect(s.dbDef.x - 6, s.dbDef.y - 6, 12, 5);
-
-        // QB sprite in pocket
-        ctx.fillStyle = '#2855FF';
-        ctx.fillRect(42, 101, 18, 22);
-        ctx.fillStyle = '#FFFFFF';
-        ctx.fillRect(44, 103, 14, 7);
-
-        // Dotted Retro Bowl pullback arc (tight flatter trajectory in Bullet mode)
-        if (s.dragStart && s.dragCur && !s.ballActive) {
-          const pullX = s.dragStart.x - s.dragCur.x;
-          const pullY = s.dragStart.y - s.dragCur.y;
-          const speedMult = bulletRef.current ? 1.45 : 1.0;
-          const vx = Math.max(3, Math.min(14, pullX * 0.14 * speedMult));
-          const vy = Math.max(-7, Math.min(7, pullY * 0.14 * speedMult));
-          const arcDrop = bulletRef.current ? 0.025 : 0.095;
-          ctx.fillStyle = bulletRef.current ? '#E8C14B' : '#FFFFFF';
-          for (let step = 1; step <= 11; step++) {
-            const px = 52 + vx * step * 2.2;
-            const py = 112 + vy * step * 2.2 + arcDrop * step * step;
-            ctx.fillRect(px - 2, py - 2, 4, 4);
-          }
-        }
-
-        if (s.ballActive) {
-          s.ballTick += 1;
-          s.ballX += s.ballVx;
-          s.ballY += s.ballVy + (s.ballBullet ? 0.01 : s.ballTick * 0.032);
-          ctx.fillStyle = s.ballBullet ? '#E8C14B' : '#92400E';
-          ctx.fillRect(s.ballX - 5, s.ballY - 3, 10, 6);
-
-          const batted = Math.hypot(s.ballX - s.dbDef.x, s.ballY - s.dbDef.y) <= 15;
-          const caughtWr = s.receivers.some((wr) => Math.hypot(s.ballX - wr.x, s.ballY - wr.y) <= 24);
-          const hitZone = Math.hypot(s.ballX - s.targetZone.x, s.ballY - s.targetZone.y) <= 24;
-          const oob = s.ballX > cvs.width + 10 || s.ballY < -10 || s.ballY > cvs.height + 10;
-
-          if (batted) {
-            s.ballActive = false;
-            retroAudio.play('error');
-            setHudText(`DEFLECTED BY DB! ${s.score}/${s.reps} (${s.maxReps - s.reps} LEFT)`);
-            resetPassingRep();
-            if (s.reps >= s.maxReps) finishDrill();
-          } else if (caughtWr || hitZone || oob) {
-            s.ballActive = false;
-            if (caughtWr || hitZone) {
-              s.score += 1;
-              retroAudio.play('success');
-              setHudText(
-                `${hitZone && caughtWr ? 'STRIKE IN TARGET!' : 'COMPLETE!'} ${s.score}/${s.reps} (${s.maxReps - s.reps} LEFT)`
-              );
-            } else {
-              retroAudio.play('error');
-              setHudText(`INCOMPLETE! ${s.score}/${s.reps} (${s.maxReps - s.reps} LEFT)`);
-            }
-            resetPassingRep();
-            if (s.reps >= s.maxReps) finishDrill();
-          }
-        }
-      } else if (kind === 'RB_JUKE') {
-        s.turfScroll += s.diveTick > 0 ? 4.2 : 2.6;
-        s.rushYards = Math.min(25, Math.floor(s.turfScroll / 16));
-
-        // Goal-line / Endzone celebration strip as player nears 25 yards
-        if (s.rushYards >= 19) {
-          const ezX = Math.max(330, cvs.width - (s.rushYards - 19) * 18);
-          ctx.fillStyle = '#062B66';
-          ctx.fillRect(ezX, 9, cvs.width - ezX, cvs.height - 18);
-          ctx.fillStyle = '#E8C14B';
-          ctx.font = '8px "Press Start 2P", monospace';
-          ctx.fillText('TD', ezX + 10, 114);
-        }
-
-        // Lead OL Blockers
-        s.blockers.forEach((b) => {
-          b.y = Math.max(36, Math.min(184, b.y + Math.sin(s.tick * 0.045) * 0.55));
-          ctx.fillStyle = '#2855FF';
-          ctx.fillRect(b.x - 9, b.y - 9, 18, 18);
-          ctx.fillStyle = '#FFFFFF';
-          ctx.fillRect(b.x - 6, b.y - 7, 12, 5);
-        });
-
-        // RB Runner (+ stiff arm / dive animation)
-        const rbX = s.diveTick > 0 ? 68 : 54;
-        ctx.fillStyle = s.stiffArmTick > 0 ? '#E8C14B' : s.diveTick > 0 ? '#4ADE80' : '#2855FF';
-        ctx.fillRect(rbX, s.rbY - 11, s.diveTick > 0 ? 24 : 20, s.diveTick > 0 ? 16 : 22);
-        ctx.fillStyle = '#FFFFFF';
-        ctx.fillRect(rbX + 3, s.rbY - 9, 14, 6);
-        if (s.stiffArmTick > 0) {
-          ctx.fillStyle = '#E8C14B';
-          ctx.fillRect(rbX + 20, s.rbY - 4, 14, 6);
-        }
-
-        s.defenders.forEach((d) => {
-          d.x -= d.spd + (s.diveTick > 0 ? 0.8 : 0);
-          const blocked = s.blockers.some((b) => Math.hypot(b.x - d.x, b.y - d.y) < 20);
-          if (blocked) {
-            d.x = cvs.width + 35 + Math.random() * 55;
-            d.y = 26 + Math.random() * 168;
-          }
-          if (d.x < -16) {
-            d.x = cvs.width + 20 + Math.random() * 60;
-            d.y = 26 + Math.random() * 168;
-            d.spd = 2.4 + Math.random() * 1.5;
-            s.reps += 1;
-            s.score += 1;
-            retroAudio.play('click');
-            setHudText(`JUKED DEFENDER! ${s.score}/${s.maxReps} · ${s.rushYards} YDS`);
-            if (s.reps >= s.maxReps) finishDrill();
-          }
-          if (Math.abs(d.x - rbX - 10) < 18 && Math.abs(d.y - s.rbY) < 18) {
-            if (s.stiffArmTick > 0 || s.diveTick > 0) {
-              d.x = cvs.width + 60;
-              d.y = 26 + Math.random() * 168;
-              s.reps += 1;
-              s.score += 1;
-              retroAudio.play('success');
-              setHudText(`${s.stiffArmTick > 0 ? 'STIFF ARM' : 'DIVING GAIN'}! ${s.score}/${s.reps}`);
-            } else {
-              d.x = cvs.width + 50;
-              d.y = 26 + Math.random() * 168;
-              s.reps += 1;
-              retroAudio.play('error');
-              setHudText(`TACKLED! ${s.score}/${s.reps}`);
-            }
-            if (s.reps >= s.maxReps) finishDrill();
-          }
-
-          ctx.fillStyle = '#EF4444';
-          ctx.fillRect(d.x - 10, d.y - 10, 20, 20);
-          ctx.fillStyle = '#FFFFFF';
-          ctx.fillRect(d.x - 7, d.y - 8, 14, 6);
-        });
-      } else if (kind === 'FG_WIND') {
-        // Goalposts centered on turf
-        ctx.fillStyle = '#E8C14B';
-        ctx.fillRect(168, 16, 6, 72);
-        ctx.fillRect(266, 16, 6, 72);
-        ctx.fillRect(168, 82, 104, 6);
-        ctx.fillRect(217, 88, 6, 26);
-
-        // Wind Gauge Box
-        ctx.fillStyle = '#062B66';
-        ctx.fillRect(10, 12, 128, 24);
-        ctx.strokeStyle = '#FFFFFF';
-        ctx.strokeRect(10, 12, 128, 24);
-        ctx.fillStyle = '#E8C14B';
-        ctx.font = '8px "Press Start 2P", monospace';
-        ctx.fillText(`WIND ${s.fgWind >= 0 ? '>>' : '<<'} ${Math.abs(s.fgWind)}MPH`, 16, 28);
-
-        // Oscillating dotted Angle Arc
-        if (s.fgPhase === 'AIM') {
-          s.fgAim = Math.sin(s.tick * 0.082) * 58;
-          ctx.fillStyle = '#FFFFFF';
-          for (let dot = 1; dot <= 6; dot++) {
-            const dx = 220 + (s.fgAim * dot) / 6;
-            const dy = 192 - dot * 13;
-            ctx.fillRect(dx - 2, dy - 2, 4, 4);
-          }
-          ctx.fillStyle = '#E8C14B';
-          ctx.fillRect(220 + s.fgAim - 4, 114, 8, 12);
-        } else if (s.fgPhase === 'POWER') {
-          // Vertical Classic Retro Bowl Power Bar with Green Sweet Spot
-          s.fgPower = 50 + Math.sin(s.tick * 0.115) * 48;
-          ctx.fillStyle = '#041D48';
-          ctx.fillRect(356, 46, 26, 134);
-          ctx.strokeStyle = '#FFFFFF';
-          ctx.strokeRect(356, 46, 26, 134);
-          ctx.fillStyle = '#16A34A';
-          ctx.fillRect(358, 68, 22, 44);
-          ctx.fillStyle = '#E8C14B';
-          ctx.fillRect(352, 174 - (s.fgPower / 100) * 124, 34, 6);
-        } else if (s.fgPhase === 'KICKED') {
-          s.fgBallY -= 5.6;
-          s.fgBallX += s.fgAim * 0.045 + s.fgWind * 0.095;
-          ctx.fillStyle = '#92400E';
-          ctx.fillRect(s.fgBallX - 5, s.fgBallY - 6, 10, 12);
-          if (s.fgBallY <= 44) {
-            const good = s.fgBallX >= 174 && s.fgBallX <= 266 && s.fgPower >= 42;
-            s.reps += 1;
-            if (good) {
-              s.score += 1;
-              retroAudio.play('success');
-              setHudText(`IT'S GOOD! ${s.score}/${s.reps} KICKS`);
-            } else {
-              retroAudio.play('error');
-              setHudText(`NO GOOD! ${s.score}/${s.reps} KICKS`);
-            }
-            if (s.reps >= s.maxReps) {
-              s.fgPhase = 'DONE';
-              finishDrill();
-            } else {
-              s.fgPhase = 'AIM';
-              s.fgBallX = 220;
-              s.fgBallY = 196;
-              s.fgWind = Math.round((Math.random() - 0.5) * 14);
-            }
-          }
-        }
-      }
-
-      if (!finished) {
-        raf = requestAnimationFrame(loop);
-      }
-    };
-
-    raf = requestAnimationFrame(loop);
-    return () => {
-      cancelAnimationFrame(raf);
-      window.removeEventListener('keydown', onKeyDown);
-    };
-  }, [kind, finished, xpBonusPct, onComplete]);
-
-  const launchPassToward = (tx: number, ty: number) => {
-    const s = stateRef.current;
-    if (finished || s.ballActive) return;
-    const dx = tx - 52;
-    const dy = ty - 112;
-    const dist = Math.max(40, Math.hypot(dx, dy));
-    const speed = bulletRef.current ? 9.6 : 7.2;
-    s.ballActive = true;
-    s.ballBullet = bulletRef.current;
-    s.ballX = 52;
-    s.ballY = 112;
-    s.ballTick = 0;
-    s.ballVx = (dx / dist) * speed;
-    s.ballVy = (dy / dist) * speed - (bulletRef.current ? 0.12 : 0.52);
-    s.reps += 1;
-  };
-
-  const triggerTapAction = (_relX: number, relY: number) => {
-    const s = stateRef.current;
-    if (finished) return;
-    if (kind === 'QB_PASS') {
-      launchPassToward(_relX, relY);
-    } else if (kind === 'RB_JUKE') {
-      s.rbY = relY < 110 ? Math.max(24, s.rbY - 26) : Math.min(196, s.rbY + 26);
-    } else if (kind === 'FG_WIND') {
-      if (s.fgPhase === 'AIM') {
-        s.fgPhase = 'POWER';
-        setHudText('TAP / SPACE AGAIN TO LOCK POWER IN GREEN ZONE!');
-      } else if (s.fgPhase === 'POWER') {
-        s.fgPhase = 'KICKED';
-      }
-    }
-  };
-
-  const toCanvasCoords = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    const rect = e.currentTarget.getBoundingClientRect();
-    return {
-      x: ((e.clientX - rect.left) / rect.width) * 440,
-      y: ((e.clientY - rect.top) / rect.height) * 220,
-    };
-  };
-
-  return (
-    <div className="space-y-3">
-      <div className="bg-[#041D48] border-2 border-white px-3 py-2 text-center text-[9px] text-[#E8C14B]">
-        {hudText}
-      </div>
-      <canvas
-        ref={canvasRef}
-        width={440}
-        height={220}
-        onMouseDown={(e) => {
-          const pt = toCanvasCoords(e);
-          if (kind === 'QB_PASS') {
-            stateRef.current.dragStart = pt;
-            stateRef.current.dragCur = pt;
-          } else {
-            triggerTapAction(pt.x, pt.y);
-          }
-        }}
-        onMouseMove={(e) => {
-          if (kind === 'QB_PASS' && stateRef.current.dragStart) {
-            stateRef.current.dragCur = toCanvasCoords(e);
-          }
-        }}
-        onMouseUp={(e) => {
-          if (kind === 'QB_PASS') {
-            const s = stateRef.current;
-            const pt = toCanvasCoords(e);
-            const dragDist = s.dragStart ? Math.hypot(s.dragStart.x - pt.x, s.dragStart.y - pt.y) : 0;
-            if (s.dragStart && dragDist >= 16) {
-              const tx = 52 + (s.dragStart.x - pt.x) * 3.1;
-              const ty = 112 + (s.dragStart.y - pt.y) * 2.4;
-              launchPassToward(tx, ty);
-            } else {
-              launchPassToward(pt.x, pt.y);
-            }
-            s.dragStart = null;
-            s.dragCur = null;
-          }
-        }}
-        className="w-full h-auto border-2 border-white pixelated cursor-crosshair block bg-[#1D6938]"
-      />
-      {kind === 'QB_PASS' && (
-        <div className="flex justify-center gap-3">
-          <button
-            type="button"
-            onClick={() => setBulletMode((v) => !v)}
-            className={`rb-pixel-btn px-4 py-2 text-[9px] ${
-              bulletMode ? 'bg-[#E8C14B] text-black' : 'bg-[#062B66] text-white'
-            }`}
-          >
-            {bulletMode ? 'BULLET PASS: ON ⚡' : 'BULLET PASS: OFF'}
-          </button>
-        </div>
-      )}
-      {kind === 'RB_JUKE' && (
-        <div className="flex flex-wrap justify-center gap-2">
-          <button
-            type="button"
-            onClick={() => triggerTapAction(200, 40)}
-            className="rb-pixel-btn bg-[#062B66] text-white px-3.5 py-2 text-[9px]"
-          >
-            ▲ JUKE UP
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              stateRef.current.stiffArmTick = 18;
-            }}
-            className="rb-pixel-btn bg-[#E8C14B] text-black px-3.5 py-2 text-[9px]"
-          >
-            STIFF ARM
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              stateRef.current.diveTick = 16;
-            }}
-            className="rb-pixel-btn bg-[#16A34A] text-white px-3.5 py-2 text-[9px]"
-          >
-            DIVE ▶
-          </button>
-          <button
-            type="button"
-            onClick={() => triggerTapAction(200, 180)}
-            className="rb-pixel-btn bg-[#062B66] text-white px-3.5 py-2 text-[9px]"
-          >
-            ▼ JUKE DOWN
-          </button>
-        </div>
-      )}
-    </div>
-  );
-};
+/* Authentic Retro Bowl On-Field Practice Drill Launcher Helpers */
+const PRACTICE_DRILLS: Array<{
+  sequence: 'ALL' | 'PASS' | 'RUSH' | 'KICK';
+  drillType: 1 | 2 | 3;
+  title: string;
+  subtitle: string;
+  xpBase: number;
+  condCost: number;
+  gpaCost: number;
+  btnBg: string;
+}> = [
+  {
+    sequence: 'ALL',
+    drillType: 3,
+    title: 'FULL TUTORIAL',
+    subtitle: 'PASSING + RUSHING/JUKE + KICKING ON LIVE TURF',
+    xpBase: 75,
+    condCost: 14,
+    gpaCost: 0.08,
+    btnBg: 'bg-[#E8C14B] text-black',
+  },
+  {
+    sequence: 'PASS',
+    drillType: 3,
+    title: 'PASSING & BULLET',
+    subtitle: 'LEAD RECEIVERS & AVOID MOVING RED DEFENDERS',
+    xpBase: 45,
+    condCost: 8,
+    gpaCost: 0.05,
+    btnBg: 'bg-[#2855FF] text-white',
+  },
+  {
+    sequence: 'RUSH',
+    drillType: 2,
+    title: 'RUSHING & JUKE',
+    subtitle: 'DODGE TACKLERS, STIFF-ARM & DIVE TO ENDZONE',
+    xpBase: 45,
+    condCost: 8,
+    gpaCost: 0.05,
+    btnBg: 'bg-[#16A34A] text-white',
+  },
+  {
+    sequence: 'KICK',
+    drillType: 1,
+    title: 'KICKING & WIND',
+    subtitle: 'CLASSIC RETRO BOWL ARROW & POWER METER',
+    xpBase: 45,
+    condCost: 8,
+    gpaCost: 0.05,
+    btnBg: 'bg-[#041D48] text-[#E8C14B]',
+  },
+];
 
 export const CareerHub: React.FC<CareerHubProps> = ({
   save,
@@ -646,10 +124,29 @@ export const CareerHub: React.FC<CareerHubProps> = ({
 
   const [showLevelUpModal, setShowLevelUpModal] = useState(false);
   const [showTrainingModal, setShowTrainingModal] = useState(false);
-  const [activeDrill, setActiveDrill] = useState<MinigameKind>('QB_PASS');
-  const [drillSessionId, setDrillSessionId] = useState(1);
+  const [livePracticeSession, setLivePracticeSession] = useState<{
+    drillType: 1 | 2 | 3;
+    sequence: 'ALL' | 'PASS' | 'RUSH' | 'KICK';
+    snapshot: RetroBowlSaveSnapshot;
+    config: BridgeConfigPayload;
+    title: string;
+    condCost: number;
+    gpaCost: number;
+  } | null>(null);
   const [drillBanner, setDrillBanner] = useState<string | null>(null);
   const [dilemmaFeedback, setDilemmaFeedback] = useState<string | null>(null);
+
+  const repsUsed =
+    typeof save.weeklyTrainingRepsUsed === 'number'
+      ? Math.max(0, Math.min(MAX_WEEKLY_TRAINING_REPS, save.weeklyTrainingRepsUsed))
+      : save.weeklyTrainingDone
+        ? 1
+        : 0;
+  const repsLeft = Math.max(0, MAX_WEEKLY_TRAINING_REPS - repsUsed);
+  const rehabReduction = Math.max(0, Math.floor((fo.rehabLevel - 1) / 3));
+  const currentCond = clamp100(save.player.condition);
+  const currentGpa = Number(save.player.relationships.gpa) || 3.0;
+  const hasAcademicBlock = save.era !== 'NFL' && currentGpa < 1.85;
 
   const nextGame = save.schedule.find((g) => g.week === save.week && !g.played);
   const myRow = save.standings[save.teamId] ?? {
@@ -701,11 +198,11 @@ export const CareerHub: React.FC<CareerHubProps> = ({
     if (fo.stadiumLevel < 4) {
       return 'UPGRADING STADIUM WILL GIVE THE FANS AN IMMEDIATE BOOST';
     }
-    if (!save.weeklyTrainingDone) {
-      return 'HIT TRAINING TO SHARPEN SKILLS AND EARN BONUS XP BEFORE KICKOFF';
+    if (repsLeft > 0 && currentCond >= 20) {
+      return `TRAINING (${repsLeft}/${MAX_WEEKLY_TRAINING_REPS} REPS LEFT): BALANCE EXTRA XP VS CONDITION${save.era !== 'NFL' ? ' & GPA' : ''}`;
     }
     return `LOCKED AT ${save.player.position} #${save.player.jersey} · PRESS CONTINUE TO PLAY NEXT WEEK`;
-  }, [save.player.skillPoints, save.player.condition, save.player.position, save.player.jersey, fo.stadiumLevel, save.weeklyTrainingDone]);
+  }, [save.player.skillPoints, save.player.condition, save.player.position, save.player.jersey, save.era, fo.stadiumLevel, repsLeft, currentCond]);
 
   const handleResolveDilemma = (choice: DilemmaChoice) => {
     retroAudio.play('click');
@@ -766,28 +263,153 @@ export const CareerHub: React.FC<CareerHubProps> = ({
   const perks = getLifestylePerks(save.player.ownedItemIds ?? []);
   const drillXpBonusPct = perks.xpBonusPct + Math.max(0, (fo.trainingLevel - 1) * 4);
 
-  const handleCompleteTraining = (res: {
-    xp: number;
-    moraleBoost: number;
-    condDelta: number;
-    skillPoint: boolean;
-    summary: string;
+  const getEffectiveCondCost = (baseCost: number) => Math.max(5, baseCost - rehabReduction);
+
+  const launchLivePractice = (drill: (typeof PRACTICE_DRILLS)[number]) => {
+    const condCost = getEffectiveCondCost(drill.condCost);
+    const gpaCost = save.era !== 'NFL' ? drill.gpaCost : 0;
+
+    if (repsLeft <= 0) {
+      retroAudio.play('error');
+      setDrillBanner(`WEEKLY PRACTICE CAP REACHED (${MAX_WEEKLY_TRAINING_REPS}/${MAX_WEEKLY_TRAINING_REPS} REPS). PLAY THIS WEEK TO RESET.`);
+      return;
+    }
+    if (currentCond < condCost || currentCond < 15) {
+      retroAudio.play('error');
+      setDrillBanner(`TOO FATIGUED (${currentCond}% COND). USE NRG OR ADVANCE WEEK FIRST.`);
+      return;
+    }
+    if (hasAcademicBlock) {
+      retroAudio.play('error');
+      setDrillBanner(`GPA TOO LOW (${currentGpa.toFixed(2)}). PROTECT ACADEMICS BEFORE EXTRA REPS!`);
+      return;
+    }
+
+    retroAudio.play('click');
+    const prep = prepareRetroBowlPracticeDrill({
+      teamId: save.teamId,
+      position: save.player.position,
+      drillType: drill.drillType,
+      practiceSequence: drill.sequence,
+      customField: save.customField,
+      uniformChoice: save.uniformChoice,
+      playerFirstName: save.player.firstName,
+      playerLastName: save.player.lastName,
+      playerJersey: save.player.jersey,
+      playerSkinTone: save.player.skinTone,
+      playerAttributes: {
+        speed: save.player.attributes.speed,
+        strength: save.player.attributes.strength,
+        skill: save.player.attributes.skill,
+        stamina: save.player.attributes.stamina,
+        footballIq: save.player.attributes.footballIq ?? 5,
+        clutch: save.player.attributes.clutch ?? 5,
+      },
+      musicEnabled: save.musicEnabled ?? true,
+      sfxEnabled: save.sfxEnabled ?? true,
+      camZoom: save.camZoom !== 'NORMAL',
+    });
+    setShowTrainingModal(false);
+    setLivePracticeSession({
+      drillType: drill.drillType,
+      sequence: drill.sequence,
+      snapshot: prep.snapshot,
+      config: prep.config,
+      title: drill.title,
+      condCost,
+      gpaCost,
+    });
+  };
+
+  const handleCompleteLiveTraining = (payload: {
+    sequence: string;
+    xpEarned: number;
+    condGain: number;
   }) => {
+    retroAudio.play('starrating');
+    const mult = 1 + drillXpBonusPct / 100;
+    const finalXp = Math.round(payload.xpEarned * mult);
+    const condCost = livePracticeSession?.condCost ?? 8;
+    const gpaCost = livePracticeSession?.gpaCost ?? 0;
+
     const next: CareerSave = JSON.parse(JSON.stringify(save));
-    next.weeklyTrainingDone = true;
-    next.player.morale = clamp100(next.player.morale + res.moraleBoost);
-    next.player.condition = clamp100(next.player.condition + res.condDelta);
-    next.player.xp += res.xp;
-    if (res.skillPoint) next.player.skillPoints += 1;
+    const curReps =
+      typeof next.weeklyTrainingRepsUsed === 'number'
+        ? Math.max(0, next.weeklyTrainingRepsUsed)
+        : next.weeklyTrainingDone
+          ? 1
+          : 0;
+    const nextReps = Math.min(MAX_WEEKLY_TRAINING_REPS, curReps + 1);
+    next.weeklyTrainingRepsUsed = nextReps;
+    next.weeklyTrainingDone = nextReps >= MAX_WEEKLY_TRAINING_REPS;
+    next.player.morale = clamp100(next.player.morale + 2);
+    next.player.condition = clamp100(next.player.condition - condCost);
+    if (next.era !== 'NFL' && gpaCost > 0) {
+      next.player.relationships.gpa =
+        Math.round(
+          Math.max(1.5, Math.min(4.0, (Number(next.player.relationships.gpa) || 3.0) - gpaCost)) *
+            100
+        ) / 100;
+    }
+    next.player.xp += finalXp;
+    let gainedSp = 0;
     while (next.player.xp >= next.player.xpToNext) {
       next.player.xp -= next.player.xpToNext;
       next.player.level += 1;
       next.player.skillPoints += 1;
+      gainedSp += 1;
       next.player.xpToNext = calcNextLevelXp(next.player.xpToNext);
     }
     onUpdateSave(next);
-    setDrillBanner(res.summary);
+    setLivePracticeSession(null);
+    const rem = Math.max(0, MAX_WEEKLY_TRAINING_REPS - nextReps);
+    const gpaMsg = gpaCost > 0 ? `, -${gpaCost.toFixed(2)} GPA` : '';
+    setDrillBanner(
+      `${payload.sequence === 'ALL' ? 'FULL TUTORIAL' : payload.sequence + ' DRILL'} REP ${nextReps}/${MAX_WEEKLY_TRAINING_REPS}: +${finalXp} XP (-${condCost} COND${gpaMsg}) · ${rem} REPS LEFT${gainedSp > 0 ? ` · +${gainedSp} SP!` : ''}`
+    );
   };
+
+  if (livePracticeSession) {
+    const oppPracticeTeam = getTeamById(livePracticeSession.config.oppTeamId);
+    const qLenText =
+      save.quarterLength === 2.5 ? '2:30' : `${save.quarterLength}:00`;
+    const gpaSummary =
+      livePracticeSession.gpaCost > 0
+        ? ` & -${livePracticeSession.gpaCost.toFixed(2)} GPA`
+        : '';
+    return (
+      <RetroBowlEngineFrame
+        era={save.era}
+        title={livePracticeSession.title}
+        eraLabel={`PRACTICE REP ${Math.min(MAX_WEEKLY_TRAINING_REPS, repsUsed + 1)}/${MAX_WEEKLY_TRAINING_REPS}`}
+        myTeam={myTeam}
+        oppTeam={oppPracticeTeam}
+        isHome={true}
+        uniformChoice={save.uniformChoice}
+        replaysMode="OFF"
+        practiceMode={livePracticeSession.drillType}
+        practiceSequence={livePracticeSession.sequence}
+        practiceSummaryText={`THIS REP COSTS -${livePracticeSession.condCost} CONDITION${gpaSummary}. (${Math.max(0, repsLeft - 1)}/${MAX_WEEKLY_TRAINING_REPS} WEEKLY REPS LEFT AFTER CLAIMING)`}
+        onPracticeComplete={handleCompleteLiveTraining}
+        playerName={`${save.player.firstName} ${save.player.lastName}`}
+        jersey={save.player.jersey}
+        position={save.player.position}
+        starRating={save.player.starRating}
+        skinTone={save.player.skinTone}
+        playerAttributes={save.player.attributes}
+        quarterMinutes={save.quarterLength}
+        customField={save.customField ?? buildDefaultFieldConfig(myTeam, 'SUN')}
+        weatherLabel="CLEAR"
+        difficultyLabel="PRACTICE"
+        quarterLengthLabel={qLenText}
+        preferredNetwork={save.preferredNetwork ?? 'AUTO'}
+        onChangeNetwork={() => {}}
+        initialSnapshot={livePracticeSession.snapshot}
+        onSyncCompletedMatch={() => setLivePracticeSession(null)}
+        onAbort={() => setLivePracticeSession(null)}
+      />
+    );
+  }
 
   const eraHeader =
     save.era === 'HIGH_SCHOOL'
@@ -948,6 +570,19 @@ export const CareerHub: React.FC<CareerHubProps> = ({
             <button
               type="button"
               onClick={() => setDilemmaFeedback(null)}
+              className="text-[#E8C14B] ml-3 cursor-pointer"
+            >
+              OK
+            </button>
+          </div>
+        )}
+
+        {drillBanner && !showTrainingModal && (
+          <div className="border-2 border-[#4ADE80] bg-[#062B66] px-4 py-2 text-[8px] text-[#4ADE80] flex items-center justify-between">
+            <span>{drillBanner.toUpperCase()}</span>
+            <button
+              type="button"
+              onClick={() => setDrillBanner(null)}
               className="text-[#E8C14B] ml-3 cursor-pointer"
             >
               OK
@@ -1140,12 +775,15 @@ export const CareerHub: React.FC<CareerHubProps> = ({
             type="button"
             onClick={() => {
               setDrillBanner(null);
-              setDrillSessionId((v) => v + 1);
               setShowTrainingModal(true);
             }}
-            className="rb-pixel-btn bg-[#062B66] text-[#E8C14B] px-3 py-3 text-[9px]"
+            className={`rb-pixel-btn px-3 py-3 text-[9px] ${
+              repsLeft > 0 ? 'bg-[#062B66] text-[#E8C14B]' : 'bg-[#041D48] text-white/55'
+            }`}
           >
-            TRAINING{!save.weeklyTrainingDone ? '!' : ''}
+            {repsLeft > 0
+              ? `TRAINING (${repsLeft}/${MAX_WEEKLY_TRAINING_REPS})`
+              : `TRAINING (0/${MAX_WEEKLY_TRAINING_REPS})`}
           </button>
           <button
             type="button"
@@ -1225,12 +863,12 @@ export const CareerHub: React.FC<CareerHubProps> = ({
         </div>
       )}
 
-      {/* 3 Playable 16-Bit Training Minigames Modal */}
+      {/* Authentic Live Retro Bowl Practice Drills Launcher Modal */}
       {showTrainingModal && (
         <div className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-4">
           <div className="w-full max-w-xl bg-[#062B66] border-2 border-white shadow-[5px_5px_0_#000] p-5 space-y-4">
             <div className="flex items-center justify-between border-b-2 border-white/30 pb-2">
-              <div className="text-xs text-[#E8C14B]">WEEKLY TRAINING DRILLS</div>
+              <div className="text-xs text-[#E8C14B]">RETRO BOWL PRACTICE FIELD</div>
               <button
                 type="button"
                 onClick={() => setShowTrainingModal(false)}
@@ -1240,55 +878,82 @@ export const CareerHub: React.FC<CareerHubProps> = ({
               </button>
             </div>
 
-            <div className="grid grid-cols-3 gap-2">
-              {(
-                [
-                  { id: 'QB_PASS', label: 'TARGET PASS' },
-                  { id: 'RB_JUKE', label: 'JUKE DRILL' },
-                  { id: 'FG_WIND', label: 'FG WIND' },
-                ] as const
-              ).map((t) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={() => {
-                    setActiveDrill(t.id);
-                    setDrillBanner(null);
-                    setDrillSessionId((v) => v + 1);
-                  }}
-                  className={`rb-pixel-btn py-2 text-[8px] ${
-                    activeDrill === t.id ? 'bg-[#E8C14B] text-black' : 'bg-[#041D48] text-white'
-                  }`}
-                >
-                  {t.label}
-                </button>
-              ))}
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+              <div className="bg-[#041D48] border-2 border-white/60 px-3 py-2 text-[8px]">
+                <span className="text-white/70 block">WEEKLY REPS</span>
+                <span className={repsLeft > 0 ? 'text-[#4ADE80]' : 'text-[#F87171]'}>
+                  {repsLeft}/{MAX_WEEKLY_TRAINING_REPS} LEFT
+                </span>
+              </div>
+              <div className="bg-[#041D48] border-2 border-white/60 px-3 py-2 text-[8px]">
+                <span className="text-white/70 block">CONDITION</span>
+                <span className={currentCond >= 20 ? 'text-[#38BDF8]' : 'text-[#F87171]'}>
+                  {currentCond}%
+                </span>
+              </div>
+              {save.era !== 'NFL' && (
+                <div className="bg-[#041D48] border-2 border-white/60 px-3 py-2 text-[8px] col-span-2 sm:col-span-1">
+                  <span className="text-white/70 block">ACADEMIC GPA</span>
+                  <span className={!hasAcademicBlock ? 'text-[#E8C14B]' : 'text-[#F87171]'}>
+                    {currentGpa.toFixed(2)}
+                  </span>
+                </div>
+              )}
             </div>
 
+            <div className="bg-[#041D48] border-2 border-white/50 p-3 text-[8px] text-white/85 leading-relaxed">
+              EACH REP SHARPENS GAME SKILLS FOR BONUS XP, BUT DRAINS CONDITIONING{save.era !== 'NFL' ? ' AND STUDY TIME (GPA)' : ''}. MAX {MAX_WEEKLY_TRAINING_REPS} REPS PER WEEK!
+            </div>
+
+            {repsLeft <= 0 && (
+              <div className="border-2 border-[#F87171] bg-[#7F1D1D] p-3 text-center text-[8px] text-white">
+                WEEKLY CAP REACHED ({MAX_WEEKLY_TRAINING_REPS}/{MAX_WEEKLY_TRAINING_REPS} REPS USED). PLAY THIS WEEK TO RESET PRACTICE REPS!
+              </div>
+            )}
+
+            {repsLeft > 0 && hasAcademicBlock && (
+              <div className="border-2 border-[#F87171] bg-[#7F1D1D] p-3 text-center text-[8px] text-white">
+                ACADEMIC WARNING: GPA BELOW 1.85 ({currentGpa.toFixed(2)}). PLAY GAMES OR HIT STUDY DILEMMAS BEFORE EXTRA PRACTICE!
+              </div>
+            )}
+
             {drillBanner && (
-              <div className="border-2 border-[#4ADE80] bg-[#041D48] p-3 text-center text-[9px] text-[#4ADE80]">
+              <div className="border-2 border-[#4ADE80] bg-[#041D48] p-3 text-center text-[8px] text-[#4ADE80]">
                 {drillBanner}
               </div>
             )}
 
-            <TrainingMinigameCanvas
-              key={`${activeDrill}_${drillSessionId}`}
-              kind={activeDrill}
-              xpBonusPct={drillXpBonusPct}
-              onComplete={handleCompleteTraining}
-            />
-
-            <div className="flex justify-end">
-              <button
-                type="button"
-                onClick={() => {
-                  setDrillBanner(null);
-                  setDrillSessionId((v) => v + 1);
-                }}
-                className="rb-pixel-btn bg-[#2855FF] text-white px-4 py-2 text-[8px]"
-              >
-                PLAY AGAIN
-              </button>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {PRACTICE_DRILLS.map((d) => {
+                const effCondCost = getEffectiveCondCost(d.condCost);
+                const tooTired = currentCond < effCondCost || currentCond < 15;
+                const locked = repsLeft <= 0 || tooTired || hasAcademicBlock;
+                const costText =
+                  save.era !== 'NFL'
+                    ? `+${d.xpBase} XP · -${effCondCost} COND · -${d.gpaCost.toFixed(2)} GPA`
+                    : `+${d.xpBase} XP · -${effCondCost} COND`;
+                return (
+                  <button
+                    key={d.sequence}
+                    type="button"
+                    disabled={locked}
+                    onClick={() => launchLivePractice(d)}
+                    className={`rb-pixel-btn p-4 text-left flex flex-col justify-between gap-2 disabled:opacity-45 disabled:cursor-not-allowed ${d.btnBg}`}
+                  >
+                    <div>
+                      <div className="text-[10px] font-bold">
+                        {d.title} {locked ? '(LOCKED)' : '>'}
+                      </div>
+                      <div className="text-[7px] opacity-85 mt-1.5 leading-relaxed">{d.subtitle}</div>
+                    </div>
+                    <div className="text-[8px] pt-2 border-t border-current/25">
+                      {tooTired && repsLeft > 0 && !hasAcademicBlock
+                        ? `NEED ${effCondCost}%+ CONDITION`
+                        : costText}
+                    </div>
+                  </button>
+                );
+              })}
             </div>
           </div>
         </div>

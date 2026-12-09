@@ -44,6 +44,10 @@ interface RetroBowlEngineFrameProps {
   quarterLengthLabel: string;
   preferredNetwork: BroadcastNetwork;
   onChangeNetwork: (net: BroadcastNetwork) => void;
+  practiceMode?: 0 | 1 | 2 | 3;
+  practiceSequence?: 'ALL' | 'PASS' | 'RUSH' | 'KICK';
+  practiceSummaryText?: string;
+  onPracticeComplete?: (payload: { sequence: string; xpEarned: number; condGain: number }) => void;
   initialSnapshot: RetroBowlSaveSnapshot;
   onSyncCompletedMatch: (
     myScore: number,
@@ -141,6 +145,10 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
   isHome = true,
   playBothSides = false,
   replaysMode = 'BIG_PLAYS',
+  practiceMode = 0,
+  practiceSequence,
+  practiceSummaryText,
+  onPracticeComplete,
   playerName,
   jersey,
   position,
@@ -163,6 +171,38 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
   const [sidelineWatch, setSidelineWatch] = useState(false);
   const [phaseSummary, setPhaseSummary] = useState<string | null>(null);
   const [conversionPrompt, setConversionPrompt] = useState<{ awayScore: number; homeScore: number } | null>(null);
+  const [fourthDownPrompt, setFourthDownPrompt] = useState<{
+    yardsToGo: number;
+    scrimmage: number;
+    fgDist: number;
+    inFgRange: boolean;
+    playBothSides: boolean;
+  } | null>(null);
+  const [practiceStatus, setPracticeStatus] = useState<{
+    drillMode: number;
+    rep: number;
+    successCount: number;
+    message: string;
+  } | null>(
+    practiceMode > 0
+      ? {
+          drillMode: practiceMode,
+          rep: 1,
+          successCount: 0,
+          message:
+            practiceMode === 3
+              ? 'PASSING DRILL: DRAG BACK TO AIM — AVOID RED DEFENDERS'
+              : practiceMode === 2
+                ? 'RUSHING & JUKE DRILL: W / S TO JUKE — D TO DIVE'
+                : 'KICKING DRILL: LOCK AIM & GREEN POWER ZONE',
+        }
+      : null
+  );
+  const [practiceCompleteInfo, setPracticeCompleteInfo] = useState<{
+    sequence: string;
+    xpEarned: number;
+    condGain: number;
+  } | null>(null);
   const [replayAvailable, setReplayAvailable] = useState<{ label: string; yards: number; ts: number } | null>(null);
   const [replayPlaying, setReplayPlaying] = useState<{ label: string } | null>(null);
   const [activeBadgePopup, setActiveBadgePopup] = useState<{ badgeId: string; label: string; detail: string } | null>(null);
@@ -288,9 +328,19 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
     return () => window.clearTimeout(t);
   }, [replayAvailable]);
 
+  const shouldFreezeEngine =
+    isPaused ||
+    Boolean(conversionPrompt) ||
+    Boolean(fourthDownPrompt) ||
+    Boolean(practiceCompleteInfo);
+
+  useEffect(() => {
+    sendCommandToEngine({ type: 'RB_SET_PAUSED', paused: shouldFreezeEngine });
+  }, [shouldFreezeEngine, sendCommandToEngine]);
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (isPaused || conversionPrompt) return;
+      if (shouldFreezeEngine || practiceMode > 0) return;
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA' || tag === 'BUTTON') return;
       if (e.code === 'Space') {
@@ -300,7 +350,7 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [conversionPrompt, isPaused, sendCommandToEngine]);
+  }, [practiceMode, sendCommandToEngine, shouldFreezeEngine]);
 
   const handleSelectCoverage = useCallback(
     (idx: number, label: string) => {
@@ -347,6 +397,11 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
   const handleChooseConversion = (points: 1 | 2) => {
     setConversionPrompt(null);
     sendCommandToEngine({ type: 'RB_CHOOSE_CONVERSION', points });
+  };
+
+  const handleChooseFourthDown = (choice: 'GO' | 'PUNT' | 'FG') => {
+    setFourthDownPrompt(null);
+    sendCommandToEngine({ type: 'RB_CHOOSE_4TH_DOWN', choice });
   };
 
   const handleSimRemaining = () => {
@@ -461,9 +516,50 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
           detail: raw.detail || 'ACTIVATED!',
         });
       } else if (data.type === 'RB_CONVERSION_PROMPT') {
+        if (practiceMode > 0) return;
         setConversionPrompt({
           awayScore: typeof data.awayScore === 'number' ? Math.round(data.awayScore) : liveState.awayScore,
           homeScore: typeof data.homeScore === 'number' ? Math.round(data.homeScore) : liveState.homeScore,
+        });
+      } else if (data.type === 'RB_4TH_DOWN_PROMPT') {
+        if (practiceMode > 0) return;
+        const raw4 = data as unknown as {
+          yardsToGo?: number;
+          scrimmage?: number;
+          fgDist?: number;
+          inFgRange?: boolean;
+          playBothSides?: boolean;
+        };
+        setFourthDownPrompt({
+          yardsToGo: typeof raw4.yardsToGo === 'number' ? Math.max(1, Math.round(raw4.yardsToGo)) : 10,
+          scrimmage: typeof raw4.scrimmage === 'number' ? Math.round(raw4.scrimmage) : 0,
+          fgDist: typeof raw4.fgDist === 'number' ? Math.round(raw4.fgDist) : 45,
+          inFgRange: Boolean(raw4.inFgRange),
+          playBothSides: Boolean(raw4.playBothSides),
+        });
+      } else if (data.type === 'RB_PRACTICE_STATUS') {
+        const rawP = data as unknown as {
+          drillMode?: number;
+          rep?: number;
+          successCount?: number;
+          message?: string;
+        };
+        setPracticeStatus({
+          drillMode: typeof rawP.drillMode === 'number' ? rawP.drillMode : practiceMode || 3,
+          rep: typeof rawP.rep === 'number' ? rawP.rep : 1,
+          successCount: typeof rawP.successCount === 'number' ? rawP.successCount : 0,
+          message: typeof rawP.message === 'string' && rawP.message ? rawP.message : 'PRACTICE DRILL ACTIVE',
+        });
+      } else if (data.type === 'RB_PRACTICE_COMPLETE') {
+        const rawDone = data as unknown as {
+          sequence?: string;
+          xpEarned?: number;
+          condGain?: number;
+        };
+        setPracticeCompleteInfo({
+          sequence: typeof rawDone.sequence === 'string' ? rawDone.sequence : practiceSequence || 'ALL',
+          xpEarned: typeof rawDone.xpEarned === 'number' ? Math.round(rawDone.xpEarned) : 55,
+          condGain: typeof rawDone.condGain === 'number' ? Math.round(rawDone.condGain) : 4,
         });
       } else if (data.type === 'RB_LIVE_STATE') {
         const nextAway = typeof data.awayScore === 'number' ? Math.round(data.awayScore) : 0;
@@ -581,7 +677,8 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
   const s = liveState.playerStats;
   const onDefenseNow = playBothSides && liveState.possession !== liveState.humanTeam;
   const displayCtrlPos = liveState.activePlayerPos || position;
-  const showSwitchControl = playBothSides || isDefensePos || onDefenseNow || liveState.isLivePlay;
+  const showSwitchControl =
+    practiceMode === 0 && (playBothSides || isDefensePos || onDefenseNow || liveState.isLivePlay);
 
   return (
     <div className="fixed inset-0 w-screen h-screen overflow-hidden bg-[#070B14] flex flex-col select-none">
@@ -590,18 +687,26 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
         <div className="flex items-center gap-1.5 pointer-events-none">
           <div className="bg-[#041D48] border-2 border-white px-2 py-0.5 flex items-center gap-1.5">
             <span className="text-[8px] text-[#E8C14B]">
-              {displayCtrlPos} {displayCtrlPos === position ? `#${jersey}` : 'CTRL'}
+              {practiceMode > 0
+                ? `TRAINING · ${
+                    (practiceStatus?.drillMode || practiceMode) === 3
+                      ? 'PASSING'
+                      : (practiceStatus?.drillMode || practiceMode) === 2
+                        ? 'RUSHING'
+                        : 'KICKING'
+                  }`
+                : `${displayCtrlPos} ${displayCtrlPos === position ? `#${jersey}` : 'CTRL'}`}
             </span>
             <span className="hidden sm:inline text-[8px] text-white truncate max-w-[110px]">
               {playerName.toUpperCase()}
             </span>
           </div>
-          {(isDefensePos || onDefenseNow) && (
+          {practiceMode === 0 && (isDefensePos || onDefenseNow) && (
             <div className="bg-[#041D48] border-2 border-[#E8C14B] px-2 py-0.5">
               <span className="text-[8px] text-[#E8C14B]">{activeCoverage.label}</span>
             </div>
           )}
-          {liveState.isPreSnapLock && (
+          {practiceMode === 0 && liveState.isPreSnapLock && (
             <div className="bg-[#16A34A] border-2 border-white px-2 py-0.5">
               <span className="text-[8px] text-white">SET</span>
             </div>
@@ -609,31 +714,37 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
         </div>
 
         <div className="flex items-center gap-1.5 flex-wrap">
-          {showStatsHud && (
-            <div className="bg-[#041D48] border-2 border-white px-2.5 py-0.5 text-[8px] text-[#E8C14B] pointer-events-none tabular-nums">
-              {playBothSides
-                ? `PASS ${Math.round(s.passComp)}/${Math.round(s.passAtt)} ${Math.round(s.passYds)}Y · RUSH ${Math.round(s.rushYds)}Y · REC ${Math.round(s.receptions)} (${Math.round(s.recYds)}Y) · TCK ${Math.round(s.tackles)}`
-                : (
-                  <>
-                    {position === 'QB' &&
-                      `PASS ${Math.round(s.passComp)}/${Math.round(s.passAtt)} ${Math.round(s.passYds)}Y · ${Math.round(s.passTd)} TD${s.ints > 0 ? ` · ${Math.round(s.ints)} INT` : ''}`}
-                    {position === 'RB' &&
-                      `RUSH ${Math.round(s.rushAtt)} CAR ${Math.round(s.rushYds)}Y${s.receptions > 0 || s.targets > 0 ? ` · REC ${Math.round(s.receptions)}/${Math.round(s.targets)} ${Math.round(s.recYds)}Y` : ''} · ${Math.round(s.tds)} TD`}
-                    {(position === 'WR' || position === 'TE') &&
-                      `REC ${Math.round(s.receptions)}/${Math.round(s.targets)} ${Math.round(s.recYds)}Y · ${Math.round(s.recTd || s.tds)} TD`}
-                    {position === 'OL' &&
-                      `BLK ${Math.round(s.blocks)} · ${myTeam.shortName} ${isHome ? Math.round(liveState.homeScore) : Math.round(liveState.awayScore)}`}
-                    {isDefensePos &&
-                      `${Math.round(s.tackles)} TCK · ${Math.round(s.sacks)} SCK · ${Math.round(s.defInts || s.ints)} INT`}
-                    {position === 'K' &&
-                      `FG ${Math.round(s.fgMade)}/${Math.round(s.fgAtt)} · PAT ${Math.round(s.xpMade)}/${Math.round(s.xpAtt)} · LNG ${Math.round(s.fgLong)}Y`}
-                    {position === 'P' &&
-                      `PUNT ${Math.round(s.punts)} · ${Math.round(s.puntYds)}Y · ${Math.round(s.puntIn20)} I20`}
-                    {(position === 'KR' || position === 'PR') &&
-                      `RET ${Math.round(s.retYds)}Y · ${Math.round(s.tds)} TD`}
-                  </>
-                )}
+          {practiceMode > 0 ? (
+            <div className="bg-[#041D48] border-2 border-[#4ADE80] px-2.5 py-0.5 text-[8px] text-[#4ADE80] pointer-events-none">
+              REP {practiceStatus?.rep ?? 1} · HITS {practiceStatus?.successCount ?? 0}
             </div>
+          ) : (
+            showStatsHud && (
+              <div className="bg-[#041D48] border-2 border-white px-2.5 py-0.5 text-[8px] text-[#E8C14B] pointer-events-none tabular-nums">
+                {playBothSides
+                  ? `PASS ${Math.round(s.passComp)}/${Math.round(s.passAtt)} ${Math.round(s.passYds)}Y · RUSH ${Math.round(s.rushYds)}Y · REC ${Math.round(s.receptions)} (${Math.round(s.recYds)}Y) · TCK ${Math.round(s.tackles)}`
+                  : (
+                    <>
+                      {position === 'QB' &&
+                        `PASS ${Math.round(s.passComp)}/${Math.round(s.passAtt)} ${Math.round(s.passYds)}Y · ${Math.round(s.passTd)} TD${s.ints > 0 ? ` · ${Math.round(s.ints)} INT` : ''}`}
+                      {position === 'RB' &&
+                        `RUSH ${Math.round(s.rushAtt)} CAR ${Math.round(s.rushYds)}Y${s.receptions > 0 || s.targets > 0 ? ` · REC ${Math.round(s.receptions)}/${Math.round(s.targets)} ${Math.round(s.recYds)}Y` : ''} · ${Math.round(s.tds)} TD`}
+                      {(position === 'WR' || position === 'TE') &&
+                        `REC ${Math.round(s.receptions)}/${Math.round(s.targets)} ${Math.round(s.recYds)}Y · ${Math.round(s.recTd || s.tds)} TD`}
+                      {position === 'OL' &&
+                        `BLK ${Math.round(s.blocks)} · ${myTeam.shortName} ${isHome ? Math.round(liveState.homeScore) : Math.round(liveState.awayScore)}`}
+                      {isDefensePos &&
+                        `${Math.round(s.tackles)} TCK · ${Math.round(s.sacks)} SCK · ${Math.round(s.defInts || s.ints)} INT`}
+                      {position === 'K' &&
+                        `FG ${Math.round(s.fgMade)}/${Math.round(s.fgAtt)} · PAT ${Math.round(s.xpMade)}/${Math.round(s.xpAtt)} · LNG ${Math.round(s.fgLong)}Y`}
+                      {position === 'P' &&
+                        `PUNT ${Math.round(s.punts)} · ${Math.round(s.puntYds)}Y · ${Math.round(s.puntIn20)} I20`}
+                      {(position === 'KR' || position === 'PR') &&
+                        `RET ${Math.round(s.retYds)}Y · ${Math.round(s.tds)} TD`}
+                    </>
+                  )}
+              </div>
+            )
           )}
 
           {showSwitchControl && (
@@ -647,7 +758,7 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
             </button>
           )}
 
-          {replaysMode !== 'OFF' && (replayPlaying ? (
+          {practiceMode === 0 && replaysMode !== 'OFF' && (replayPlaying ? (
             <button
               type="button"
               onClick={handleStopReplay}
@@ -665,31 +776,35 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
             </button>
           ) : null)}
 
-          <button
-            type="button"
-            onClick={() => setShowStatsHud((v) => !v)}
-            className={`px-2 py-0.5 border-2 text-[7px] cursor-pointer ${
-              showStatsHud
-                ? 'bg-[#E8C14B] border-white text-black'
-                : 'bg-[#041D48] border-white text-[#E8C14B]'
-            }`}
-          >
-            STATS
-          </button>
+          {practiceMode === 0 && (
+            <button
+              type="button"
+              onClick={() => setShowStatsHud((v) => !v)}
+              className={`px-2 py-0.5 border-2 text-[7px] cursor-pointer ${
+                showStatsHud
+                  ? 'bg-[#E8C14B] border-white text-black'
+                  : 'bg-[#041D48] border-white text-[#E8C14B]'
+              }`}
+            >
+              STATS
+            </button>
+          )}
 
-          <button
-            type="button"
-            onClick={handleToggleSidelineWatch}
-            className={`px-2 py-0.5 border-2 text-[7px] cursor-pointer ${
-              sidelineWatch
-                ? 'bg-[#2855FF] border-[#E8C14B] text-[#E8C14B]'
-                : 'bg-[#041D48] border-white text-white'
-            }`}
-          >
-            SIM:{sidelineWatch ? 'WATCH' : 'AUTO'}
-          </button>
+          {practiceMode === 0 && (
+            <button
+              type="button"
+              onClick={handleToggleSidelineWatch}
+              className={`px-2 py-0.5 border-2 text-[7px] cursor-pointer ${
+                sidelineWatch
+                  ? 'bg-[#2855FF] border-[#E8C14B] text-[#E8C14B]'
+                  : 'bg-[#041D48] border-white text-white'
+              }`}
+            >
+              SIM:{sidelineWatch ? 'WATCH' : 'AUTO'}
+            </button>
+          )}
 
-          {(isDefensePos || playBothSides) && (
+          {practiceMode === 0 && (isDefensePos || playBothSides) && (
             <button
               type="button"
               onClick={() => setShowDefBar((v) => !v)}
@@ -699,7 +814,7 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
             </button>
           )}
 
-          {onOpenOptions && (
+          {onOpenOptions && practiceMode === 0 && (
             <button
               type="button"
               onClick={onOpenOptions}
@@ -724,10 +839,10 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
         {!gameLoaded && (
           <div className="absolute inset-0 z-20 bg-[#2855FF] flex flex-col items-center justify-center gap-3 pointer-events-none">
             <div className="text-sm text-[#E8C14B] rb-shadow">
-              LOADING KICKOFF...
+              {practiceMode > 0 ? 'LOADING TRAINING FIELD...' : 'LOADING KICKOFF...'}
             </div>
             <div className="text-[10px] text-white">
-              {awayTeam.shortName} AT {homeTeam.shortName}
+              {practiceMode > 0 ? myTeam.name.toUpperCase() : `${awayTeam.shortName} AT ${homeTeam.shortName}`}
             </div>
           </div>
         )}
@@ -740,6 +855,7 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
           onLoad={() => {
             setGameLoaded(true);
             sendCommandToEngine({ type: 'RB_PING' });
+            sendCommandToEngine({ type: 'RB_SET_PAUSED', paused: shouldFreezeEngine });
             sendCommandToEngine({ type: 'RB_SET_SIDELINE_WATCH', enabled: sidelineWatch });
             if (isDefensePos) {
               sendCommandToEngine({
@@ -806,8 +922,19 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
           </div>
         )}
 
+        {/* Live Practice Instruction Banner */}
+        {practiceMode > 0 && practiceStatus && !shouldFreezeEngine && (
+          <div className="absolute top-2 left-1/2 -translate-x-1/2 z-30 pointer-events-none max-w-[92vw]">
+            <div className="bg-[#062B66]/95 border-2 border-[#E8C14B] px-4 py-1.5 shadow-[3px_3px_0_#000] text-center">
+              <span className="text-[8px] sm:text-[9px] text-[#E8C14B]">
+                {practiceStatus.message.toUpperCase()}
+              </span>
+            </div>
+          </div>
+        )}
+
         {/* Defensive Play-Call Bar */}
-        {(isDefensePos || onDefenseNow) && showDefBar && (
+        {practiceMode === 0 && (isDefensePos || onDefenseNow) && showDefBar && (
           <div className="absolute bottom-2 left-1/2 -translate-x-1/2 z-30 flex flex-col items-center bg-[#062B66]/95 border-2 border-[#E8C14B] shadow-[3px_3px_0_#000] px-1.5 py-1 gap-1 max-w-[96vw]">
             <div className="flex flex-wrap items-center justify-center gap-1">
               {COVERAGE_OPTIONS.map((opt) => {
@@ -869,6 +996,58 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
         )}
       </div>
 
+      {/* 4TH DOWN DECISION MODAL (Frozen Engine until user selects GO FOR IT, PUNT, or FIELD GOAL) */}
+      {fourthDownPrompt && (
+        <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
+          <div className="bg-[#062B66] border-2 border-white shadow-[5px_5px_0_#000] max-w-lg w-full p-5 space-y-4 text-center">
+            <div className="text-xs text-[#E8C14B]">
+              4TH &amp; {fourthDownPrompt.yardsToGo} ·{' '}
+              {fourthDownPrompt.scrimmage >= 0
+                ? `OPP ${Math.max(1, 50 - fourthDownPrompt.scrimmage)} YD`
+                : `OWN ${Math.max(1, 50 + fourthDownPrompt.scrimmage)} YD`}
+            </div>
+            <div className="text-[9px] text-white/90 leading-relaxed">
+              CHOOSE YOUR 4TH DOWN CALL ({awayTeam.shortName} {Math.round(liveState.awayScore)} -{' '}
+              {Math.round(liveState.homeScore)} {homeTeam.shortName})
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
+              <button
+                type="button"
+                onClick={() => handleChooseFourthDown('GO')}
+                className="rb-pixel-btn bg-[#16A34A] text-white py-3.5 px-3 text-[9px]"
+              >
+                GO FOR IT
+                <div className="text-[7px] text-white/80 mt-1">STAY ON FIELD</div>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleChooseFourthDown('PUNT')}
+                className="rb-pixel-btn bg-[#2855FF] text-white py-3.5 px-3 text-[9px]"
+              >
+                PUNT
+                <div className="text-[7px] text-white/80 mt-1">
+                  {!fourthDownPrompt.playBothSides && position !== 'P' ? 'AUTO-SIM PUNT' : 'PUNT UNIT'}
+                </div>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleChooseFourthDown('FG')}
+                className="rb-pixel-btn bg-[#E8C14B] text-black py-3.5 px-3 text-[9px]"
+              >
+                FIELD GOAL ({fourthDownPrompt.fgDist}Y)
+                <div className="text-[7px] text-black/80 mt-1">
+                  {!fourthDownPrompt.playBothSides && position !== 'K'
+                    ? 'AUTO-SIM KICK'
+                    : fourthDownPrompt.inFgRange
+                      ? 'IN FG RANGE'
+                      : 'LONG ATTEMPT'}
+                </div>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* 1-PT vs 2-PT CONVERSION MODAL */}
       {conversionPrompt && (
         <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
@@ -884,7 +1063,9 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
                 className="rb-pixel-btn bg-[#16A34A] text-white py-3.5 px-3 text-[9px]"
               >
                 1 PT KICK
-                <div className="text-[7px] text-white/80 mt-1">PAT ATTEMPT</div>
+                <div className="text-[7px] text-white/80 mt-1">
+                  {!playBothSides && position !== 'K' ? 'AUTO PAT' : 'PAT ATTEMPT'}
+                </div>
               </button>
               <button
                 type="button"
@@ -899,16 +1080,51 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
         </div>
       )}
 
-      {/* Docked Broadcast Scorebug Below the Field (Never Blocks Field View) */}
-      <div className="shrink-0 w-full bg-[#070B14] border-t-2 border-white py-1 px-2 flex items-center justify-center z-30">
-        <div className="scale-[0.88] sm:scale-95 origin-center">
-          <BroadcastScorebug
-            data={liveScorebug}
-            preferredNetwork={preferredNetwork}
-            onChangeNetwork={onChangeNetwork}
-          />
+      {/* PRACTICE COMPLETE REWARD MODAL */}
+      {practiceCompleteInfo && (
+        <div className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-4">
+          <div className="bg-[#062B66] border-2 border-[#E8C14B] shadow-[5px_5px_0_#000] max-w-md w-full p-6 space-y-4 text-center">
+            <div className="text-sm text-[#E8C14B] rb-shadow">
+              TRAINING COMPLETE!
+            </div>
+            <div className="text-[10px] text-[#4ADE80]">
+              +{practiceCompleteInfo.xpEarned} BASE XP EARNED
+            </div>
+            <div className="text-[8px] text-white/85 leading-relaxed">
+              {practiceSummaryText ||
+                'GREAT REPS ON THE RETRO BOWL PRACTICE FIELD. CLAIM YOUR XP AND MANAGE YOUR CONDITION!'}
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                const payload = practiceCompleteInfo;
+                setPracticeCompleteInfo(null);
+                if (onPracticeComplete) {
+                  onPracticeComplete(payload);
+                } else {
+                  onAbort();
+                }
+              }}
+              className="rb-pixel-btn w-full py-3.5 bg-[#16A34A] text-white text-[10px]"
+            >
+              CLAIM REWARDS &amp; RETURN &gt;
+            </button>
+          </div>
         </div>
-      </div>
+      )}
+
+      {/* Docked Broadcast Scorebug Below the Field (Never Blocks Field View) */}
+      {practiceMode === 0 && (
+        <div className="shrink-0 w-full bg-[#070B14] border-t-2 border-white py-1 px-2 flex items-center justify-center z-30">
+          <div className="scale-[0.88] sm:scale-95 origin-center">
+            <BroadcastScorebug
+              data={liveScorebug}
+              preferredNetwork={preferredNetwork}
+              onChangeNetwork={onChangeNetwork}
+            />
+          </div>
+        </div>
+      )}
 
       {/* Pause Modal */}
       {isPaused && (
@@ -917,7 +1133,9 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
             <div className="flex items-center justify-between border-b-2 border-white/30 pb-2">
               <span className="text-xs text-[#E8C14B]">PAUSED</span>
               <span className="text-[8px] text-white">
-                Q{liveState.quarter} · {awayTeam.shortName} {Math.round(liveState.awayScore)} - {Math.round(liveState.homeScore)} {homeTeam.shortName}
+                {practiceMode > 0
+                  ? 'PRACTICE DRILL'
+                  : `Q${liveState.quarter} · ${awayTeam.shortName} ${Math.round(liveState.awayScore)} - ${Math.round(liveState.homeScore)} ${homeTeam.shortName}`}
               </span>
             </div>
 
@@ -927,10 +1145,10 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
                 onClick={() => setIsPaused(false)}
                 className="rb-pixel-btn w-full py-3 bg-[#16A34A] text-[9px] text-white"
               >
-                RESUME GAME &gt;
+                RESUME {practiceMode > 0 ? 'DRILL' : 'GAME'} &gt;
               </button>
 
-              {onOpenOptions && (
+              {practiceMode === 0 && onOpenOptions && (
                 <button
                   type="button"
                   onClick={() => {
@@ -943,13 +1161,15 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
                 </button>
               )}
 
-              <button
-                type="button"
-                onClick={handleSimRemaining}
-                className="rb-pixel-btn w-full py-3 bg-[#041D48] text-[9px] text-[#E8C14B]"
-              >
-                SIM REST OF GAME
-              </button>
+              {practiceMode === 0 && (
+                <button
+                  type="button"
+                  onClick={handleSimRemaining}
+                  className="rb-pixel-btn w-full py-3 bg-[#041D48] text-[9px] text-[#E8C14B]"
+                >
+                  SIM REST OF GAME
+                </button>
+              )}
 
               <button
                 type="button"

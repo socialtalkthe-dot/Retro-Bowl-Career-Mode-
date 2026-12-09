@@ -14,8 +14,11 @@ import {
   loginAccount,
   PlayerAccount,
   registerAccount,
+  signInWithGoogleAccount,
 } from '../../services/accountService';
+import { hasFirebaseConfig } from '../../firebase';
 import { WireBox } from '../shared/RetroUi';
+import { PWAInstallButton } from '../shared/PWAInstallButton';
 import { retroAudio } from '../../audio/retroAudio';
 
 interface AccountGateViewProps {
@@ -54,6 +57,22 @@ export const AccountGateView: React.FC<AccountGateViewProps> = ({ onAuthenticate
     } catch (err) {
       retroAudio.play('error');
       setErrorMsg(err instanceof Error ? err.message.toUpperCase() : 'UNABLE TO SIGN IN.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleGoogleSignIn = async () => {
+    setErrorMsg(null);
+    setBusy(true);
+    try {
+      retroAudio.play('click');
+      const account = await signInWithGoogleAccount();
+      retroAudio.play('success');
+      onAuthenticated(account);
+    } catch (err) {
+      retroAudio.play('error');
+      setErrorMsg(err instanceof Error ? err.message.toUpperCase() : 'GOOGLE SIGN-IN FAILED.');
     } finally {
       setBusy(false);
     }
@@ -156,6 +175,20 @@ export const AccountGateView: React.FC<AccountGateViewProps> = ({ onAuthenticate
               </span>
             </button>
           </form>
+
+          {hasFirebaseConfig && (
+            <div className="pt-2 border-t-2 border-white/25 space-y-2">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void handleGoogleSignIn()}
+                className="rb-pixel-btn w-full py-2.5 px-4 bg-[#E8C14B] text-black text-[9px] flex items-center justify-center gap-2 disabled:opacity-60"
+              >
+                <Globe className="w-3.5 h-3.5" />
+                <span>GOOGLE SIGN-IN (GLOBAL CLOUD)</span>
+              </button>
+            </div>
+          )}
         </WireBox>
       </div>
     </div>
@@ -207,6 +240,7 @@ export const ModeSelectView: React.FC<ModeSelectViewProps> = ({
           </span>
         </div>
         <div className="flex flex-wrap items-center gap-2 text-[8px]">
+          <PWAInstallButton />
           <button
             type="button"
             onClick={() => {

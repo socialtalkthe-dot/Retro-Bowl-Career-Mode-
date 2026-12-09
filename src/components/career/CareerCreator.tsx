@@ -480,7 +480,6 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
                     faceStyle={s.player.faceStyle}
                     jerseyColor={uni.shirt}
                     sleeveColor={uni.sleeve}
-                    helmetColor={uni.helmet}
                     jerseyNumber={s.player.jersey}
                     size={42}
                   />
@@ -619,7 +618,6 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
                     faceStyle={faceStyle}
                     jerseyColor={activeTeam.uniforms.home.shirt}
                     sleeveColor={activeTeam.uniforms.home.sleeve}
-                    helmetColor={activeTeam.uniforms.home.helmet}
                     jerseyNumber={jersey}
                     size={64}
                   />

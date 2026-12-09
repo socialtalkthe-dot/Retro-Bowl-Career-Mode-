@@ -1,18 +1,26 @@
+import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
+import { doc, getDoc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
+import { auth, db, googleProvider, handleFirestoreError, hasFirebaseConfig, OperationType } from '../firebase';
 import { CareerSave, Position } from '../types/career';
 import {
   calculateLegacyScore,
   calculateNewElo,
+  fetchFirestoreRankings,
+  fetchMyRankingFromFirestore,
+  getAllSeededAndLocalRankings,
   getCareerLeague,
   getEloLeague,
   GlobalRegion,
   RankLeague,
   RankingProfile,
+  sanitizeFirestoreId,
   upsertLocalRankingRecord,
-  getAllSeededAndLocalRankings,
+  upsertRankingToFirestore,
 } from './rankingsService';
 
 const TOKEN_STORAGE_KEY = 'rb_account_session_token_v1';
 const ACCOUNTS_DB_KEY = 'rb_local_accounts_db_v2';
+const FB_ACCOUNT_CACHE_PREFIX = 'rb_fb_account_cache_v1_';
 const SYNC_CHANNEL_NAME = 'rb_career_sync_v1';
 
 interface SafeJsonResult<T> {
@@ -61,6 +69,7 @@ export interface PlayerAccount {
   position: Position;
   starRating: number;
   saves: CareerSave[];
+  authProvider?: 'GOOGLE' | 'LOCAL';
 }
 
 interface StoredAccountRecord {
@@ -94,9 +103,9 @@ function readAccountsDb(): Record<string, StoredAccountRecord> {
   }
 }
 
-function writeAccountsDb(db: Record<string, StoredAccountRecord>) {
+function writeAccountsDb(dbMap: Record<string, StoredAccountRecord>) {
   try {
-    localStorage.setItem(ACCOUNTS_DB_KEY, JSON.stringify(db));
+    localStorage.setItem(ACCOUNTS_DB_KEY, JSON.stringify(dbMap));
     if (typeof BroadcastChannel !== 'undefined') {
       const ch = new BroadcastChannel(SYNC_CHANNEL_NAME);
       ch.postMessage({ type: 'ACCOUNTS_UPDATED', ts: Date.now() });
@@ -107,12 +116,29 @@ function writeAccountsDb(db: Record<string, StoredAccountRecord>) {
   }
 }
 
+function readFbAccountCache(uid: string): PlayerAccount | null {
+  try {
+    const raw = localStorage.getItem(`${FB_ACCOUNT_CACHE_PREFIX}${uid}`);
+    return raw ? (JSON.parse(raw) as PlayerAccount) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeFbAccountCache(account: PlayerAccount) {
+  try {
+    localStorage.setItem(`${FB_ACCOUNT_CACHE_PREFIX}${account.id}`, JSON.stringify(account));
+  } catch {
+    // Ignore storage quota issues
+  }
+}
+
 function normalizeUsernameKey(username: string): string {
   return username.trim().toLowerCase().replace(/[^a-z0-9_.-]/g, '');
 }
 
-function syncAccountToLeaderboard(acc: PlayerAccount) {
-  upsertLocalRankingRecord({
+function syncAccountToLeaderboard(acc: PlayerAccount, pushRemote = false) {
+  const profile: RankingProfile = {
     uid: acc.id,
     displayName: acc.displayName || acc.username,
     region: acc.region,
@@ -131,7 +157,11 @@ function syncAccountToLeaderboard(acc: PlayerAccount) {
     position: acc.position,
     starRating: acc.starRating,
     isPublic: true,
-  });
+  };
+  upsertLocalRankingRecord(profile);
+  if (pushRemote) {
+    void upsertRankingToFirestore(profile);
+  }
 }
 
 export function getStoredAccountToken(): string | null {
@@ -156,6 +186,117 @@ export function clearStoredAccountToken() {
   } catch {
     // Ignore storage issues
   }
+  if (auth?.currentUser) {
+    void signOut(auth).catch(() => {});
+  }
+}
+
+async function waitForFirebaseUser(): Promise<User | null> {
+  const currentAuth = auth;
+  if (!currentAuth) return null;
+  if (currentAuth.currentUser) return currentAuth.currentUser;
+  return new Promise<User | null>((resolve) => {
+    let settled = false;
+    const timer = window.setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        unsubscribe();
+        resolve(currentAuth.currentUser ?? null);
+      }
+    }, 1500);
+    const unsubscribe = onAuthStateChanged(currentAuth, (user) => {
+      if (!settled) {
+        settled = true;
+        window.clearTimeout(timer);
+        unsubscribe();
+        resolve(user);
+      }
+    });
+  });
+}
+
+async function upsertPrivateProfileInFirestore(user: User, preferredRegion: GlobalRegion) {
+  if (!db || !user.emailVerified) return;
+  const safeUid = sanitizeFirestoreId(user.uid);
+  const ref = doc(db, 'users', safeUid, 'private', 'profile');
+  const email = (user.email || `${safeUid}@retrobowl.app`).slice(0, 120);
+  try {
+    const snap = await getDoc(ref);
+    if (snap.exists()) {
+      await updateDoc(ref, {
+        email,
+        preferredRegion,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(ref, {
+        uid: safeUid,
+        email,
+        preferredRegion,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (err) {
+    try {
+      handleFirestoreError(err, OperationType.WRITE, `users/${safeUid}/private/profile`);
+    } catch {
+      // Non-fatal fallback
+    }
+  }
+}
+
+async function hydrateFirebaseAccount(user: User): Promise<PlayerAccount> {
+  const safeUid = sanitizeFirestoreId(user.uid);
+  const cached = readFbAccountCache(safeUid);
+  const remoteRanking = await fetchMyRankingFromFirestore(safeUid);
+
+  const fallbackName =
+    cached?.displayName ||
+    remoteRanking?.displayName ||
+    user.displayName?.trim() ||
+    user.email?.split('@')[0] ||
+    'Player';
+
+  const account: PlayerAccount = {
+    id: safeUid,
+    username: fallbackName.slice(0, 22),
+    displayName: fallbackName.slice(0, 40),
+    region: remoteRanking?.region ?? cached?.region ?? 'US',
+    countryCode: remoteRanking?.countryCode ?? cached?.countryCode ?? 'US',
+    favoriteTeamId: remoteRanking?.favoriteTeamId ?? cached?.favoriteTeamId ?? 'nfl_kc',
+    onlineElo: remoteRanking?.onlineElo ?? cached?.onlineElo ?? 1000,
+    onlineWins: remoteRanking?.onlineWins ?? cached?.onlineWins ?? 0,
+    onlineLosses: remoteRanking?.onlineLosses ?? cached?.onlineLosses ?? 0,
+    onlineLeague: remoteRanking?.onlineLeague ?? cached?.onlineLeague ?? 'Bronze',
+    legacyScore: Math.max(remoteRanking?.legacyScore ?? 0, cached?.legacyScore ?? 0),
+    careerLeague: getCareerLeague(
+      Math.max(remoteRanking?.legacyScore ?? 0, cached?.legacyScore ?? 0)
+    ),
+    careerTitles: Math.max(remoteRanking?.careerTitles ?? 0, cached?.careerTitles ?? 0),
+    careerYards: Math.max(remoteRanking?.careerYards ?? 0, cached?.careerYards ?? 0),
+    careerTDs: Math.max(remoteRanking?.careerTDs ?? 0, cached?.careerTDs ?? 0),
+    careerGames: Math.max(remoteRanking?.careerGames ?? 0, cached?.careerGames ?? 0),
+    position: remoteRanking?.position ?? cached?.position ?? 'QB',
+    starRating: remoteRanking?.starRating ?? cached?.starRating ?? 3.0,
+    saves: cached?.saves ?? [],
+    authProvider: 'GOOGLE',
+  };
+
+  writeFbAccountCache(account);
+  syncAccountToLeaderboard(account, true);
+  void upsertPrivateProfileInFirestore(user, account.region);
+  return account;
+}
+
+export async function signInWithGoogleAccount(): Promise<PlayerAccount> {
+  if (!hasFirebaseConfig || !auth) {
+    throw new Error('Firebase authentication is not configured in this environment.');
+  }
+  const cred = await signInWithPopup(auth, googleProvider);
+  const safeUid = sanitizeFirestoreId(cred.user.uid);
+  setStoredAccountToken(`fb:${safeUid}`);
+  return hydrateFirebaseAccount(cred.user);
 }
 
 export async function registerAccount(params: {
@@ -184,7 +325,6 @@ export async function registerAccount(params: {
       }
     }
   } catch (err) {
-    // Re-throw genuine validation errors from API JSON responses, otherwise fall back cleanly to local store
     if (
       err instanceof Error &&
       !(err instanceof SyntaxError) &&
@@ -204,8 +344,8 @@ export async function registerAccount(params: {
     throw new Error('Password must be at least 4 characters.');
   }
 
-  const db = readAccountsDb();
-  if (db[key]) {
+  const localDb = readAccountsDb();
+  if (localDb[key]) {
     throw new Error('Username already exists. Sign in or pick another.');
   }
 
@@ -232,14 +372,15 @@ export async function registerAccount(params: {
     position: 'QB',
     starRating: 2.5,
     saves: [],
+    authProvider: 'LOCAL',
   };
 
-  db[key] = {
+  localDb[key] = {
     account,
     passwordHash: hashPasswordSync(params.password, key),
     updatedAt: Date.now(),
   };
-  writeAccountsDb(db);
+  writeAccountsDb(localDb);
   setStoredAccountToken(key);
   syncAccountToLeaderboard(account);
   return account;
@@ -258,7 +399,6 @@ export async function loginAccount(params: {
     const parsed = await safeReadApiJson<{ token?: string; account?: PlayerAccount; error?: string }>(res);
     if (parsed.isJson && parsed.data) {
       if (!parsed.ok) {
-        // Also check if an account exists in local fallback store before rejecting
         const localFallback = readAccountsDb()[normalizeUsernameKey(params.username)];
         if (localFallback && localFallback.passwordHash === hashPasswordSync(params.password, normalizeUsernameKey(params.username))) {
           setStoredAccountToken(normalizeUsernameKey(params.username));
@@ -286,8 +426,8 @@ export async function loginAccount(params: {
   }
 
   const key = normalizeUsernameKey(params.username);
-  const db = readAccountsDb();
-  const record = db[key];
+  const localDb = readAccountsDb();
+  const record = localDb[key];
   if (!record) {
     throw new Error('Account not found. Create a new account first.');
   }
@@ -302,7 +442,23 @@ export async function loginAccount(params: {
 
 export async function fetchCurrentAccount(): Promise<PlayerAccount | null> {
   const token = getStoredAccountToken();
-  if (!token) return null;
+  if (!token) {
+    const fbUser = await waitForFirebaseUser();
+    if (fbUser) {
+      setStoredAccountToken(`fb:${sanitizeFirestoreId(fbUser.uid)}`);
+      return hydrateFirebaseAccount(fbUser);
+    }
+    return null;
+  }
+
+  if (token.startsWith('fb:')) {
+    const fbUser = await waitForFirebaseUser();
+    if (fbUser) {
+      return hydrateFirebaseAccount(fbUser);
+    }
+    const uid = token.slice(3);
+    return readFbAccountCache(uid);
+  }
 
   if (token.includes('.')) {
     try {
@@ -323,15 +479,63 @@ export async function fetchCurrentAccount(): Promise<PlayerAccount | null> {
     return null;
   }
 
-  const db = readAccountsDb();
-  const record = db[token];
+  const localDb = readAccountsDb();
+  const record = localDb[token];
   if (!record) return null;
   return record.account;
+}
+
+function mergeSavesIntoAccount(base: PlayerAccount, saves: CareerSave[]): PlayerAccount {
+  const topSave = saves[0] ?? null;
+  const bestLegacy = saves.reduce(
+    (max, s) => Math.max(max, calculateLegacyScore(s)),
+    base.legacyScore
+  );
+  const totalTitles = saves.reduce(
+    (max, s) => Math.max(max, s.trophies.length),
+    base.careerTitles
+  );
+  const bestYards = topSave
+    ? Math.max(
+        base.careerYards,
+        topSave.careerStats.passYards + topSave.careerStats.rushYards + topSave.careerStats.recYards
+      )
+    : base.careerYards;
+  const bestTDs = topSave
+    ? Math.max(
+        base.careerTDs,
+        topSave.careerStats.passTD + topSave.careerStats.rushTD + topSave.careerStats.recTD
+      )
+    : base.careerTDs;
+
+  return {
+    ...base,
+    saves,
+    favoriteTeamId: topSave?.teamId ?? base.favoriteTeamId,
+    position: topSave?.player.position ?? base.position,
+    starRating: topSave?.player.starRating ?? base.starRating,
+    legacyScore: bestLegacy,
+    careerLeague: getCareerLeague(bestLegacy),
+    careerTitles: totalTitles,
+    careerYards: bestYards,
+    careerTDs: bestTDs,
+    careerGames: topSave ? Math.max(base.careerGames, topSave.careerStats.games) : base.careerGames,
+  };
 }
 
 export async function syncSavesToServer(saves: CareerSave[]): Promise<PlayerAccount | null> {
   const token = getStoredAccountToken();
   if (!token) return null;
+
+  if (token.startsWith('fb:')) {
+    const uid = token.slice(3);
+    const current = readFbAccountCache(uid);
+    if (!current) return null;
+    const updated = mergeSavesIntoAccount(current, saves);
+    writeFbAccountCache(updated);
+    syncAccountToLeaderboard(updated, true);
+    return updated;
+  }
 
   if (token.includes('.')) {
     try {
@@ -354,54 +558,17 @@ export async function syncSavesToServer(saves: CareerSave[]): Promise<PlayerAcco
     return null;
   }
 
-  const db = readAccountsDb();
-  const record = db[token];
+  const localDb = readAccountsDb();
+  const record = localDb[token];
   if (!record) return null;
 
-  const topSave = saves[0] ?? null;
-  const bestLegacy = saves.reduce(
-    (max, s) => Math.max(max, calculateLegacyScore(s)),
-    record.account.legacyScore
-  );
-  const totalTitles = saves.reduce(
-    (max, s) => Math.max(max, s.trophies.length),
-    record.account.careerTitles
-  );
-  const bestYards = topSave
-    ? Math.max(
-        record.account.careerYards,
-        topSave.careerStats.passYards + topSave.careerStats.rushYards + topSave.careerStats.recYards
-      )
-    : record.account.careerYards;
-  const bestTDs = topSave
-    ? Math.max(
-        record.account.careerTDs,
-        topSave.careerStats.passTD + topSave.careerStats.rushTD + topSave.careerStats.recTD
-      )
-    : record.account.careerTDs;
-
-  const updated: PlayerAccount = {
-    ...record.account,
-    saves,
-    favoriteTeamId: topSave?.teamId ?? record.account.favoriteTeamId,
-    position: topSave?.player.position ?? record.account.position,
-    starRating: topSave?.player.starRating ?? record.account.starRating,
-    legacyScore: bestLegacy,
-    careerLeague: getCareerLeague(bestLegacy),
-    careerTitles: totalTitles,
-    careerYards: bestYards,
-    careerTDs: bestTDs,
-    careerGames: topSave
-      ? Math.max(record.account.careerGames, topSave.careerStats.games)
-      : record.account.careerGames,
-  };
-
-  db[token] = {
+  const updated = mergeSavesIntoAccount(record.account, saves);
+  localDb[token] = {
     ...record,
     account: updated,
     updatedAt: Date.now(),
   };
-  writeAccountsDb(db);
+  writeAccountsDb(localDb);
   syncAccountToLeaderboard(updated);
   return updated;
 }
@@ -413,6 +580,29 @@ export async function updateServerAccountProfile(params: {
 }): Promise<PlayerAccount | null> {
   const token = getStoredAccountToken();
   if (!token) return null;
+
+  if (token.startsWith('fb:')) {
+    const uid = token.slice(3);
+    const current = readFbAccountCache(uid);
+    if (!current) return null;
+    const nextCc = params.countryCode
+      ? params.countryCode.toUpperCase().slice(0, 4)
+      : current.countryCode;
+    const nextRegion: GlobalRegion =
+      nextCc === 'US' ? 'US' : params.region ?? current.region;
+    const updated: PlayerAccount = {
+      ...current,
+      displayName: params.displayName?.trim().slice(0, 40) || current.displayName,
+      countryCode: nextCc,
+      region: nextRegion,
+    };
+    writeFbAccountCache(updated);
+    syncAccountToLeaderboard(updated, true);
+    if (auth?.currentUser) {
+      void upsertPrivateProfileInFirestore(auth.currentUser, nextRegion);
+    }
+    return updated;
+  }
 
   if (token.includes('.')) {
     try {
@@ -435,8 +625,8 @@ export async function updateServerAccountProfile(params: {
     return null;
   }
 
-  const db = readAccountsDb();
-  const record = db[token];
+  const localDb = readAccountsDb();
+  const record = localDb[token];
   if (!record) return null;
 
   const nextCc = params.countryCode
@@ -451,8 +641,8 @@ export async function updateServerAccountProfile(params: {
     countryCode: nextCc,
     region: nextRegion,
   };
-  db[token] = { ...record, account: updated, updatedAt: Date.now() };
-  writeAccountsDb(db);
+  localDb[token] = { ...record, account: updated, updatedAt: Date.now() };
+  writeAccountsDb(localDb);
   syncAccountToLeaderboard(updated);
   return updated;
 }
@@ -465,6 +655,25 @@ export async function recordOnlineEloToServer(params: {
 }): Promise<{ account: PlayerAccount; eloDelta: number } | null> {
   const token = getStoredAccountToken();
   if (!token) return null;
+
+  if (token.startsWith('fb:')) {
+    const uid = token.slice(3);
+    const current = readFbAccountCache(uid);
+    if (!current) return null;
+    const prevElo = current.onlineElo;
+    const nextElo = calculateNewElo(prevElo, params.oppElo, params.won, params.margin);
+    const updated: PlayerAccount = {
+      ...current,
+      onlineElo: nextElo,
+      onlineWins: current.onlineWins + (params.won ? 1 : 0),
+      onlineLosses: current.onlineLosses + (params.won ? 0 : 1),
+      onlineLeague: getEloLeague(nextElo),
+      favoriteTeamId: params.favoriteTeamId ?? current.favoriteTeamId,
+    };
+    writeFbAccountCache(updated);
+    syncAccountToLeaderboard(updated, true);
+    return { account: updated, eloDelta: nextElo - prevElo };
+  }
 
   if (token.includes('.')) {
     try {
@@ -487,8 +696,8 @@ export async function recordOnlineEloToServer(params: {
     return null;
   }
 
-  const db = readAccountsDb();
-  const record = db[token];
+  const localDb = readAccountsDb();
+  const record = localDb[token];
   if (!record) return null;
 
   const prevElo = record.account.onlineElo;
@@ -502,8 +711,8 @@ export async function recordOnlineEloToServer(params: {
     favoriteTeamId: params.favoriteTeamId ?? record.account.favoriteTeamId,
   };
 
-  db[token] = { ...record, account: updated, updatedAt: Date.now() };
-  writeAccountsDb(db);
+  localDb[token] = { ...record, account: updated, updatedAt: Date.now() };
+  writeAccountsDb(localDb);
   syncAccountToLeaderboard(updated);
   return { account: updated, eloDelta: nextElo - prevElo };
 }
@@ -511,20 +720,34 @@ export async function recordOnlineEloToServer(params: {
 export async function fetchServerRankings(
   region: 'ALL' | GlobalRegion = 'ALL'
 ): Promise<RankingProfile[]> {
-  try {
-    const res = await fetch(`/api/rankings?region=${encodeURIComponent(region)}`);
-    const parsed = await safeReadApiJson<{ profiles?: RankingProfile[] }>(res);
-    if (parsed.isJson && parsed.ok && Array.isArray(parsed.data?.profiles) && parsed.data.profiles.length > 0) {
-      const local = await getAllSeededAndLocalRankings(region);
-      const byId = new Map<string, RankingProfile>();
-      for (const p of local) byId.set(p.uid, p);
-      for (const p of parsed.data.profiles) byId.set(p.uid, p);
-      return Array.from(byId.values());
+  const byId = new Map<string, RankingProfile>();
+  const local = getAllSeededAndLocalRankings(region);
+  for (const p of local) byId.set(p.uid, p);
+
+  const [fbRes, apiRes] = await Promise.allSettled([
+    fetchFirestoreRankings(region),
+    (async () => {
+      const res = await fetch(`/api/rankings?region=${encodeURIComponent(region)}`);
+      const parsed = await safeReadApiJson<{ profiles?: RankingProfile[] }>(res);
+      return parsed.isJson && parsed.ok && Array.isArray(parsed.data?.profiles)
+        ? parsed.data.profiles
+        : [];
+    })(),
+  ]);
+
+  if (apiRes.status === 'fulfilled') {
+    for (const p of apiRes.value) {
+      byId.set(p.uid, p);
     }
-  } catch {
-    // Fallback to local
   }
-  return getAllSeededAndLocalRankings(region);
+  if (fbRes.status === 'fulfilled') {
+    for (const p of fbRes.value) {
+      byId.set(p.uid, p);
+    }
+  }
+
+  const list = Array.from(byId.values());
+  return region === 'ALL' ? list : list.filter((p) => p.region === region);
 }
 
 export function exportAccountBackupJson(account: PlayerAccount, saves: CareerSave[]): string {

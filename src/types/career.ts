@@ -484,6 +484,7 @@ export interface CareerSave {
     report?: string;
   };
   weeklyTrainingDone: boolean;
+  weeklyTrainingRepsUsed?: number;
   weeklyMeetingDone: boolean;
   uniformChoice: 'home' | 'away' | 'alt';
   difficulty: 'Dynamic' | 'Easy' | 'Medium' | 'Hard' | 'Extreme';

@@ -17,6 +17,7 @@ import { RankingsView } from './components/rankings/RankingsView';
 import { AccountGateView, ModeSelectView } from './components/auth/AccountGateView';
 import { AppRetroSettings, OptionsModal } from './components/shared/OptionsModal';
 import { getStageBgColor } from './components/shared/RetroUi';
+import { OfflineIndicator, PWAInstallButton } from './components/shared/PWAInstallButton';
 import { TeamLogo } from './components/shared/TeamLogo';
 import { getTeamById } from './data/teams';
 import {
@@ -508,6 +509,7 @@ export default function App() {
         {effectiveSettings.scanlines && (
           <div className="fixed inset-0 pointer-events-none z-[60] rb-scanlines" />
         )}
+        <OfflineIndicator />
       </>
     );
   }
@@ -675,6 +677,7 @@ export default function App() {
             </nav>
 
             <div className="shrink-0 flex items-center gap-1.5 text-[8px]">
+              <PWAInstallButton compact />
               <button
                 type="button"
                 onClick={() => {
@@ -1000,6 +1003,7 @@ export default function App() {
       {effectiveSettings.scanlines && (
         <div className="fixed inset-0 pointer-events-none z-[60] rb-scanlines" />
       )}
+      <OfflineIndicator />
     </div>
   );
 }

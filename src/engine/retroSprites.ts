@@ -367,26 +367,39 @@ export function getRetroPortraitSprite(skinTone: string, faceStyle: number): {
   spriteName: string;
   frame: number;
 } {
-  const hex = skinTone.toLowerCase();
+  const hex = (skinTone || '').toLowerCase().trim();
   let pool: string[];
-  // Light vs Mix vs Dark skin tone mapping matching careerEngine SKIN_TONES
-  if (hex.includes('f1c2') || hex.includes('ffdb') || hex.includes('fde0') || hex.includes('e0ac')) {
+  let skinOffset = 0;
+
+  if (
+    hex.includes('f5d0') ||
+    hex.includes('f1c2') ||
+    hex.includes('ffdb') ||
+    hex.includes('fde0')
+  ) {
+    // Fair / Light skin swatch
     pool = ['spr_light_001', 'spr_light_002', 'spr_light_003'];
-  } else if (hex.includes('c686') || hex.includes('d49a')) {
-    pool = ['spr_mix_001', 'spr_light_002', 'spr_dark_001', 'spr_dark_002'];
+    skinOffset = 0;
+  } else if (hex.includes('e0ac') || hex.includes('d49a')) {
+    // Light-warm / Olive swatch
+    pool = ['spr_light_002', 'spr_light_003', 'spr_light_001'];
+    skinOffset = 2;
+  } else if (hex.includes('c686')) {
+    // Tan / Mix swatch
+    pool = ['spr_mix_001', 'spr_light_002', 'spr_dark_001'];
+    skinOffset = 4;
+  } else if (hex.includes('8d55')) {
+    // Medium-dark brown swatch
+    pool = ['spr_dark_001', 'spr_dark_002', 'spr_dark_003', 'spr_dark_004'];
+    skinOffset = 1;
   } else {
-    pool = [
-      'spr_dark_001',
-      'spr_dark_002',
-      'spr_dark_003',
-      'spr_dark_004',
-      'spr_dark_005',
-      'spr_dark_006',
-      'spr_dark_007',
-      'spr_dark_008',
-    ];
+    // Deep dark brown (#5c3818) swatch
+    pool = ['spr_dark_005', 'spr_dark_006', 'spr_dark_007', 'spr_dark_008'];
+    skinOffset = 3;
   }
-  const spriteName = pool[Math.abs(faceStyle) % pool.length];
-  const frame = Math.abs(Math.floor(faceStyle / pool.length) + faceStyle * 3) % 8;
+
+  const safeStyle = Math.abs(Math.round(faceStyle) || 0);
+  const spriteName = pool[safeStyle % pool.length];
+  const frame = (safeStyle + skinOffset + Math.floor(safeStyle / pool.length) * 3) % 8;
   return { spriteName, frame };
 }

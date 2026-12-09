@@ -213,6 +213,8 @@ export function calcMatchXp(gameRating: number, won: boolean, xpBonusPct = 0): n
   return Math.max(10, Math.round(baseXP * (1 + (Number(xpBonusPct) || 0) / 100)));
 }
 
+export const MAX_WEEKLY_TRAINING_REPS = 5;
+
 export function calcTrainingDrillXp(pts: number, xpBonusPct = 0): number {
   const cleanPts = Math.max(0, Math.min(5, Math.round(Number(pts) || 0)));
   const baseXP = Math.round(24 + cleanPts * 8);
@@ -1407,6 +1409,7 @@ export function createNewCareer(config: NewCareerConfig): CareerSave {
     pendingDilemma: null,
     pendingOffers: [],
     weeklyTrainingDone: false,
+    weeklyTrainingRepsUsed: 0,
     weeklyMeetingDone: false,
     uniformChoice: 'home',
     difficulty: config.difficulty ?? 'Dynamic',
@@ -1931,6 +1934,7 @@ export function applyMatchOutcome(
               body: `Facing #${myConfRank === 1 ? 2 : 1} ${confOpp.name} for the conference crown & CFP bid.`,
             });
             next.weeklyTrainingDone = false;
+            next.weeklyTrainingRepsUsed = 0;
             next.weeklyMeetingDone = false;
             next.pendingDilemma = null;
             next.updatedAt = Date.now();
@@ -2084,6 +2088,7 @@ export function applyMatchOutcome(
             body: `Despite falling in the ${roundName}, ${team.shortName} enter the CFP First Round vs ${firstOpp.name}.`,
           });
           next.weeklyTrainingDone = false;
+          next.weeklyTrainingRepsUsed = 0;
           next.weeklyMeetingDone = false;
           next.pendingDilemma = null;
           next.updatedAt = Date.now();
@@ -2306,6 +2311,7 @@ export function applyMatchOutcome(
 
   // Trigger a player-perspective dilemma on most weeks
   next.weeklyTrainingDone = false;
+  next.weeklyTrainingRepsUsed = 0;
   next.weeklyMeetingDone = false;
   if (next.phase === 'REGULAR_SEASON' && Math.random() < 0.72) {
     const mate = pick(next.roster);
@@ -2730,6 +2736,7 @@ export function startNextSeasonSameTeam(save: CareerSave, newTeamId?: string, ne
   next.player.condition = 100;
   next.seasonStats = emptyStats();
   next.weeklyTrainingDone = false;
+  next.weeklyTrainingRepsUsed = 0;
   next.weeklyMeetingDone = false;
 
   if (newTeamId || newEra) {

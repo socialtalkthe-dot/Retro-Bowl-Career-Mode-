@@ -51,7 +51,7 @@ export const PixelPortrait: React.FC<PixelPortraitProps> = ({
     ctx.imageSmoothingEnabled = false;
 
     const palette: PortraitColors = {
-      helmet: helmetColor ?? hairColor,
+      helmet: isCoach ? (helmetColor ?? hairColor) : hairColor,
       shirt: jerseyColor,
       pants: sleeveColor,
     };
@@ -61,7 +61,7 @@ export const PixelPortrait: React.FC<PixelPortraitProps> = ({
       portraitColors: palette,
       ignoreOrigin: true,
     });
-  }, [ready, portraitChoice.spriteName, portraitChoice.frame, helmetColor, hairColor, jerseyColor, sleeveColor]);
+  }, [ready, portraitChoice.spriteName, portraitChoice.frame, isCoach, helmetColor, hairColor, jerseyColor, sleeveColor]);
 
   return (
     <div

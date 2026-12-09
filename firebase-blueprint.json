@@ -65,7 +65,7 @@
         },
         "position": {
           "type": "string",
-          "enum": ["QB", "RB", "WR", "TE", "OL", "DL", "LB", "CB", "S", "K"]
+          "enum": ["QB", "RB", "WR", "TE", "OL", "DL", "LB", "DB", "CB", "S", "K", "P", "KR", "PR"]
         },
         "starRating": {
           "type": "number"
@@ -136,6 +136,153 @@
       },
       "required": ["uid", "email", "preferredRegion", "createdAt", "updatedAt"]
     },
+    "OnlinePresenceRecord": {
+      "title": "OnlinePresenceRecord",
+      "description": "Non-PII live Online Arena lobby presence record keyed by user UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "elo": {
+          "type": "integer"
+        },
+        "teamId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "status": {
+          "type": "string",
+          "enum": ["ONLINE", "SEARCHING", "IN_LOBBY", "LIVE"]
+        },
+        "roomCode": {
+          "type": "string",
+          "maxLength": 16
+        },
+        "lastSeenMs": {
+          "type": "integer"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "elo", "teamId", "status", "roomCode", "lastSeenMs", "updatedAt"]
+    },
+    "OnlineRoomRecord": {
+      "title": "OnlineRoomRecord",
+      "description": "Public or code-gated multiplayer matchmaking lobby in Firebase Firestore.",
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 12,
+          "pattern": "^[A-Z0-9]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 48
+        },
+        "hostUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "hostName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "hostElo": {
+          "type": "integer"
+        },
+        "guestUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "guestName": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "guestElo": {
+          "type": "integer"
+        },
+        "isPublic": {
+          "type": "boolean"
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["SOLO", "COOP"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["LOBBY", "LIVE", "FINAL"]
+        },
+        "quarterLength": {
+          "type": "number"
+        },
+        "teamAId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "teamBId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "evenTeams": {
+          "type": "boolean"
+        },
+        "homeScore": {
+          "type": "integer"
+        },
+        "awayScore": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "code",
+        "name",
+        "hostUid",
+        "hostName",
+        "hostElo",
+        "guestUid",
+        "guestName",
+        "guestElo",
+        "isPublic",
+        "mode",
+        "status",
+        "quarterLength",
+        "teamAId",
+        "teamBId",
+        "evenTeams",
+        "homeScore",
+        "awayScore",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
     "OnlineMatchRecord": {
       "title": "OnlineMatchRecord",
       "description": "Immutable record of completed online co-op/PvP match results.",
@@ -202,6 +349,14 @@
     "/users/{uid}/private/{docId}": {
       "schema": { "$ref": "#/entities/UserPrivateProfile" },
       "description": "Owner-isolated private user metadata and email address."
+    },
+    "/onlinePresence/{uid}": {
+      "schema": { "$ref": "#/entities/OnlinePresenceRecord" },
+      "description": "Real-time global Online Arena player presence heartbeat records."
+    },
+    "/onlineRooms/{roomCode}": {
+      "schema": { "$ref": "#/entities/OnlineRoomRecord" },
+      "description": "Shared global Online Arena matchmaking rooms synced across connected players."
     },
     "/onlineMatches/{matchId}": {
       "schema": { "$ref": "#/entities/OnlineMatchRecord" },
