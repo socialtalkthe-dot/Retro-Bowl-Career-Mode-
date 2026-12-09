@@ -4,11 +4,17 @@ import { formatDivisionTitle, getTeamById } from '../../data/teams';
 import {
   calculateStarRating,
   getMoraleInfo,
+  getNflConferenceSeeds,
   getSkillLabel,
   getTeamRank,
   POSITION_RATING_CAPS,
   sortStandingsRows,
 } from '../../engine/careerEngine';
+import {
+  evaluateEarnedBadgeIds,
+  getCatalogBadgesForPosition,
+  MAX_EQUIPPED_BADGES,
+} from '../../engine/badges';
 import { PixelPortrait } from '../shared/PixelPortrait';
 import { TeamLogo } from '../shared/TeamLogo';
 import { MoraleFace, PixelStars, TrackBar, WireBox } from '../shared/RetroUi';
@@ -48,6 +54,8 @@ type RosterCardItem = {
   attrs: PlayerAttributes;
   maxAttrs: PlayerAttributes;
   statsSummary: string;
+  unlockedBadges: string[];
+  equippedBadges: string[];
 };
 
 function getFallbackAttrs(tm: Teammate): { attrs: PlayerAttributes; max: PlayerAttributes } {
@@ -168,6 +176,19 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
       (Number(save.seasonStats.rushTD) || 0) +
       (Number(save.seasonStats.recTD) || 0);
 
+    const userUnlocked =
+      Array.isArray(save.player.unlockedBadges) && save.player.unlockedBadges.length > 0
+        ? save.player.unlockedBadges
+        : evaluateEarnedBadgeIds(
+            save.player.position,
+            save.player.level,
+            save.player.attributes as unknown as Record<string, number>,
+            save.careerStats
+          );
+    const userEquipped = Array.isArray(save.player.equippedBadges)
+      ? save.player.equippedBadges.filter((id) => userUnlocked.includes(id)).slice(0, MAX_EQUIPPED_BADGES)
+      : userUnlocked.slice(0, MAX_EQUIPPED_BADGES);
+
     const userCard: RosterCardItem = {
       kind: 'USER',
       id: '__USER__',
@@ -195,6 +216,8 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
       attrs: save.player.attributes,
       maxAttrs: save.player.maxAttributes,
       statsSummary: `${userTotalYds} YDS · ${userTotalTDs} TD · ${Math.round(save.seasonStats.tackles)} TCK`,
+      unlockedBadges: userUnlocked,
+      equippedBadges: userEquipped,
     };
 
     const tmCards: RosterCardItem[] = save.roster.map((tm, i) => {
@@ -207,6 +230,14 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
         ? calculateStarRating(max, tm.position)
         : Number(tm.potential) || 4;
       const defaultCls = (['Fr', 'So', 'Ju', 'Sr'] as const)[(tm.age + i) % 4];
+      const tmLevel = Math.max(1, Math.round(computedRating));
+      const tmUnlocked =
+        Array.isArray(tm.unlockedBadges) && tm.unlockedBadges.length > 0
+          ? tm.unlockedBadges
+          : evaluateEarnedBadgeIds(tm.position, tmLevel, attrs as unknown as Record<string, number>);
+      const tmEquipped = Array.isArray(tm.equippedBadges)
+        ? tm.equippedBadges.filter((id) => tmUnlocked.includes(id)).slice(0, MAX_EQUIPPED_BADGES)
+        : tmUnlocked.slice(0, MAX_EQUIPPED_BADGES);
       return {
         kind: 'TEAMMATE',
         id: tm.id,
@@ -224,7 +255,7 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
         gpa: Number(tm.gpa) || 2.8,
         xp: 30 + (tm.age % 5) * 15,
         xpToNext: 100,
-        level: Math.max(1, Math.round(computedRating)),
+        level: tmLevel,
         skinTone: tm.skinTone,
         hairColor: tm.hairColor,
         faceStyle: tm.faceStyle ?? tm.faceId ?? (i % 8),
@@ -234,6 +265,8 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
         attrs,
         maxAttrs: max,
         statsSummary: `${Number(tm.stats?.yards) || 0} YDS · ${Number(tm.stats?.tds) || 0} TD · ${Number(tm.stats?.tackles) || 0} TCK`,
+        unlockedBadges: tmUnlocked,
+        equippedBadges: tmEquipped,
       };
     });
 
@@ -299,6 +332,37 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
       updateTeammateField(selectedCard.id, (tm) => ({ ...tm, name: clean }));
     }
     setShowRenameInput(false);
+  };
+
+  const handleToggleBadge = (badgeId: string) => {
+    if (!selectedCard || !onUpdateSave) return;
+    if (!selectedCard.unlockedBadges.includes(badgeId)) return;
+    const cur = [...selectedCard.equippedBadges];
+    const exists = cur.includes(badgeId);
+    let nextEq: string[];
+    if (exists) {
+      nextEq = cur.filter((id) => id !== badgeId);
+    } else if (cur.length < MAX_EQUIPPED_BADGES) {
+      nextEq = [...cur, badgeId];
+    } else {
+      retroAudio.play('error');
+      setDetailNotice(`MAX ${MAX_EQUIPPED_BADGES} EQUIPPED BADGES — UNEQUIP ONE FIRST!`);
+      return;
+    }
+    retroAudio.play('click');
+    if (selectedCard.kind === 'USER') {
+      const next: CareerSave = JSON.parse(JSON.stringify(save));
+      next.player.unlockedBadges = selectedCard.unlockedBadges;
+      next.player.equippedBadges = nextEq;
+      onUpdateSave(next);
+    } else {
+      updateTeammateField(selectedCard.id, (tm) => ({
+        ...tm,
+        unlockedBadges: selectedCard.unlockedBadges,
+        equippedBadges: nextEq,
+      }));
+    }
+    setDetailNotice(exists ? `UNEQUIPPED BADGE` : `EQUIPPED BADGE (${nextEq.length}/${MAX_EQUIPPED_BADGES})`);
   };
 
   // Standings grouped by division/conference for the 2-column LEAGUE wireframe screenshot
@@ -562,6 +626,67 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
           </button>
         </div>
 
+        {/* Earnable / Equipable Badges Drawer */}
+        <WireBox
+          title={`BADGES (${selectedCard.equippedBadges.length}/${MAX_EQUIPPED_BADGES} EQUIPPED)`}
+          className="mb-3"
+        >
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+            {getCatalogBadgesForPosition(selectedCard.position).map((badge) => {
+              const unlocked = selectedCard.unlockedBadges.includes(badge.id);
+              const equipped = selectedCard.equippedBadges.includes(badge.id);
+              const tierColors =
+                badge.tier === 'HOF'
+                  ? 'border-[#C084FC] text-[#C084FC]'
+                  : badge.tier === 'GOLD'
+                    ? 'border-[#E8C14B] text-[#E8C14B]'
+                    : 'border-[#CBD5E1] text-[#CBD5E1]';
+              return (
+                <div
+                  key={badge.id}
+                  className={`p-2.5 border-2 flex flex-col justify-between gap-2 ${
+                    equipped
+                      ? 'bg-[#0C3E8F] border-[#4ADE80]'
+                      : unlocked
+                        ? 'bg-[#041D48] border-white/75'
+                        : 'bg-[#041D48]/60 border-white/25 opacity-60'
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="text-[8px] text-white truncate">{badge.name}</div>
+                      <div className="text-[7px] text-white/75 mt-0.5 leading-snug">
+                        {badge.description}
+                      </div>
+                    </div>
+                    <span className={`px-1.5 py-0.5 border text-[6px] shrink-0 ${tierColors}`}>
+                      {badge.tier}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 pt-1 border-t border-white/15">
+                    <span className="text-[6px] text-[#E8C14B]">
+                      {unlocked ? 'UNLOCKED' : `LOCKED · ${badge.unlockHint}`}
+                    </span>
+                    {unlocked && onUpdateSave && (
+                      <button
+                        type="button"
+                        onClick={() => handleToggleBadge(badge.id)}
+                        className={`px-2 py-1 border text-[7px] cursor-pointer ${
+                          equipped
+                            ? 'bg-[#16A34A] border-white text-white'
+                            : 'bg-[#062B66] border-[#E8C14B] text-[#E8C14B]'
+                        }`}
+                      >
+                        {equipped ? 'EQUIPPED ✓' : 'EQUIP'}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </WireBox>
+
         {/* Bottom 5 Action Buttons matching Screenshot */}
         <div className="flex flex-wrap items-center justify-between gap-2 pt-3">
           <button
@@ -646,8 +771,54 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
       save.era === 'NFL'
         ? ['AFC', 'NFC']
         : save.era === 'COLLEGE'
-          ? ['FBS', 'FCS', 'D2']
-          : ['HS'];
+          ? ['FBS', 'FCS', 'D2', 'TOP 25']
+          : ['HS', 'TOP 25'];
+
+    const top25Rows = useMemo(() => {
+      if (save.era === 'NFL') return [];
+      const rows = Object.values(save.standings).filter((r) => {
+        if (save.era === 'COLLEGE') {
+          const mySub = myTeam.subdivision ?? 'FBS';
+          const sub = getTeamById(r.teamId).subdivision ?? 'FBS';
+          if (leagueTab === 'FBS' || leagueTab === 'FCS' || leagueTab === 'D2') {
+            return sub === leagueTab;
+          }
+          return sub === mySub;
+        }
+        return true;
+      });
+      return sortStandingsRows(rows).slice(0, 25);
+    }, [save.standings, save.era, leagueTab, myTeam.subdivision]);
+
+    const nflPlayoffPicture = useMemo(() => {
+      if (save.era !== 'NFL') return [];
+      return (['AFC', 'NFC'] as const).map((conf) => {
+        const seeds1to7 = getNflConferenceSeeds(save.standings, conf);
+        const seedIds = new Set(seeds1to7.map((t) => t.id));
+        const confRowsAll = sortStandingsRows(
+          Object.values(save.standings).filter((r) => getTeamById(r.teamId).conference === conf)
+        );
+        const inTheHunt = confRowsAll.filter((r) => !seedIds.has(r.teamId));
+        return {
+          conf,
+          divLeaders: seeds1to7.slice(0, 4).map((t, i) => ({
+            seed: i + 1,
+            team: t,
+            row: save.standings[t.id] ?? { teamId: t.id, wins: 0, losses: 0, ties: 0, pointsFor: 0, pointsAgainst: 0 },
+          })),
+          wildCards: seeds1to7.slice(4, 7).map((t, i) => ({
+            seed: i + 5,
+            team: t,
+            row: save.standings[t.id] ?? { teamId: t.id, wins: 0, losses: 0, ties: 0, pointsFor: 0, pointsAgainst: 0 },
+          })),
+          inTheHunt: inTheHunt.map((r, i) => ({
+            seed: i + 8,
+            team: getTeamById(r.teamId),
+            row: r,
+          })),
+        };
+      });
+    }, [save.standings, save.era]);
 
     return (
       <div className="flex-1 w-full p-4 sm:p-6 flex flex-col justify-between max-w-[1160px] mx-auto select-none">
@@ -657,19 +828,64 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
             <span className="text-white">*</span>
             <span className="text-[#94A3B8]">*</span>
             <span className="mx-3">
-              {viewMode === 'LEAGUE' ? 'LEAGUE' : viewMode === 'SCHEDULE' ? 'SCHEDULE' : 'PLAYOFFS'}
+              {viewMode === 'LEAGUE'
+                ? leagueTab === 'TOP 25'
+                  ? 'TOP 25 RANKINGS'
+                  : 'STANDINGS'
+                : viewMode === 'SCHEDULE'
+                  ? 'SCHEDULE'
+                  : save.era === 'NFL'
+                    ? 'NFL PLAYOFF PICTURE'
+                    : 'PLAYOFFS'}
             </span>
             <span className="text-[#94A3B8]">*</span>
             <span className="text-white">*</span>
             <span className="text-[#EF4444]">*</span>
           </div>
 
-          {viewMode === 'LEAGUE' && (
+          {viewMode === 'LEAGUE' && leagueTab === 'TOP 25' && save.era !== 'NFL' && (
+            <WireBox
+              title={
+                save.era === 'HIGH_SCHOOL'
+                  ? `${save.selectedState.toUpperCase()} TOP 25 STATE RANKINGS`
+                  : `${myTeam.subdivision ?? 'FBS'} NATIONAL TOP 25 RANKINGS`
+              }
+              rightLabel="W  L  PF-PA"
+            >
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-1.5 max-h-[540px] overflow-y-auto pr-1">
+                {top25Rows.map((row, idx) => {
+                  const t = getTeamById(row.teamId);
+                  const isMine = row.teamId === save.teamId;
+                  const diff = (Number(row.pointsFor) || 0) - (Number(row.pointsAgainst) || 0);
+                  return (
+                    <div
+                      key={row.teamId}
+                      className={`flex items-center justify-between text-[9px] border-b border-white/15 pb-1 ${
+                        isMine ? 'text-[#E8C14B]' : 'text-white'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2 min-w-0 pr-2">
+                        <span className="w-6 text-[#E8C14B] tabular-nums shrink-0">#{idx + 1}</span>
+                        <TeamLogo team={t} size="xs" />
+                        <span className="truncate">{t.name.toUpperCase()}</span>
+                        <span className="text-[7px] text-white/55 shrink-0">{t.conference}</span>
+                      </div>
+                      <span className="tabular-nums shrink-0">
+                        {row.wins}-{row.losses} ({diff >= 0 ? `+${diff}` : diff})
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </WireBox>
+          )}
+
+          {viewMode === 'LEAGUE' && (leagueTab !== 'TOP 25' || save.era === 'NFL') && (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {groupedStandings.map((grp) => (
-                <WireBox key={grp.groupName} title={grp.groupName} rightLabel="W  L  T">
-                  <div className="space-y-1.5">
-                    {grp.rows.slice(0, 8).map((row) => {
+                <WireBox key={grp.groupName} title={`${grp.groupName} (${grp.rows.length})`} rightLabel="W  L  T">
+                  <div className="space-y-1.5 max-h-72 overflow-y-auto pr-1">
+                    {grp.rows.map((row, rIdx) => {
                       const t = getTeamById(row.teamId);
                       const isMine = row.teamId === save.teamId;
                       return (
@@ -680,6 +896,9 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
                           }`}
                         >
                           <div className="flex items-center gap-1.5 min-w-0 pr-2">
+                            <span className="w-4 text-[7px] text-white/50 tabular-nums shrink-0">
+                              {rIdx + 1}
+                            </span>
                             <TeamLogo team={t} size="xs" />
                             <span className="truncate">{t.name.toUpperCase()}</span>
                           </div>
@@ -739,31 +958,166 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
             </div>
           )}
 
-          {viewMode === 'PLAYOFFS' && (
-            <WireBox title="POSTSEASON PICTURE">
-              <div className="space-y-2 text-[9px] text-white">
-                <div className="text-[#E8C14B]">
-                  {save.era === 'NFL'
-                    ? 'TOP 7 PER CONFERENCE QUALIFY FOR PLAYOFFS (#1 SEED BYE)'
-                    : save.era === 'COLLEGE'
-                      ? 'TOP 12 FBS CFP · TOP 16 FCS · TOP 8 D2 PLAYOFFS'
-                      : 'TOP 8 STATE TEAMS ADVANCE TO PLAYOFF BRACKET'}
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2">
-                  {groupedStandings.slice(0, 2).map((g) => (
-                    <div key={g.groupName} className="border border-white/40 p-2.5 space-y-1">
-                      <div className="text-[#E8C14B] text-[8px]">{g.groupName} LEADERS</div>
-                      {g.rows.slice(0, 4).map((r, i) => {
-                        const t = getTeamById(r.teamId);
+          {viewMode === 'PLAYOFFS' && save.era === 'NFL' && (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              {nflPlayoffPicture.map((confData) => (
+                <WireBox key={confData.conf} title={`${confData.conf} PLAYOFF PICTURE (SEEDS 1–7)`}>
+                  <div className="space-y-3 text-[8px]">
+                    <div className="space-y-1">
+                      <div className="text-[7px] text-[#E8C14B] pb-0.5 border-b border-white/25">
+                        PLAYOFF SEEDS (1–4 · DIVISION LEADERS)
+                      </div>
+                      {confData.divLeaders.map((entry) => {
+                        const isMine = entry.team.id === save.teamId;
                         return (
-                          <div key={r.teamId} className="flex justify-between text-[8px]">
-                            <span>#{i + 1} {t.shortName}</span>
-                            <span>{r.wins}-{r.losses}</span>
+                          <div
+                            key={entry.team.id}
+                            className={`flex items-center justify-between py-0.5 ${
+                              isMine ? 'text-[#E8C14B]' : 'text-white'
+                            }`}
+                          >
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <span className="px-1 bg-[#16A34A] text-white text-[7px] shrink-0">
+                                #{entry.seed}
+                              </span>
+                              <TeamLogo team={entry.team} size="xs" />
+                              <span className="truncate">{entry.team.name.toUpperCase()}</span>
+                              {entry.seed === 1 && (
+                                <span className="px-1 bg-[#E8C14B] text-black text-[6px] shrink-0">
+                                  1ST RD BYE
+                                </span>
+                              )}
+                            </div>
+                            <span className="tabular-nums shrink-0">
+                              {entry.row.wins}-{entry.row.losses}{entry.row.ties ? `-${entry.row.ties}` : ''}
+                            </span>
                           </div>
                         );
                       })}
                     </div>
-                  ))}
+
+                    <div className="space-y-1">
+                      <div className="text-[7px] text-[#38BDF8] pb-0.5 border-b border-white/25">
+                        WILD CARD (SEEDS 5–7)
+                      </div>
+                      {confData.wildCards.map((entry) => {
+                        const isMine = entry.team.id === save.teamId;
+                        return (
+                          <div
+                            key={entry.team.id}
+                            className={`flex items-center justify-between py-0.5 ${
+                              isMine ? 'text-[#E8C14B]' : 'text-white'
+                            }`}
+                          >
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <span className="px-1 bg-[#2855FF] text-white text-[7px] shrink-0">
+                                #{entry.seed}
+                              </span>
+                              <TeamLogo team={entry.team} size="xs" />
+                              <span className="truncate">{entry.team.name.toUpperCase()}</span>
+                            </div>
+                            <span className="tabular-nums shrink-0">
+                              {entry.row.wins}-{entry.row.losses}{entry.row.ties ? `-${entry.row.ties}` : ''}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    <div className="space-y-1">
+                      <div className="text-[7px] text-white/65 pb-0.5 border-b border-white/20">
+                        IN THE HUNT (SEEDS 8–16)
+                      </div>
+                      <div className="max-h-40 overflow-y-auto space-y-1 pr-1">
+                        {confData.inTheHunt.map((entry) => {
+                          const isMine = entry.team.id === save.teamId;
+                          return (
+                            <div
+                              key={entry.team.id}
+                              className={`flex items-center justify-between py-0.5 ${
+                                isMine ? 'text-[#E8C14B]' : 'text-white/75'
+                              }`}
+                            >
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                <span className="w-5 text-[7px] text-white/50 shrink-0">
+                                  #{entry.seed}
+                                </span>
+                                <TeamLogo team={entry.team} size="xs" />
+                                <span className="truncate">{entry.team.name.toUpperCase()}</span>
+                              </div>
+                              <span className="tabular-nums shrink-0">
+                                {entry.row.wins}-{entry.row.losses}{entry.row.ties ? `-${entry.row.ties}` : ''}
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+                </WireBox>
+              ))}
+            </div>
+          )}
+
+          {viewMode === 'PLAYOFFS' && save.era !== 'NFL' && (
+            <WireBox
+              title={
+                save.era === 'COLLEGE'
+                  ? `${myTeam.subdivision ?? 'FBS'} PLAYOFF BRACKET & TOP 25`
+                  : `${save.selectedState.toUpperCase()} STATE PLAYOFF PICTURE`
+              }
+            >
+              <div className="space-y-3 text-[9px] text-white">
+                <div className="text-[#E8C14B]">
+                  {save.era === 'COLLEGE'
+                    ? 'TOP 12 FBS CFP · TOP 16 FCS · TOP 8 D2 PLAYOFFS'
+                    : 'TOP 8 STATE TEAMS ADVANCE TO PLAYOFF BRACKET'}
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
+                  <div className="border border-white/40 p-2.5 space-y-1">
+                    <div className="text-[#E8C14B] text-[8px]">PROJECTED SEEDED FIELD</div>
+                    {top25Rows.slice(0, 12).map((r, i) => {
+                      const t = getTeamById(r.teamId);
+                      const isMine = t.id === save.teamId;
+                      return (
+                        <div
+                          key={r.teamId}
+                          className={`flex justify-between text-[8px] ${
+                            isMine ? 'text-[#E8C14B]' : 'text-white'
+                          }`}
+                        >
+                          <span className="truncate pr-2">
+                            #{i + 1} {t.name.toUpperCase()}
+                          </span>
+                          <span className="tabular-nums shrink-0">
+                            {r.wins}-{r.losses}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                  <div className="border border-white/40 p-2.5 space-y-1">
+                    <div className="text-[#38BDF8] text-[8px]">NEXT IN LINE (#13–#25)</div>
+                    {top25Rows.slice(12, 25).map((r, i) => {
+                      const t = getTeamById(r.teamId);
+                      const isMine = t.id === save.teamId;
+                      return (
+                        <div
+                          key={r.teamId}
+                          className={`flex justify-between text-[8px] ${
+                            isMine ? 'text-[#E8C14B]' : 'text-white/85'
+                          }`}
+                        >
+                          <span className="truncate pr-2">
+                            #{i + 13} {t.name.toUpperCase()}
+                          </span>
+                          <span className="tabular-nums shrink-0">
+                            {r.wins}-{r.losses}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
             </WireBox>

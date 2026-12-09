@@ -40,7 +40,7 @@ function clamp100(v: number): number {
   return Math.max(0, Math.min(100, Math.round(n)));
 }
 
-/* 16-Bit Retro Bowl Tutorial-Style Playable Training Minigames */
+/* Authentic 16-Bit Retro Bowl Training Drills */
 type MinigameKind = 'QB_PASS' | 'RB_JUKE' | 'FG_WIND';
 
 const TrainingMinigameCanvas: React.FC<{
@@ -55,12 +55,16 @@ const TrainingMinigameCanvas: React.FC<{
   }) => void;
 }> = ({ kind, xpBonusPct, onComplete }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [bulletMode, setBulletMode] = useState(false);
+  const bulletRef = useRef(false);
+  bulletRef.current = bulletMode;
+
   const [hudText, setHudText] = useState<string>(
     kind === 'QB_PASS'
-      ? 'DRAG BACK TO AIM ARC OR CLICK TARGET WR!'
+      ? 'PASSING DRILL: DRAG BACK TO AIM ARC & HIT MOVING ROUTES!'
       : kind === 'RB_JUKE'
-        ? 'ARROWS TO JUKE · SPACE TO STIFF-ARM!'
-        : 'CLICK / SPACE TO LOCK AIM & POWER!'
+        ? 'RUSHING & JUKE DRILL: DODGE DEFENDERS & DIVE INTO ENDZONE!'
+        : 'KICKING DRILL: LOCK ANGLE & GREEN-ZONE POWER!'
   );
   const [finished, setFinished] = useState(false);
 
@@ -68,9 +72,17 @@ const TrainingMinigameCanvas: React.FC<{
     score: number;
     reps: number;
     maxReps: number;
-    wrX: number;
-    wrY: number;
-    wrVy: number;
+    receivers: Array<{
+      x: number;
+      y: number;
+      vx: number;
+      vy: number;
+      label: string;
+      route: 'GO' | 'POST' | 'SLANT';
+      phase: number;
+    }>;
+    dbDef: { x: number; y: number; vy: number };
+    targetZone: { x: number; y: number };
     dragStart: { x: number; y: number } | null;
     dragCur: { x: number; y: number } | null;
     ballActive: boolean;
@@ -79,8 +91,12 @@ const TrainingMinigameCanvas: React.FC<{
     ballVx: number;
     ballVy: number;
     ballTick: number;
+    ballBullet: boolean;
     rbY: number;
+    rushYards: number;
     stiffArmTick: number;
+    diveTick: number;
+    turfScroll: number;
     blockers: Array<{ x: number; y: number }>;
     defenders: Array<{ x: number; y: number; spd: number }>;
     tick: number;
@@ -94,34 +110,41 @@ const TrainingMinigameCanvas: React.FC<{
     score: 0,
     reps: 0,
     maxReps: 5,
-    wrX: 295,
-    wrY: 96,
-    wrVy: 1.75,
+    receivers: [
+      { x: 145, y: 52, vx: 1.85, vy: 0.45, label: 'WR1', route: 'POST', phase: 0 },
+      { x: 160, y: 158, vx: 1.55, vy: -0.65, label: 'WR2', route: 'SLANT', phase: 0 },
+    ],
+    dbDef: { x: 295, y: 105, vy: 1.35 },
+    targetZone: { x: 340, y: 74 },
     dragStart: null,
     dragCur: null,
     ballActive: false,
-    ballX: 56,
+    ballX: 52,
     ballY: 112,
     ballVx: 0,
     ballVy: 0,
     ballTick: 0,
+    ballBullet: false,
     rbY: 112,
+    rushYards: 0,
     stiffArmTick: 0,
+    diveTick: 0,
+    turfScroll: 0,
     blockers: [
-      { x: 112, y: 78 },
-      { x: 112, y: 146 },
+      { x: 112, y: 76 },
+      { x: 112, y: 148 },
     ],
     defenders: [
-      { x: 320, y: 55, spd: 2.3 },
-      { x: 430, y: 150, spd: 2.65 },
+      { x: 315, y: 56, spd: 2.35 },
+      { x: 425, y: 154, spd: 2.75 },
     ],
     tick: 0,
     fgPhase: 'AIM',
     fgAim: 0,
     fgPower: 50,
     fgWind: Math.round((Math.random() - 0.5) * 14),
-    fgBallX: 210,
-    fgBallY: 195,
+    fgBallX: 220,
+    fgBallY: 196,
   });
 
   useEffect(() => {
@@ -130,11 +153,24 @@ const TrainingMinigameCanvas: React.FC<{
     const ctx = cvs.getContext('2d');
     if (!ctx) return;
 
+    const resetPassingRep = () => {
+      const s = stateRef.current;
+      s.receivers = [
+        { x: 132, y: 46 + Math.random() * 24, vx: 1.8 + Math.random() * 0.4, vy: 0.5, label: 'WR1', route: 'POST', phase: 0 },
+        { x: 142, y: 152 + Math.random() * 24, vx: 1.6 + Math.random() * 0.35, vy: -0.6, label: 'WR2', route: 'SLANT', phase: 0 },
+      ];
+      s.targetZone = {
+        x: 270 + Math.random() * 115,
+        y: 44 + Math.random() * 130,
+      };
+      s.dbDef = { x: 265, y: 110, vy: 1.4 };
+    };
+
     const finishDrill = () => {
       if (finished) return;
       setFinished(true);
       const s = stateRef.current;
-      const pts = s.score;
+      const pts = Math.min(s.maxReps, s.score);
       const xp = calcTrainingDrillXp(pts, xpBonusPct);
       const sp = pts >= 4;
       retroAudio.play('starrating');
@@ -143,7 +179,7 @@ const TrainingMinigameCanvas: React.FC<{
         moraleBoost: pts >= 3 ? 6 : 2,
         condDelta: -4,
         skillPoint: sp,
-        summary: `DRILL COMPLETE: ${pts}/5 HITS · +${xp} XP${sp ? ' · +1 SKILL PT!' : ''}`,
+        summary: `${kind === 'QB_PASS' ? 'PASSING DRILL' : kind === 'RB_JUKE' ? 'RUSHING & JUKE DRILL' : 'KICKING DRILL'}: ${pts}/5 · +${xp} XP${sp ? ' · +1 SKILL PT!' : ''}`,
       });
     };
 
@@ -155,16 +191,19 @@ const TrainingMinigameCanvas: React.FC<{
           s.rbY = Math.max(24, s.rbY - 26);
         } else if (e.key === 'ArrowDown' || e.key === 's' || e.key === 'S') {
           s.rbY = Math.min(196, s.rbY + 26);
+        } else if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') {
+          s.diveTick = 16;
         } else if (e.code === 'Space') {
           e.preventDefault();
           s.stiffArmTick = 18;
         }
       } else if (kind === 'FG_WIND' && e.code === 'Space') {
         e.preventDefault();
-        triggerTapAction(210, 110);
+        triggerTapAction(220, 110);
       } else if (kind === 'QB_PASS' && e.code === 'Space') {
         e.preventDefault();
-        launchPassToward(s.wrX, s.wrY);
+        const leadWr = s.receivers[0];
+        if (leadWr) launchPassToward(leadWr.x + 28, leadWr.y);
       }
     };
 
@@ -175,104 +214,160 @@ const TrainingMinigameCanvas: React.FC<{
       const s = stateRef.current;
       s.tick += 1;
       if (s.stiffArmTick > 0) s.stiffArmTick -= 1;
+      if (s.diveTick > 0) s.diveTick -= 1;
 
       ctx.imageSmoothingEnabled = false;
       ctx.fillStyle = '#1D6938';
       ctx.fillRect(0, 0, cvs.width, cvs.height);
-      for (let i = 0; i < 8; i++) {
-        if (i % 2 === 0) {
+
+      const stripeOffset = kind === 'RB_JUKE' ? s.turfScroll % 110 : 0;
+      for (let i = -1; i < 9; i++) {
+        const sx = i * 55 - stripeOffset;
+        if ((i + 10) % 2 === 0) {
           ctx.fillStyle = '#247C42';
-          ctx.fillRect(i * 55, 0, 55, cvs.height);
+          ctx.fillRect(sx, 0, 55, cvs.height);
         }
-        ctx.fillStyle = 'rgba(255,255,255,0.35)';
-        ctx.fillRect(i * 55, 0, 2, cvs.height);
+        ctx.fillStyle = 'rgba(255,255,255,0.38)';
+        ctx.fillRect(sx, 0, 2, cvs.height);
       }
+      // Sidelines
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 6, cvs.width, 3);
+      ctx.fillRect(0, cvs.height - 9, cvs.width, 3);
 
       if (kind === 'QB_PASS') {
-        s.wrY += s.wrVy;
-        if (s.wrY < 32 || s.wrY > 188) s.wrVy *= -1;
-        s.wrX = 265 + Math.sin(s.tick * 0.028) * 78;
+        // Glowing Target Zone ring downfield
+        ctx.strokeStyle = '#4ADE80';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(s.targetZone.x - 20, s.targetZone.y - 20, 40, 40);
+        ctx.fillStyle = 'rgba(74, 222, 128, 0.2)';
+        ctx.fillRect(s.targetZone.x - 18, s.targetZone.y - 18, 36, 36);
 
-        // Route dashes
-        ctx.fillStyle = '#E8C14B';
-        for (let d = 0; d < 5; d++) {
-          ctx.fillRect(s.wrX - 1, s.wrY - 24 + d * 10, 2, 5);
-        }
+        // Animate both receivers running live routes
+        s.receivers.forEach((wr) => {
+          wr.phase += 1;
+          wr.x += wr.vx;
+          if (wr.phase > 45) {
+            wr.y += wr.vy;
+          }
+          if (wr.x > 410) wr.x = 128;
+          if (wr.y < 24 || wr.y > 196) wr.vy *= -1;
 
-        // QB sprite block
-        ctx.fillStyle = '#2855FF';
-        ctx.fillRect(46, 100, 18, 22);
+          // Dotted route stem ahead of WR
+          ctx.fillStyle = '#E8C14B';
+          for (let d = 1; d <= 4; d++) {
+            ctx.fillRect(wr.x + d * 11, wr.y + wr.vy * d * 7, 4, 2);
+          }
+          // Receiver sprite + catch circle
+          ctx.strokeStyle = '#E8C14B';
+          ctx.lineWidth = 1.5;
+          ctx.strokeRect(wr.x - 14, wr.y - 14, 28, 28);
+          ctx.fillStyle = '#2855FF';
+          ctx.fillRect(wr.x - 7, wr.y - 8, 14, 16);
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillRect(wr.x - 5, wr.y - 6, 10, 5);
+        });
+
+        // Roaming DB defender
+        s.dbDef.y += s.dbDef.vy;
+        if (s.dbDef.y < 32 || s.dbDef.y > 188) s.dbDef.vy *= -1;
+        ctx.fillStyle = '#EF4444';
+        ctx.fillRect(s.dbDef.x - 8, s.dbDef.y - 8, 16, 16);
         ctx.fillStyle = '#FFFFFF';
-        ctx.fillRect(48, 102, 14, 7);
+        ctx.fillRect(s.dbDef.x - 6, s.dbDef.y - 6, 12, 5);
 
-        // Dotted drag-back aim arc (Retro Bowl style)
+        // QB sprite in pocket
+        ctx.fillStyle = '#2855FF';
+        ctx.fillRect(42, 101, 18, 22);
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(44, 103, 14, 7);
+
+        // Dotted Retro Bowl pullback arc (tight flatter trajectory in Bullet mode)
         if (s.dragStart && s.dragCur && !s.ballActive) {
           const pullX = s.dragStart.x - s.dragCur.x;
           const pullY = s.dragStart.y - s.dragCur.y;
-          const vx = Math.max(2.5, Math.min(11, pullX * 0.14));
-          const vy = Math.max(-6, Math.min(6, pullY * 0.14));
-          ctx.fillStyle = '#FFFFFF';
+          const speedMult = bulletRef.current ? 1.45 : 1.0;
+          const vx = Math.max(3, Math.min(14, pullX * 0.14 * speedMult));
+          const vy = Math.max(-7, Math.min(7, pullY * 0.14 * speedMult));
+          const arcDrop = bulletRef.current ? 0.025 : 0.095;
+          ctx.fillStyle = bulletRef.current ? '#E8C14B' : '#FFFFFF';
           for (let step = 1; step <= 11; step++) {
-            const px = 56 + vx * step * 2.2;
-            const py = 110 + vy * step * 2.2 + 0.08 * step * step;
+            const px = 52 + vx * step * 2.2;
+            const py = 112 + vy * step * 2.2 + arcDrop * step * step;
             ctx.fillRect(px - 2, py - 2, 4, 4);
           }
         }
 
-        // Moving WR + catch circle
-        ctx.strokeStyle = '#E8C14B';
-        ctx.lineWidth = 2;
-        ctx.strokeRect(s.wrX - 18, s.wrY - 18, 36, 36);
-        ctx.fillStyle = '#EF4444';
-        ctx.fillRect(s.wrX - 7, s.wrY - 8, 14, 16);
-        ctx.fillStyle = '#FFFFFF';
-        ctx.fillRect(s.wrX - 5, s.wrY - 6, 10, 5);
-
         if (s.ballActive) {
           s.ballTick += 1;
           s.ballX += s.ballVx;
-          s.ballY += s.ballVy + s.ballTick * 0.03;
-          ctx.fillStyle = '#92400E';
+          s.ballY += s.ballVy + (s.ballBullet ? 0.01 : s.ballTick * 0.032);
+          ctx.fillStyle = s.ballBullet ? '#E8C14B' : '#92400E';
           ctx.fillRect(s.ballX - 5, s.ballY - 3, 10, 6);
 
-          const caught = Math.hypot(s.ballX - s.wrX, s.ballY - s.wrY) <= 26;
+          const batted = Math.hypot(s.ballX - s.dbDef.x, s.ballY - s.dbDef.y) <= 15;
+          const caughtWr = s.receivers.some((wr) => Math.hypot(s.ballX - wr.x, s.ballY - wr.y) <= 24);
+          const hitZone = Math.hypot(s.ballX - s.targetZone.x, s.ballY - s.targetZone.y) <= 24;
           const oob = s.ballX > cvs.width + 10 || s.ballY < -10 || s.ballY > cvs.height + 10;
-          if (caught || oob) {
+
+          if (batted) {
             s.ballActive = false;
-            if (caught) {
+            retroAudio.play('error');
+            setHudText(`DEFLECTED BY DB! ${s.score}/${s.reps} (${s.maxReps - s.reps} LEFT)`);
+            resetPassingRep();
+            if (s.reps >= s.maxReps) finishDrill();
+          } else if (caughtWr || hitZone || oob) {
+            s.ballActive = false;
+            if (caughtWr || hitZone) {
               s.score += 1;
               retroAudio.play('success');
-              setHudText(`CAUGHT! ${s.score}/${s.reps} (${s.maxReps - s.reps} LEFT)`);
+              setHudText(
+                `${hitZone && caughtWr ? 'STRIKE IN TARGET!' : 'COMPLETE!'} ${s.score}/${s.reps} (${s.maxReps - s.reps} LEFT)`
+              );
             } else {
               retroAudio.play('error');
               setHudText(`INCOMPLETE! ${s.score}/${s.reps} (${s.maxReps - s.reps} LEFT)`);
             }
+            resetPassingRep();
             if (s.reps >= s.maxReps) finishDrill();
           }
         }
       } else if (kind === 'RB_JUKE') {
-        // Two Lead OL Blockers
+        s.turfScroll += s.diveTick > 0 ? 4.2 : 2.6;
+        s.rushYards = Math.min(25, Math.floor(s.turfScroll / 16));
+
+        // Goal-line / Endzone celebration strip as player nears 25 yards
+        if (s.rushYards >= 19) {
+          const ezX = Math.max(330, cvs.width - (s.rushYards - 19) * 18);
+          ctx.fillStyle = '#062B66';
+          ctx.fillRect(ezX, 9, cvs.width - ezX, cvs.height - 18);
+          ctx.fillStyle = '#E8C14B';
+          ctx.font = '8px "Press Start 2P", monospace';
+          ctx.fillText('TD', ezX + 10, 114);
+        }
+
+        // Lead OL Blockers
         s.blockers.forEach((b) => {
-          b.y = Math.max(36, Math.min(184, b.y + Math.sin(s.tick * 0.04) * 0.5));
+          b.y = Math.max(36, Math.min(184, b.y + Math.sin(s.tick * 0.045) * 0.55));
           ctx.fillStyle = '#2855FF';
           ctx.fillRect(b.x - 9, b.y - 9, 18, 18);
           ctx.fillStyle = '#FFFFFF';
           ctx.fillRect(b.x - 6, b.y - 7, 12, 5);
         });
 
-        // RB Runner (+ stiff arm reach indicator)
-        ctx.fillStyle = s.stiffArmTick > 0 ? '#E8C14B' : '#2855FF';
-        ctx.fillRect(54, s.rbY - 12, 20, 22);
+        // RB Runner (+ stiff arm / dive animation)
+        const rbX = s.diveTick > 0 ? 68 : 54;
+        ctx.fillStyle = s.stiffArmTick > 0 ? '#E8C14B' : s.diveTick > 0 ? '#4ADE80' : '#2855FF';
+        ctx.fillRect(rbX, s.rbY - 11, s.diveTick > 0 ? 24 : 20, s.diveTick > 0 ? 16 : 22);
         ctx.fillStyle = '#FFFFFF';
-        ctx.fillRect(57, s.rbY - 10, 14, 7);
+        ctx.fillRect(rbX + 3, s.rbY - 9, 14, 6);
         if (s.stiffArmTick > 0) {
           ctx.fillStyle = '#E8C14B';
-          ctx.fillRect(74, s.rbY - 4, 14, 6);
+          ctx.fillRect(rbX + 20, s.rbY - 4, 14, 6);
         }
 
         s.defenders.forEach((d) => {
-          d.x -= d.spd;
-          // Blocker knocks down approaching defender
+          d.x -= d.spd + (s.diveTick > 0 ? 0.8 : 0);
           const blocked = s.blockers.some((b) => Math.hypot(b.x - d.x, b.y - d.y) < 20);
           if (blocked) {
             d.x = cvs.width + 35 + Math.random() * 55;
@@ -285,17 +380,17 @@ const TrainingMinigameCanvas: React.FC<{
             s.reps += 1;
             s.score += 1;
             retroAudio.play('click');
-            setHudText(`JUKED! ${s.score}/${s.maxReps} CLEARED`);
+            setHudText(`JUKED DEFENDER! ${s.score}/${s.maxReps} · ${s.rushYards} YDS`);
             if (s.reps >= s.maxReps) finishDrill();
           }
-          if (Math.abs(d.x - 64) < 18 && Math.abs(d.y - s.rbY) < 18) {
-            if (s.stiffArmTick > 0) {
+          if (Math.abs(d.x - rbX - 10) < 18 && Math.abs(d.y - s.rbY) < 18) {
+            if (s.stiffArmTick > 0 || s.diveTick > 0) {
               d.x = cvs.width + 60;
               d.y = 26 + Math.random() * 168;
               s.reps += 1;
               s.score += 1;
               retroAudio.play('success');
-              setHudText(`STIFF ARM! ${s.score}/${s.reps}`);
+              setHudText(`${s.stiffArmTick > 0 ? 'STIFF ARM' : 'DIVING GAIN'}! ${s.score}/${s.reps}`);
             } else {
               d.x = cvs.width + 50;
               d.y = 26 + Math.random() * 168;
@@ -312,55 +407,67 @@ const TrainingMinigameCanvas: React.FC<{
           ctx.fillRect(d.x - 7, d.y - 8, 14, 6);
         });
       } else if (kind === 'FG_WIND') {
+        // Goalposts centered on turf
         ctx.fillStyle = '#E8C14B';
-        ctx.fillRect(160, 16, 6, 72);
-        ctx.fillRect(254, 16, 6, 72);
-        ctx.fillRect(160, 82, 100, 6);
-        ctx.fillRect(207, 88, 6, 26);
+        ctx.fillRect(168, 16, 6, 72);
+        ctx.fillRect(266, 16, 6, 72);
+        ctx.fillRect(168, 82, 104, 6);
+        ctx.fillRect(217, 88, 6, 26);
 
+        // Wind Gauge Box
         ctx.fillStyle = '#062B66';
-        ctx.fillRect(10, 10, 118, 24);
+        ctx.fillRect(10, 12, 128, 24);
         ctx.strokeStyle = '#FFFFFF';
-        ctx.strokeRect(10, 10, 118, 24);
+        ctx.strokeRect(10, 12, 128, 24);
         ctx.fillStyle = '#E8C14B';
         ctx.font = '8px "Press Start 2P", monospace';
-        ctx.fillText(`WIND:${s.fgWind >= 0 ? '>' : '<'}${Math.abs(s.fgWind)}MPH`, 18, 26);
+        ctx.fillText(`WIND ${s.fgWind >= 0 ? '>>' : '<<'} ${Math.abs(s.fgWind)}MPH`, 16, 28);
 
+        // Oscillating dotted Angle Arc
         if (s.fgPhase === 'AIM') {
-          s.fgAim = Math.sin(s.tick * 0.08) * 58;
+          s.fgAim = Math.sin(s.tick * 0.082) * 58;
           ctx.fillStyle = '#FFFFFF';
-          ctx.fillRect(210 + s.fgAim - 3, 118, 6, 24);
-        } else if (s.fgPhase === 'POWER') {
-          s.fgPower = 50 + Math.sin(s.tick * 0.11) * 48;
-          ctx.fillStyle = '#000';
-          ctx.fillRect(340, 50, 24, 130);
-          ctx.fillStyle = '#16A34A';
-          ctx.fillRect(342, 74, 20, 40);
+          for (let dot = 1; dot <= 6; dot++) {
+            const dx = 220 + (s.fgAim * dot) / 6;
+            const dy = 192 - dot * 13;
+            ctx.fillRect(dx - 2, dy - 2, 4, 4);
+          }
           ctx.fillStyle = '#E8C14B';
-          ctx.fillRect(336, 176 - (s.fgPower / 100) * 124, 32, 6);
+          ctx.fillRect(220 + s.fgAim - 4, 114, 8, 12);
+        } else if (s.fgPhase === 'POWER') {
+          // Vertical Classic Retro Bowl Power Bar with Green Sweet Spot
+          s.fgPower = 50 + Math.sin(s.tick * 0.115) * 48;
+          ctx.fillStyle = '#041D48';
+          ctx.fillRect(356, 46, 26, 134);
+          ctx.strokeStyle = '#FFFFFF';
+          ctx.strokeRect(356, 46, 26, 134);
+          ctx.fillStyle = '#16A34A';
+          ctx.fillRect(358, 68, 22, 44);
+          ctx.fillStyle = '#E8C14B';
+          ctx.fillRect(352, 174 - (s.fgPower / 100) * 124, 34, 6);
         } else if (s.fgPhase === 'KICKED') {
-          s.fgBallY -= 5.5;
-          s.fgBallX += s.fgAim * 0.045 + s.fgWind * 0.09;
+          s.fgBallY -= 5.6;
+          s.fgBallX += s.fgAim * 0.045 + s.fgWind * 0.095;
           ctx.fillStyle = '#92400E';
           ctx.fillRect(s.fgBallX - 5, s.fgBallY - 6, 10, 12);
           if (s.fgBallY <= 44) {
-            const good = s.fgBallX >= 166 && s.fgBallX <= 254 && s.fgPower >= 40;
+            const good = s.fgBallX >= 174 && s.fgBallX <= 266 && s.fgPower >= 42;
             s.reps += 1;
             if (good) {
               s.score += 1;
               retroAudio.play('success');
-              setHudText(`IT'S GOOD! ${s.score}/${s.reps}`);
+              setHudText(`IT'S GOOD! ${s.score}/${s.reps} KICKS`);
             } else {
               retroAudio.play('error');
-              setHudText(`WIDE! ${s.score}/${s.reps}`);
+              setHudText(`NO GOOD! ${s.score}/${s.reps} KICKS`);
             }
             if (s.reps >= s.maxReps) {
               s.fgPhase = 'DONE';
               finishDrill();
             } else {
               s.fgPhase = 'AIM';
-              s.fgBallX = 210;
-              s.fgBallY = 195;
+              s.fgBallX = 220;
+              s.fgBallY = 196;
               s.fgWind = Math.round((Math.random() - 0.5) * 14);
             }
           }
@@ -382,29 +489,31 @@ const TrainingMinigameCanvas: React.FC<{
   const launchPassToward = (tx: number, ty: number) => {
     const s = stateRef.current;
     if (finished || s.ballActive) return;
-    const dx = tx - 56;
-    const dy = ty - 110;
+    const dx = tx - 52;
+    const dy = ty - 112;
     const dist = Math.max(40, Math.hypot(dx, dy));
+    const speed = bulletRef.current ? 9.6 : 7.2;
     s.ballActive = true;
-    s.ballX = 56;
-    s.ballY = 110;
+    s.ballBullet = bulletRef.current;
+    s.ballX = 52;
+    s.ballY = 112;
     s.ballTick = 0;
-    s.ballVx = (dx / dist) * 7.2;
-    s.ballVy = (dy / dist) * 7.2 - 0.5;
+    s.ballVx = (dx / dist) * speed;
+    s.ballVy = (dy / dist) * speed - (bulletRef.current ? 0.12 : 0.52);
     s.reps += 1;
   };
 
-  const triggerTapAction = (relX: number, relY: number) => {
+  const triggerTapAction = (_relX: number, relY: number) => {
     const s = stateRef.current;
     if (finished) return;
     if (kind === 'QB_PASS') {
-      launchPassToward(relX, relY);
+      launchPassToward(_relX, relY);
     } else if (kind === 'RB_JUKE') {
       s.rbY = relY < 110 ? Math.max(24, s.rbY - 26) : Math.min(196, s.rbY + 26);
     } else if (kind === 'FG_WIND') {
       if (s.fgPhase === 'AIM') {
         s.fgPhase = 'POWER';
-        setHudText('NOW LOCK POWER IN THE GREEN ZONE!');
+        setHudText('TAP / SPACE AGAIN TO LOCK POWER IN GREEN ZONE!');
       } else if (s.fgPhase === 'POWER') {
         s.fgPhase = 'KICKED';
       }
@@ -448,8 +557,8 @@ const TrainingMinigameCanvas: React.FC<{
             const pt = toCanvasCoords(e);
             const dragDist = s.dragStart ? Math.hypot(s.dragStart.x - pt.x, s.dragStart.y - pt.y) : 0;
             if (s.dragStart && dragDist >= 16) {
-              const tx = 56 + (s.dragStart.x - pt.x) * 3.1;
-              const ty = 110 + (s.dragStart.y - pt.y) * 2.4;
+              const tx = 52 + (s.dragStart.x - pt.x) * 3.1;
+              const ty = 112 + (s.dragStart.y - pt.y) * 2.4;
               launchPassToward(tx, ty);
             } else {
               launchPassToward(pt.x, pt.y);
@@ -460,12 +569,25 @@ const TrainingMinigameCanvas: React.FC<{
         }}
         className="w-full h-auto border-2 border-white pixelated cursor-crosshair block bg-[#1D6938]"
       />
-      {kind === 'RB_JUKE' && (
+      {kind === 'QB_PASS' && (
         <div className="flex justify-center gap-3">
           <button
             type="button"
+            onClick={() => setBulletMode((v) => !v)}
+            className={`rb-pixel-btn px-4 py-2 text-[9px] ${
+              bulletMode ? 'bg-[#E8C14B] text-black' : 'bg-[#062B66] text-white'
+            }`}
+          >
+            {bulletMode ? 'BULLET PASS: ON ⚡' : 'BULLET PASS: OFF'}
+          </button>
+        </div>
+      )}
+      {kind === 'RB_JUKE' && (
+        <div className="flex flex-wrap justify-center gap-2">
+          <button
+            type="button"
             onClick={() => triggerTapAction(200, 40)}
-            className="rb-pixel-btn bg-[#062B66] text-white px-4 py-2 text-[9px]"
+            className="rb-pixel-btn bg-[#062B66] text-white px-3.5 py-2 text-[9px]"
           >
             ▲ JUKE UP
           </button>
@@ -474,14 +596,23 @@ const TrainingMinigameCanvas: React.FC<{
             onClick={() => {
               stateRef.current.stiffArmTick = 18;
             }}
-            className="rb-pixel-btn bg-[#E8C14B] text-black px-4 py-2 text-[9px]"
+            className="rb-pixel-btn bg-[#E8C14B] text-black px-3.5 py-2 text-[9px]"
           >
             STIFF ARM
           </button>
           <button
             type="button"
+            onClick={() => {
+              stateRef.current.diveTick = 16;
+            }}
+            className="rb-pixel-btn bg-[#16A34A] text-white px-3.5 py-2 text-[9px]"
+          >
+            DIVE ▶
+          </button>
+          <button
+            type="button"
             onClick={() => triggerTapAction(200, 180)}
-            className="rb-pixel-btn bg-[#062B66] text-white px-4 py-2 text-[9px]"
+            className="rb-pixel-btn bg-[#062B66] text-white px-3.5 py-2 text-[9px]"
           >
             ▼ JUKE DOWN
           </button>

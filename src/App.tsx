@@ -29,43 +29,25 @@ import {
 } from './services/accountService';
 import { retroAudio } from './audio/retroAudio';
 
+import {
+  DEFAULT_RETRO_SETTINGS,
+  loadGlobalRetroSettings,
+  OPTIONS_STORAGE_KEY,
+  saveGlobalRetroSettings,
+  toSaveDifficulty,
+} from './engine/globalSettings';
+
 const STORAGE_KEY = 'rb_career_mode_saves_v1';
 const ACTIVE_SAVE_STORAGE_KEY = 'rb_active_career_save_id_v1';
-const OPTIONS_STORAGE_KEY = 'rb_retro_options_v1';
 const SYNC_CHANNEL_NAME = 'rb_career_sync_v1';
 
 type AppMode = 'CAREER' | 'ONLINE' | 'EXHIBITION' | 'LEAGUES' | 'CUSTOM' | 'RANKINGS';
 type NavTab = 'HUB' | 'CLUBHOUSE' | 'STANDINGS' | 'FRONT_OFFICE' | 'HALL_OF_FAME' | 'LIFE';
 
-const DEFAULT_SETTINGS: AppRetroSettings = {
-  quarterMinutes: 2.5,
-  camZoom: 'NORMAL',
-  scanlines: false,
-  weatherEnabled: true,
-  musicEnabled: true,
-  sfxEnabled: true,
-  rosterLimit: 12,
-  driveDirection: 'RIGHT',
-  difficulty: 'DYNAMIC',
-  replaysMode: 'BIG_PLAYS',
-};
+const DEFAULT_SETTINGS: AppRetroSettings = DEFAULT_RETRO_SETTINGS;
 
 function loadRetroSettings(): AppRetroSettings {
-  try {
-    const raw = localStorage.getItem(OPTIONS_STORAGE_KEY);
-    if (!raw) return DEFAULT_SETTINGS;
-    return { ...DEFAULT_SETTINGS, ...(JSON.parse(raw) as Partial<AppRetroSettings>) };
-  } catch {
-    return DEFAULT_SETTINGS;
-  }
-}
-
-function toSaveDifficulty(mode: DifficultyMode): CareerSave['difficulty'] {
-  if (mode === 'EASY') return 'Easy';
-  if (mode === 'MEDIUM') return 'Medium';
-  if (mode === 'HARD') return 'Hard';
-  if (mode === 'EXTREME') return 'Extreme';
-  return 'Dynamic';
+  return loadGlobalRetroSettings();
 }
 
 export default function App() {
@@ -134,6 +116,17 @@ export default function App() {
       // Ignore storage error
     }
   }, [retroSettings]);
+
+  useEffect(() => {
+    const onSettingsChanged = (e: Event) => {
+      const next = (e as CustomEvent<AppRetroSettings>).detail;
+      if (next) {
+        setRetroSettings(next);
+      }
+    };
+    window.addEventListener('rb_retro_settings_changed', onSettingsChanged);
+    return () => window.removeEventListener('rb_retro_settings_changed', onSettingsChanged);
+  }, []);
 
   const activeSave = saves.find((s) => s.id === activeSaveId) ?? null;
   const stageBg = getStageBgColor(activeSave, appMode);
@@ -312,7 +305,7 @@ export default function App() {
 
   const handleUpdateRetroSettings = (patch: Partial<AppRetroSettings>) => {
     retroAudio.play('click');
-    const merged: AppRetroSettings = { ...retroSettings, ...patch };
+    const merged = saveGlobalRetroSettings({ ...retroSettings, ...patch });
     setRetroSettings(merged);
     if (activeSave) {
       updateActiveSave({

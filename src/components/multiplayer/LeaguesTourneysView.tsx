@@ -20,7 +20,7 @@ import {
   TournamentEntry,
   TournamentFormat,
 } from '../../services/leaguesService';
-import { getTeamById, NFL_TEAMS } from '../../data/teams';
+import { getTeamById, getTeamsForEra, NFL_TEAMS } from '../../data/teams';
 import { buildDefaultFieldConfig } from '../../engine/fieldDesigner';
 import {
   prepareRetroBowlExhibitionMatch,
@@ -60,11 +60,13 @@ export const LeaguesTourneysView: React.FC<LeaguesTourneysViewProps> = ({
   const [leagueWindowHours, setLeagueWindowHours] = useState<24 | 48>(48);
   const [notice, setNotice] = useState<string | null>(null);
 
-  const [tourName, setTourName] = useState('Retro Bowl 32-Team Cup');
+  const [tourName, setTourName] = useState('Retro Bowl 16-Team Cup');
   const [tourFormat, setTourFormat] = useState<TournamentFormat>('SINGLE_ELIM');
-  const [tourSize, setTourSize] = useState<number>(32);
+  const [tourSize, setTourSize] = useState<number>(16);
   const [tourEra, setTourEra] = useState<'HIGH_SCHOOL' | 'COLLEGE' | 'NFL'>('NFL');
   const [tourStake, setTourStake] = useState(50);
+  const [tourEvenTeams, setTourEvenTeams] = useState<boolean>(false);
+  const [tourViewMode, setTourViewMode] = useState<'BRACKET' | 'LIST'>('BRACKET');
   const [activeTourId, setActiveTourId] = useState<string | null>(
     () => loadTournaments()[0]?.id ?? null
   );
@@ -229,6 +231,8 @@ export const LeaguesTourneysView: React.FC<LeaguesTourneysViewProps> = ({
       size: tourSize,
       era: tourEra,
       stakedElo: tourStake,
+      evenTeams: tourEvenTeams,
+      fillWithClubs: true,
     });
     const next = [created, ...tourneys];
     setTourneys(next);
@@ -239,13 +243,30 @@ export const LeaguesTourneysView: React.FC<LeaguesTourneysViewProps> = ({
   };
 
   const handlePlayBracketMatch = (tour: TournamentEntry) => {
-    const teamA = NFL_TEAMS[0];
-    const teamB = NFL_TEAMS[1];
+    const pool = getTeamsForEra(tour.era);
+    const myTeam = getTeamById(activeSave?.teamId || account.favoriteTeamId || pool[0]?.id || NFL_TEAMS[0].id);
+    const curUserMatch = tour.matches.find(
+      (m) =>
+        m.round === tour.currentRound &&
+        !m.winner &&
+        (m.playerA === account.username || m.playerB === account.username)
+    );
+    const oppTag = curUserMatch
+      ? curUserMatch.playerA === account.username
+        ? curUserMatch.playerB
+        : curUserMatch.playerA
+      : '';
+    const oppShort = oppTag.replace(/\s*\(CPU\)$/i, '').trim();
+    const matchedOpp =
+      pool.find((t) => t.shortName.toUpperCase() === oppShort.toUpperCase()) ??
+      pool.find((t) => t.id !== myTeam.id) ??
+      NFL_TEAMS[1];
     const prep = prepareRetroBowlExhibitionMatch({
-      teamAId: teamA.id,
-      teamBId: teamB.id,
+      teamAId: myTeam.id,
+      teamBId: matchedOpp.id,
       position: playPos,
       quarterLength: 2,
+      evenTeams: Boolean(tour.evenTeams),
     });
     setLiveSnapshot(prep.snapshot);
     setPlayingTour(tour);
@@ -491,6 +512,15 @@ export const LeaguesTourneysView: React.FC<LeaguesTourneysViewProps> = ({
                 </select>
               </div>
 
+              <label className="flex items-center justify-between gap-2 bg-[#041D48] border-2 border-white px-3 py-2 text-[8px] cursor-pointer">
+                <span className="text-white">EVEN TEAMS (7/7 PARITY)</span>
+                <input
+                  type="checkbox"
+                  checked={tourEvenTeams}
+                  onChange={(e) => setTourEvenTeams(e.target.checked)}
+                />
+              </label>
+
               <button
                 type="submit"
                 className="rb-pixel-btn w-full py-3 bg-[#16A34A] text-[#E8C14B] text-[9px]"
@@ -508,18 +538,30 @@ export const LeaguesTourneysView: React.FC<LeaguesTourneysViewProps> = ({
                 <>
                   <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-white/25 pb-3">
                     <div>
-                      <div className="text-[10px] text-[#E8C14B]">
-                        {activeTour.name.toUpperCase()}
+                      <div className="text-[10px] text-[#E8C14B] flex items-center gap-2">
+                        <span>{activeTour.name.toUpperCase()}</span>
+                        {activeTour.evenTeams && (
+                          <span className="px-1.5 py-0.5 bg-[#041D48] border border-[#38BDF8] text-[#38BDF8] text-[7px]">
+                            EVEN TEAMS
+                          </span>
+                        )}
                       </div>
                       <div className="text-[8px] text-white/80 mt-1">
                         {activeTour.participants.length}/{activeTour.size} · {activeTour.format} · RD{' '}
                         {activeTour.currentRound} · {activeTour.stakedElo} ELO
                       </div>
                     </div>
-                    {!activeTour.champion ? (
-                      <div className="flex flex-wrap gap-2">
-                        {!activeTour.participants.includes(account.username) &&
-                          activeTour.participants.length < activeTour.size && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setTourViewMode(tourViewMode === 'BRACKET' ? 'LIST' : 'BRACKET')}
+                        className="rb-pixel-btn px-2.5 py-2 bg-[#041D48] text-[#38BDF8] text-[8px]"
+                      >
+                        {tourViewMode === 'BRACKET' ? 'LIST VIEW' : 'BRACKET VIEW'}
+                      </button>
+                      {!activeTour.champion ? (
+                        <>
+                          {!activeTour.participants.includes(account.username) && (
                             <button
                               type="button"
                               onClick={() => {
@@ -536,69 +578,156 @@ export const LeaguesTourneysView: React.FC<LeaguesTourneysViewProps> = ({
                               JOIN
                             </button>
                           )}
-                        <button
-                          type="button"
-                          onClick={() => handlePlayBracketMatch(activeTour)}
-                          className="rb-pixel-btn px-3 py-2 bg-[#16A34A] text-[#E8C14B] text-[8px]"
-                        >
-                          PLAY MATCH ▶
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const updated = advanceTournamentRound(activeTour, account.username);
-                            const nextList = tourneys.map((t) =>
-                              t.id === updated.id ? updated : t
-                            );
-                            setTourneys(nextList);
-                            saveTournaments(nextList);
-                            retroAudio.play('click');
-                          }}
-                          className="rb-pixel-btn px-3 py-2 bg-[#2855FF] text-white text-[8px]"
-                        >
-                          ADVANCE BYES
-                        </button>
-                      </div>
-                    ) : (
-                      <div className="px-3 py-1.5 bg-[#E8C14B] text-black border-2 border-white text-[9px]">
-                        CHAMP: {activeTour.champion.toUpperCase()}
-                      </div>
-                    )}
+                          <button
+                            type="button"
+                            onClick={() => handlePlayBracketMatch(activeTour)}
+                            className="rb-pixel-btn px-3 py-2 bg-[#16A34A] text-[#E8C14B] text-[8px]"
+                          >
+                            PLAY MATCH ▶
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const updated = advanceTournamentRound(activeTour, account.username);
+                              const nextList = tourneys.map((t) =>
+                                t.id === updated.id ? updated : t
+                              );
+                              setTourneys(nextList);
+                              saveTournaments(nextList);
+                              retroAudio.play('click');
+                            }}
+                            className="rb-pixel-btn px-3 py-2 bg-[#2855FF] text-white text-[8px]"
+                          >
+                            ADVANCE RD
+                          </button>
+                        </>
+                      ) : (
+                        <div className="px-3 py-1.5 bg-[#E8C14B] text-black border-2 border-white text-[9px]">
+                          CHAMP: {activeTour.champion.toUpperCase()}
+                        </div>
+                      )}
+                    </div>
                   </div>
 
-                  <div className="max-h-[420px] overflow-y-auto space-y-2 pr-1">
-                    {activeTour.matches
-                      .filter((m) => m.round === activeTour.currentRound || activeTour.champion)
-                      .slice(0, 32)
-                      .map((m) => (
-                        <div
-                          key={m.id}
-                          className="bg-[#041D48] border-2 border-white/40 px-3 py-2 flex items-center justify-between text-[8px]"
-                        >
-                          <div className="flex items-center gap-2 min-w-0">
-                            <span className="text-[#E8C14B]">R{m.round}</span>
-                            <span
-                              className={
-                                m.winner === m.playerA ? 'text-[#4ADE80]' : 'text-white'
-                              }
-                            >
-                              {m.playerA.toUpperCase()}
-                            </span>
-                            <span className="text-white/50">VS</span>
-                            <span
-                              className={
-                                m.winner === m.playerB ? 'text-[#4ADE80]' : 'text-white'
-                              }
-                            >
-                              {m.playerB.toUpperCase()}
+                  {tourViewMode === 'BRACKET' && activeTour.format !== 'ROUND_ROBIN' ? (
+                    (() => {
+                      const totalRounds = Math.max(
+                        activeTour.currentRound,
+                        Math.ceil(Math.log2(Math.max(2, activeTour.size)))
+                      );
+                      const getRoundTitle = (rd: number) => {
+                        const rem = totalRounds - rd;
+                        if (rem === 0) return 'CHAMPIONSHIP';
+                        if (rem === 1) return 'SEMIFINALS';
+                        if (rem === 2) return 'QUARTERFINALS';
+                        if (rem === 3) return 'ROUND OF 16';
+                        return `ROUND ${rd}`;
+                      };
+                      const displayStart = Math.max(1, totalRounds - 3);
+                      const roundCols: number[] = [];
+                      for (let r = displayStart; r <= totalRounds; r++) roundCols.push(r);
+
+                      return (
+                        <div className="overflow-x-auto pb-2">
+                          <div className="flex items-stretch gap-4 min-w-[640px]">
+                            {roundCols.map((rd) => {
+                              const rdMatches = activeTour.matches.filter((m) => m.round === rd);
+                              const expectedSlots = Math.max(1, Math.pow(2, totalRounds - rd));
+                              return (
+                                <div key={rd} className="flex-1 min-w-[150px] flex flex-col gap-2">
+                                  <div className="bg-[#041D48] border-2 border-[#E8C14B] px-2 py-1 text-center text-[7px] text-[#E8C14B]">
+                                    {getRoundTitle(rd)}
+                                  </div>
+                                  <div className="flex-1 flex flex-col justify-around gap-2">
+                                    {rdMatches.length > 0
+                                      ? rdMatches.slice(0, 8).map((m) => {
+                                          const isUser =
+                                            m.playerA === account.username || m.playerB === account.username;
+                                          return (
+                                            <div
+                                              key={m.id}
+                                              className={`bg-[#041D48] border-2 p-2 space-y-1 text-[7px] ${
+                                                isUser ? 'border-[#E8C14B]' : 'border-white/50'
+                                              }`}
+                                            >
+                                              <div
+                                                className={`flex justify-between gap-1 ${
+                                                  m.winner === m.playerA
+                                                    ? 'text-[#4ADE80]'
+                                                    : m.playerA === account.username
+                                                      ? 'text-[#E8C14B]'
+                                                      : 'text-white'
+                                                }`}
+                                              >
+                                                <span className="truncate">{m.playerA.toUpperCase()}</span>
+                                                <span className="tabular-nums">{m.scoreA ?? '-'}</span>
+                                              </div>
+                                              <div
+                                                className={`flex justify-between gap-1 border-t border-white/15 pt-1 ${
+                                                  m.winner === m.playerB
+                                                    ? 'text-[#4ADE80]'
+                                                    : m.playerB === account.username
+                                                      ? 'text-[#E8C14B]'
+                                                      : 'text-white'
+                                                }`}
+                                              >
+                                                <span className="truncate">{m.playerB.toUpperCase()}</span>
+                                                <span className="tabular-nums">{m.scoreB ?? '-'}</span>
+                                              </div>
+                                            </div>
+                                          );
+                                        })
+                                      : Array.from({ length: Math.min(8, expectedSlots) }).map((_, sIdx) => (
+                                          <div
+                                            key={`tbd_${rd}_${sIdx}`}
+                                            className="bg-[#041D48]/50 border border-dashed border-white/30 p-2 text-[7px] text-white/40 text-center"
+                                          >
+                                            TBD VS TBD
+                                          </div>
+                                        ))}
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      );
+                    })()
+                  ) : (
+                    <div className="max-h-[420px] overflow-y-auto space-y-2 pr-1">
+                      {activeTour.matches
+                        .filter((m) => m.round === activeTour.currentRound || activeTour.champion)
+                        .slice(0, 32)
+                        .map((m) => (
+                          <div
+                            key={m.id}
+                            className="bg-[#041D48] border-2 border-white/40 px-3 py-2 flex items-center justify-between text-[8px]"
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span className="text-[#E8C14B]">R{m.round}</span>
+                              <span
+                                className={
+                                  m.winner === m.playerA ? 'text-[#4ADE80]' : 'text-white'
+                                }
+                              >
+                                {m.playerA.toUpperCase()}
+                              </span>
+                              <span className="text-white/50">VS</span>
+                              <span
+                                className={
+                                  m.winner === m.playerB ? 'text-[#4ADE80]' : 'text-white'
+                                }
+                              >
+                                {m.playerB.toUpperCase()}
+                              </span>
+                            </div>
+                            <span className="text-[#E8C14B] tabular-nums shrink-0">
+                              {m.winner ? `${m.scoreA}-${m.scoreB}` : 'OPEN'}
                             </span>
                           </div>
-                          <span className="text-[#E8C14B] tabular-nums shrink-0">
-                            {m.winner ? `${m.scoreA}-${m.scoreB}` : 'OPEN'}
-                          </span>
-                        </div>
-                      ))}
-                  </div>
+                        ))}
+                    </div>
+                  )}
                 </>
               )}
             </div>

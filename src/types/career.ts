@@ -238,6 +238,8 @@ export interface Teammate {
   reserve?: boolean;
   benched?: boolean;
   trait?: string;
+  unlockedBadges?: string[];
+  equippedBadges?: string[];
   attributes?: PlayerAttributes;
   maxAttributes?: PlayerAttributes;
   stats: {
@@ -426,6 +428,7 @@ export interface CareerSave {
     injuryType: string;
     traits: string[];
     unlockedBadges?: string[];
+    equippedBadges?: string[];
     relationships: {
       coach: number;
       teammates: number;

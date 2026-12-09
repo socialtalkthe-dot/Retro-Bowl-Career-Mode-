@@ -24,6 +24,7 @@ import {
 import { generatePlayerDilemma } from '../data/dilemmas';
 import { getLifestylePerks } from '../data/shopping';
 import { REAL_ROSTERS_BY_TEAM } from '../data/realRosters';
+import { evaluateEarnedBadgeIds, getBadgeById, MAX_EQUIPPED_BADGES } from './badges';
 
 export const POSITIONS: {
   id: Position;
@@ -941,7 +942,7 @@ export function sortStandingsRows(rows: StandingsRow[]): StandingsRow[] {
   });
 }
 
-function getNflConferenceSeeds(
+export function getNflConferenceSeeds(
   standings: Record<string, StandingsRow>,
   conference: string
 ): LeagueTeam[] {
@@ -1361,6 +1362,8 @@ export function createNewCareer(config: NewCareerConfig): CareerSave {
       injuryWeeks: 0,
       injuryType: '',
       traits: [],
+      unlockedBadges: evaluateEarnedBadgeIds(config.position, 1, attrs as unknown as Record<string, number>),
+      equippedBadges: evaluateEarnedBadgeIds(config.position, 1, attrs as unknown as Record<string, number>).slice(0, MAX_EQUIPPED_BADGES),
       relationships: {
         coach: 65,
         teammates: 70,
@@ -1665,6 +1668,37 @@ export function applyMatchOutcome(
     if (next.player.level === 4 && next.player.traits.length === 0) {
       next.player.traits.push(pick(PLAYER_TRAITS));
     }
+  }
+
+  // Evaluate newly earned player badges from level & cumulative stats
+  const prevUnlocked = new Set<string>(next.player.unlockedBadges ?? []);
+  const prevEquipped = Array.isArray(next.player.equippedBadges) ? [...next.player.equippedBadges] : [];
+  const earnedIds = evaluateEarnedBadgeIds(
+    next.player.position,
+    next.player.level,
+    next.player.attributes as unknown as Record<string, number>,
+    next.careerStats
+  );
+  const newlyEarned: string[] = [];
+  for (const id of earnedIds) {
+    if (!prevUnlocked.has(id)) {
+      prevUnlocked.add(id);
+      newlyEarned.push(id);
+      if (prevEquipped.length < MAX_EQUIPPED_BADGES && !prevEquipped.includes(id)) {
+        prevEquipped.push(id);
+      }
+    }
+  }
+  next.player.unlockedBadges = Array.from(prevUnlocked);
+  next.player.equippedBadges = prevEquipped.slice(0, MAX_EQUIPPED_BADGES);
+  if (newlyEarned.length > 0) {
+    const names = newlyEarned.map((id) => getBadgeById(id)?.name ?? id).join(', ');
+    next.newsFeed.unshift({
+      id: `bdg_${Date.now()}`,
+      week: next.week,
+      headline: `BADGE UNLOCKED: ${names}!`,
+      body: `${next.player.firstName} ${next.player.lastName} earned new ${next.player.position} badge${newlyEarned.length > 1 ? 's' : ''}: ${names}. Equip up to 3 in Roster!`,
+    });
   }
 
   // Condition, Morale, Relationships, Payday (with Lifestyle Recovery & Front Office Perks)

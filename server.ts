@@ -46,6 +46,7 @@ interface RoomRecord {
   quarterLength: 2 | 2.5 | 3;
   teamAId: string;
   teamBId: string;
+  evenTeams?: boolean;
   weather: WeatherType;
   hostClientId: string;
   quarter: number;
@@ -376,6 +377,7 @@ function getPublicRoomSummaries() {
     quarterLength: 2 | 2.5 | 3;
     teamAId: string;
     teamBId: string;
+    evenTeams?: boolean;
     weather: WeatherType;
     teamACount: number;
     teamBCount: number;
@@ -396,6 +398,7 @@ function getPublicRoomSummaries() {
       quarterLength: r.quarterLength,
       teamAId: r.teamAId,
       teamBId: r.teamBId,
+      evenTeams: Boolean(r.evenTeams),
       weather: r.weather,
       teamACount: r.members.filter((m) => m.side === 'MY').length,
       teamBCount: r.members.filter((m) => m.side === 'OPP').length,
@@ -753,6 +756,19 @@ async function startServer() {
     res.json({ profiles });
   });
 
+  app.use('/api', (_req, res) => {
+    res.status(404).json({ error: 'API route not found.' });
+  });
+
+  app.use((err: unknown, req: express.Request, res: express.Response, next: express.NextFunction) => {
+    if (req.path.startsWith('/api')) {
+      const msg = err instanceof Error ? err.message : 'Internal server error.';
+      res.status(500).json({ error: msg });
+      return;
+    }
+    next(err);
+  });
+
   const httpServer = http.createServer(app);
   const wss = new WebSocketServer({ server: httpServer, path: '/ws' });
 
@@ -863,6 +879,7 @@ async function startServer() {
           quarterLength,
           teamAId: typeof msg.teamAId === 'string' && msg.teamAId.trim() ? msg.teamAId.slice(0, 48) : 'nfl_kc',
           teamBId: typeof msg.teamBId === 'string' && msg.teamBId.trim() ? msg.teamBId.slice(0, 48) : 'nfl_phi',
+          evenTeams: Boolean(msg.evenTeams),
           weather: weatherRaw,
           hostClientId: meta.clientId,
           quarter: 1,
@@ -1233,6 +1250,9 @@ async function startServer() {
         }
         if (typeof msg.matchmakingOpen === 'boolean') {
           room.matchmakingOpen = msg.matchmakingOpen && room.isPublic;
+        }
+        if (typeof msg.evenTeams === 'boolean') {
+          room.evenTeams = msg.evenTeams;
         }
         broadcastRoomState(room);
         broadcastPublicRoomsList();

@@ -165,6 +165,7 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
   const [conversionPrompt, setConversionPrompt] = useState<{ awayScore: number; homeScore: number } | null>(null);
   const [replayAvailable, setReplayAvailable] = useState<{ label: string; yards: number; ts: number } | null>(null);
   const [replayPlaying, setReplayPlaying] = useState<{ label: string } | null>(null);
+  const [activeBadgePopup, setActiveBadgePopup] = useState<{ badgeId: string; label: string; detail: string } | null>(null);
 
   const isDefensePos =
     position === 'DL' ||
@@ -241,6 +242,12 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
     const t = window.setTimeout(() => setPhaseSummary(null), 3200);
     return () => window.clearTimeout(t);
   }, [phaseSummary]);
+
+  useEffect(() => {
+    if (!activeBadgePopup) return;
+    const t = window.setTimeout(() => setActiveBadgePopup(null), 2200);
+    return () => window.clearTimeout(t);
+  }, [activeBadgePopup]);
 
   useEffect(() => {
     if (!bufferState) return;
@@ -446,6 +453,13 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
         } else {
           setReplayPlaying(null);
         }
+      } else if (data.type === 'RB_BADGE_TRIGGERED') {
+        const raw = data as unknown as { badgeId?: string; label?: string; detail?: string };
+        setActiveBadgePopup({
+          badgeId: raw.badgeId || 'BADGE',
+          label: raw.label || 'PLAYER BADGE',
+          detail: raw.detail || 'ACTIVATED!',
+        });
       } else if (data.type === 'RB_CONVERSION_PROMPT') {
         setConversionPrompt({
           awayScore: typeof data.awayScore === 'number' ? Math.round(data.awayScore) : liveState.awayScore,
@@ -777,6 +791,18 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
             <span className="text-[9px] text-[#E8C14B]">
               REPLAY · {replayPlaying.label.toUpperCase()}
             </span>
+          </div>
+        )}
+
+        {/* Live Triggered Player Badge Pixel Popup */}
+        {activeBadgePopup && (
+          <div className="absolute top-3 right-3 z-30 pointer-events-none bg-[#062B66] border-2 border-[#E8C14B] px-3 py-1.5 shadow-[4px_4px_0_#000]">
+            <div className="text-[8px] text-[#E8C14B] tracking-wide">
+              ★ {activeBadgePopup.label.toUpperCase()}
+            </div>
+            <div className="text-[7px] text-white mt-0.5">
+              {activeBadgePopup.detail.toUpperCase()}
+            </div>
           </div>
         )}
 

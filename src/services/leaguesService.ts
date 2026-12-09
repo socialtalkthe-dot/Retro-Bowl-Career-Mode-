@@ -1,4 +1,5 @@
 import { Position } from '../types/career';
+import { getTeamsForEra } from '../data/teams';
 
 export type TournamentFormat = 'SINGLE_ELIM' | 'DOUBLE_ELIM' | 'ROUND_ROBIN' | 'SWISS';
 
@@ -73,6 +74,7 @@ export interface TournamentEntry {
   size: number;
   era: 'HIGH_SCHOOL' | 'COLLEGE' | 'NFL';
   stakedElo: number;
+  evenTeams?: boolean;
   participants: string[];
   matches: TournamentMatch[];
   currentRound: number;
@@ -501,9 +503,22 @@ export function generateTournament(params: {
   size: number;
   era: 'HIGH_SCHOOL' | 'COLLEGE' | 'NFL';
   stakedElo: number;
+  evenTeams?: boolean;
+  fillWithClubs?: boolean;
 }): TournamentEntry {
   const count = Math.max(2, Math.min(256, Math.round(params.size)));
   const participants: string[] = [params.creatorHandle];
+  if (params.fillWithClubs !== false) {
+    const pool = getTeamsForEra(params.era);
+    for (let i = 0; i < pool.length && participants.length < count; i++) {
+      const tag = `${pool[i].shortName} (CPU)`;
+      if (!participants.includes(tag)) participants.push(tag);
+    }
+    let idx = 1;
+    while (participants.length < count) {
+      participants.push(`CLUB #${idx++} (CPU)`);
+    }
+  }
   const matches = buildRoundOneMatches(participants, count, params.format);
 
   return {
@@ -514,6 +529,7 @@ export function generateTournament(params: {
     size: count,
     era: params.era,
     stakedElo: params.stakedElo,
+    evenTeams: Boolean(params.evenTeams),
     participants,
     matches,
     currentRound: 1,
@@ -525,10 +541,18 @@ export function joinTournament(
   tour: TournamentEntry,
   playerHandle: string
 ): TournamentEntry {
-  if (tour.participants.includes(playerHandle) || tour.participants.length >= tour.size) {
+  if (tour.participants.includes(playerHandle)) {
     return tour;
   }
-  const participants = [...tour.participants, playerHandle];
+  let participants = [...tour.participants];
+  const cpuIdx = participants.findIndex((p) => p.endsWith('(CPU)'));
+  if (cpuIdx >= 0) {
+    participants[cpuIdx] = playerHandle;
+  } else if (participants.length < tour.size) {
+    participants.push(playerHandle);
+  } else {
+    return tour;
+  }
   return {
     ...tour,
     participants,
@@ -566,12 +590,19 @@ export function advanceTournamentRound(
         m.scoreB = Math.round(userResult.myScore);
       }
       m.winner = (m.scoreA ?? 0) >= (m.scoreB ?? 0) ? m.playerA : m.playerB;
+    } else if (!isUserMatch) {
+      // Simulate bracket CPU vs CPU pairings cleanly so the visual bracket progresses round by round
+      const sA = 14 + Math.floor(Math.random() * 21);
+      let sB = 14 + Math.floor(Math.random() * 21);
+      if (sA === sB) sB += 3;
+      m.scoreA = sA;
+      m.scoreB = sB;
+      m.winner = sA >= sB ? m.playerA : m.playerB;
     }
   }
 
   const remainingUnfinished = curMatches.filter((m) => !m.winner);
   if (remainingUnfinished.length > 0 && !userResult) {
-    // Only auto-advance BYE matches cleanly; do not fabricate synthetic scores for unfinished real matches
     return next;
   }
 

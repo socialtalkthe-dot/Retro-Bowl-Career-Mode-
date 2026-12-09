@@ -15,6 +15,32 @@ const TOKEN_STORAGE_KEY = 'rb_account_session_token_v1';
 const ACCOUNTS_DB_KEY = 'rb_local_accounts_db_v2';
 const SYNC_CHANNEL_NAME = 'rb_career_sync_v1';
 
+interface SafeJsonResult<T> {
+  isJson: boolean;
+  ok: boolean;
+  status: number;
+  data: T | null;
+}
+
+async function safeReadApiJson<T>(res: Response): Promise<SafeJsonResult<T>> {
+  const contentType = (res.headers.get('content-type') || '').toLowerCase();
+  const text = await res.text();
+  const trimmed = text.trim();
+  const looksJson =
+    contentType.includes('application/json') ||
+    trimmed.startsWith('{') ||
+    trimmed.startsWith('[');
+  if (!looksJson) {
+    return { isJson: false, ok: res.ok, status: res.status, data: null };
+  }
+  try {
+    const data = JSON.parse(trimmed) as T;
+    return { isJson: true, ok: res.ok, status: res.status, data };
+  } catch {
+    return { isJson: false, ok: res.ok, status: res.status, data: null };
+  }
+}
+
 export interface PlayerAccount {
   id: string;
   username: string;
@@ -146,17 +172,26 @@ export async function registerAccount(params: {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ username: cleanUser, password: params.password, countryCode: cc }),
     });
-    const data = (await res.json()) as { token?: string; account?: PlayerAccount; error?: string };
-    if (!res.ok) {
-      throw new Error(data.error || 'Unable to create account.');
-    }
-    if (data.token && data.account) {
-      setStoredAccountToken(data.token);
-      syncAccountToLeaderboard(data.account);
-      return data.account;
+    const parsed = await safeReadApiJson<{ token?: string; account?: PlayerAccount; error?: string }>(res);
+    if (parsed.isJson && parsed.data) {
+      if (!parsed.ok) {
+        throw new Error(parsed.data.error || 'Unable to create account.');
+      }
+      if (parsed.data.token && parsed.data.account) {
+        setStoredAccountToken(parsed.data.token);
+        syncAccountToLeaderboard(parsed.data.account);
+        return parsed.data.account;
+      }
     }
   } catch (err) {
-    if (err instanceof Error && !err.message.toLowerCase().includes('fetch')) {
+    // Re-throw genuine validation errors from API JSON responses, otherwise fall back cleanly to local store
+    if (
+      err instanceof Error &&
+      !(err instanceof SyntaxError) &&
+      !err.message.toLowerCase().includes('fetch') &&
+      !err.message.toLowerCase().includes('json') &&
+      !err.message.toLowerCase().includes('network')
+    ) {
       throw err;
     }
   }
@@ -220,17 +255,32 @@ export async function loginAccount(params: {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ username: params.username.trim(), password: params.password }),
     });
-    const data = (await res.json()) as { token?: string; account?: PlayerAccount; error?: string };
-    if (!res.ok) {
-      throw new Error(data.error || 'Incorrect username or password.');
-    }
-    if (data.token && data.account) {
-      setStoredAccountToken(data.token);
-      syncAccountToLeaderboard(data.account);
-      return data.account;
+    const parsed = await safeReadApiJson<{ token?: string; account?: PlayerAccount; error?: string }>(res);
+    if (parsed.isJson && parsed.data) {
+      if (!parsed.ok) {
+        // Also check if an account exists in local fallback store before rejecting
+        const localFallback = readAccountsDb()[normalizeUsernameKey(params.username)];
+        if (localFallback && localFallback.passwordHash === hashPasswordSync(params.password, normalizeUsernameKey(params.username))) {
+          setStoredAccountToken(normalizeUsernameKey(params.username));
+          syncAccountToLeaderboard(localFallback.account);
+          return localFallback.account;
+        }
+        throw new Error(parsed.data.error || 'Incorrect username or password.');
+      }
+      if (parsed.data.token && parsed.data.account) {
+        setStoredAccountToken(parsed.data.token);
+        syncAccountToLeaderboard(parsed.data.account);
+        return parsed.data.account;
+      }
     }
   } catch (err) {
-    if (err instanceof Error && !err.message.toLowerCase().includes('fetch')) {
+    if (
+      err instanceof Error &&
+      !(err instanceof SyntaxError) &&
+      !err.message.toLowerCase().includes('fetch') &&
+      !err.message.toLowerCase().includes('json') &&
+      !err.message.toLowerCase().includes('network')
+    ) {
       throw err;
     }
   }
@@ -259,13 +309,11 @@ export async function fetchCurrentAccount(): Promise<PlayerAccount | null> {
       const res = await fetch('/api/auth/me', {
         headers: { Authorization: `Bearer ${token}` },
       });
-      if (res.ok) {
-        const data = (await res.json()) as { account?: PlayerAccount };
-        if (data.account) {
-          syncAccountToLeaderboard(data.account);
-          return data.account;
-        }
-      } else if (res.status === 401) {
+      const parsed = await safeReadApiJson<{ account?: PlayerAccount }>(res);
+      if (parsed.isJson && parsed.ok && parsed.data?.account) {
+        syncAccountToLeaderboard(parsed.data.account);
+        return parsed.data.account;
+      } else if (res.status === 401 && parsed.isJson) {
         clearStoredAccountToken();
         return null;
       }
@@ -295,12 +343,10 @@ export async function syncSavesToServer(saves: CareerSave[]): Promise<PlayerAcco
         },
         body: JSON.stringify({ saves }),
       });
-      if (res.ok) {
-        const data = (await res.json()) as { account?: PlayerAccount };
-        if (data.account) {
-          syncAccountToLeaderboard(data.account);
-          return data.account;
-        }
+      const parsed = await safeReadApiJson<{ account?: PlayerAccount }>(res);
+      if (parsed.isJson && parsed.ok && parsed.data?.account) {
+        syncAccountToLeaderboard(parsed.data.account);
+        return parsed.data.account;
       }
     } catch {
       // Ignore network sync retry
@@ -378,12 +424,10 @@ export async function updateServerAccountProfile(params: {
         },
         body: JSON.stringify(params),
       });
-      if (res.ok) {
-        const data = (await res.json()) as { account?: PlayerAccount };
-        if (data.account) {
-          syncAccountToLeaderboard(data.account);
-          return data.account;
-        }
+      const parsed = await safeReadApiJson<{ account?: PlayerAccount }>(res);
+      if (parsed.isJson && parsed.ok && parsed.data?.account) {
+        syncAccountToLeaderboard(parsed.data.account);
+        return parsed.data.account;
       }
     } catch {
       // Ignore network error
@@ -432,12 +476,10 @@ export async function recordOnlineEloToServer(params: {
         },
         body: JSON.stringify(params),
       });
-      if (res.ok) {
-        const data = (await res.json()) as { account?: PlayerAccount; eloDelta?: number };
-        if (data.account) {
-          syncAccountToLeaderboard(data.account);
-          return { account: data.account, eloDelta: data.eloDelta ?? 0 };
-        }
+      const parsed = await safeReadApiJson<{ account?: PlayerAccount; eloDelta?: number }>(res);
+      if (parsed.isJson && parsed.ok && parsed.data?.account) {
+        syncAccountToLeaderboard(parsed.data.account);
+        return { account: parsed.data.account, eloDelta: parsed.data.eloDelta ?? 0 };
       }
     } catch {
       // Ignore network error
@@ -471,15 +513,13 @@ export async function fetchServerRankings(
 ): Promise<RankingProfile[]> {
   try {
     const res = await fetch(`/api/rankings?region=${encodeURIComponent(region)}`);
-    if (res.ok) {
-      const data = (await res.json()) as { profiles?: RankingProfile[] };
-      if (Array.isArray(data.profiles) && data.profiles.length > 0) {
-        const local = await getAllSeededAndLocalRankings(region);
-        const byId = new Map<string, RankingProfile>();
-        for (const p of local) byId.set(p.uid, p);
-        for (const p of data.profiles) byId.set(p.uid, p);
-        return Array.from(byId.values());
-      }
+    const parsed = await safeReadApiJson<{ profiles?: RankingProfile[] }>(res);
+    if (parsed.isJson && parsed.ok && Array.isArray(parsed.data?.profiles) && parsed.data.profiles.length > 0) {
+      const local = await getAllSeededAndLocalRankings(region);
+      const byId = new Map<string, RankingProfile>();
+      for (const p of local) byId.set(p.uid, p);
+      for (const p of parsed.data.profiles) byId.set(p.uid, p);
+      return Array.from(byId.values());
     }
   } catch {
     // Fallback to local

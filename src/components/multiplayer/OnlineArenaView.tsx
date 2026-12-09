@@ -14,11 +14,12 @@ import {
   X,
 } from 'lucide-react';
 import { CareerSave, Position, WeatherType } from '../../types/career';
-import { COLLEGE_TEAMS, NFL_TEAMS, getTeamById } from '../../data/teams';
+import { COLLEGE_TEAMS, HIGH_SCHOOL_TEAMS, NFL_TEAMS, getTeamById } from '../../data/teams';
 import {
   prepareRetroBowlExhibitionMatch,
   RetroBowlSaveSnapshot,
 } from '../../engine/retroBowlBridge';
+import { loadGlobalRetroSettings, toSaveDifficulty } from '../../engine/globalSettings';
 import {
   getEloLeague,
   getLeagueBadgeColor,
@@ -28,6 +29,8 @@ import { PlayerAccount, recordOnlineEloToServer } from '../../services/accountSe
 import { RetroBowlEngineFrame } from '../game/RetroBowlEngineFrame';
 import { TeamLogo } from '../shared/TeamLogo';
 import { buildDefaultFieldConfig } from '../../engine/fieldDesigner';
+
+type ArenaEraTab = 'ALL' | 'NFL' | 'FBS' | 'FCS' | 'D2' | 'HS';
 
 type TeamSide = 'MY' | 'OPP';
 type MemberSide = TeamSide | 'SPECTATOR';
@@ -72,6 +75,7 @@ interface ServerRoomRecord {
   quarterLength: 2 | 2.5 | 3;
   teamAId: string;
   teamBId: string;
+  evenTeams?: boolean;
   weather: WeatherType;
   hostClientId: string;
   myScore: number;
@@ -91,6 +95,7 @@ interface ServerRoomSummary {
   quarterLength: 2 | 2.5 | 3;
   teamAId: string;
   teamBId: string;
+  evenTeams?: boolean;
   weather: WeatherType;
   teamACount: number;
   teamBCount: number;
@@ -145,6 +150,9 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
   });
   const [teamAId, setTeamAId] = useState<string>(activeSave?.teamId || 'nfl_kc');
   const [teamBId, setTeamBId] = useState<string>('nfl_phi');
+  const [teamAEraTab, setTeamAEraTab] = useState<ArenaEraTab>('ALL');
+  const [teamBEraTab, setTeamBEraTab] = useState<ArenaEraTab>('ALL');
+  const [evenTeams, setEvenTeams] = useState<boolean>(false);
   const [quarterLength, setQuarterLength] = useState<2 | 2.5 | 3>(2.5);
   const [isPrivateRoom, setIsPrivateRoom] = useState(false);
   const [roomNameInput, setRoomNameInput] = useState('RETRO BOWL ARENA');
@@ -231,13 +239,16 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
           if (room) {
             setActiveRoom(room);
             if (room.status === 'LIVE' && !liveSnapshot) {
+              const globalDiff = toSaveDifficulty(loadGlobalRetroSettings().difficulty);
               const prep = prepareRetroBowlExhibitionMatch({
                 teamAId: room.teamAId,
                 teamBId: room.teamBId,
                 position: lockedPos,
                 quarterLength: room.quarterLength,
+                difficulty: globalDiff,
                 controlMode: 'TEAM_USER',
                 playBothSides: true,
+                evenTeams: Boolean(room.evenTeams),
                 replaysMode,
               });
               setLiveSnapshot(prep.snapshot);
@@ -320,6 +331,7 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
       quarterLength,
       teamAId,
       teamBId: teamBId === teamAId ? 'nfl_dal' : teamBId,
+      evenTeams,
       weather: 'SUN',
       position: lockedPos,
       roomName: (title || roomNameInput).trim() || `${selectedFormat} ARENA`,
@@ -383,13 +395,16 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
       setNoOpponentModal(true);
       return;
     }
+    const globalDiff = toSaveDifficulty(loadGlobalRetroSettings().difficulty);
     const prep = prepareRetroBowlExhibitionMatch({
       teamAId: activeRoom.teamAId,
       teamBId: activeRoom.teamBId,
       position: lockedPos,
       quarterLength: activeRoom.quarterLength,
+      difficulty: globalDiff,
       controlMode: 'TEAM_USER',
       playBothSides: true,
+      evenTeams: Boolean(activeRoom.evenTeams),
       replaysMode,
     });
     sendWs({ type: 'room:start' });
@@ -562,6 +577,7 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
             <div>
               <div className="text-[9px] text-[#E8C14B]">
                 GLOBAL ONLINE LOBBY · {activeRoom.mode} · {teamA.shortName} VS {teamB.shortName}
+                {activeRoom.evenTeams ? ' · EVEN TEAMS (7/7)' : ''}
               </div>
               <h1 className="text-xs sm:text-sm text-white mt-1">{activeRoom.name}</h1>
             </div>
@@ -838,55 +854,122 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
             </label>
           </div>
 
-          <div className="grid grid-cols-2 gap-3 min-w-0">
-            <label className="space-y-1 min-w-0">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 min-w-0">
+            <div className="space-y-1.5 min-w-0">
               <span className="block text-[8px] text-white/80">YOUR TEAM</span>
+              <div className="flex flex-wrap gap-1">
+                {(['ALL', 'NFL', 'FBS', 'FCS', 'D2', 'HS'] as ArenaEraTab[]).map((tab) => (
+                  <button
+                    key={`a_${tab}`}
+                    type="button"
+                    onClick={() => setTeamAEraTab(tab)}
+                    className={`px-1.5 py-0.5 border text-[6px] cursor-pointer ${
+                      teamAEraTab === tab
+                        ? 'bg-[#E8C14B] text-black border-white'
+                        : 'bg-[#0B1E3D] text-white border-white/50'
+                    }`}
+                  >
+                    {tab}
+                  </button>
+                ))}
+              </div>
               <select
                 value={teamAId}
                 onChange={(e) => setTeamAId(e.target.value)}
                 className="w-full bg-[#0B1E3D] border-2 border-white px-2 py-2 text-[8px] text-white"
               >
-                <optgroup label="NFL (32)">
-                  {NFL_TEAMS.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.name}
-                    </option>
-                  ))}
-                </optgroup>
-                <optgroup label="NCAA COLLEGE">
-                  {COLLEGE_TEAMS.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.name}
-                    </option>
-                  ))}
-                </optgroup>
+                {(() => {
+                  const selA = getTeamById(teamAId);
+                  const listA =
+                    teamAEraTab === 'NFL'
+                      ? NFL_TEAMS
+                      : teamAEraTab === 'HS'
+                        ? HIGH_SCHOOL_TEAMS
+                        : teamAEraTab === 'FBS' || teamAEraTab === 'FCS' || teamAEraTab === 'D2'
+                          ? COLLEGE_TEAMS.filter((t) => (t.subdivision ?? 'FBS') === teamAEraTab)
+                          : [...NFL_TEAMS, ...COLLEGE_TEAMS, ...HIGH_SCHOOL_TEAMS];
+                  const inListA = listA.some((t) => t.id === selA.id);
+                  return (
+                    <>
+                      {!inListA && (
+                        <option value={selA.id}>
+                          [SELECTED] {selA.name} ({selA.era})
+                        </option>
+                      )}
+                      {listA.map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.name} ({t.subdivision ? `${t.subdivision} · ` : ''}
+                          {t.conference})
+                        </option>
+                      ))}
+                    </>
+                  );
+                })()}
               </select>
-            </label>
+            </div>
 
-            <label className="space-y-1 min-w-0">
+            <div className="space-y-1.5 min-w-0">
               <span className="block text-[8px] text-white/80">OPPONENT</span>
+              <div className="flex flex-wrap gap-1">
+                {(['ALL', 'NFL', 'FBS', 'FCS', 'D2', 'HS'] as ArenaEraTab[]).map((tab) => (
+                  <button
+                    key={`b_${tab}`}
+                    type="button"
+                    onClick={() => setTeamBEraTab(tab)}
+                    className={`px-1.5 py-0.5 border text-[6px] cursor-pointer ${
+                      teamBEraTab === tab
+                        ? 'bg-[#E8C14B] text-black border-white'
+                        : 'bg-[#0B1E3D] text-white border-white/50'
+                    }`}
+                  >
+                    {tab}
+                  </button>
+                ))}
+              </div>
               <select
                 value={teamBId}
                 onChange={(e) => setTeamBId(e.target.value)}
                 className="w-full bg-[#0B1E3D] border-2 border-white px-2 py-2 text-[8px] text-white"
               >
-                <optgroup label="NFL (32)">
-                  {NFL_TEAMS.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.name}
-                    </option>
-                  ))}
-                </optgroup>
-                <optgroup label="NCAA COLLEGE">
-                  {COLLEGE_TEAMS.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.name}
-                    </option>
-                  ))}
-                </optgroup>
+                {(() => {
+                  const selB = getTeamById(teamBId);
+                  const listB =
+                    teamBEraTab === 'NFL'
+                      ? NFL_TEAMS
+                      : teamBEraTab === 'HS'
+                        ? HIGH_SCHOOL_TEAMS
+                        : teamBEraTab === 'FBS' || teamBEraTab === 'FCS' || teamBEraTab === 'D2'
+                          ? COLLEGE_TEAMS.filter((t) => (t.subdivision ?? 'FBS') === teamBEraTab)
+                          : [...NFL_TEAMS, ...COLLEGE_TEAMS, ...HIGH_SCHOOL_TEAMS];
+                  const inListB = listB.some((t) => t.id === selB.id);
+                  return (
+                    <>
+                      {!inListB && (
+                        <option value={selB.id}>
+                          [SELECTED] {selB.name} ({selB.era})
+                        </option>
+                      )}
+                      {listB.map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.name} ({t.subdivision ? `${t.subdivision} · ` : ''}
+                          {t.conference})
+                        </option>
+                      ))}
+                    </>
+                  );
+                })()}
               </select>
-            </label>
+            </div>
           </div>
+
+          <label className="flex items-center gap-2 text-[8px] text-[#E8C14B] cursor-pointer">
+            <input
+              type="checkbox"
+              checked={evenTeams}
+              onChange={(e) => setEvenTeams(e.target.checked)}
+            />
+            EVEN TEAMS (7/7 PARITY FOR CROSS-LEAGUE MATCHUPS)
+          </label>
 
           {!isSearching ? (
             <button

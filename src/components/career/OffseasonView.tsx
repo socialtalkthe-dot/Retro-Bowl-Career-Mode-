@@ -89,15 +89,43 @@ export const OffseasonView: React.FC<OffseasonViewProps> = ({
     onUpdateSave(next);
   };
 
+  const [juniorModalOpen, setJuniorModalOpen] = useState<boolean>(
+    () => save.phase === 'OFFSEASON_PORTAL_OR_DRAFT' && save.era === 'COLLEGE' && save.eraYear === 3
+  );
+
+  const juniorDraftProj = useMemo(() => {
+    if (save.era !== 'COLLEGE' || save.eraYear < 3) return null;
+    return evaluateCollegeDraftStock(save, 14);
+  }, [save]);
+
+  useEffect(() => {
+    if (save.phase === 'OFFSEASON_PORTAL_OR_DRAFT' && save.era === 'COLLEGE' && save.eraYear === 3) {
+      setJuniorModalOpen(true);
+    } else {
+      setJuniorModalOpen(false);
+    }
+  }, [save.phase, save.era, save.eraYear]);
+
   const stayInCollege = () => {
     retroAudio.play('click');
+    setJuniorModalOpen(false);
     onUpdateSave(startNextSeasonSameTeam(save));
   };
 
   const enterCombine = () => {
     retroAudio.play('beep2');
+    setJuniorModalOpen(false);
     const next: CareerSave = JSON.parse(JSON.stringify(save));
     next.phase = 'NFL_COMBINE';
+    next.newsFeed.unshift({
+      id: `decl_${Date.now()}`,
+      week: 1,
+      headline:
+        save.eraYear === 3
+          ? `JUNIOR DECLARES FOR PRO DRAFT: ${save.player.firstName.toUpperCase()} ${save.player.lastName.toUpperCase()}`
+          : `PRO DRAFT BOUND: ${save.player.firstName.toUpperCase()} ${save.player.lastName.toUpperCase()}`,
+      body: `${save.player.position} out of ${getTeamById(save.teamId).name} enters the NFL Scouting Combine.`,
+    });
     onUpdateSave(next);
   };
 
@@ -300,77 +328,150 @@ export const OffseasonView: React.FC<OffseasonViewProps> = ({
 
       {save.phase === 'OFFSEASON_PORTAL_OR_DRAFT' && (
         <div className="flex flex-col gap-5">
+          {juniorModalOpen && save.eraYear === 3 && (
+            <div className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-4">
+              <div className="w-full max-w-lg bg-[#062B66] border-2 border-[#E8C14B] shadow-[6px_6px_0_#000] p-6 space-y-5">
+                <div className="flex items-center justify-between gap-3 border-b-2 border-white/25 pb-3">
+                  <div>
+                    <div className="text-[8px] text-[#E8C14B]">JUNIOR YEAR DECISION</div>
+                    <h2 className="text-sm sm:text-base text-white rb-shadow mt-1">
+                      NFL DRAFT ELIGIBLE!
+                    </h2>
+                  </div>
+                  <TeamLogo team={getTeamById(save.teamId)} size="sm" />
+                </div>
+
+                <div className="bg-[#041D48] border-2 border-white p-4 space-y-2.5 text-[8px] sm:text-[9px] leading-relaxed">
+                  <div className="flex items-center justify-between">
+                    <span className="text-white/75">PLAYER:</span>
+                    <span className="text-white">
+                      {save.player.firstName.toUpperCase()} {save.player.lastName.toUpperCase()} · {save.player.position}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-white/75">STAR RATING:</span>
+                    <span className="text-[#E8C14B]">{save.player.starRating.toFixed(1)}★</span>
+                  </div>
+                  {juniorDraftProj && (
+                    <div className="flex items-center justify-between">
+                      <span className="text-white/75">DRAFT STOCK:</span>
+                      <span className="text-[#4ADE80]">
+                        PROJ ROUND {juniorDraftProj.round} (PICK #{juniorDraftProj.overall})
+                      </span>
+                    </div>
+                  )}
+                  <p className="text-white/80 pt-1 text-[8px]">
+                    AS A JUNIOR, YOU CAN ENTER THE PRO COMBINE NOW OR RETURN FOR YOUR SENIOR SEASON TO BOOST YOUR DRAFT GRADE AND CHASE ANOTHER TITLE.
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <button
+                    type="button"
+                    onClick={enterCombine}
+                    className="rb-pixel-btn bg-[#16A34A] text-[#E8C14B] py-3.5 px-4 text-[9px]"
+                  >
+                    DECLARE FOR PRO DRAFT ▶
+                  </button>
+                  <button
+                    type="button"
+                    onClick={stayInCollege}
+                    className="rb-pixel-btn bg-[#E8C14B] text-black py-3.5 px-4 text-[9px]"
+                  >
+                    RETURN FOR SENIOR YEAR
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setJuniorModalOpen(false)}
+                  className="w-full text-center text-[8px] text-white/75 hover:text-white cursor-pointer"
+                >
+                  VIEW TRANSFER PORTAL OFFERS FIRST ▼
+                </button>
+              </div>
+            </div>
+          )}
+
           <div className="bg-[#062B66] border-2 border-white shadow-[4px_4px_0_#000] p-4 flex flex-wrap items-center justify-between gap-4">
             <div>
               <div className="text-[9px] text-[#E8C14B]">
-                COLLEGE OFFSEASON · YR {save.eraYear}
+                COLLEGE OFFSEASON · YEAR {save.eraYear} {save.eraYear === 3 ? '(JUNIOR)' : save.eraYear >= 4 ? '(SENIOR)' : ''}
               </div>
               <h1 className="text-sm sm:text-lg text-white rb-shadow mt-1.5">
-                TRANSFER PORTAL OR NFL DRAFT
+                {save.eraYear >= 4
+                  ? 'SENIOR YEAR COMPLETE · ENTER PRO DRAFT'
+                  : save.eraYear === 3
+                    ? 'JUNIOR DECLARATION OR TRANSFER PORTAL'
+                    : 'TRANSFER PORTAL'}
               </h1>
             </div>
             <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={stayInCollege}
-                className="rb-pixel-btn bg-[#041D48] text-white px-4 py-2.5 text-[9px]"
-              >
-                STAY AT {getTeamById(save.teamId).shortName}
-              </button>
+              {save.eraYear < 4 && (
+                <button
+                  type="button"
+                  onClick={stayInCollege}
+                  className="rb-pixel-btn bg-[#041D48] text-white px-4 py-2.5 text-[9px]"
+                >
+                  {save.eraYear === 3 ? 'RETURN FOR SENIOR YEAR' : `STAY AT ${getTeamById(save.teamId).shortName}`}
+                </button>
+              )}
               {save.eraYear >= 3 && (
                 <button
                   type="button"
                   onClick={enterCombine}
                   className="rb-pixel-btn bg-[#16A34A] text-[#E8C14B] px-5 py-2.5 text-[9px]"
                 >
-                  DECLARE FOR DRAFT ▶
+                  DECLARE FOR PRO DRAFT ▶
                 </button>
               )}
             </div>
           </div>
 
-          <WireBox title="TRANSFER PORTAL OFFERS">
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 pt-1">
-              {save.pendingOffers.map((off) => {
-                const t = getTeamById(off.teamId);
-                return (
-                  <div
-                    key={off.id}
-                    className="bg-[#062B66] border-2 border-white shadow-[3px_3px_0_#000] p-4 flex flex-col justify-between gap-3"
-                  >
-                    <div className="flex items-center gap-3">
-                      <PixelJerseyPreview
-                        uniform={t.uniforms.home}
-                        jerseyNumber={save.player.jersey}
-                        skinTone={save.player.skinTone}
-                        position={save.player.position}
-                        size={58}
-                      />
-                      <div className="min-w-0">
-                        <div className="text-[7px] text-[#E8C14B] flex items-center gap-1.5">
-                          <span className="px-1 py-0.5 bg-[#041D48] border border-white/50 text-[#38BDF8]">
-                            {t.subdivision ?? 'FBS'}
-                          </span>
-                          <span>{t.conference.toUpperCase()}</span>
-                        </div>
-                        <div className="text-[11px] text-white mt-1 truncate">{t.name.toUpperCase()}</div>
-                        <div className="text-[8px] text-[#4ADE80] mt-1 tabular-nums">
-                          NIL: ${off.salaryOrNil.toLocaleString()}/YR
+          {save.eraYear < 4 && (
+            <WireBox title="TRANSFER PORTAL OFFERS">
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 pt-1">
+                {save.pendingOffers.map((off) => {
+                  const t = getTeamById(off.teamId);
+                  return (
+                    <div
+                      key={off.id}
+                      className="bg-[#062B66] border-2 border-white shadow-[3px_3px_0_#000] p-4 flex flex-col justify-between gap-3"
+                    >
+                      <div className="flex items-center gap-3">
+                        <PixelJerseyPreview
+                          uniform={t.uniforms.home}
+                          jerseyNumber={save.player.jersey}
+                          skinTone={save.player.skinTone}
+                          position={save.player.position}
+                          size={58}
+                        />
+                        <div className="min-w-0">
+                          <div className="text-[7px] text-[#E8C14B] flex items-center gap-1.5">
+                            <span className="px-1 py-0.5 bg-[#041D48] border border-white/50 text-[#38BDF8]">
+                              {t.subdivision ?? 'FBS'}
+                            </span>
+                            <span>{t.conference.toUpperCase()}</span>
+                          </div>
+                          <div className="text-[11px] text-white mt-1 truncate">{t.name.toUpperCase()}</div>
+                          <div className="text-[8px] text-[#4ADE80] mt-1 tabular-nums">
+                            NIL: ${off.salaryOrNil.toLocaleString()}/YR
+                          </div>
                         </div>
                       </div>
+                      <button
+                        type="button"
+                        onClick={() => acceptCollegeOffer(off)}
+                        className="rb-pixel-btn bg-[#E8C14B] text-black w-full py-2 text-[9px]"
+                      >
+                        TRANSFER TO {t.shortName}
+                      </button>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => acceptCollegeOffer(off)}
-                      className="rb-pixel-btn bg-[#E8C14B] text-black w-full py-2 text-[9px]"
-                    >
-                      TRANSFER TO {t.shortName}
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-          </WireBox>
+                  );
+                })}
+              </div>
+            </WireBox>
+          )}
         </div>
       )}
 

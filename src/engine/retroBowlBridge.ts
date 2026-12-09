@@ -815,14 +815,18 @@ export function prepareRetroBowlCareerMatch(
   const homeKit = game.isHome ? myTeam.uniforms[save.uniformChoice] : oppTeam.uniforms.home;
 
   const diffProfile = getDifficultyProfile(save.difficulty);
+  const unlockedSet = new Set(save.player.unlockedBadges ?? []);
+  const equippedList = (save.player.equippedBadges ?? []).filter((b) => unlockedSet.has(b));
   const activeBadges =
-    save.player.unlockedBadges && save.player.unlockedBadges.length > 0
-      ? save.player.unlockedBadges
-      : getBadgeIdsForPlayer(
-          save.player.position,
-          save.player.level,
-          save.player.attributes as unknown as Record<string, number>
-        );
+    equippedList.length > 0
+      ? equippedList
+      : save.player.unlockedBadges && save.player.unlockedBadges.length > 0
+        ? save.player.unlockedBadges.slice(0, 3)
+        : getBadgeIdsForPlayer(
+            save.player.position,
+            save.player.level,
+            save.player.attributes as unknown as Record<string, number>
+          );
 
   const config: BridgeConfigPayload = {
     era,
