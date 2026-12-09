@@ -1,9 +1,11 @@
 import React, { useState } from 'react';
 import { CareerSave, StatLine } from '../../types/career';
 import { SHOPPING_CATALOG, getLifestylePerks } from '../../data/shopping';
-import { getPlayerLegacyScore, getPlayerRank, getTeamRank } from '../../engine/careerEngine';
+import { getPlayerRank, getTeamRank } from '../../engine/careerEngine';
+import { getCareerLegacyBreakdown } from '../../engine/legacyHelper';
 import { RetroSprite } from '../shared/RetroSprite';
-import { WireBox } from '../shared/RetroUi';
+import { TeamLogo } from '../shared/TeamLogo';
+import { TrackBar, WireBox } from '../shared/RetroUi';
 import { retroAudio } from '../../audio/retroAudio';
 
 interface LifeAndLegacyViewProps {
@@ -42,7 +44,8 @@ export const LifeAndLegacyView: React.FC<LifeAndLegacyViewProps> = ({
   const playerRank = getPlayerRank(save);
   const myTeamRank = getTeamRank(save, save.teamId);
   const perks = getLifestylePerks(ownedIds);
-  const legacyScore = getPlayerLegacyScore(save);
+  const legacyBreakdown = getCareerLegacyBreakdown(save);
+  const legacyScore = legacyBreakdown.legacyScore;
   const pos = save.player.position;
   const st = save.careerStats;
   const games = Math.max(1, Number(st.games) || 0);
@@ -268,35 +271,73 @@ export const LifeAndLegacyView: React.FC<LifeAndLegacyViewProps> = ({
       {tab === 'LEGACY' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
           <div className="lg:col-span-5 flex flex-col gap-4">
-            <div className="bg-[#062B66] border-2 border-[#E8C14B] shadow-[4px_4px_0_#000] p-5">
-              <div className="text-[8px] text-[#E8C14B]">CAREER LEGACY SCORE</div>
-              <div className="text-2xl text-white mt-2 tabular-nums">
-                {legacyScore.toLocaleString()} <span className="text-[10px] text-[#4ADE80]">PTS</span>
+            <div className="bg-[#062B66] border-2 border-[#E8C14B] shadow-[4px_4px_0_#000] p-5 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <div className="text-[8px] text-[#E8C14B]">CAREER LEGACY SCORE</div>
+                  <div className="text-2xl text-white mt-1.5 tabular-nums">
+                    {legacyScore.toLocaleString()} <span className="text-[10px] text-[#4ADE80]">PTS</span>
+                  </div>
+                </div>
+                <div className="text-right">
+                  <div className="text-[8px] text-white/75">HOF METER</div>
+                  <div className="text-lg text-[#E8C14B] mt-1 tabular-nums">
+                    {legacyBreakdown.hofPct}%
+                  </div>
+                </div>
               </div>
-              <div className="text-[8px] text-white/75 mt-2">
-                POSTED AUTOMATICALLY TO RANKINGS.
+              <TrackBar
+                value={Math.max(0, Math.round(legacyBreakdown.hofPct / 10))}
+                max={10}
+                cap={10}
+                fillHex={legacyBreakdown.hofPct >= 60 ? '#4ADE80' : '#E8C14B'}
+                heightClass="h-4"
+              />
+              <div className="text-[8px] text-[#4ADE80] tracking-wide">
+                VERDICT: {legacyBreakdown.hofVerdict}
               </div>
             </div>
 
-            <WireBox title="CHAMPIONSHIPS & RINGS">
-              <div className="bg-[#062B66] border-2 border-white/60 p-4">
-                <div className="flex items-center gap-3 mb-3">
-                  <RetroSprite name="spr_trophy" frame={0} scale={1} alt="Trophy" />
-                  <span className="text-[9px] text-[#E8C14B]">TITLES</span>
+            <WireBox title="TROPHY CASE">
+              <div className="bg-[#062B66] border-2 border-white/60 p-3.5 space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-2">
+                  {legacyBreakdown.trophyCase.map((slot) => (
+                    <div
+                      key={slot.id}
+                      className={`border px-3 py-2 flex items-center justify-between gap-2 ${
+                        slot.earned
+                          ? 'bg-[#14532D] border-[#4ADE80] text-white'
+                          : 'bg-[#041D48] border-white/25 text-white/55'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className={`text-[8px] ${slot.earned ? 'text-[#E8C14B]' : 'text-white/65'}`}>
+                          {slot.eraTag} · {slot.label}
+                        </div>
+                        <div className="text-[7px] text-white/75 mt-0.5 truncate">{slot.detail}</div>
+                      </div>
+                      <span className={`text-[8px] shrink-0 ${slot.earned ? 'text-[#4ADE80]' : 'text-white/40'}`}>
+                        {slot.earned ? 'WON' : '--'}
+                      </span>
+                    </div>
+                  ))}
                 </div>
-                {save.trophies.length === 0 ? (
-                  <p className="text-[8px] text-white/75 leading-relaxed">
-                    NO CHAMPIONSHIPS WON YET. WIN STATE, CFP BOWL, OR RETRO BOWL!
-                  </p>
-                ) : (
-                  <ul className="flex flex-col gap-2 text-[9px] text-[#E8C14B]">
-                    {save.trophies.map((t, i) => (
-                      <li key={i} className="border-b border-white/20 pb-1.5 flex items-center gap-2">
-                        <RetroSprite name="spr_sb_ring" frame={0} scale={2} />
-                        <span>{t.toUpperCase()}</span>
-                      </li>
-                    ))}
-                  </ul>
+
+                {save.trophies.length > 0 && (
+                  <div className="pt-2 border-t border-white/25">
+                    <div className="flex items-center gap-2 mb-2">
+                      <RetroSprite name="spr_trophy" frame={0} scale={1} alt="Trophy" />
+                      <span className="text-[8px] text-[#E8C14B]">CHAMPIONSHIP RINGS ({save.trophies.length})</span>
+                    </div>
+                    <ul className="flex flex-col gap-1.5 text-[8px] text-[#E8C14B]">
+                      {save.trophies.map((t, i) => (
+                        <li key={i} className="flex items-center gap-2">
+                          <RetroSprite name="spr_sb_ring" frame={0} scale={2} />
+                          <span>{t.toUpperCase()}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
                 )}
               </div>
             </WireBox>
@@ -326,34 +367,82 @@ export const LifeAndLegacyView: React.FC<LifeAndLegacyViewProps> = ({
           </div>
 
           <div className="lg:col-span-7">
-            <WireBox title="SEASON TIMELINE">
-              <div className="bg-[#062B66] border-2 border-white/60 p-4">
-                {save.history.length === 0 ? (
-                  <p className="text-[9px] text-white/75 leading-relaxed py-6 text-center">
-                    COMPLETED SEASONS ACROSS HS, COLLEGE &amp; PRO APPEAR HERE.
-                  </p>
-                ) : (
-                  <div className="flex flex-col gap-3">
-                    {save.history.map((h) => (
-                      <div key={h.season} className="border-b border-white/25 pb-3 last:border-b-0">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="text-[10px] text-white">
-                            S{h.season} · {h.teamName.toUpperCase()} ({h.record})
+            <WireBox title="HIGH SCHOOL -> COLLEGE -> NFL TIMELINE">
+              <div className="bg-[#062B66] border-2 border-white/60 p-4 space-y-4">
+                {legacyBreakdown.eraTimeline.map((eraNode) => {
+                  const stEra = eraNode.stats;
+                  const eraYds = Math.round((stEra?.passYards || 0) + (stEra?.rushYards || 0) + (stEra?.recYards || 0));
+                  const eraTds = Math.round((stEra?.passTD || 0) + (stEra?.rushTD || 0) + (stEra?.recTD || 0));
+                  return (
+                    <div
+                      key={eraNode.era}
+                      className={`border-2 p-3.5 space-y-2.5 ${
+                        eraNode.isCurrent
+                          ? 'bg-[#041D48] border-[#E8C14B]'
+                          : eraNode.reached
+                            ? 'bg-[#041D48]/85 border-white/55'
+                            : 'bg-[#041D48]/40 border-white/20 opacity-60'
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/20 pb-2">
+                        <div className="flex items-center gap-2">
+                          <span className={`text-[9px] ${eraNode.isCurrent ? 'text-[#E8C14B]' : 'text-white'}`}>
+                            {eraNode.label}
                           </span>
-                          <span className="text-[9px] text-[#E8C14B]">{h.finish.toUpperCase()}</span>
+                          {eraNode.isCurrent && (
+                            <span className="text-[7px] text-[#4ADE80]">ACTIVE ERA</span>
+                          )}
                         </div>
-                        <div className="text-[8px] text-white/75 mt-1">
-                          {h.era.replace('_', ' ')} · {h.highlights.toUpperCase()}
-                        </div>
-                        {h.awards.length > 0 && (
-                          <div className="text-[8px] text-[#4ADE80] mt-1">
-                            AWARDS: {h.awards.join(', ').toUpperCase()}
-                          </div>
-                        )}
+                        <span className="text-[8px] text-[#38BDF8] tabular-nums">
+                          {Math.round(stEra?.games || 0)} G · {eraYds} YDS · {eraTds} TD · {Math.round(stEra?.tackles || 0)} TCK
+                        </span>
                       </div>
-                    ))}
-                  </div>
-                )}
+
+                      {eraNode.currentTeam && (
+                        <div className="flex items-center justify-between gap-3 bg-[#062B66] border border-[#E8C14B]/70 px-3 py-2">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <TeamLogo team={eraNode.currentTeam} size="xs" />
+                            <span className="text-[8px] text-white truncate">
+                              Y{save.seasonNumber} · {eraNode.currentTeam.name.toUpperCase()}
+                            </span>
+                          </div>
+                          <span className="text-[8px] text-[#E8C14B] shrink-0">IN PROGRESS (WK {save.week})</span>
+                        </div>
+                      )}
+
+                      {eraNode.entries.length === 0 && !eraNode.currentTeam && (
+                        <div className="text-[8px] text-white/60">
+                          {eraNode.reached ? 'ERA LOG READY' : 'NOT YET REACHED'}
+                        </div>
+                      )}
+
+                      {eraNode.entries.map(({ entry, team }, idx) => (
+                        <div
+                          key={`${entry.season}_${idx}`}
+                          className="border border-white/25 bg-[#062B66]/70 px-3 py-2 space-y-1"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <TeamLogo team={team} size="xs" />
+                              <span className="text-[9px] text-white truncate">
+                                S{entry.season ?? entry.seasonNumber ?? idx + 1} · {entry.teamName.toUpperCase()} ({entry.record})
+                              </span>
+                            </div>
+                            <span className="text-[8px] text-[#E8C14B] shrink-0">{entry.finish.toUpperCase()}</span>
+                          </div>
+                          <div className="text-[7px] text-white/75 pl-8">
+                            {entry.highlights.toUpperCase()}
+                          </div>
+                          {entry.awards.length > 0 && (
+                            <div className="text-[7px] text-[#4ADE80] pl-8">
+                              AWARDS: {entry.awards.join(', ').toUpperCase()}
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  );
+                })}
               </div>
             </WireBox>
           </div>

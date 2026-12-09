@@ -5,6 +5,7 @@ import {
   LeagueTeam,
   WeatherType,
 } from '../types/career';
+import { getCollegeFieldPreset } from '../data/collegeFieldPresets';
 
 const CUSTOM_FIELD_STORAGE_KEY = 'rb_custom_field_presets_v1';
 
@@ -76,16 +77,17 @@ export function buildDefaultFieldConfig(
   const stadiumLabel = homeTeam.stadium
     ? homeTeam.stadium.toUpperCase().slice(0, 22)
     : `${homeTeam.city.toUpperCase()} FIELD`;
+  const preset = getCollegeFieldPreset(homeTeam);
 
   return {
-    surface: homeTeam.roof === 1 || homeTeam.era === 'NFL' ? 'TURF' : 'GRASS',
-    mowedStripes: true,
-    turfPrimary: '#2f8236',
-    turfSecondary: '#29722f',
-    endzoneBg: homeTeam.uniforms.endzone || homeTeam.uniforms.home.shirt,
-    endzoneTextColor: '#ffffff',
-    endzoneBorderColor: homeTeam.uniforms.home.stripe || '#ffdd00',
-    endzoneText: (homeTeam.endzoneText || homeTeam.name).toUpperCase().slice(0, 14),
+    surface: preset?.surface ?? (homeTeam.roof === 1 || homeTeam.era === 'NFL' ? 'TURF' : 'GRASS'),
+    mowedStripes: preset?.mowedStripes ?? true,
+    turfPrimary: preset?.turfPrimary ?? '#2f8236',
+    turfSecondary: preset?.turfSecondary ?? '#29722f',
+    endzoneBg: preset?.endzoneBg ?? (homeTeam.uniforms.endzone || homeTeam.uniforms.home.shirt),
+    endzoneTextColor: preset?.endzoneTextColor ?? '#ffffff',
+    endzoneBorderColor: preset?.endzoneBorderColor ?? (homeTeam.uniforms.home.stripe || '#ffdd00'),
+    endzoneText: (preset?.endzoneText || homeTeam.endzoneText || homeTeam.name).toUpperCase().slice(0, 14),
     midfieldType: 'TEAM_LOGO',
     midfieldText: homeTeam.shortName,
     sponsorText: stadiumLabel,

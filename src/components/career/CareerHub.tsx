@@ -11,6 +11,7 @@ import {
   calcNextLevelXp,
   calculateStarRating,
   evaluateHighSchoolRecruiting,
+  generateCoachObjective,
   getDefaultFrontOffice,
   getSkillLabel,
   MAX_WEEKLY_TRAINING_REPS,
@@ -24,7 +25,9 @@ import {
 import { buildDefaultFieldConfig } from '../../engine/fieldDesigner';
 import { RetroBowlEngineFrame } from '../game/RetroBowlEngineFrame';
 import { TeamLogo } from '../shared/TeamLogo';
+import { ConferenceEmblem } from '../shared/ConferenceEmblem';
 import { MoraleFace, PixelStars, TrackBar, WireBox } from '../shared/RetroUi';
+import { DilemmaModal } from './DilemmaModal';
 import { retroAudio } from '../../audio/retroAudio';
 
 interface CareerHubProps {
@@ -187,6 +190,12 @@ export const CareerHub: React.FC<CareerHubProps> = ({
   }, [save.standings, save.era, myTeam.conference, myTeam.division]);
 
   const hsRecruit = save.era === 'HIGH_SCHOOL' ? evaluateHighSchoolRecruiting(save) : null;
+  const activeGoal = useMemo(
+    () =>
+      save.activeObjective ??
+      generateCoachObjective({ era: save.era, week: save.week, player: save.player }),
+    [save.activeObjective, save.era, save.week, save.player]
+  );
 
   const tipText = useMemo(() => {
     if (save.player.skillPoints > 0) {
@@ -543,26 +552,22 @@ export const CareerHub: React.FC<CareerHubProps> = ({
       {/* Main 2-Column Wireframe Body */}
       <div className="max-w-[1060px] w-full mx-auto px-4 pt-4 space-y-3 flex-1">
         {save.pendingDilemma && (
-          <WireBox
-            title={`EVENT · ${save.pendingDilemma.title.toUpperCase()}`}
-            className="bg-black/35 space-y-3"
-          >
-            <p className="text-[9px] text-white leading-relaxed">{save.pendingDilemma.prompt}</p>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              {save.pendingDilemma.choices.map((ch) => (
-                <button
-                  key={ch.id}
-                  type="button"
-                  onClick={() => handleResolveDilemma(ch)}
-                  className="rb-pixel-btn bg-[#062B66] p-3 text-left"
-                >
-                  <div className="text-[9px] text-[#E8C14B]">{ch.label.toUpperCase()}</div>
-                  <div className="text-[8px] text-white/85 mt-1 leading-relaxed">{ch.summary}</div>
-                </button>
-              ))}
-            </div>
-          </WireBox>
+          <DilemmaModal
+            save={save}
+            dilemma={save.pendingDilemma}
+            onSelectChoice={handleResolveDilemma}
+          />
         )}
+
+        <div className="bg-[#062B66] border-2 border-white px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-[8px] shadow-[3px_3px_0_#000]">
+          <div>
+            <span className="text-[#E8C14B]">COACH GOAL: </span>
+            <span className="text-white">{activeGoal.label}</span>
+          </div>
+          <span className="text-[#4ADE80] shrink-0">
+            REWARD +{activeGoal.xpBonus} XP · +{activeGoal.coinBonus} CC
+          </span>
+        </div>
 
         {dilemmaFeedback && (
           <div className="border-2 border-[#4ADE80] bg-[#062B66] px-4 py-2 text-[8px] text-white flex items-center justify-between">
@@ -605,7 +610,17 @@ export const CareerHub: React.FC<CareerHubProps> = ({
             className={`lg:col-span-6 flex ${onOpenStandings ? 'cursor-pointer hover:brightness-110' : ''}`}
           >
             <WireBox
-              title={divisionStandings.title}
+              title={
+                <span className="inline-flex items-center gap-1.5">
+                  <ConferenceEmblem
+                    conference={myTeam.conference}
+                    era={save.era}
+                    subdivision={myTeam.subdivision}
+                    size={16}
+                  />
+                  <span>{divisionStandings.title}</span>
+                </span>
+              }
               rightLabel="W  L  T"
               className="w-full flex flex-col justify-between"
             >

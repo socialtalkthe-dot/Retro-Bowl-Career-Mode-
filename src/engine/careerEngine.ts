@@ -2,6 +2,7 @@ import {
   Archetype,
   CareerEra,
   CareerSave,
+  CoachObjective,
   Coordinator,
   FrontOfficeState,
   LeagueTeam,
@@ -1407,6 +1408,12 @@ export function createNewCareer(config: NewCareerConfig): CareerSave {
       },
     ],
     pendingDilemma: null,
+    activeObjective: generateCoachObjective({
+      era,
+      week: 1,
+      player: { position: config.position, starRating },
+    }),
+    lastObjectiveResult: null,
     pendingOffers: [],
     weeklyTrainingDone: false,
     weeklyTrainingRepsUsed: 0,
@@ -1544,6 +1551,243 @@ export function simulateLeagueWeek(
   return next;
 }
 
+export function generateCoachObjective(params: {
+  era: CareerEra;
+  week: number;
+  player: { position: Position; starRating?: number };
+}): CoachObjective {
+  const pos = params.player.position;
+  const eraMult = params.era === 'NFL' ? 1.25 : params.era === 'COLLEGE' ? 1.05 : 0.85;
+  const variant = Math.abs((params.week || 1) + pos.charCodeAt(0)) % 3;
+  const coinBonus = params.era === 'HIGH_SCHOOL' ? 1 : 2;
+  const xpBonus = Math.round(35 * eraMult);
+
+  if (pos === 'QB') {
+    if (variant === 0) {
+      const yds = Math.round(180 * eraMult / 10) * 10;
+      return {
+        id: `obj_qb_yds_${params.week}`,
+        label: `THROW FOR ${yds}+ PASSING YARDS`,
+        target: `${yds}+ PASS YDS`,
+        metric: 'PASS_YDS',
+        threshold: yds,
+        xpBonus,
+        coinBonus,
+      };
+    }
+    if (variant === 1) {
+      const tds = params.era === 'NFL' ? 3 : 2;
+      return {
+        id: `obj_qb_td_${params.week}`,
+        label: `THROW ${tds}+ PASSING TOUCHDOWNS`,
+        target: `${tds}+ PASS TD`,
+        metric: 'PASS_TD',
+        threshold: tds,
+        xpBonus: xpBonus + 10,
+        coinBonus,
+      };
+    }
+    return {
+      id: `obj_qb_clean_${params.week}`,
+      label: 'WIN GAME WITH 0 INTERCEPTIONS',
+      target: 'WIN + 0 INT',
+      metric: 'NO_INT_WIN',
+      threshold: 1,
+      xpBonus: xpBonus + 15,
+      coinBonus,
+    };
+  }
+  if (pos === 'RB') {
+    if (variant === 0) {
+      const yds = Math.round(75 * eraMult / 5) * 5;
+      return {
+        id: `obj_rb_yds_${params.week}`,
+        label: `RUSH FOR ${yds}+ YARDS`,
+        target: `${yds}+ RUSH YDS`,
+        metric: 'RUSH_YDS',
+        threshold: yds,
+        xpBonus,
+        coinBonus,
+      };
+    }
+    return {
+      id: `obj_rb_td_${params.week}`,
+      label: 'SCORE 2+ RUSHING TOUCHDOWNS',
+      target: '2+ RUSH TD',
+      metric: 'RUSH_TD',
+      threshold: 2,
+      xpBonus: xpBonus + 10,
+      coinBonus,
+    };
+  }
+  if (pos === 'WR' || pos === 'TE') {
+    if (variant === 0) {
+      const yds = Math.round((pos === 'WR' ? 85 : 65) * eraMult / 5) * 5;
+      return {
+        id: `obj_rec_yds_${params.week}`,
+        label: `GAIN ${yds}+ RECEIVING YARDS`,
+        target: `${yds}+ REC YDS`,
+        metric: 'REC_YDS',
+        threshold: yds,
+        xpBonus,
+        coinBonus,
+      };
+    }
+    if (variant === 1) {
+      const rec = pos === 'WR' ? 6 : 5;
+      return {
+        id: `obj_rec_ct_${params.week}`,
+        label: `CATCH ${rec}+ PASSES IN THE GAME`,
+        target: `${rec}+ REC`,
+        metric: 'REC_CT',
+        threshold: rec,
+        xpBonus,
+        coinBonus,
+      };
+    }
+    return {
+      id: `obj_rec_td_${params.week}`,
+      label: 'HAUL IN A RECEIVING TOUCHDOWN',
+      target: '1+ REC TD',
+      metric: 'REC_TD',
+      threshold: 1,
+      xpBonus: xpBonus + 8,
+      coinBonus,
+    };
+  }
+  if (pos === 'OL') {
+    const blk = params.era === 'NFL' ? 6 : 4;
+    return {
+      id: `obj_ol_blk_${params.week}`,
+      label: `LOG ${blk}+ KEY BLOCKS FOR YOUR BACKFIELD`,
+      target: `${blk}+ BLOCKS`,
+      metric: 'BLOCKS',
+      threshold: blk,
+      xpBonus,
+      coinBonus,
+    };
+  }
+  if (pos === 'DL' || pos === 'LB' || pos === 'DB' || pos === 'CB' || pos === 'S') {
+    if (variant === 0) {
+      const tck = pos === 'LB' ? 6 : 4;
+      return {
+        id: `obj_def_tck_${params.week}`,
+        label: `RECORD ${tck}+ TOTAL TACKLES`,
+        target: `${tck}+ TACKLES`,
+        metric: 'TACKLES',
+        threshold: tck,
+        xpBonus,
+        coinBonus,
+      };
+    }
+    if (variant === 1 && (pos === 'DL' || pos === 'LB')) {
+      return {
+        id: `obj_def_sck_${params.week}`,
+        label: 'GET HOME FOR 1+ QUARTERBACK SACK',
+        target: '1+ SACK',
+        metric: 'SACKS',
+        threshold: 1,
+        xpBonus: xpBonus + 12,
+        coinBonus,
+      };
+    }
+    return {
+      id: `obj_def_int_${params.week}`,
+      label: 'EARN AN 8+ DEFENSIVE MATCH GRADE',
+      target: '8+ GRADE',
+      metric: 'GAME_RATING',
+      threshold: 8,
+      xpBonus: xpBonus + 10,
+      coinBonus,
+    };
+  }
+  if (pos === 'K') {
+    return {
+      id: `obj_k_fg_${params.week}`,
+      label: 'CONNECT ON 2+ FIELD GOALS OR 8+ GRADE',
+      target: '2+ FG',
+      metric: 'FG_MADE',
+      threshold: 2,
+      xpBonus,
+      coinBonus,
+    };
+  }
+  if (pos === 'P') {
+    return {
+      id: `obj_p_in20_${params.week}`,
+      label: 'PIN 1+ PUNT INSIDE THE 20 OR 8+ GRADE',
+      target: '1+ IN20',
+      metric: 'PUNT_IN20',
+      threshold: 1,
+      xpBonus,
+      coinBonus,
+    };
+  }
+  if (pos === 'KR' || pos === 'PR') {
+    return {
+      id: `obj_ret_yds_${params.week}`,
+      label: 'GAIN 55+ RETURN YARDS ON SPECIAL TEAMS',
+      target: '55+ RET YDS',
+      metric: 'RET_YDS',
+      threshold: 55,
+      xpBonus,
+      coinBonus,
+    };
+  }
+  return {
+    id: `obj_gen_rate_${params.week}`,
+    label: 'FINISH WITH AN 8+ COACH GAME GRADE',
+    target: '8+ GRADE',
+    metric: 'GAME_RATING',
+    threshold: 8,
+    xpBonus,
+    coinBonus,
+  };
+}
+
+export function evaluateCoachObjective(
+  obj: CoachObjective,
+  matchStats: Partial<StatLine>,
+  won: boolean,
+  gameRating: number
+): boolean {
+  switch (obj.metric) {
+    case 'PASS_YDS':
+      return (matchStats.passYards ?? 0) >= obj.threshold;
+    case 'PASS_TD':
+      return (matchStats.passTD ?? 0) >= obj.threshold;
+    case 'NO_INT_WIN':
+      return won && (matchStats.interceptions ?? 0) === 0;
+    case 'RUSH_YDS':
+      return (matchStats.rushYards ?? 0) >= obj.threshold;
+    case 'RUSH_TD':
+      return (matchStats.rushTD ?? 0) >= obj.threshold;
+    case 'REC_YDS':
+      return (matchStats.recYards ?? 0) >= obj.threshold;
+    case 'REC_CT':
+      return (matchStats.receptions ?? 0) >= obj.threshold;
+    case 'REC_TD':
+      return (matchStats.recTD ?? 0) >= obj.threshold;
+    case 'BLOCKS':
+      return (matchStats.blocks ?? 0) >= obj.threshold;
+    case 'TACKLES':
+      return (matchStats.tackles ?? 0) >= obj.threshold;
+    case 'SACKS':
+      return (matchStats.sacks ?? 0) >= obj.threshold;
+    case 'DEF_INT':
+      return (matchStats.defInt ?? 0) >= obj.threshold;
+    case 'FG_MADE':
+      return (matchStats.fgMade ?? 0) >= obj.threshold || gameRating >= 8;
+    case 'PUNT_IN20':
+      return (matchStats.puntIn20 ?? 0) >= obj.threshold || gameRating >= 8;
+    case 'RET_YDS':
+      return (matchStats.returnYards ?? 0) >= obj.threshold || gameRating >= 8;
+    case 'GAME_RATING':
+    default:
+      return gameRating >= obj.threshold;
+  }
+}
+
 export function applyMatchOutcome(
   save: CareerSave,
   playerScore: number,
@@ -1661,7 +1905,21 @@ export function applyMatchOutcome(
   const facilityRehabBonus = Math.max(0, (fo.rehabLevel - 1) * 1.5);
   const facilityFansBonus = Math.max(0, Math.floor((fo.stadiumLevel - 1) / 2));
 
-  const earnedXP = calcMatchXp(safeRating, won, perks.xpBonusPct + facilityXpPct);
+  // Evaluate active Coach Objective before applying XP & promotions
+  const activeObj = next.activeObjective ?? generateCoachObjective({
+    era: next.era,
+    week: next.week,
+    player: next.player,
+  });
+  const objectiveAchieved = evaluateCoachObjective(activeObj, matchStats, won, safeRating);
+  const objXpBonus = objectiveAchieved ? activeObj.xpBonus : 0;
+  const objCoinBonus = objectiveAchieved ? activeObj.coinBonus : 0;
+  if (objCoinBonus > 0) {
+    fo.cc += objCoinBonus;
+    next.frontOffice = fo;
+  }
+
+  const earnedXP = calcMatchXp(safeRating, won, perks.xpBonusPct + facilityXpPct) + objXpBonus;
   next.player.xp += earnedXP;
   while (next.player.xp >= next.player.xpToNext) {
     next.player.xp -= next.player.xpToNext;
@@ -1709,17 +1967,43 @@ export function applyMatchOutcome(
   const condDrain = Math.max(3, Math.round(12 * staminaFactor - (perks.conditionRegenBonus + facilityRehabBonus) * 0.45));
   next.player.condition = Math.max(35, Math.min(100, next.player.condition - condDrain));
   next.player.morale = Math.min(100, Math.max(15, next.player.morale + (won ? 5 : -4) + (safeRating >= 7 ? 3 : -2)));
-  next.player.relationships.coach = Math.min(100, Math.max(10, next.player.relationships.coach + (safeRating >= 7 ? 4 : -2) + (won ? 2 : -1) + Math.round(perks.coachBonus * 0.5)));
+  next.player.relationships.coach = Math.min(
+    100,
+    Math.max(
+      10,
+      next.player.relationships.coach +
+        (safeRating >= 7 ? 4 : -2) +
+        (won ? 2 : -1) +
+        (objectiveAchieved ? 5 : 0) +
+        Math.round(perks.coachBonus * 0.5)
+    )
+  );
   next.player.relationships.fans = Math.min(100, Math.max(10, next.player.relationships.fans + (won ? 4 : -3) + (safeRating >= 8 ? 4 : 0) + Math.round(perks.fansBonus * 0.5) + facilityFansBonus));
   next.player.relationships.agent = Math.min(100, Math.max(10, next.player.relationships.agent + Math.round(perks.agentBonus * 0.5)));
   next.player.relationships.gpa = Number(Math.min(4.0, Math.max(1.5, next.player.relationships.gpa + perks.gpaBonus * 0.35)).toFixed(2));
 
-  // Role promotion
+  // Role promotion based on coach trust & star rating
+  const prevRole = next.player.contract.role;
   if (next.player.relationships.coach >= 85 && next.player.starRating >= 4) {
     next.player.contract.role = 'Franchise Star';
-  } else if (next.player.relationships.coach >= 75) {
+  } else if (next.player.relationships.coach >= 75 && prevRole !== 'Franchise Star') {
     next.player.contract.role = 'Captain';
   }
+  const promotedRole = next.player.contract.role !== prevRole ? next.player.contract.role : undefined;
+
+  next.lastObjectiveResult = {
+    label: activeObj.label,
+    target: activeObj.target,
+    achieved: objectiveAchieved,
+    xpBonus: objXpBonus,
+    coinBonus: objCoinBonus,
+    promotedRole,
+  };
+  next.activeObjective = generateCoachObjective({
+    era: next.era,
+    week: next.week + 1,
+    player: next.player,
+  });
 
   // Recruiting star growth in HS driven dynamically by actual on-field production, record & GPA
   if (next.era === 'HIGH_SCHOOL') {
@@ -2354,6 +2638,7 @@ function finishSeason(save: CareerSave, finishLabel: string): CareerSave {
   next.history.push({
     season: next.seasonNumber,
     era: next.era,
+    teamId: team.id,
     teamName: team.name,
     record,
     finish: finishLabel,
@@ -2733,6 +3018,8 @@ export function startNextSeasonSameTeam(save: CareerSave, newTeamId?: string, ne
   next.phase = 'REGULAR_SEASON';
   next.pendingOffers = [];
   next.pendingDilemma = null;
+  next.activeObjective = generateCoachObjective({ era: targetEra, week: 1, player: next.player });
+  next.lastObjectiveResult = null;
   next.player.condition = 100;
   next.seasonStats = emptyStats();
   next.weeklyTrainingDone = false;

@@ -84,6 +84,276 @@ function matchColor(
   return Math.abs(r - kr) <= eps && Math.abs(g - kg) <= eps && Math.abs(b - kb) <= eps;
 }
 
+/**
+ * Fallback 16-bit pixel renderer for atlas frames whose PNG backing slice is empty (alpha=0).
+ * Uses Retro Bowl's exact sh_ColorReplaceBlend key colors before the color-replace pass runs.
+ */
+function renderProceduralRetroSprite(
+  ctx: CanvasRenderingContext2D,
+  spriteName: string,
+  frameIdx: number,
+  w: number,
+  h: number,
+  styleSeed?: number
+): boolean {
+  ctx.imageSmoothingEnabled = false;
+  const px = (x: number, y: number, pw: number, ph: number, col: string) => {
+    ctx.fillStyle = col;
+    ctx.fillRect(Math.round(x), Math.round(y), Math.round(pw), Math.round(ph));
+  };
+
+  // 1. Cross / Delete Pixel Icon
+  if (spriteName === 'spr_cross') {
+    px(4, 4, 24, 24, '#000000');
+    px(5, 5, 22, 22, '#991B1B');
+    px(6, 6, 20, 20, '#DC2626');
+    for (let i = 0; i < 12; i++) {
+      px(9 + i, 9 + i, 3, 3, '#FFFFFF');
+      px(20 - i, 9 + i, 3, 3, '#FFFFFF');
+    }
+    return true;
+  }
+
+  // 2. Pixel Die (ROLL)
+  if (spriteName === 'spr_dice') {
+    px(2, 2, 14, 14, '#000000');
+    px(3, 3, 12, 12, '#FFFFFF');
+    px(4, 13, 10, 1, '#CBD5E1');
+    px(5, 5, 2, 2, '#0F172A');
+    px(11, 5, 2, 2, '#0F172A');
+    px(8, 8, 2, 2, '#0F172A');
+    px(5, 11, 2, 2, '#0F172A');
+    px(11, 11, 2, 2, '#0F172A');
+    return true;
+  }
+
+  // 3. Play Right Pixel Arrow
+  if (spriteName === 'spr_arrowR3') {
+    px(0, 1, 2, 11, '#E8C14B');
+    px(2, 3, 2, 7, '#E8C14B');
+    px(4, 5, 2, 3, '#E8C14B');
+    return true;
+  }
+
+  // 4. On-Field Standing / Running Player Sprites (16x16 keyed for fieldPalette)
+  if (spriteName.startsWith('spr_stand') || spriteName.startsWith('spr_run')) {
+    const isBulky = spriteName.includes('bulky');
+    const isThin = spriteName.includes('thin');
+    const hasBall = spriteName.includes('ball');
+    const isRun = spriteName.startsWith('spr_run');
+    const legShift = isRun ? (frameIdx % 2 === 0 ? 1 : -1) : 0;
+    const armShift = isRun ? (frameIdx % 3 === 1 ? -1 : 0) : 0;
+    const ox = isBulky ? -1 : 0;
+    const bodyW = isBulky ? 8 : isThin ? 5 : 6;
+
+    // Outline silhouette
+    px(5, 1, 6, 5, '#000000');
+    // Helmet dome + logo stripe + visor skin
+    px(5, 1, 5, 4, 'rgb(255,0,0)');
+    px(6, 1, 3, 1, 'rgb(128,0,0)');
+    px(8, 3, 2, 2, 'rgb(0,0,255)');
+    px(9, 4, 2, 1, '#e5e7eb'); // facemask bar
+
+    // Shoulders & Jersey torso
+    px(4 + ox, 5, bodyW + 2, 6, '#000000');
+    px(5 + ox, 5, bodyW, 5, 'rgb(128,128,255)');
+    // Sleeves & arms
+    px(3 + ox, 6 + armShift, 2, 3, 'rgb(128,128,128)');
+    px(3 + ox, 9 + armShift, 2, 1, 'rgb(0,0,255)');
+    px(5 + ox + bodyW, 6 - armShift, 2, 3, 'rgb(128,128,128)');
+    px(5 + ox + bodyW, 9 - armShift, 2, 1, 'rgb(0,0,255)');
+
+    if (hasBall) {
+      px(9, 7, 4, 3, '#7c2d12');
+      px(10, 8, 2, 1, '#ffffff');
+    }
+
+    // Pants + stripe
+    px(5 + ox, 10, bodyW, 2, 'rgb(255,0,255)');
+    px(5 + ox, 11, bodyW, 1, 'rgb(128,0,128)');
+    px(6 + ox, 10, 1, 2, 'rgb(0,0,128)');
+
+    // Socks + cleats
+    px(5 + legShift, 12, 2, 2, 'rgb(0,255,0)');
+    px(9 - legShift, 12, 2, 2, 'rgb(0,255,0)');
+    px(5 + legShift, 14, 3, 2, 'rgb(255,255,0)');
+    px(9 - legShift, 14, 3, 2, 'rgb(255,255,0)');
+    return true;
+  }
+
+  // 5. Player & Coach Bust Portraits (32x36 keyed for portraitColors)
+  if (
+    spriteName.startsWith('spr_light_') ||
+    spriteName.startsWith('spr_mix_') ||
+    spriteName.startsWith('spr_dark_') ||
+    spriteName.startsWith('spr_coaches_')
+  ) {
+    const isCoach = spriteName.startsWith('spr_coaches_');
+    const seedVal = styleSeed !== undefined ? styleSeed : frameIdx;
+    const styleHash =
+      (spriteName.split('').reduce((acc, c) => acc + c.charCodeAt(0) * 7, 0) + seedVal * 17) >>> 0;
+
+    // Skin palette matching spr_light / spr_mix / spr_dark sheets
+    let skinMain = '#f1c29b';
+    let skinDark = '#d19b72';
+    if (spriteName.startsWith('spr_mix_')) {
+      skinMain = '#c68642';
+      skinDark = '#9e652b';
+    } else if (spriteName === 'spr_dark_001' || spriteName === 'spr_dark_002' || spriteName === 'spr_dark_003' || spriteName === 'spr_dark_004') {
+      skinMain = '#8d5524';
+      skinDark = '#6b3e17';
+    } else if (spriteName.startsWith('spr_dark_')) {
+      skinMain = '#5c3818';
+      skinDark = '#3f250d';
+    } else if (spriteName === 'spr_light_002') {
+      skinMain = '#e0ac82';
+      skinDark = '#ba855c';
+    }
+
+    const scaleX = w / 32;
+    const scaleY = h / 36;
+    const p = (x: number, y: number, pw: number, ph: number, col: string) => {
+      px(x * scaleX, y * scaleY, Math.max(1, pw * scaleX), Math.max(1, ph * scaleY), col);
+    };
+
+    // Jersey / Coach polo bust (y=26..36)
+    p(4, 27, 24, 9, '#000000');
+    p(5, 28, 22, 8, 'rgb(0,255,0)'); // Jersey shirt
+    // Collar / trim (keyed rgb(255,0,255))
+    p(10, 27, 12, 3, 'rgb(255,0,255)');
+    p(12, 29, 8, 2, 'rgb(255,0,255)');
+    // Shoulder numbers / coach collar V
+    p(13, 27, 6, 2, skinDark);
+
+    // Neck + chin shadow
+    p(12, 22, 8, 6, skinMain);
+    p(12, 22, 8, 2, skinDark);
+
+    // Head silhouette + outline
+    p(8, 7, 16, 16, '#000000');
+    p(9, 8, 14, 14, skinMain);
+    p(7, 13, 2, 4, skinDark); // left ear
+    p(23, 13, 2, 4, skinDark); // right ear
+    p(10, 20, 12, 2, skinDark); // jawline shading
+
+    // Hair key (rgb(255,0,0) -> replaced by hairColor!)
+    const hairStyle = seedVal % 12;
+    const beardStyle = Math.floor(seedVal / 12) % 5;
+    const hasHeadband = !isCoach && (seedVal >= 96 || Math.floor(seedVal / 60) % 2 === 1);
+
+    if (isCoach) {
+      // Coach baseball visor/cap
+      p(8, 5, 16, 6, 'rgb(255,0,0)');
+      p(9, 9, 18, 2, 'rgb(255,0,255)');
+      p(14, 6, 4, 2, '#FFFFFF');
+    } else {
+      switch (hairStyle) {
+        case 0: // Classic fade
+          p(9, 6, 14, 4, 'rgb(255,0,0)');
+          p(9, 9, 2, 4, 'rgb(255,0,0)');
+          p(21, 9, 2, 4, 'rgb(255,0,0)');
+          break;
+        case 1: // Tall high-top fade
+          p(9, 3, 14, 7, 'rgb(255,0,0)');
+          p(11, 2, 10, 2, 'rgb(255,0,0)');
+          break;
+        case 2: // Swoop side part
+          p(9, 5, 15, 5, 'rgb(255,0,0)');
+          p(19, 9, 4, 4, 'rgb(255,0,0)');
+          break;
+        case 3: // Spiky
+          p(9, 6, 14, 3, 'rgb(255,0,0)');
+          p(10, 4, 2, 2, 'rgb(255,0,0)');
+          p(14, 3, 3, 3, 'rgb(255,0,0)');
+          p(19, 4, 2, 2, 'rgb(255,0,0)');
+          break;
+        case 4: // Full rounded Afro
+          p(7, 4, 18, 8, 'rgb(255,0,0)');
+          p(7, 9, 3, 6, 'rgb(255,0,0)');
+          p(22, 9, 3, 6, 'rgb(255,0,0)');
+          break;
+        case 5: // Clean Buzz / Bald highlight
+          p(10, 7, 12, 2, 'rgb(255,0,0)');
+          break;
+        case 6: // Dreadlocks / Long Locks
+          p(8, 6, 16, 4, 'rgb(255,0,0)');
+          p(6, 9, 3, 14, 'rgb(255,0,0)');
+          p(23, 9, 3, 14, 'rgb(255,0,0)');
+          break;
+        case 7: // Mohawk
+          p(13, 2, 6, 7, 'rgb(255,0,0)');
+          break;
+        case 8: // Flat top wide
+          p(8, 4, 16, 5, 'rgb(255,0,0)');
+          break;
+        case 9: // Curly top
+          p(8, 5, 16, 5, 'rgb(255,0,0)');
+          p(10, 4, 3, 2, 'rgb(255,0,0)');
+          p(15, 4, 3, 2, 'rgb(255,0,0)');
+          p(20, 4, 2, 2, 'rgb(255,0,0)');
+          break;
+        case 10: // Flow shoulder cut
+          p(8, 6, 16, 4, 'rgb(255,0,0)');
+          p(7, 10, 2, 11, 'rgb(255,0,0)');
+          p(23, 10, 2, 11, 'rgb(255,0,0)');
+          break;
+        default: // Receding temple / Veteran
+          p(11, 6, 10, 3, 'rgb(255,0,0)');
+          p(9, 10, 2, 4, 'rgb(255,0,0)');
+          p(21, 10, 2, 4, 'rgb(255,0,0)');
+          break;
+      }
+    }
+
+    if (hasHeadband) {
+      p(8, 9, 16, 2, 'rgb(255,0,255)');
+    }
+
+    // Eyebrows + Eyes
+    p(11, 12, 3, 1, 'rgb(255,0,0)');
+    p(18, 12, 3, 1, 'rgb(255,0,0)');
+    p(12, 14, 2, 2, '#0F172A');
+    p(18, 14, 2, 2, '#0F172A');
+    if (isCoach && styleHash % 2 === 0) {
+      // Classic coach dark glasses frame
+      p(10, 13, 5, 4, '#000000');
+      p(17, 13, 5, 4, '#000000');
+      p(15, 14, 2, 1, '#000000');
+      p(11, 14, 3, 2, '#1E293B');
+      p(18, 14, 3, 2, '#1E293B');
+    }
+
+    // Nose & Mouth
+    p(15, 15, 2, 2, skinDark);
+    p(14, 19, 4, 1, '#7c2d12');
+
+    // Facial hair variants (keyed rgb(255,0,0))
+    if (beardStyle === 1) {
+      // Mustache
+      p(13, 17, 6, 2, 'rgb(255,0,0)');
+    } else if (beardStyle === 2) {
+      // Goatee
+      p(13, 17, 6, 1, 'rgb(255,0,0)');
+      p(13, 19, 6, 3, 'rgb(255,0,0)');
+    } else if (beardStyle === 3) {
+      // Full beard
+      p(9, 16, 2, 5, 'rgb(255,0,0)');
+      p(21, 16, 2, 5, 'rgb(255,0,0)');
+      p(10, 18, 12, 4, 'rgb(255,0,0)');
+      p(14, 19, 4, 1, '#7c2d12');
+    } else if (beardStyle === 4) {
+      // Chinstrap
+      p(9, 15, 1, 6, 'rgb(255,0,0)');
+      p(22, 15, 1, 6, 'rgb(255,0,0)');
+      p(10, 21, 12, 1, 'rgb(255,0,0)');
+    }
+
+    return true;
+  }
+
+  return false;
+}
+
 export function loadRetroAtlas(): Promise<boolean> {
   if (loadedReady && atlasCache) return Promise.resolve(true);
   if (loadPromise) return loadPromise;
@@ -142,7 +412,8 @@ export function getAtlasSprite(name: string): AtlasSprite | null {
 
 /**
  * Extracts a frame into an offscreen full-size (ow x oh) canvas,
- * optionally applying Retro Bowl's exact sh_ColorReplaceBlend shader or solid color tint.
+ * falling back cleanly to 16-bit procedural pixel sprites if the backing texture region is empty,
+ * then applying Retro Bowl's exact sh_ColorReplaceBlend shader or solid color tint.
  */
 export function getProcessedFrameCanvas(
   spriteName: string,
@@ -151,6 +422,7 @@ export function getProcessedFrameCanvas(
     fieldPalette?: FieldColorPalette;
     portraitColors?: PortraitColors;
     tint?: string;
+    styleSeed?: number;
   }
 ): { canvas: HTMLCanvasElement; sprite: AtlasSprite } | null {
   const sprite = atlasCache?.sprites[spriteName];
@@ -161,7 +433,7 @@ export function getProcessedFrameCanvas(
   const page = texturePages[f.tp];
   if (!page) return null;
 
-  const keyParts = [spriteName, safeIdx];
+  const keyParts = [spriteName, safeIdx, opts?.styleSeed ?? ''];
   if (opts?.fieldPalette) {
     const u = opts.fieldPalette.uniform;
     keyParts.push(
@@ -198,6 +470,20 @@ export function getProcessedFrameCanvas(
 
   ctx.imageSmoothingEnabled = false;
   ctx.drawImage(page, f.x, f.y, f.w, f.h, f.xo, f.yo, f.cw || f.w, f.ch || f.h);
+
+  // Check if texture backing pixels are blank (y >= 512 on truncated atlases)
+  const rawCheck = ctx.getImageData(0, 0, outW, outH).data;
+  let opaqueCount = 0;
+  for (let i = 3; i < rawCheck.length; i += 4) {
+    if (rawCheck[i] > 10) {
+      opaqueCount++;
+      if (opaqueCount >= 4) break;
+    }
+  }
+  if (opaqueCount < 4) {
+    ctx.clearRect(0, 0, outW, outH);
+    renderProceduralRetroSprite(ctx, spriteName, safeIdx, outW, outH, opts?.styleSeed);
+  }
 
   // Apply Retro Bowl sh_ColorReplaceBlend if fieldPalette or portraitColors provided
   if (opts?.fieldPalette) {
@@ -303,6 +589,7 @@ export function drawRetroSprite(
     alpha?: number;
     rotationRad?: number;
     ignoreOrigin?: boolean;
+    styleSeed?: number;
   }
 ): boolean {
   const res = getProcessedFrameCanvas(spriteName, frameIdx, opts);
@@ -362,6 +649,7 @@ export function drawRetroSpriteFast(
 /**
  * Maps a player's skinTone + faceStyle onto one of the 12 authentic Retro Bowl portrait sheets
  * (spr_light_001..003, spr_mix_001, spr_dark_001..008) and frame 0..7.
+ * Handles up to 192 paginated faces cleanly so every face tile renders distinctly.
  */
 export function getRetroPortraitSprite(skinTone: string, faceStyle: number): {
   spriteName: string;
@@ -377,23 +665,18 @@ export function getRetroPortraitSprite(skinTone: string, faceStyle: number): {
     hex.includes('ffdb') ||
     hex.includes('fde0')
   ) {
-    // Fair / Light skin swatch
     pool = ['spr_light_001', 'spr_light_002', 'spr_light_003'];
     skinOffset = 0;
   } else if (hex.includes('e0ac') || hex.includes('d49a')) {
-    // Light-warm / Olive swatch
     pool = ['spr_light_002', 'spr_light_003', 'spr_light_001'];
     skinOffset = 2;
   } else if (hex.includes('c686')) {
-    // Tan / Mix swatch
     pool = ['spr_mix_001', 'spr_light_002', 'spr_dark_001'];
     skinOffset = 4;
   } else if (hex.includes('8d55')) {
-    // Medium-dark brown swatch
     pool = ['spr_dark_001', 'spr_dark_002', 'spr_dark_003', 'spr_dark_004'];
     skinOffset = 1;
   } else {
-    // Deep dark brown (#5c3818) swatch
     pool = ['spr_dark_005', 'spr_dark_006', 'spr_dark_007', 'spr_dark_008'];
     skinOffset = 3;
   }

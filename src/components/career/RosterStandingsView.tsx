@@ -17,6 +17,7 @@ import {
 } from '../../engine/badges';
 import { PixelPortrait } from '../shared/PixelPortrait';
 import { TeamLogo } from '../shared/TeamLogo';
+import { ConferenceEmblem } from '../shared/ConferenceEmblem';
 import { MoraleFace, PixelStars, TrackBar, WireBox } from '../shared/RetroUi';
 import { retroAudio } from '../../audio/retroAudio';
 
@@ -868,7 +869,15 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
                         <span className="w-6 text-[#E8C14B] tabular-nums shrink-0">#{idx + 1}</span>
                         <TeamLogo team={t} size="xs" />
                         <span className="truncate">{t.name.toUpperCase()}</span>
-                        <span className="text-[7px] text-white/55 shrink-0">{t.conference}</span>
+                        <span className="inline-flex items-center gap-1 text-[7px] text-white/70 shrink-0">
+                          <ConferenceEmblem
+                            conference={t.conference}
+                            era={t.era}
+                            subdivision={t.subdivision}
+                            size={14}
+                          />
+                          <span>{t.conference}</span>
+                        </span>
                       </div>
                       <span className="tabular-nums shrink-0">
                         {row.wins}-{row.losses} ({diff >= 0 ? `+${diff}` : diff})
@@ -882,8 +891,26 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
 
           {viewMode === 'LEAGUE' && (leagueTab !== 'TOP 25' || save.era === 'NFL') && (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {groupedStandings.map((grp) => (
-                <WireBox key={grp.groupName} title={`${grp.groupName} (${grp.rows.length})`} rightLabel="W  L  T">
+              {groupedStandings.map((grp) => {
+                const sampleTeam = grp.rows[0] ? getTeamById(grp.rows[0].teamId) : myTeam;
+                return (
+                <WireBox
+                  key={grp.groupName}
+                  title={
+                    <span className="inline-flex items-center gap-1.5">
+                      <ConferenceEmblem
+                        conference={sampleTeam.conference}
+                        era={save.era}
+                        subdivision={sampleTeam.subdivision}
+                        size={16}
+                      />
+                      <span>
+                        {grp.groupName} ({grp.rows.length})
+                      </span>
+                    </span>
+                  }
+                  rightLabel="W  L  T"
+                >
                   <div className="space-y-1.5 max-h-72 overflow-y-auto pr-1">
                     {grp.rows.map((row, rIdx) => {
                       const t = getTeamById(row.teamId);
@@ -910,7 +937,8 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
                     })}
                   </div>
                 </WireBox>
-              ))}
+                );
+              })}
             </div>
           )}
 

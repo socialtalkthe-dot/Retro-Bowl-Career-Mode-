@@ -1,10 +1,9 @@
 import React, { useMemo, useState } from 'react';
 import { CareerSave, PlayerRecords } from '../../types/career';
-import {
-  getDefaultPlayerRecords,
-  getPlayerLegacyScore,
-} from '../../engine/careerEngine';
-import { WireBox } from '../shared/RetroUi';
+import { getDefaultPlayerRecords } from '../../engine/careerEngine';
+import { getCareerLegacyBreakdown } from '../../engine/legacyHelper';
+import { TeamLogo } from '../shared/TeamLogo';
+import { TrackBar, WireBox } from '../shared/RetroUi';
 import { retroAudio } from '../../audio/retroAudio';
 
 interface HallOfFameRecordsViewProps {
@@ -35,7 +34,8 @@ export const HallOfFameRecordsView: React.FC<HallOfFameRecordsViewProps> = ({
     };
   }, [save.playerRecords, save.seasonStats, save.careerStats]);
 
-  const legacyScore = useMemo(() => getPlayerLegacyScore(save), [save]);
+  const legacyBreakdown = useMemo(() => getCareerLegacyBreakdown(save), [save]);
+  const legacyScore = legacyBreakdown.legacyScore;
 
   const recordRows: Array<{ label: string; value: string }> = [
     { label: 'Longest passing play', value: `${records.longestPassPlay}y` },
@@ -135,47 +135,88 @@ export const HallOfFameRecordsView: React.FC<HallOfFameRecordsViewProps> = ({
             </WireBox>
           </div>
 
-          <WireBox title="TROPHIES & HONORS">
-            {save.trophies.length === 0 ? (
-              <div className="text-[9px] text-white/75 py-2">
-                NO CHAMPIONSHIP TROPHIES YET. WIN POSTSEASON TITLES TO ENSHRINE YOUR LEGACY.
-              </div>
-            ) : (
-              <div className="flex flex-wrap gap-2 pt-1">
-                {save.trophies.map((tr, i) => (
-                  <span
-                    key={`${tr}_${i}`}
-                    className="border-2 border-[#E8C14B] bg-[#041D48] px-2.5 py-1 text-[8px] text-[#E8C14B]"
-                  >
-                    {tr.toUpperCase()}
-                  </span>
-                ))}
-              </div>
-            )}
+          <WireBox title={`HALL OF FAME METER · ${legacyBreakdown.hofPct}% (${legacyBreakdown.hofVerdict})`}>
+            <div className="pt-1 space-y-2">
+              <TrackBar
+                value={Math.max(0, Math.round(legacyBreakdown.hofPct / 10))}
+                max={10}
+                cap={10}
+                fillHex={legacyBreakdown.hofPct >= 60 ? '#4ADE80' : '#E8C14B'}
+                heightClass="h-5"
+              />
+            </div>
           </WireBox>
 
-          <WireBox title="CAREER TIMELINE">
-            {save.history.length === 0 ? (
-              <div className="text-[9px] text-white/75 py-2">
-                COMPLETE SEASON 1 TO LOG YOUR FIRST CAREER MILESTONE.
-              </div>
-            ) : (
-              <div className="space-y-2 pt-1">
-                {save.history.map((m, idx) => (
-                  <div
-                    key={`${m.season}_${idx}`}
-                    className="border border-white/40 bg-[#041D48] p-2.5 text-[8px] text-white flex flex-wrap justify-between gap-2"
-                  >
-                    <span>
-                      S{m.season} ({m.era}) · {m.teamName.toUpperCase()}
+          <WireBox title="CAREER TROPHY CASE">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
+              {legacyBreakdown.trophyCase.map((slot) => (
+                <div
+                  key={slot.id}
+                  className={`border-2 p-2.5 text-center ${
+                    slot.earned
+                      ? 'bg-[#14532D] border-[#4ADE80] text-white'
+                      : 'bg-[#041D48] border-white/30 text-white/55'
+                  }`}
+                >
+                  <div className={`text-[7px] ${slot.earned ? 'text-[#E8C14B]' : 'text-white/60'}`}>
+                    {slot.eraTag}
+                  </div>
+                  <div className="text-[8px] mt-1 leading-tight">{slot.label}</div>
+                  <div className="text-[7px] mt-1 text-[#4ADE80]">
+                    {slot.earned ? 'UNLOCKED' : 'LOCKED'}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </WireBox>
+
+          <WireBox title="HIGH SCHOOL -> COLLEGE -> NFL TIMELINE">
+            <div className="space-y-2.5 pt-1">
+              {legacyBreakdown.eraTimeline.map((eraNode) => (
+                <div
+                  key={eraNode.era}
+                  className={`border p-2.5 space-y-1.5 ${
+                    eraNode.isCurrent
+                      ? 'border-[#E8C14B] bg-[#041D48]'
+                      : 'border-white/30 bg-[#041D48]/70'
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[8px]">
+                    <span className={eraNode.isCurrent ? 'text-[#E8C14B]' : 'text-white'}>
+                      {eraNode.label} {eraNode.isCurrent ? '(ACTIVE)' : ''}
                     </span>
-                    <span className="text-[#E8C14B]">
-                      {m.record} · {m.finish.toUpperCase()}
+                    <span className="text-[#38BDF8] tabular-nums">
+                      {Math.round(eraNode.stats?.games || 0)} G ·{' '}
+                      {Math.round((eraNode.stats?.passYards || 0) + (eraNode.stats?.rushYards || 0) + (eraNode.stats?.recYards || 0))} YDS ·{' '}
+                      {Math.round((eraNode.stats?.passTD || 0) + (eraNode.stats?.rushTD || 0) + (eraNode.stats?.recTD || 0))} TD
                     </span>
                   </div>
-                ))}
-              </div>
-            )}
+                  {eraNode.currentTeam && (
+                    <div className="flex items-center justify-between gap-2 text-[8px] text-white bg-[#062B66] px-2 py-1">
+                      <div className="flex items-center gap-2">
+                        <TeamLogo team={eraNode.currentTeam} size="xs" />
+                        <span>{eraNode.currentTeam.name.toUpperCase()}</span>
+                      </div>
+                      <span className="text-[#E8C14B]">WK {save.week}</span>
+                    </div>
+                  )}
+                  {eraNode.entries.map(({ entry, team }, idx) => (
+                    <div
+                      key={`${entry.season}_${idx}`}
+                      className="flex flex-wrap items-center justify-between gap-2 text-[8px] text-white/90"
+                    >
+                      <div className="flex items-center gap-2">
+                        <TeamLogo team={team} size="xs" />
+                        <span>
+                          S{entry.season ?? entry.seasonNumber ?? idx + 1} · {entry.teamName.toUpperCase()} ({entry.record})
+                        </span>
+                      </div>
+                      <span className="text-[#E8C14B]">{entry.finish.toUpperCase()}</span>
+                    </div>
+                  ))}
+                </div>
+              ))}
+            </div>
           </WireBox>
         </div>
       )}

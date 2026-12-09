@@ -375,6 +375,41 @@ export interface CareerNewsItem {
   body: string;
 }
 
+export interface CoachObjective {
+  id: string;
+  label: string;
+  target: string;
+  metric:
+    | 'PASS_YDS'
+    | 'PASS_TD'
+    | 'NO_INT_WIN'
+    | 'RUSH_YDS'
+    | 'RUSH_TD'
+    | 'REC_YDS'
+    | 'REC_CT'
+    | 'REC_TD'
+    | 'BLOCKS'
+    | 'TACKLES'
+    | 'SACKS'
+    | 'DEF_INT'
+    | 'FG_MADE'
+    | 'PUNT_IN20'
+    | 'RET_YDS'
+    | 'GAME_RATING';
+  threshold: number;
+  xpBonus: number;
+  coinBonus: number;
+}
+
+export interface CoachObjectiveOutcome {
+  label: string;
+  target: string;
+  achieved: boolean;
+  xpBonus: number;
+  coinBonus: number;
+  promotedRole?: string;
+}
+
 export interface CareerSave {
   id: string;
   createdAt: number;
@@ -467,6 +502,8 @@ export interface CareerSave {
   achievements: string[];
   newsFeed: CareerNewsItem[];
   pendingDilemma: DilemmaEvent | null;
+  activeObjective?: CoachObjective | null;
+  lastObjectiveResult?: CoachObjectiveOutcome | null;
   pendingOffers: OfferOption[];
   combineScore?: {
     fortyYard: number;

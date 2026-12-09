@@ -11,6 +11,7 @@ import {
   CONFERENCE_BADGE_OPTIONS,
   SPONSOR_PRESETS,
 } from '../../engine/fieldDesigner';
+import { getConferenceEmblemCanvas } from '../../engine/conferenceEmblems';
 import { retroAudio } from '../../audio/retroAudio';
 
 interface FieldDesignerModalProps {
@@ -77,6 +78,17 @@ export const FieldDesignerModal: React.FC<FieldDesignerModalProps> = ({
       ctx.stroke();
     }
 
+    // Inner college/pro hash marks along every yard step
+    ctx.fillStyle = 'rgba(255,255,255,0.65)';
+    const hashTopY = Math.round(H * 0.36);
+    const hashBotY = Math.round(H * 0.64);
+    for (let yd = 1; yd < 100; yd++) {
+      if (yd % 5 === 0) continue;
+      const hx = Math.round(ezW + (yd / 100) * fieldW);
+      ctx.fillRect(hx, hashTopY, 1, 3);
+      ctx.fillRect(hx, hashBotY - 3, 1, 3);
+    }
+
     ctx.fillStyle = cfg.endzoneBg;
     ctx.fillRect(0, 0, ezW, H);
     ctx.fillRect(W - ezW, 0, ezW, H);
@@ -131,16 +143,29 @@ export const FieldDesignerModal: React.FC<FieldDesignerModalProps> = ({
       ctx.font = 'bold 7px monospace';
       ctx.fillText(cfg.sponsorText.slice(0, 22), midX, H - 14);
     }
-    if (cfg.conferenceBadge && cfg.conferenceBadge !== 'AUTO') {
-      ctx.fillStyle = '#1d4ed8';
-      ctx.fillRect(ezW + stripeW * 2 - 12, 16, 24, 12);
-      ctx.fillStyle = '#E8C14B';
-      ctx.font = 'bold 7px monospace';
-      ctx.fillText(cfg.conferenceBadge.slice(0, 5), ezW + stripeW * 2, 22);
+
+    // Dual 25-yard line Conference Emblems (both 25s)
+    const confSource =
+      cfg.conferenceBadge && cfg.conferenceBadge !== 'AUTO'
+        ? cfg.conferenceBadge
+        : homeTeam.conference;
+    const emblemCanvas = getConferenceEmblemCanvas(
+      confSource,
+      homeTeam.era,
+      homeTeam.subdivision
+    );
+    const left25X = Math.round(ezW + fieldW * 0.25);
+    const right25X = Math.round(ezW + fieldW * 0.75);
+    if (emblemCanvas) {
+      ctx.save();
+      ctx.globalAlpha = 0.88;
+      ctx.drawImage(emblemCanvas, left25X - 13, midY - 13, 26, 26);
+      ctx.drawImage(emblemCanvas, right25X - 13, midY - 13, 26, 26);
+      ctx.restore();
     }
     if (cfg.commemorativeStamp !== 'NONE') {
-      const sx = Math.round(W - ezW - stripeW * 2);
-      const sy = 22;
+      const sx = Math.round(midX);
+      const sy = 20;
       if (cfg.commemorativeStamp === 'AMERICA_250') {
         ctx.fillStyle = '#ffffff';
         ctx.fillRect(sx - 16, sy - 10, 32, 20);

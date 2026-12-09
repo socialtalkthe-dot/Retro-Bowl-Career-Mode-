@@ -441,11 +441,18 @@
     } else if (msg.type === 'RB_CALL_TIMEOUT') {
       try {
         var OBJ_CTRL_T = YYASSET_REF(0x0000002B);
-        if (typeof GetWithArray === 'function' && typeof gml_Script_s_call_timeout === 'function') {
+        if (typeof GetWithArray === 'function') {
           var cArr = GetWithArray(OBJ_CTRL_T);
           for (var tk in cArr) {
             if (Object.prototype.hasOwnProperty.call(cArr, tk) && cArr[tk]) {
-              gml_Script_s_call_timeout(cArr[tk], cArr[tk]);
+              var tc = cArr[tk];
+              if (Number(tc.gmlstate) === 2) {
+                if (typeof gml_Script_s_do_timeout === 'function') {
+                  gml_Script_s_do_timeout(tc, tc);
+                } else if (typeof gml_Script_s_call_timeout === 'function') {
+                  gml_Script_s_call_timeout(tc, tc);
+                }
+              }
               break;
             }
           }
@@ -458,7 +465,10 @@
           var aArr = GetWithArray(OBJ_CTRL_A);
           for (var ak in aArr) {
             if (Object.prototype.hasOwnProperty.call(aArr, ak) && aArr[ak]) {
-              gml_Script_s_do_audible(aArr[ak], aArr[ak]);
+              var ac = aArr[ak];
+              if (Number(ac.gmlstate) === 2 && Number(ac.gmlkicking || 0) === 0) {
+                gml_Script_s_do_audible(ac, ac);
+              }
               break;
             }
           }
@@ -949,6 +959,7 @@
           cvs.height = size;
           var ctx = cvs.getContext('2d');
           if (ctx && img.width > 0 && img.height > 0) {
+            ctx.imageSmoothingEnabled = false;
             var scale = (size - 6) / Math.max(img.width, img.height);
             var dw = img.width * scale;
             var dh = img.height * scale;
@@ -3196,11 +3207,76 @@
                       var isRbOrTeCheck = Number(cand.gmlposition) === 2 || Number(cand.gmlposition) === 3;
                       if (forwardDelta < (isRbOrTeCheck ? 8 : 16)) continue;
 
-                      // Use true tracked per-frame receiver velocity (handles GML path_start routes accurately!)
+                      // Use true tracked per-frame velocity + Retro Bowl GML route waypoint tracing for accurate anticipation
                       var rvx = typeof cand.__rbVx === 'number' && Math.abs(cand.__rbVx) > 0.01 ? cand.__rbVx : (Number(cand.hspeed) || 0);
                       var rvy = typeof cand.__rbVy === 'number' && Math.abs(cand.__rbVy) > 0.01 ? cand.__rbVy : (Number(cand.vspeed) || 0);
+                      var candSpeed = Math.max(2.3, Math.hypot(rvx, rvy));
+                      var canTraceRoute =
+                        typeof path_exists === 'function' &&
+                        typeof path_get_number === 'function' &&
+                        typeof path_get_point_x === 'function' &&
+                        typeof path_get_point_y === 'function' &&
+                        yyGetBool(path_exists(cand.gmlmy_route));
 
-                      // Iterative 3-step exact lead point solver clamped strictly IN BOUNDS & DOWNFIELD
+                      var predictReceiverAtFrames = function (framesAhead) {
+                        var px = cand.x;
+                        var py = cand.y;
+                        var vx = rvx;
+                        var vy = rvy;
+                        var steps = Math.min(64, Math.max(1, Math.round(framesAhead)));
+                        if (canTraceRoute) {
+                          var numPts = Number(path_get_number(cand.gmlmy_route)) || 0;
+                          var ptIdx = Math.max(0, Math.round(Number(cand.gmlmy_route_point) || 0));
+                          var sx = Number(cand.gmlmy_route_startx);
+                          var sy = Number(cand.gmlmy_route_starty);
+                          if (!Number.isFinite(sx)) sx = px;
+                          if (!Number.isFinite(sy)) sy = py;
+                          var flipY = sy > 300;
+                          for (var sf = 0; sf < steps; sf++) {
+                            if (ptIdx < numPts) {
+                              var wx = sx + Number(path_get_point_x(cand.gmlmy_route, ptIdx));
+                              var rawPy = Number(path_get_point_y(cand.gmlmy_route, ptIdx));
+                              var wy = flipY ? (sy - rawPy) : (sy + rawPy);
+                              var dw = Math.hypot(wx - px, wy - py);
+                              if (dw < 20 && ptIdx + 1 < numPts) {
+                                ptIdx += 1;
+                                wx = sx + Number(path_get_point_x(cand.gmlmy_route, ptIdx));
+                                rawPy = Number(path_get_point_y(cand.gmlmy_route, ptIdx));
+                                wy = flipY ? (sy - rawPy) : (sy + rawPy);
+                                dw = Math.hypot(wx - px, wy - py);
+                              }
+                              if (dw > 0.5) {
+                                vx = ((wx - px) / dw) * candSpeed;
+                                vy = ((wy - py) / dw) * candSpeed;
+                                px += Math.min(dw, candSpeed) * ((wx - px) / dw);
+                                py += Math.min(dw, candSpeed) * ((wy - py) / dw);
+                                if (dw <= candSpeed && ptIdx < numPts) {
+                                  ptIdx += 1;
+                                }
+                              } else {
+                                ptIdx += 1;
+                              }
+                            } else {
+                              px += vx;
+                              py += vy;
+                            }
+                          }
+                        } else {
+                          px = cand.x + rvx * framesAhead;
+                          py = cand.y + rvy * framesAhead;
+                        }
+                        // Add deep stride anticipation boost on downfield verticals/posts/corners (never on comeback curls)
+                        var dirNorm = Math.hypot(vx, vy) || 1;
+                        var dirDownfield = (vx / dirNorm) * driveDir;
+                        if (forwardDelta > 180 && dirDownfield > 0.45) {
+                          var strideLeadPx = qbSkill >= 7 ? 38 : 30;
+                          px += (vx / dirNorm) * strideLeadPx;
+                          py += (vy / dirNorm) * (strideLeadPx * 0.55);
+                        }
+                        return { x: px, y: py };
+                      };
+
+                      // Iterative 3-step exact route-aware lead point solver clamped strictly IN BOUNDS & DOWNFIELD
                       var minForwardX = Math.max(
                         driveDir === 1 ? qb.x + 14 : 240,
                         driveDir === 1 ? (Number(_inst.gmlx_scrim) || qb.x) + 6 : 240
@@ -3213,12 +3289,11 @@
                         var iterDist = Math.hypot(candLeadX - qb.x, candLeadY - qb.y);
                         var iterVel = solveThrowVelocity(iterDist);
                         flightFrames = 8.75 * iterVel * 0.94;
-                        var projX = cand.x + rvx * flightFrames;
-                        var projY = cand.y + rvy * flightFrames;
+                        var projPt = predictReceiverAtFrames(flightFrames);
                         candLeadX = driveDir === 1
-                          ? Math.max(minForwardX, Math.min(2365, projX))
-                          : Math.min(maxForwardX, Math.max(235, projX));
-                        candLeadY = Math.max(158, Math.min(442, projY));
+                          ? Math.max(minForwardX, Math.min(2365, projPt.x))
+                          : Math.min(maxForwardX, Math.max(235, projPt.x));
+                        candLeadY = Math.max(158, Math.min(442, projPt.y));
                       }
 
                       var throwDistFinal = Math.hypot(candLeadX - qb.x, candLeadY - qb.y);
@@ -3234,11 +3309,11 @@
                         var defObj = dfList[dj];
                         var dvx = typeof defObj.__rbVx === 'number' ? defObj.__rbVx : (Number(defObj.hspeed) || 0);
                         var dvy = typeof defObj.__rbVy === 'number' ? defObj.__rbVy : (Number(defObj.vspeed) || 0);
-                        var defProjX = defObj.x + dvx * Math.min(26, flightFrames * 0.55);
-                        var defProjY = defObj.y + dvy * Math.min(26, flightFrames * 0.55);
+                        var defProjX = defObj.x + dvx * Math.min(28, flightFrames * 0.62);
+                        var defProjY = defObj.y + dvy * Math.min(28, flightFrames * 0.62);
                         var sStatic = Math.hypot(defObj.x - candLeadX, defObj.y - candLeadY);
                         var sProj = Math.hypot(defProjX - candLeadX, defProjY - candLeadY);
-                        var sCatch = Math.min(sStatic, sProj * 0.95);
+                        var sCatch = Math.min(sStatic, sProj * 0.94);
                         if (sCatch < sepAtCatch) {
                           sepAtCatch = sCatch;
                           trailingDef = (defObj.x - cand.x) * driveDir < 8;
@@ -3505,6 +3580,17 @@
             var liveBInst = hasBall ? yyInst(_inst, _other, ball) : null;
             var preSnapLocked = Boolean(Number(_inst.gmlstate) === 2 && isFieldPreSnap(_inst, liveBInst));
             var bufLeft = bridgeState.simBufferUntil > now ? Math.ceil((bridgeState.simBufferUntil - now) / 1000) : 0;
+            var liveAudibles = typeof gml_Script_s_count_audibles === 'function'
+              ? Math.max(0, Math.round(Number(gml_Script_s_count_audibles(_inst, _inst)) || 0))
+              : Math.max(0, Math.round(Number(_inst.gmlaudibles) || 0));
+            var toPrimary = _inst.gmltimeouts !== undefined
+              ? Math.max(0, Math.min(3, Math.round(Number(_inst.gmltimeouts) || 0)))
+              : 3;
+            var toSecondary = _inst.gmltimeouts_p2 !== undefined
+              ? Math.max(0, Math.min(3, Math.round(Number(_inst.gmltimeouts_p2) || 0)))
+              : 3;
+            var awayToCount = humanIdx === 0 ? toPrimary : toSecondary;
+            var homeToCount = humanIdx === 1 ? toPrimary : toSecondary;
 
             postToParent({
               type: 'RB_LIVE_STATE',
@@ -3522,6 +3608,9 @@
               bufferSeconds: bufLeft,
               bufferLabel: bufLeft > 0 ? bridgeState.simBufferLabel : '',
               kicking: Number(_inst.gmlkicking) || 0,
+              audibles: liveAudibles,
+              awayTimeouts: awayToCount,
+              homeTimeouts: homeToCount,
               defensiveCover: bridgeState.coverageIdx,
               activePlayerPos: bridgeState.activePlayerPosLabel || (cfg ? cfg.position : ''),
               playerStats: playerStats,
@@ -3997,22 +4086,21 @@
           var ezBgAway = hexToGmColor(cfg.awayEndzoneHex || (cf && cf.endzoneBg) || (cfg.awayKit && cfg.awayKit.shirt) || '#1e293b');
           var ezBorder = hexToGmColor((cf && cf.endzoneBorderColor) || '#ffffff');
           var ezTextCol = hexToGmColor((cf && cf.endzoneTextColor) || '#ffffff');
-          var turf1 = hexToGmColor((cf && cf.turfPrimary) || '#2d7a32');
-          var turf2 = hexToGmColor((cf && cf.turfSecondary) || '#388e3c');
+          var turf1 = hexToGmColor((cf && cf.turfPrimary) || '#2f8236');
+          var turf2 = hexToGmColor((cf && cf.turfSecondary) || '#29722f');
+          var useStripes = cf.mowedStripes !== false;
 
-          // Custom mowed turf stripes & surface tint over main field (x=300..2300, y=132..468)
-          var isDefaultGreen =
-            String((cf && cf.turfPrimary) || '#2d7a32').toLowerCase() === '#2d7a32' &&
-            String((cf && cf.turfSecondary) || '#388e3c').toLowerCase() === '#388e3c';
-          if (!isDefaultGreen && typeof draw_rectangle_colour === 'function') {
+          // Always paint crisp full-opaque 5-yard mowed turf / custom colored turf bands (x=300..2300, y=132..468)
+          if (typeof draw_rectangle_colour === 'function') {
+            draw_set_alpha(1);
             for (var si = 0; si < 20; si++) {
               var sx1 = 300 + si * 100;
               var sx2 = sx1 + 100;
-              var bandCol = cf.mowedStripes ? (si % 2 === 0 ? turf1 : turf2) : turf1;
-              draw_set_alpha(0.65);
+              var bandCol = useStripes ? (si % 2 === 0 ? turf1 : turf2) : turf1;
               draw_rectangle_colour(sx1, 132, sx2, 468, bandCol, bandCol, bandCol, bandCol, false);
             }
-            draw_set_alpha(0.75);
+            // Crisp white 5-yard & 10-yard lines + top/bottom sidelines
+            draw_set_alpha(0.88);
             for (var li = 0; li <= 20; li++) {
               var lx = 300 + li * 100;
               if (typeof draw_line_width_colour === 'function') {
@@ -4020,14 +4108,22 @@
               }
             }
             if (typeof draw_line_width_colour === 'function') {
-              draw_line_width_colour(100, 132, 2500, 132, 3, 16777215, 16777215);
-              draw_line_width_colour(100, 468, 2500, 468, 3, 16777215, 16777215);
+              draw_line_width_colour(100, 132, 2500, 132, 4, 16777215, 16777215);
+              draw_line_width_colour(100, 468, 2500, 468, 4, 16777215, 16777215);
+            }
+            // Crisp 1-yard inner college/pro hash marks along every yard
+            draw_set_alpha(0.76);
+            for (var hi = 1; hi < 100; hi++) {
+              if (hi % 5 === 0) continue;
+              var hx = 300 + hi * 20;
+              draw_rectangle_colour(hx - 1, 248, hx + 1, 254, 16777215, 16777215, 16777215, 16777215, false);
+              draw_rectangle_colour(hx - 1, 346, hx + 1, 352, 16777215, 16777215, 16777215, 16777215, false);
             }
           }
 
           // Paint both Endzones cleanly in team colors (left 100..300 = Away, right 2300..2500 = Home)
           if (typeof draw_rectangle_colour === 'function') {
-            draw_set_alpha(0.9);
+            draw_set_alpha(0.96);
             draw_rectangle_colour(102, 134, 298, 466, ezBgAway, ezBgAway, ezBgAway, ezBgAway, false);
             draw_rectangle_colour(2302, 134, 2498, 466, ezBgHome, ezBgHome, ezBgHome, ezBgHome, false);
             draw_set_alpha(1);
@@ -4045,27 +4141,25 @@
           var homeEzLabel = String((cf && cf.endzoneText) || cfg.homeShortName || cfg.myShortName || 'HOME').toUpperCase();
           var awayEzLabel = String((cf && cf.endzoneText && !cfg.awayShortName) ? cf.endzoneText : (cfg.awayShortName || homeEzLabel)).toUpperCase();
           if (typeof draw_text_transformed === 'function') {
-            draw_set_alpha(0.94);
+            draw_set_alpha(0.96);
             draw_set_color(ezTextCol);
             if (awayEzLabel) draw_text_transformed(200, 300, awayEzLabel, 1.35, 1.35, 90);
             if (homeEzLabel) draw_text_transformed(2400, 300, homeEzLabel, 1.35, 1.35, 270);
           }
 
-          // Optional 5-yard numbers
-          if (cf && cf.fiveYardNumbers && typeof draw_text_transformed === 'function') {
-            draw_set_alpha(0.78);
+          // Crisp 10-yard numbers (+ optional 5-yard markers)
+          if (typeof draw_text_transformed === 'function') {
+            draw_set_alpha(0.84);
             draw_set_color(16777215);
-            for (var yd = 5; yd <= 95; yd += 5) {
+            for (var yd = 10; yd <= 90; yd += 10) {
               var num = yd <= 50 ? yd : 100 - yd;
               var nx = 300 + yd * 20;
-              if (yd % 10 === 5) {
-                draw_text_transformed(nx, 162, String(num), 0.72, 0.72, 180);
-                draw_text_transformed(nx, 438, String(num), 0.72, 0.72, 0);
-              }
+              draw_text_transformed(nx, 162, String(num), 0.78, 0.78, 180);
+              draw_text_transformed(nx, 438, String(num), 0.78, 0.78, 0);
             }
           }
 
-          // Real Scorebug Midfield Logo Sprite (centered at 50-yd line x=1300, y=300 via offscreen canvas DataURL)
+          // Real Scorebug Midfield Logo Sprite (centered at 50-yd line x=1300, y=300 via nearest-neighbor canvas DataURL)
           var midLogoDrawn = false;
           var homeLogoUrl = String(cfg.homeLogoUrl || '').trim();
           if (homeLogoUrl) {
@@ -4081,19 +4175,19 @@
             ) {
               var sprW = Number(sprite_get_width(cachedLogo.spr)) || cachedLogo.w || 96;
               var sprH = Number(sprite_get_height(cachedLogo.spr)) || cachedLogo.h || 96;
-              var targetPx = 84;
+              var targetPx = 86;
               var scl = targetPx / Math.max(sprW, sprH);
               var drawW = sprW * scl;
               var drawH = sprH * scl;
-              draw_set_alpha(0.88);
-              draw_sprite_ext(_inst, cachedLogo.spr, 0, 1300 - drawW * 0.5, 300 - drawH * 0.5, scl, scl, 0, 16777215, 0.88);
+              draw_set_alpha(0.9);
+              draw_sprite_ext(_inst, cachedLogo.spr, 0, 1300 - drawW * 0.5, 300 - drawH * 0.5, scl, scl, 0, 16777215, 0.9);
               draw_set_alpha(1);
               midLogoDrawn = true;
             }
           }
 
           if (!midLogoDrawn) {
-            draw_set_alpha(0.84);
+            draw_set_alpha(0.88);
             if (cf && cf.midfieldType === 'STATE_OUTLINE' && typeof draw_rectangle_colour === 'function') {
               draw_rectangle_colour(1254, 260, 1346, 340, ezBgHome, ezBgHome, ezBgHome, ezBgHome, false);
               draw_rectangle_colour(1254, 260, 1346, 340, ezBorder, ezBorder, ezBorder, ezBorder, true);
@@ -4103,7 +4197,7 @@
             }
             var midText = String((cf && cf.midfieldText) || cfg.homeShortName || cfg.myShortName || '').trim();
             if (midText && typeof draw_text_transformed === 'function') {
-              draw_set_alpha(0.95);
+              draw_set_alpha(0.96);
               draw_set_color(ezTextCol);
               draw_text_transformed(1300, 300, midText.toUpperCase(), 1.25, 1.25, 0);
             }
@@ -4144,22 +4238,57 @@
           // Sponsor painted cleanly once at 50-yd sideline
           var sponsor = String((cf && cf.sponsorText) || '').trim();
           if (sponsor && typeof draw_text_transformed === 'function') {
-            draw_set_alpha(0.42);
+            draw_set_alpha(0.46);
             draw_set_color(16777215);
             draw_text_transformed(1300, 152, sponsor.toUpperCase(), 0.65, 0.65, 0);
           }
 
-          // Conference badge once at 25-yd line
-          if (cf && cf.conferenceBadge && cf.conferenceBadge !== 'AUTO' && typeof draw_text_transformed === 'function') {
-            draw_set_alpha(0.65);
-            draw_set_color(hexToGmColor('#ffdd00'));
-            draw_text_transformed(800, 300, String(cf.conferenceBadge).toUpperCase(), 0.7, 0.7, 0);
+          // Dual 25-yard line Conference Emblem Sprites (x=800 AND x=1800, centered vertically at y=300)
+          var confEmblemUrl = String(cfg.conferenceEmblemUrl || '').trim();
+          var confDrawn = false;
+          if (confEmblemUrl) {
+            startMidfieldLogoLoad(confEmblemUrl);
+            var cachedConf = bridgeState.midfieldLogoCache[confEmblemUrl];
+            if (
+              cachedConf &&
+              cachedConf.ready &&
+              cachedConf.spr >= 0 &&
+              typeof sprite_exists === 'function' &&
+              yyGetBool(sprite_exists(cachedConf.spr)) &&
+              typeof draw_sprite_ext === 'function'
+            ) {
+              var cSprW = Number(sprite_get_width(cachedConf.spr)) || cachedConf.w || 96;
+              var cSprH = Number(sprite_get_height(cachedConf.spr)) || cachedConf.h || 96;
+              var cTarget = 56;
+              var cScl = cTarget / Math.max(cSprW, cSprH);
+              var cDrawW = cSprW * cScl;
+              var cDrawH = cSprH * cScl;
+              draw_set_alpha(0.86);
+              draw_sprite_ext(_inst, cachedConf.spr, 0, 800 - cDrawW * 0.5, 300 - cDrawH * 0.5, cScl, cScl, 0, 16777215, 0.86);
+              draw_sprite_ext(_inst, cachedConf.spr, 0, 1800 - cDrawW * 0.5, 300 - cDrawH * 0.5, cScl, cScl, 0, 16777215, 0.86);
+              draw_set_alpha(1);
+              confDrawn = true;
+            }
+          }
+          if (!confDrawn) {
+            var confLabel = String(cfg.conferenceShort || (cf && cf.conferenceBadge && cf.conferenceBadge !== 'AUTO' ? cf.conferenceBadge : '') || '').trim();
+            if (confLabel && typeof draw_rectangle_colour === 'function' && typeof draw_text_transformed === 'function') {
+              var cxs = [800, 1800];
+              for (var ci25 = 0; ci25 < cxs.length; ci25++) {
+                var cx25 = cxs[ci25];
+                draw_set_alpha(0.75);
+                draw_rectangle_colour(cx25 - 24, 282, cx25 + 24, 318, ezBgHome, ezBgHome, ezBgHome, ezBgHome, false);
+                draw_rectangle_colour(cx25 - 24, 282, cx25 + 24, 318, 16777215, 16777215, 16777215, 16777215, true);
+                draw_set_color(hexToGmColor('#E8C14B'));
+                draw_text_transformed(cx25, 300, confLabel.toUpperCase().slice(0, 5), 0.7, 0.7, 0);
+              }
+            }
           }
 
-          // Commemorative turf emblem once at 75-yd line (drawn pixel-art graphic rather than plain text)
+          // Commemorative turf emblem centered at 50-yd upper slot (y=194) so it never covers the 25-yd conference emblems
           if (cf && cf.commemorativeStamp && cf.commemorativeStamp !== 'NONE' && typeof draw_rectangle_colour === 'function') {
-            var cx = 1800;
-            var cy = 300;
+            var cx = 1300;
+            var cy = 194;
             var cWhite = 16777215;
             var cGold = hexToGmColor('#E8C14B');
             var cRed = hexToGmColor('#dc2626');
@@ -4167,34 +4296,34 @@
             var cSilver = hexToGmColor('#cbd5e1');
             draw_set_alpha(0.76);
             if (cf.commemorativeStamp === 'AMERICA_250') {
-              draw_rectangle_colour(cx - 26, cy - 20, cx + 26, cy + 20, cWhite, cWhite, cWhite, cWhite, false);
-              draw_rectangle_colour(cx - 23, cy - 17, cx + 23, cy - 1, cNavy, cNavy, cNavy, cNavy, false);
-              draw_rectangle_colour(cx - 23, cy + 1, cx + 23, cy + 7, cRed, cRed, cRed, cRed, false);
-              draw_rectangle_colour(cx - 23, cy + 11, cx + 23, cy + 17, cRed, cRed, cRed, cRed, false);
+              draw_rectangle_colour(cx - 24, cy - 16, cx + 24, cy + 16, cWhite, cWhite, cWhite, cWhite, false);
+              draw_rectangle_colour(cx - 21, cy - 14, cx + 21, cy - 1, cNavy, cNavy, cNavy, cNavy, false);
+              draw_rectangle_colour(cx - 21, cy + 1, cx + 21, cy + 6, cRed, cRed, cRed, cRed, false);
+              draw_rectangle_colour(cx - 21, cy + 9, cx + 21, cy + 14, cRed, cRed, cRed, cRed, false);
               if (typeof draw_text_transformed === 'function') {
                 draw_set_color(cWhite);
-                draw_text_transformed(cx, cy - 9, '250', 0.65, 0.65, 0);
+                draw_text_transformed(cx, cy - 7, '250', 0.58, 0.58, 0);
               }
             } else if (cf.commemorativeStamp === 'STATE_FINALS') {
-              draw_rectangle_colour(cx - 22, cy - 22, cx + 22, cy + 22, cNavy, cNavy, cNavy, cNavy, false);
-              draw_rectangle_colour(cx - 22, cy - 22, cx + 22, cy + 22, cGold, cGold, cGold, cGold, true);
-              draw_rectangle_colour(cx - 10, cy - 14, cx + 10, cy - 2, cGold, cGold, cGold, cGold, false);
-              draw_rectangle_colour(cx - 3, cy - 2, cx + 3, cy + 8, cGold, cGold, cGold, cGold, false);
-              draw_rectangle_colour(cx - 11, cy + 8, cx + 11, cy + 13, cGold, cGold, cGold, cGold, false);
+              draw_rectangle_colour(cx - 20, cy - 18, cx + 20, cy + 18, cNavy, cNavy, cNavy, cNavy, false);
+              draw_rectangle_colour(cx - 20, cy - 18, cx + 20, cy + 18, cGold, cGold, cGold, cGold, true);
+              draw_rectangle_colour(cx - 9, cy - 12, cx + 9, cy - 2, cGold, cGold, cGold, cGold, false);
+              draw_rectangle_colour(cx - 3, cy - 2, cx + 3, cy + 7, cGold, cGold, cGold, cGold, false);
+              draw_rectangle_colour(cx - 10, cy + 7, cx + 10, cy + 11, cGold, cGold, cGold, cGold, false);
             } else if (cf.commemorativeStamp === 'CFP') {
-              draw_rectangle_colour(cx - 24, cy - 18, cx + 24, cy + 18, cNavy, cNavy, cNavy, cNavy, false);
-              draw_rectangle_colour(cx - 24, cy - 18, cx + 24, cy + 18, cGold, cGold, cGold, cGold, true);
-              draw_rectangle_colour(cx - 15, cy - 10, cx + 15, cy + 10, cGold, cGold, cGold, cGold, true);
+              draw_rectangle_colour(cx - 22, cy - 15, cx + 22, cy + 15, cNavy, cNavy, cNavy, cNavy, false);
+              draw_rectangle_colour(cx - 22, cy - 15, cx + 22, cy + 15, cGold, cGold, cGold, cGold, true);
+              draw_rectangle_colour(cx - 14, cy - 9, cx + 14, cy + 9, cGold, cGold, cGold, cGold, true);
               if (typeof draw_text_transformed === 'function') {
                 draw_set_color(cGold);
-                draw_text_transformed(cx, cy, 'CFP', 0.65, 0.65, 0);
+                draw_text_transformed(cx, cy, 'CFP', 0.58, 0.58, 0);
               }
             } else {
-              draw_rectangle_colour(cx - 26, cy - 20, cx + 26, cy + 20, cNavy, cNavy, cNavy, cNavy, false);
-              draw_rectangle_colour(cx - 26, cy - 20, cx + 26, cy + 20, cSilver, cSilver, cSilver, cSilver, true);
-              draw_rectangle_colour(cx - 4, cy - 14, cx + 4, cy + 12, cSilver, cSilver, cSilver, cSilver, false);
-              draw_rectangle_colour(cx - 9, cy - 16, cx + 9, cy - 7, cSilver, cSilver, cSilver, cSilver, false);
-              draw_rectangle_colour(cx - 10, cy + 9, cx + 10, cy + 14, cGold, cGold, cGold, cGold, false);
+              draw_rectangle_colour(cx - 22, cy - 17, cx + 22, cy + 17, cNavy, cNavy, cNavy, cNavy, false);
+              draw_rectangle_colour(cx - 22, cy - 17, cx + 22, cy + 17, cSilver, cSilver, cSilver, cSilver, true);
+              draw_rectangle_colour(cx - 4, cy - 12, cx + 4, cy + 10, cSilver, cSilver, cSilver, cSilver, false);
+              draw_rectangle_colour(cx - 8, cy - 14, cx + 8, cy - 6, cSilver, cSilver, cSilver, cSilver, false);
+              draw_rectangle_colour(cx - 9, cy + 8, cx + 9, cy + 12, cGold, cGold, cGold, cGold, false);
             }
           }
 

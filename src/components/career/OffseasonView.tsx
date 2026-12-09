@@ -10,6 +10,7 @@ import {
 } from '../../engine/careerEngine';
 import { PixelJerseyPreview } from '../shared/PixelJerseyPreview';
 import { TeamLogo } from '../shared/TeamLogo';
+import { ConferenceEmblem } from '../shared/ConferenceEmblem';
 import { PixelStars, WireBox } from '../shared/RetroUi';
 import { retroAudio } from '../../audio/retroAudio';
 
@@ -294,6 +295,12 @@ export const OffseasonView: React.FC<OffseasonViewProps> = ({
                         />
                         <div className="min-w-0">
                           <div className="text-[7px] text-[#E8C14B] flex items-center gap-1.5 flex-wrap">
+                            <ConferenceEmblem
+                              conference={t.conference}
+                              era={t.era}
+                              subdivision={t.subdivision}
+                              size={16}
+                            />
                             <span className="px-1.5 py-0.5 bg-[#041D48] border border-white/50 text-[#38BDF8]">
                               {t.subdivision ?? 'FBS'}
                             </span>
@@ -448,6 +455,12 @@ export const OffseasonView: React.FC<OffseasonViewProps> = ({
                         />
                         <div className="min-w-0">
                           <div className="text-[7px] text-[#E8C14B] flex items-center gap-1.5">
+                            <ConferenceEmblem
+                              conference={t.conference}
+                              era={t.era}
+                              subdivision={t.subdivision}
+                              size={16}
+                            />
                             <span className="px-1 py-0.5 bg-[#041D48] border border-white/50 text-[#38BDF8]">
                               {t.subdivision ?? 'FBS'}
                             </span>

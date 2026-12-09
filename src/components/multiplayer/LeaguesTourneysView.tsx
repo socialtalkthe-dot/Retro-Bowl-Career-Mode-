@@ -71,7 +71,11 @@ export const LeaguesTourneysView: React.FC<LeaguesTourneysViewProps> = ({
     () => loadTournaments()[0]?.id ?? null
   );
 
-  const [playingTour, setPlayingTour] = useState<TournamentEntry | null>(null);
+  const [playingTour, setPlayingTour] = useState<{
+    tour: TournamentEntry;
+    myTeamId: string;
+    oppTeamId: string;
+  } | null>(null);
   const [playingLeagueMatch, setPlayingLeagueMatch] = useState<{
     league: CustomLeague;
     matchup: AsyncWeeklyMatchup;
@@ -269,7 +273,7 @@ export const LeaguesTourneysView: React.FC<LeaguesTourneysViewProps> = ({
       evenTeams: Boolean(tour.evenTeams),
     });
     setLiveSnapshot(prep.snapshot);
-    setPlayingTour(tour);
+    setPlayingTour({ tour, myTeamId: myTeam.id, oppTeamId: matchedOpp.id });
   };
 
   if (playingLeagueMatch && liveSnapshot) {
@@ -323,21 +327,21 @@ export const LeaguesTourneysView: React.FC<LeaguesTourneysViewProps> = ({
   }
 
   if (playingTour && liveSnapshot) {
-    const teamA = NFL_TEAMS[0];
-    const teamB = NFL_TEAMS[1];
+    const teamA = getTeamById(playingTour.myTeamId);
+    const teamB = getTeamById(playingTour.oppTeamId);
     return (
       <RetroBowlEngineFrame
-        era={playingTour.era}
-        title={`${playingTour.name} · RD ${playingTour.currentRound}`}
-        eraLabel={`TOURNEY ${playingTour.format}`}
+        era={playingTour.tour.era}
+        title={`${playingTour.tour.name} · RD ${playingTour.tour.currentRound}`}
+        eraLabel={`TOURNEY ${playingTour.tour.format}`}
         myTeam={teamA}
         oppTeam={teamB}
         isHome={true}
         uniformChoice="home"
         playerName={account.username}
-        jersey={7}
+        jersey={activeSave?.player.jersey ?? 7}
         position={playPos}
-        starRating={4.0}
+        starRating={activeSave?.player.starRating ?? 4.0}
         quarterMinutes={2}
         weatherLabel="CLEAR"
         difficultyLabel="HARD"
@@ -347,7 +351,7 @@ export const LeaguesTourneysView: React.FC<LeaguesTourneysViewProps> = ({
         onChangeNetwork={() => {}}
         initialSnapshot={liveSnapshot}
         onSyncCompletedMatch={(myScore, oppScore) => {
-          const updated = advanceTournamentRound(playingTour, account.username, {
+          const updated = advanceTournamentRound(playingTour.tour, account.username, {
             myScore,
             oppScore,
           });

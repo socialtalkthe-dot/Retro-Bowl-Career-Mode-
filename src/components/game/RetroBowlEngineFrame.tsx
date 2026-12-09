@@ -16,6 +16,7 @@ import {
   snapshotRetroBowlSavedata,
 } from '../../engine/retroBowlBridge';
 import { BroadcastScorebug, ScorebugData } from './BroadcastScorebug';
+import { RetroOnFieldControls } from './RetroOnFieldControls';
 
 interface RetroBowlEngineFrameProps {
   era?: CareerEra;
@@ -75,6 +76,9 @@ interface LiveEngineState {
   bufferSeconds: number;
   bufferLabel: string;
   kicking: number;
+  audibles: number;
+  awayTimeouts: number;
+  homeTimeouts: number;
   defensiveCover: number;
   activePlayerPos: string;
   playerStats: {
@@ -238,6 +242,9 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
     bufferSeconds: 0,
     bufferLabel: '',
     kicking: 0,
+    audibles: 3,
+    awayTimeouts: 3,
+    homeTimeouts: 3,
     defensiveCover: 0,
     activePlayerPos: position,
     playerStats: {
@@ -513,6 +520,9 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
         bufferSeconds?: number;
         bufferLabel?: string;
         kicking?: number;
+        audibles?: number;
+        awayTimeouts?: number;
+        homeTimeouts?: number;
         defensiveCover?: number;
         activePlayerPos?: string;
         playerStats?: Partial<LiveEngineState['playerStats']>;
@@ -616,6 +626,11 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
           bufferSeconds: typeof data.bufferSeconds === 'number' ? Math.round(data.bufferSeconds) : 0,
           bufferLabel: typeof data.bufferLabel === 'string' ? data.bufferLabel : '',
           kicking: typeof data.kicking === 'number' ? data.kicking : 0,
+          audibles: typeof data.audibles === 'number' ? Math.max(0, Math.round(data.audibles)) : prev.audibles,
+          awayTimeouts:
+            typeof data.awayTimeouts === 'number' ? Math.max(0, Math.min(3, Math.round(data.awayTimeouts))) : prev.awayTimeouts,
+          homeTimeouts:
+            typeof data.homeTimeouts === 'number' ? Math.max(0, Math.min(3, Math.round(data.homeTimeouts))) : prev.homeTimeouts,
           defensiveCover: typeof data.defensiveCover === 'number' ? data.defensiveCover : prev.defensiveCover,
           activePlayerPos:
             typeof data.activePlayerPos === 'string' && data.activePlayerPos
@@ -706,6 +721,8 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
     down: liveState.down === 99 ? 1 : Math.min(4, Math.max(1, liveState.down)),
     yardsToGo: Math.round(liveState.yardsToGo),
     possession: liveState.possession,
+    awayTimeouts: liveState.awayTimeouts,
+    homeTimeouts: liveState.homeTimeouts,
     era,
   };
 
@@ -713,6 +730,13 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
   const s = liveState.playerStats;
   const onDefenseNow = playBothSides && liveState.possession !== liveState.humanTeam;
   const displayCtrlPos = liveState.activePlayerPos || position;
+  const myTimeoutsLeft = liveState.humanTeam === 'home' ? liveState.homeTimeouts : liveState.awayTimeouts;
+  const onOffensePreSnap =
+    practiceMode === 0 &&
+    !shouldFreezeEngine &&
+    liveState.isPreSnapLock &&
+    liveState.kicking === 0 &&
+    liveState.possession === liveState.humanTeam;
   const showSwitchControl =
     practiceMode === 0 && (playBothSides || isDefensePos || onDefenseNow || liveState.isLivePlay);
 
@@ -1074,6 +1098,31 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
             </div>
           </div>
         )}
+
+        {/* Authentic Canvas-Drawn Retro Bowl Pre-Snap Corner AUD & TO Sprites (Hidden immediately on Snap) */}
+        <RetroOnFieldControls
+          visible={onOffensePreSnap}
+          audibles={liveState.audibles}
+          timeouts={myTimeoutsLeft}
+          onAudible={() => {
+            sendCommandToEngine({ type: 'RB_AUDIBLE' });
+            try {
+              iframeRef.current?.focus();
+              iframeRef.current?.contentWindow?.focus();
+            } catch {
+              // Ignore focus error
+            }
+          }}
+          onTimeout={() => {
+            sendCommandToEngine({ type: 'RB_CALL_TIMEOUT' });
+            try {
+              iframeRef.current?.focus();
+              iframeRef.current?.contentWindow?.focus();
+            } catch {
+              // Ignore focus error
+            }
+          }}
+        />
       </div>
 
       {/* 4TH DOWN DECISION MODAL (Frozen Engine until user selects GO FOR IT, PUNT, or FIELD GOAL) */}

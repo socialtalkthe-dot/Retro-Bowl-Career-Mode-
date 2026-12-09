@@ -17,6 +17,8 @@ import {
 import { REAL_ROSTERS_BY_TEAM } from '../data/realRosters';
 import { emptyStats } from './careerEngine';
 import { DifficultyProfile, getBadgeIdsForPlayer, getDifficultyProfile } from './badges';
+import { buildDefaultFieldConfig, getConferenceShort } from './fieldDesigner';
+import { getConferenceEmblemDataUrl } from './conferenceEmblems';
 
 export const GM_SAVE_INI_KEY = 'RetroBowl.0.savedata.ini';
 export const GM_CUSTOM_UNIFORMS_KEY = 'RetroBowl.0.uniforms_custom_1.txt';
@@ -71,6 +73,8 @@ export interface BridgeConfigPayload {
   homeShortName?: string;
   homeLogoUrl?: string;
   awayLogoUrl?: string;
+  conferenceEmblemUrl?: string;
+  conferenceShort?: string;
   musicEnabled?: boolean;
   sfxEnabled?: boolean;
   camZoom?: boolean;
@@ -830,6 +834,24 @@ export function prepareRetroBowlCareerMatch(
             save.player.attributes as unknown as Record<string, number>
           );
 
+  const homePresetField = buildDefaultFieldConfig(homeTeamObj, game.weather);
+  const resolvedField: CustomFieldConfig = game.isHome
+    ? {
+        ...homePresetField,
+        ...(save.customField ?? {}),
+        mowedStripes: save.customField?.mowedStripes ?? homePresetField.mowedStripes,
+      }
+    : homePresetField;
+  const confBadgeSource =
+    resolvedField.conferenceBadge && resolvedField.conferenceBadge !== 'AUTO'
+      ? resolvedField.conferenceBadge
+      : homeTeamObj.conference;
+  const conferenceEmblemUrl = getConferenceEmblemDataUrl(
+    confBadgeSource,
+    homeTeamObj.era,
+    homeTeamObj.subdivision
+  );
+
   const config: BridgeConfigPayload = {
     era,
     myTeamId: myTeam.id,
@@ -859,15 +881,17 @@ export function prepareRetroBowlCareerMatch(
       clutch: save.player.attributes.clutch ?? 5,
     },
     starRating: save.player.starRating,
-    customField: save.customField,
+    customField: resolvedField,
     awayKit,
     homeKit,
     awayEndzoneHex: awayTeamObj.uniforms.endzone || awayKit.shirt,
-    homeEndzoneHex: save.customField?.endzoneBg || homeTeamObj.uniforms.endzone || homeKit.shirt,
+    homeEndzoneHex: resolvedField.endzoneBg || homeTeamObj.uniforms.endzone || homeKit.shirt,
     awayShortName: toGmTla(awayTeamObj.shortName),
     homeShortName: toGmTla(homeTeamObj.shortName),
     homeLogoUrl: buildPixelCrestDataUrl(homeTeamObj),
     awayLogoUrl: buildPixelCrestDataUrl(awayTeamObj),
+    conferenceEmblemUrl,
+    conferenceShort: getConferenceShort(confBadgeSource, homeTeamObj.era),
     musicEnabled: save.musicEnabled ?? true,
     sfxEnabled: save.sfxEnabled ?? true,
     camZoom: save.camZoom === 'NORMAL' ? false : (save.camZoom ?? true) ? true : false,
@@ -989,6 +1013,22 @@ export function prepareRetroBowlExhibitionMatch(params: {
   const controlMode = params.controlMode ?? 'TEAM_USER';
   const playBothSides = params.playBothSides ?? (controlMode === 'TEAM_USER' || controlMode === 'HUMAN_VS_HUMAN');
 
+  const homePresetFieldEx = buildDefaultFieldConfig(homeTeamObj, 'SUN');
+  const resolvedFieldEx: CustomFieldConfig = {
+    ...homePresetFieldEx,
+    ...(params.customField ?? {}),
+    mowedStripes: params.customField?.mowedStripes ?? homePresetFieldEx.mowedStripes,
+  };
+  const confBadgeEx =
+    resolvedFieldEx.conferenceBadge && resolvedFieldEx.conferenceBadge !== 'AUTO'
+      ? resolvedFieldEx.conferenceBadge
+      : homeTeamObj.conference;
+  const conferenceEmblemUrlEx = getConferenceEmblemDataUrl(
+    confBadgeEx,
+    homeTeamObj.era,
+    homeTeamObj.subdivision
+  );
+
   const config: BridgeConfigPayload = {
     era,
     myTeamId: teamA.id,
@@ -1011,15 +1051,17 @@ export function prepareRetroBowlExhibitionMatch(params: {
     playerSkinTone: '#e0ac82',
     playerAttributes: playerAttrs,
     starRating: 4.0,
-    customField: params.customField,
+    customField: resolvedFieldEx,
     awayKit,
     homeKit,
     awayEndzoneHex: awayTeamObj.uniforms.endzone || awayKit.shirt,
-    homeEndzoneHex: params.customField?.endzoneBg || homeTeamObj.uniforms.endzone || homeKit.shirt,
+    homeEndzoneHex: resolvedFieldEx.endzoneBg || homeTeamObj.uniforms.endzone || homeKit.shirt,
     awayShortName: toGmTla(awayTeamObj.shortName),
     homeShortName: toGmTla(homeTeamObj.shortName),
     homeLogoUrl: buildPixelCrestDataUrl(homeTeamObj),
     awayLogoUrl: buildPixelCrestDataUrl(awayTeamObj),
+    conferenceEmblemUrl: conferenceEmblemUrlEx,
+    conferenceShort: getConferenceShort(confBadgeEx, homeTeamObj.era),
     musicEnabled: true,
     sfxEnabled: true,
     camZoom: true,
@@ -1115,6 +1157,22 @@ export function prepareRetroBowlPracticeDrill(params: {
   const myKit = myTeam.uniforms[uni];
   const oppKit = oppTeam.uniforms.away;
 
+  const homePresetFieldPr = buildDefaultFieldConfig(myTeam, 'SUN');
+  const resolvedFieldPr: CustomFieldConfig = {
+    ...homePresetFieldPr,
+    ...(params.customField ?? {}),
+    mowedStripes: params.customField?.mowedStripes ?? homePresetFieldPr.mowedStripes,
+  };
+  const confBadgePr =
+    resolvedFieldPr.conferenceBadge && resolvedFieldPr.conferenceBadge !== 'AUTO'
+      ? resolvedFieldPr.conferenceBadge
+      : myTeam.conference;
+  const conferenceEmblemUrlPr = getConferenceEmblemDataUrl(
+    confBadgePr,
+    myTeam.era,
+    myTeam.subdivision
+  );
+
   const config: BridgeConfigPayload = {
     era: myTeam.era,
     myTeamId: myTeam.id,
@@ -1137,15 +1195,17 @@ export function prepareRetroBowlPracticeDrill(params: {
     playerSkinTone: params.playerSkinTone || '#f5d0b5',
     playerAttributes: attrs,
     starRating: 4.0,
-    customField: params.customField,
+    customField: resolvedFieldPr,
     awayKit: oppKit,
     homeKit: myKit,
     awayEndzoneHex: oppTeam.uniforms.endzone || oppKit.shirt,
-    homeEndzoneHex: params.customField?.endzoneBg || myTeam.uniforms.endzone || myKit.shirt,
+    homeEndzoneHex: resolvedFieldPr.endzoneBg || myTeam.uniforms.endzone || myKit.shirt,
     awayShortName: toGmTla(oppTeam.shortName),
     homeShortName: toGmTla(myTeam.shortName),
     homeLogoUrl: buildPixelCrestDataUrl(myTeam),
     awayLogoUrl: buildPixelCrestDataUrl(oppTeam),
+    conferenceEmblemUrl: conferenceEmblemUrlPr,
+    conferenceShort: getConferenceShort(confBadgePr, myTeam.era),
     musicEnabled: params.musicEnabled ?? true,
     sfxEnabled: params.sfxEnabled ?? true,
     camZoom: params.camZoom ?? true,

@@ -33,6 +33,7 @@ import {
 } from '../../engine/retroBowlBridge';
 import { RetroSprite } from '../shared/RetroSprite';
 import { TeamLogo } from '../shared/TeamLogo';
+import { ConferenceEmblem } from '../shared/ConferenceEmblem';
 import { DifficultyFlag, PixelStars, WireBox } from '../shared/RetroUi';
 import { RetroBowlEngineFrame } from './RetroBowlEngineFrame';
 import { FieldDesignerModal } from './FieldDesignerModal';
@@ -417,6 +418,12 @@ export const ExhibitionSetupView: React.FC<ExhibitionSetupViewProps> = ({
               )}
 
               <div className="flex items-center gap-3 pt-1">
+                <ConferenceEmblem
+                  conference={awayTeam.conference}
+                  era={awayTeam.era}
+                  subdivision={awayTeam.subdivision}
+                  size={24}
+                />
                 <TeamLogo team={awayTeam} size="md" />
                 <RetroSprite
                   name="spr_stand"
@@ -603,6 +610,12 @@ export const ExhibitionSetupView: React.FC<ExhibitionSetupViewProps> = ({
                   fieldPalette={{ uniform: homeTeam.uniforms.home, skin: '#c68642' }}
                 />
                 <TeamLogo team={homeTeam} size="md" />
+                <ConferenceEmblem
+                  conference={homeTeam.conference}
+                  era={homeTeam.era}
+                  subdivision={homeTeam.subdivision}
+                  size={24}
+                />
               </div>
 
               <div className="space-y-1 text-center">

@@ -60,8 +60,9 @@ export const PixelPortrait: React.FC<PixelPortraitProps> = ({
     drawRetroSprite(ctx, portraitChoice.spriteName, portraitChoice.frame, 0, 0, 2, 2, {
       portraitColors: palette,
       ignoreOrigin: true,
+      styleSeed: isCoach ? undefined : Math.abs(Math.round(faceStyle) || 0),
     });
-  }, [ready, portraitChoice.spriteName, portraitChoice.frame, isCoach, helmetColor, hairColor, jerseyColor, sleeveColor]);
+  }, [ready, portraitChoice.spriteName, portraitChoice.frame, faceStyle, isCoach, helmetColor, hairColor, jerseyColor, sleeveColor]);
 
   return (
     <div
