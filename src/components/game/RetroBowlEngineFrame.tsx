@@ -166,7 +166,8 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
   onRecordRef.current = onSyncCompletedMatch;
 
   const [gameLoaded, setGameLoaded] = useState(false);
-  const [reloadNonce] = useState(1);
+  const [reloadNonce, setReloadNonce] = useState(1);
+  const swRecoveryRef = useRef(0);
   const [isPaused, setIsPaused] = useState(false);
   const [sidelineWatch, setSidelineWatch] = useState(false);
   const [phaseSummary, setPhaseSummary] = useState<string | null>(null);
@@ -339,17 +340,52 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
   }, [shouldFreezeEngine, sendCommandToEngine]);
 
   useEffect(() => {
+    const isNavKey = (code: string) =>
+      code === 'KeyW' ||
+      code === 'KeyA' ||
+      code === 'KeyS' ||
+      code === 'KeyD' ||
+      code === 'ArrowUp' ||
+      code === 'ArrowDown' ||
+      code === 'ArrowLeft' ||
+      code === 'ArrowRight' ||
+      code === 'ShiftLeft' ||
+      code === 'ShiftRight';
+
     const onKeyDown = (e: KeyboardEvent) => {
-      if (shouldFreezeEngine || practiceMode > 0) return;
+      if (shouldFreezeEngine) return;
       const tag = (e.target as HTMLElement | null)?.tagName;
-      if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA' || tag === 'BUTTON') return;
+      if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
+      if (e.code === 'Space' && tag === 'BUTTON') return;
+
       if (e.code === 'Space') {
         e.preventDefault();
-        sendCommandToEngine({ type: 'RB_SWITCH_PLAYER' });
+        if (practiceMode > 0) {
+          sendCommandToEngine({ type: 'RB_KEY_INPUT', code: 'Space', isDown: true });
+        } else {
+          sendCommandToEngine({ type: 'RB_SWITCH_PLAYER' });
+        }
+        return;
+      }
+
+      if (isNavKey(e.code)) {
+        if (e.code.startsWith('Arrow')) e.preventDefault();
+        sendCommandToEngine({ type: 'RB_KEY_INPUT', code: e.code, isDown: true });
       }
     };
+
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.code === 'Space' || isNavKey(e.code)) {
+        sendCommandToEngine({ type: 'RB_KEY_INPUT', code: e.code, isDown: false });
+      }
+    };
+
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+    };
   }, [practiceMode, sendCommandToEngine, shouldFreezeEngine]);
 
   const handleSelectCoverage = useCallback(
@@ -835,7 +871,17 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
       </div>
 
       {/* Unobstructed Engine Field Stage */}
-      <div className="flex-1 min-h-0 relative w-full bg-[#142f18] overflow-hidden">
+      <div
+        className="flex-1 min-h-0 relative w-full bg-[#142f18] overflow-hidden"
+        onMouseDown={() => {
+          try {
+            iframeRef.current?.focus();
+            iframeRef.current?.contentWindow?.focus();
+          } catch {
+            // Ignore focus restriction
+          }
+        }}
+      >
         {!gameLoaded && (
           <div className="absolute inset-0 z-20 bg-[#2855FF] flex flex-col items-center justify-center gap-3 pointer-events-none">
             <div className="text-sm text-[#E8C14B] rb-shadow">
@@ -850,10 +896,44 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
         <iframe
           ref={iframeRef}
           key={reloadNonce}
-          src={`/retrobowl/classic.html?session=${reloadNonce}`}
+          src="/retrobowl/classic.html"
           title="Retro Bowl"
+          tabIndex={0}
           onLoad={() => {
+            try {
+              const doc = iframeRef.current?.contentDocument;
+              if (
+                doc &&
+                swRecoveryRef.current < 2 &&
+                (Boolean(doc.getElementById('root')) || doc.title.includes('Career Mode'))
+              ) {
+                swRecoveryRef.current += 1;
+                setGameLoaded(false);
+                const clearSwAndCaches = async () => {
+                  if ('serviceWorker' in navigator) {
+                    const regs = await navigator.serviceWorker.getRegistrations();
+                    await Promise.all(regs.map((r) => r.unregister()));
+                  }
+                  if ('caches' in window) {
+                    const keys = await window.caches.keys();
+                    await Promise.all(keys.map((k) => window.caches.delete(k)));
+                  }
+                };
+                void clearSwAndCaches().finally(() => {
+                  setReloadNonce((n) => n + 1);
+                });
+                return;
+              }
+            } catch {
+              // Ignore same-origin inspection errors
+            }
             setGameLoaded(true);
+            try {
+              iframeRef.current?.focus();
+              iframeRef.current?.contentWindow?.focus();
+            } catch {
+              // Ignore focus restriction
+            }
             sendCommandToEngine({ type: 'RB_PING' });
             sendCommandToEngine({ type: 'RB_SET_PAUSED', paused: shouldFreezeEngine });
             sendCommandToEngine({ type: 'RB_SET_SIDELINE_WATCH', enabled: sidelineWatch });

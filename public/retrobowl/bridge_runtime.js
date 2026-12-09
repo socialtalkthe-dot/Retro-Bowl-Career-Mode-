@@ -112,6 +112,10 @@
       down: false,
       left: false,
       right: false,
+      upPressed: false,
+      downPressed: false,
+      leftPressed: false,
+      rightPressed: false,
       action: false,
       actionPressed: false,
       switchPressed: false,
@@ -123,6 +127,10 @@
     bridgeState.keys.down = false;
     bridgeState.keys.left = false;
     bridgeState.keys.right = false;
+    bridgeState.keys.upPressed = false;
+    bridgeState.keys.downPressed = false;
+    bridgeState.keys.leftPressed = false;
+    bridgeState.keys.rightPressed = false;
     bridgeState.keys.action = false;
     bridgeState.keys.actionPressed = false;
     bridgeState.keys.switchPressed = false;
@@ -194,15 +202,27 @@
 
   function setKeyFlag(code, isDown) {
     var k = bridgeState.keys;
-    if (code === 'KeyW' || code === 'ArrowUp') k.up = isDown;
-    else if (code === 'KeyS' || code === 'ArrowDown') k.down = isDown;
-    else if (code === 'KeyA' || code === 'ArrowLeft') k.left = isDown;
-    else if (code === 'KeyD' || code === 'ArrowRight') k.right = isDown;
-    else if (code === 'Space') {
+    var cfgK = readBridgeConfig();
+    var inPracK = Boolean((cfgK && cfgK.practiceMode > 0) || bridgeState.practiceActiveDrill > 0);
+    if (code === 'KeyW' || code === 'ArrowUp') {
+      if (isDown && !k.up) k.upPressed = true;
+      k.up = isDown;
+    } else if (code === 'KeyS' || code === 'ArrowDown') {
+      if (isDown && !k.down) k.downPressed = true;
+      k.down = isDown;
+    } else if (code === 'KeyA' || code === 'ArrowLeft') {
+      if (isDown && !k.left) k.leftPressed = true;
+      k.left = isDown;
+    } else if (code === 'KeyD' || code === 'ArrowRight') {
+      if (isDown && !k.right) k.rightPressed = true;
+      k.right = isDown;
+    } else if (code === 'Space') {
       if (isDown && !k.action) {
         k.actionPressed = true;
-        k.switchPressed = true;
-        bridgeState.switchPlayerRequested = true;
+        if (!inPracK) {
+          k.switchPressed = true;
+          bridgeState.switchPlayerRequested = true;
+        }
       }
       k.action = isDown;
     } else if (code === 'ShiftLeft' || code === 'ShiftRight') {
@@ -225,7 +245,12 @@
     bridgeState.keys.down = false;
     bridgeState.keys.left = false;
     bridgeState.keys.right = false;
+    bridgeState.keys.upPressed = false;
+    bridgeState.keys.downPressed = false;
+    bridgeState.keys.leftPressed = false;
+    bridgeState.keys.rightPressed = false;
     bridgeState.keys.action = false;
+    bridgeState.keys.actionPressed = false;
     bridgeState.keys.switchPressed = false;
   });
 
@@ -346,6 +371,8 @@
     if (!msg || typeof msg !== 'object') return;
     if (msg.type === 'RB_PING') {
       postToParent({ type: 'RB_ENGINE_READY', ts: Date.now() });
+    } else if (msg.type === 'RB_KEY_INPUT' && typeof msg.code === 'string') {
+      setKeyFlag(msg.code, Boolean(msg.isDown));
     } else if (msg.type === 'RB_REQUEST_STATE') {
       postToParent({
         type: 'RB_SAVEDATA_UPDATED',
@@ -1203,6 +1230,33 @@
     if (!cfg || !ctrl) return null;
     var pos = cfg.position || 'QB';
     var onUserOffense = Number(ctrl.gmlpossession) === Number(ctrl.gmlhuman_team);
+
+    if (cfg.practiceMode && cfg.practiceMode > 0) {
+      var pracPool = collectPlayers(YYASSET_REF(0x00000074));
+      if (!pracPool.length) return null;
+      try {
+        var ballP = global.gmlmaster_ball;
+        var bInstP = ballP && typeof instance_exists === 'function' && yyGetBool(instance_exists(ballP))
+          ? yyInst(ctrl, ctrl, ballP)
+          : null;
+        if (bInstP && bInstP.gmlholder && bInstP.gmlholder !== -4) {
+          for (var phi = 0; phi < pracPool.length; phi++) {
+            if (pracPool[phi].id === bInstP.gmlholder) return pracPool[phi];
+          }
+        }
+      } catch (ep) {}
+      if (bridgeState.practiceActiveDrill === 2 || cfg.practiceMode === 2) {
+        for (var pri = 0; pri < pracPool.length; pri++) {
+          if (Number(pracPool[pri].gmlposition) === 2 || Number(pracPool[pri].gmlposition) === 3) {
+            return pracPool[pri];
+          }
+        }
+      }
+      for (var pqi = 0; pqi < pracPool.length; pqi++) {
+        if (Number(pracPool[pqi].gmlposition) === 1) return pracPool[pqi];
+      }
+      return pracPool[0];
+    }
 
     // When playing BOTH sides (Exhibition / Online), user controls Offense on Offense AND nearest/switched Defender on Defense!
     if (cfg.playBothSides) {
@@ -2869,10 +2923,11 @@
             var pos = cfg.position || 'QB';
             var humanOffense = Number(_inst.gmlpossession) === Number(_inst.gmlhuman_team);
 
-            // Handle Spacebar or HUD SWITCH Player Request cleanly
+            // Handle Spacebar or HUD SWITCH Player Request cleanly (never hijack Space during Practice)
             if (bridgeState.switchPlayerRequested) {
               bridgeState.switchPlayerRequested = false;
-              var allowSwitch = !humanOffense || cfg.playBothSides || !bInst.gmlholder || bInst.gmlholder !== bridgeState.activePlayerId;
+              var inPracSw = Boolean((cfg && cfg.practiceMode > 0) || bridgeState.practiceActiveDrill > 0);
+              var allowSwitch = !inPracSw && (!humanOffense || cfg.playBothSides || !bInst.gmlholder || bInst.gmlholder !== bridgeState.activePlayerId);
               if (allowSwitch) {
                 if (!humanOffense) {
                   var nextDef = findNearestDefenderToBall(_inst, bridgeState.activePlayerId);
@@ -3475,36 +3530,94 @@
           }
         } catch (e) {}
 
+        bridgeState.keys.upPressed = false;
+        bridgeState.keys.downPressed = false;
+        bridgeState.keys.leftPressed = false;
+        bridgeState.keys.rightPressed = false;
         bridgeState.keys.actionPressed = false;
         bridgeState.keys.switchPressed = false;
         return res;
       };
     });
 
-    // 6. Hook s_check_human_control: strict Position Lock on ball-carrier handoffs/completions + playBothSides support
+    // 5b. Hook s_do_dive: allow diving on ALL reps during Practice drills (including Rep 1 where gmlpractice_success === 0)
+    hookGmlScript('gml_Script_s_do_dive', 'kgml_Script_s_do_dive', function (origDoDive) {
+      return function (_inst, _other) {
+        var mastDive = yyInst(_inst, _other, OBJ_MASTER);
+        var cfgDive = readBridgeConfig();
+        if ((cfgDive && cfgDive.practiceMode > 0) || (mastDive && Number(mastDive.gmlgamepractice) > 0)) {
+          if (typeof gml_Script_s_set_anim === 'function') {
+            gml_Script_s_set_anim(_inst, _other, 5);
+          }
+          _inst.gmljforce = 0;
+          if (typeof path_exists === 'function' && yyGetBool(path_exists(_inst.gmlmy_route))) {
+            path_delete(_inst.gmlmy_route);
+          }
+          return;
+        }
+        return origDoDive.apply(this, arguments);
+      };
+    });
+
+    // 6. Hook s_check_human_control: strict Position Lock on ball-carrier handoffs/completions + playBothSides + full Practice juke/dive control
     hookGmlScript('gml_Script_s_check_human_control', 'kgml_Script_s_check_human_control', function (origHumanCtrl) {
       return function (_inst, _other) {
         var cfg = readBridgeConfig();
-        if (cfg && cfg.playBothSides) {
-          var ctrlH = yyInst(_inst, _other, OBJ_CONTROLLER);
-          var isHumanOffH = ctrlH && Number(ctrlH.gmlpossession) === Number(ctrlH.gmlhuman_team);
-          if (!isHumanOffH && _inst.id !== bridgeState.activePlayerId) {
+        var mastHC = yyInst(_inst, _other, OBJ_MASTER);
+        var inPracticeHC = Boolean((cfg && cfg.practiceMode > 0) || (mastHC && Number(mastHC.gmlgamepractice) > 0));
+
+        if (!inPracticeHC) {
+          if (cfg && cfg.playBothSides) {
+            var ctrlH = yyInst(_inst, _other, OBJ_CONTROLLER);
+            var isHumanOffH = ctrlH && Number(ctrlH.gmlpossession) === Number(ctrlH.gmlhuman_team);
+            if (!isHumanOffH && _inst.id !== bridgeState.activePlayerId) {
+              return;
+            }
+          } else if (cfg && cfg.position && cfg.position !== 'QB') {
+            var isKr = cfg.position === 'KR' || cfg.position === 'PR';
+            var matchUser =
+              _inst.id === bridgeState.activePlayerId ||
+              (isKr && Number(_inst.gmlposition) === 14);
+            if (!matchUser) {
+              return;
+            }
+          } else if (cfg && cfg.position === 'QB' && Number(_inst.gmlposition) !== 1 && !yyGetBool(_inst.gmlqb_rushing)) {
+            // Strict QB Lock: receivers/RBs finish YAC automatically via s_received_AI_new!
             return;
           }
-          return origHumanCtrl.apply(this, arguments);
         }
-        if (cfg && cfg.position && cfg.position !== 'QB') {
-          var isKr = cfg.position === 'KR' || cfg.position === 'PR';
-          var matchUser =
-            _inst.id === bridgeState.activePlayerId ||
-            (isKr && Number(_inst.gmlposition) === 14);
-          if (!matchUser) {
-            return;
+
+        // Inject bridge key presses (handles parent window focus, WASD/Arrows, and Space dive in training)
+        try {
+          var bObjHC = global.gmlmaster_ball;
+          var bInstHC = bObjHC && typeof instance_exists === 'function' && yyGetBool(instance_exists(bObjHC))
+            ? yyInst(_inst, _other, bObjHC)
+            : null;
+          if (bInstHC && bInstHC.gmlholder === _inst.id) {
+            var kHC = bridgeState.keys;
+            if (kHC.upPressed) {
+              global.gmlflickVelY = -2;
+              kHC.upPressed = false;
+            }
+            if (kHC.downPressed) {
+              global.gmlflickVelY = 2;
+              kHC.downPressed = false;
+            }
+            if (kHC.leftPressed) {
+              global.gmlflickVelX = -2;
+              kHC.leftPressed = false;
+            }
+            if (kHC.rightPressed) {
+              global.gmlflickVelX = 2;
+              kHC.rightPressed = false;
+            }
+            if (inPracticeHC && kHC.actionPressed) {
+              global.gmlflickVelX = Number(_inst.gmlfacing) === -1 ? -2 : 2;
+              kHC.actionPressed = false;
+            }
           }
-        } else if (cfg && cfg.position === 'QB' && Number(_inst.gmlposition) !== 1 && !yyGetBool(_inst.gmlqb_rushing)) {
-          // Strict QB Lock: receivers/RBs finish YAC automatically via s_received_AI_new!
-          return;
-        }
+        } catch (eKey) {}
+
         return origHumanCtrl.apply(this, arguments);
       };
     });

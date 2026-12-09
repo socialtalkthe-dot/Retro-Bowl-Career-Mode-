@@ -65,7 +65,7 @@ interface RoomRecord {
 }
 
 interface ClientSocketMeta {
-  ws: WebSocket;
+  ws?: WebSocket;
   clientId: string;
   uid?: string;
   name: string;
@@ -73,6 +73,7 @@ interface ClientSocketMeta {
   teamId: string;
   roomCode: string | null;
   isAlive: boolean;
+  lastSeenAt: number;
 }
 
 interface MatchmakingEntry {
@@ -361,10 +362,16 @@ function pushSystemChat(room: RoomRecord, text: string) {
   }
 }
 
-function sendJson(ws: WebSocket, payload: unknown) {
-  if (ws.readyState === WebSocket.OPEN) {
+function sendJson(ws: WebSocket | undefined, payload: unknown) {
+  if (ws && ws.readyState === WebSocket.OPEN) {
     ws.send(JSON.stringify(payload));
   }
+}
+
+function isClientActive(m: ClientSocketMeta | undefined, now = Date.now()): boolean {
+  if (!m) return false;
+  if (m.ws) return m.ws.readyState === WebSocket.OPEN;
+  return now - m.lastSeenAt < 45000;
 }
 
 function getPublicRoomSummaries() {
@@ -422,8 +429,9 @@ function getGlobalPresenceList() {
     roomCode: string | null;
   }> = [];
 
+  const now = Date.now();
   for (const m of clients.values()) {
-    if (m.ws.readyState !== WebSocket.OPEN) continue;
+    if (!isClientActive(m, now)) continue;
     let status: 'ONLINE' | 'SEARCHING' | 'IN_LOBBY' | 'LIVE' = 'ONLINE';
     if (matchmakingQueue.has(m.clientId)) {
       status = 'SEARCHING';
@@ -549,6 +557,352 @@ function pickRandomMatchupTeams(): [string, string] {
   let j = Math.floor(Math.random() * QUICKMATCH_TEAMS.length);
   if (j === i) j = (i + 1) % QUICKMATCH_TEAMS.length;
   return [QUICKMATCH_TEAMS[i], QUICKMATCH_TEAMS[j]];
+}
+
+function upsertHttpClientMeta(body: Record<string, unknown>): ClientSocketMeta {
+  const rawCid = typeof body.clientId === 'string' && body.clientId.trim() ? body.clientId.trim().slice(0, 64) : '';
+  let meta = rawCid ? clients.get(rawCid) : undefined;
+  const now = Date.now();
+  if (!meta) {
+    const clientId = rawCid || crypto.randomUUID();
+    meta = {
+      clientId,
+      name: 'Player',
+      elo: 1000,
+      teamId: 'nfl_kc',
+      roomCode: null,
+      isAlive: true,
+      lastSeenAt: now,
+    };
+    clients.set(clientId, meta);
+  }
+  meta.lastSeenAt = now;
+  meta.isAlive = true;
+  if (typeof body.playerName === 'string') meta.name = sanitizeName(body.playerName);
+  else if (typeof body.name === 'string') meta.name = sanitizeName(body.name);
+  if (typeof body.uid === 'string' && body.uid.length > 0) meta.uid = body.uid.slice(0, 128);
+  if (typeof body.elo === 'number' && Number.isFinite(body.elo)) meta.elo = Math.round(body.elo);
+  if (typeof body.teamId === 'string' && body.teamId.trim()) meta.teamId = body.teamId.trim().slice(0, 48);
+  return meta;
+}
+
+function handleRoomCreateAction(meta: ClientSocketMeta, msg: Record<string, unknown>): RoomRecord {
+  removeFromMatchmakingQueue(meta.clientId);
+  removeClientFromCurrentRoom(meta);
+  if (typeof msg.playerName === 'string') {
+    meta.name = sanitizeName(msg.playerName);
+  } else if (typeof msg.name === 'string') {
+    meta.name = sanitizeName(msg.name);
+  }
+  if (typeof msg.uid === 'string' && msg.uid.length > 0) meta.uid = msg.uid.slice(0, 128);
+  if (typeof msg.elo === 'number' && Number.isFinite(msg.elo)) meta.elo = Math.round(msg.elo);
+
+  const code = generateRoomCode();
+  const mode: RoomMode = msg.mode === 'SOLO' ? 'SOLO' : 'COOP';
+  const qtrRaw = msg.quarterLength;
+  const quarterLength: 2 | 2.5 | 3 = qtrRaw === 2 ? 2 : qtrRaw === 3 ? 3 : 2.5;
+  const weatherRaw = typeof msg.weather === 'string' && VALID_WEATHERS.has(msg.weather as WeatherType)
+    ? (msg.weather as WeatherType)
+    : 'SUN';
+  const posRaw = typeof msg.position === 'string' && VALID_POSITIONS.has(msg.position as Position)
+    ? (msg.position as Position)
+    : 'QB';
+  const isPublic = msg.isPublic !== false;
+  const matchmakingOpen =
+    typeof msg.matchmakingOpen === 'boolean'
+      ? msg.matchmakingOpen && isPublic
+      : isPublic && mode === 'COOP';
+
+  const room: RoomRecord = {
+    code,
+    name: (typeof msg.roomName === 'string' && msg.roomName.trim() ? msg.roomName.trim() : `${meta.name}'s Room`).slice(0, 36),
+    isPublic,
+    matchmakingOpen,
+    mode,
+    status: 'LOBBY',
+    quarterLength,
+    teamAId: typeof msg.teamAId === 'string' && msg.teamAId.trim() ? msg.teamAId.slice(0, 48) : 'nfl_kc',
+    teamBId: typeof msg.teamBId === 'string' && msg.teamBId.trim() ? msg.teamBId.slice(0, 48) : 'nfl_phi',
+    evenTeams: Boolean(msg.evenTeams),
+    weather: weatherRaw,
+    hostClientId: meta.clientId,
+    quarter: 1,
+    clockSec: Math.round(quarterLength * 60),
+    myScore: 0,
+    oppScore: 0,
+    possession: 'MY',
+    ballYard: 25,
+    down: 1,
+    yardsToGo: 10,
+    playSeed: 1,
+    latestPlay: 'Lobby open. Pick your positions!',
+    members: [
+      {
+        clientId: meta.clientId,
+        uid: meta.uid,
+        name: meta.name,
+        elo: meta.elo,
+        side: 'MY',
+        position: posRaw,
+      },
+    ],
+    chat: [],
+    createdAt: Date.now(),
+  };
+
+  pushSystemChat(room, `${meta.name} opened ${mode === 'COOP' ? '5v5 Co-Op' : '1v1 Solo'} room (${code}).`);
+  rooms.set(code, room);
+  meta.roomCode = code;
+  broadcastRoomState(room);
+  broadcastPublicRoomsList();
+  broadcastPresence();
+  return room;
+}
+
+function handleMatchmakeFindAction(
+  meta: ClientSocketMeta,
+  msg: Record<string, unknown>
+): { matched: boolean; code?: string; room?: RoomRecord; queueSize: number } {
+  removeFromMatchmakingQueue(meta.clientId);
+  removeClientFromCurrentRoom(meta);
+
+  if (typeof msg.playerName === 'string') meta.name = sanitizeName(msg.playerName);
+  if (typeof msg.uid === 'string' && msg.uid.length > 0) meta.uid = msg.uid.slice(0, 128);
+  if (typeof msg.elo === 'number' && Number.isFinite(msg.elo)) meta.elo = Math.round(msg.elo);
+
+  const prefMode: MatchPrefMode =
+    msg.preferredMode === 'SOLO' ? 'SOLO' : msg.preferredMode === 'COOP' ? 'COOP' : 'ANY';
+  const prefPos =
+    typeof msg.preferredPosition === 'string' && VALID_POSITIONS.has(msg.preferredPosition as Position)
+      ? (msg.preferredPosition as Position)
+      : undefined;
+
+  const candidateRooms = Array.from(rooms.values())
+    .filter(
+      (r) =>
+        r.status === 'LOBBY' &&
+        r.matchmakingOpen &&
+        isModeCompatible(r.mode, prefMode) &&
+        findBalancedTeamSide(r) !== null &&
+        r.members.some(
+          (m) =>
+            m.clientId !== meta.clientId &&
+            (!meta.uid || !m.uid || m.uid !== meta.uid)
+        ) &&
+        !r.members.some(
+          (m) =>
+            m.clientId === meta.clientId ||
+            (Boolean(meta.uid) && Boolean(m.uid) && m.uid === meta.uid)
+        )
+    )
+    .sort((a, b) => a.createdAt - b.createdAt);
+
+  for (const openRoom of candidateRooms) {
+    const targetSide = findBalancedTeamSide(openRoom);
+    if (!targetSide) continue;
+    const assignedPos = pickAvailablePosition(openRoom, targetSide, prefPos);
+    if (!assignedPos) continue;
+
+    openRoom.members.push({
+      clientId: meta.clientId,
+      uid: meta.uid,
+      name: meta.name,
+      elo: meta.elo,
+      side: targetSide,
+      position: assignedPos,
+    });
+    meta.roomCode = openRoom.code;
+
+    pushSystemChat(
+      openRoom,
+      `${meta.name} joined via Find a Player (${targetSide === 'MY' ? 'Home' : 'Away'} ${assignedPos}).`
+    );
+    sendJson(meta.ws, { type: 'matchmake:matched', code: openRoom.code });
+    broadcastRoomState(openRoom);
+    broadcastPublicRoomsList();
+    broadcastPresence();
+    return { matched: true, code: openRoom.code, room: openRoom, queueSize: matchmakingQueue.size };
+  }
+
+  let matchedEntry: MatchmakingEntry | null = null;
+  const now = Date.now();
+  for (const entry of matchmakingQueue.values()) {
+    if (entry.clientId === meta.clientId) continue;
+    const otherMeta = clients.get(entry.clientId);
+    if (!isClientActive(otherMeta, now)) {
+      matchmakingQueue.delete(entry.clientId);
+      continue;
+    }
+    if (meta.uid && otherMeta!.uid && meta.uid === otherMeta!.uid) {
+      continue;
+    }
+    const compatible =
+      entry.preferredMode === 'ANY' ||
+      prefMode === 'ANY' ||
+      entry.preferredMode === prefMode;
+    if (compatible) {
+      matchedEntry = entry;
+      break;
+    }
+  }
+
+  if (matchedEntry) {
+    matchmakingQueue.delete(matchedEntry.clientId);
+    const p1 = clients.get(matchedEntry.clientId)!;
+    const p2 = meta;
+    const roomMode: RoomMode =
+      matchedEntry.preferredMode === 'SOLO' && prefMode === 'SOLO' ? 'SOLO' : 'COOP';
+    const code = generateRoomCode();
+    const [teamAId, teamBId] = pickRandomMatchupTeams();
+    const pos1 = matchedEntry.preferredPosition && VALID_POSITIONS.has(matchedEntry.preferredPosition)
+      ? matchedEntry.preferredPosition
+      : 'QB';
+    const pos2 = prefPos ?? 'QB';
+
+    const newRoom: RoomRecord = {
+      code,
+      name: roomMode === 'COOP' ? `Quick Match ${code}` : `1v1 Match ${code}`,
+      isPublic: true,
+      matchmakingOpen: roomMode === 'COOP',
+      mode: roomMode,
+      status: 'LOBBY',
+      quarterLength: 2.5,
+      teamAId,
+      teamBId,
+      weather: 'SUN',
+      hostClientId: p1.clientId,
+      quarter: 1,
+      clockSec: 150,
+      myScore: 0,
+      oppScore: 0,
+      possession: 'MY',
+      ballYard: 25,
+      down: 1,
+      yardsToGo: 10,
+      playSeed: 1,
+      latestPlay: 'Players matched! Lock positions and kick off.',
+      members: [
+        {
+          clientId: p1.clientId,
+          uid: p1.uid,
+          name: p1.name,
+          elo: p1.elo,
+          side: 'MY',
+          position: pos1,
+        },
+        {
+          clientId: p2.clientId,
+          uid: p2.uid,
+          name: p2.name,
+          elo: p2.elo,
+          side: 'OPP',
+          position: pos2,
+        },
+      ],
+      chat: [],
+      createdAt: Date.now(),
+    };
+
+    pushSystemChat(
+      newRoom,
+      roomMode === 'COOP'
+        ? `Match found: ${p1.name} vs ${p2.name}. More players finding a match can join this room up to 5v5!`
+        : `1v1 Match found: ${p1.name} vs ${p2.name}.`
+    );
+    rooms.set(code, newRoom);
+    p1.roomCode = code;
+    p2.roomCode = code;
+
+    sendJson(p1.ws, { type: 'matchmake:matched', code });
+    sendJson(p2.ws, { type: 'matchmake:matched', code });
+    broadcastRoomState(newRoom);
+    broadcastPublicRoomsList();
+    broadcastPresence();
+
+    for (const rem of matchmakingQueue.values()) {
+      const m = clients.get(rem.clientId);
+      if (m) sendJson(m.ws, { type: 'matchmake:searching', queueSize: matchmakingQueue.size });
+    }
+    return { matched: true, code, room: newRoom, queueSize: matchmakingQueue.size };
+  }
+
+  matchmakingQueue.set(meta.clientId, {
+    clientId: meta.clientId,
+    preferredMode: prefMode,
+    preferredPosition: prefPos,
+    queuedAt: Date.now(),
+  });
+  broadcastPresence();
+  for (const rem of matchmakingQueue.values()) {
+    const m = clients.get(rem.clientId);
+    if (m) sendJson(m.ws, { type: 'matchmake:searching', queueSize: matchmakingQueue.size });
+  }
+  return { matched: false, queueSize: matchmakingQueue.size };
+}
+
+function handleRoomJoinAction(
+  meta: ClientSocketMeta,
+  msg: Record<string, unknown>
+): { room?: RoomRecord; error?: string } {
+  removeFromMatchmakingQueue(meta.clientId);
+  const code = typeof msg.code === 'string' ? msg.code.trim().toUpperCase() : '';
+  const room = rooms.get(code);
+  if (!room) {
+    return { error: `Room "${code}" not found.` };
+  }
+  if (typeof msg.playerName === 'string') meta.name = sanitizeName(msg.playerName);
+  if (typeof msg.uid === 'string' && msg.uid.length > 0) meta.uid = msg.uid.slice(0, 128);
+  if (typeof msg.elo === 'number' && Number.isFinite(msg.elo)) meta.elo = Math.round(msg.elo);
+
+  removeClientFromCurrentRoom(meta);
+
+  const maxPerTeam = room.mode === 'SOLO' ? 1 : 5;
+  const requestedSide: MemberSide =
+    msg.side === 'OPP' ? 'OPP' : msg.side === 'SPECTATOR' ? 'SPECTATOR' : 'MY';
+  let finalSide: MemberSide = requestedSide;
+
+  const countMy = room.members.filter((m) => m.side === 'MY').length;
+  const countOpp = room.members.filter((m) => m.side === 'OPP').length;
+
+  if (finalSide !== 'SPECTATOR') {
+    if (finalSide === 'MY' && countMy >= maxPerTeam) {
+      finalSide = countOpp < maxPerTeam ? 'OPP' : 'SPECTATOR';
+    } else if (finalSide === 'OPP' && countOpp >= maxPerTeam) {
+      finalSide = countMy < maxPerTeam ? 'MY' : 'SPECTATOR';
+    }
+  }
+
+  let assignedPos: Position | undefined = undefined;
+  if (finalSide === 'MY' || finalSide === 'OPP') {
+    const preferred = typeof msg.position === 'string' ? (msg.position as Position) : undefined;
+    const openPos = pickAvailablePosition(room, finalSide, preferred);
+    if (!openPos) {
+      finalSide = 'SPECTATOR';
+    } else {
+      assignedPos = openPos;
+    }
+  }
+
+  room.members.push({
+    clientId: meta.clientId,
+    uid: meta.uid,
+    name: meta.name,
+    elo: meta.elo,
+    side: finalSide,
+    position: assignedPos,
+  });
+  meta.roomCode = room.code;
+
+  pushSystemChat(
+    room,
+    finalSide === 'SPECTATOR'
+      ? `${meta.name} joined as Spectator.`
+      : `${meta.name} locked ${finalSide === 'MY' ? 'HOME' : 'AWAY'} ${assignedPos}.`
+  );
+  broadcastRoomState(room);
+  broadcastPublicRoomsList();
+  broadcastPresence();
+  return { room };
 }
 
 async function startServer() {
@@ -756,6 +1110,230 @@ async function startServer() {
     res.json({ profiles });
   });
 
+  // --- Unified HTTP Fallback Routes for Online Arena (resilient behind proxies) ---
+  app.post('/api/online/heartbeat', (req, res) => {
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    const meta = upsertHttpClientMeta(body);
+    const players = getGlobalPresenceList();
+    const activeRoom = meta.roomCode ? rooms.get(meta.roomCode) ?? null : null;
+    res.json({
+      ok: true,
+      clientId: meta.clientId,
+      onlineCount: players.length,
+      players,
+      rooms: getPublicRoomSummaries(),
+      activeRoom,
+    });
+  });
+
+  app.get('/api/online/state', (req, res) => {
+    const cid = typeof req.query.clientId === 'string' ? req.query.clientId.trim() : '';
+    const meta = cid ? clients.get(cid) : undefined;
+    if (meta && !meta.ws) {
+      meta.lastSeenAt = Date.now();
+    }
+    const players = getGlobalPresenceList();
+    const activeRoom = meta?.roomCode ? rooms.get(meta.roomCode) ?? null : null;
+    res.json({
+      onlineCount: players.length,
+      players,
+      rooms: getPublicRoomSummaries(),
+      activeRoom,
+    });
+  });
+
+  app.post('/api/online/rooms/create', (req, res) => {
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    const meta = upsertHttpClientMeta(body);
+    const room = handleRoomCreateAction(meta, body);
+    res.json({ ok: true, clientId: meta.clientId, room, rooms: getPublicRoomSummaries() });
+  });
+
+  app.post('/api/online/rooms/join', (req, res) => {
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    const meta = upsertHttpClientMeta(body);
+    const result = handleRoomJoinAction(meta, body);
+    if (result.error) {
+      res.status(404).json({ error: result.error });
+      return;
+    }
+    res.json({ ok: true, clientId: meta.clientId, room: result.room, rooms: getPublicRoomSummaries() });
+  });
+
+  app.post('/api/online/rooms/leave', (req, res) => {
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    const meta = upsertHttpClientMeta(body);
+    removeClientFromCurrentRoom(meta);
+    broadcastPresence();
+    res.json({ ok: true, clientId: meta.clientId, rooms: getPublicRoomSummaries() });
+  });
+
+  app.post('/api/online/rooms/select-slot', (req, res) => {
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    const meta = upsertHttpClientMeta(body);
+    const room = meta.roomCode ? rooms.get(meta.roomCode) : undefined;
+    const member = room?.members.find((m) => m.clientId === meta.clientId);
+    if (!room || !member) {
+      res.status(404).json({ error: 'Room not found.' });
+      return;
+    }
+    if (room.status === 'LIVE') {
+      res.status(400).json({ error: 'Cannot switch team/position mid-game.' });
+      return;
+    }
+    const nextSide: MemberSide = body.side === 'OPP' ? 'OPP' : body.side === 'SPECTATOR' ? 'SPECTATOR' : 'MY';
+    const maxPerTeam = room.mode === 'SOLO' ? 1 : 5;
+    if (nextSide === 'SPECTATOR') {
+      member.side = 'SPECTATOR';
+      member.position = undefined;
+    } else {
+      const teamMembers = room.members.filter((m) => m.side === nextSide && m.clientId !== meta.clientId);
+      if (teamMembers.length >= maxPerTeam) {
+        res.status(400).json({ error: `${nextSide === 'MY' ? 'Home' : 'Away'} team already full.` });
+        return;
+      }
+      const reqPos = typeof body.position === 'string' && VALID_POSITIONS.has(body.position as Position)
+        ? (body.position as Position)
+        : undefined;
+      if (reqPos && teamMembers.some((m) => m.position === reqPos)) {
+        res.status(400).json({ error: `Position ${reqPos} already locked.` });
+        return;
+      }
+      const chosen = reqPos ?? pickAvailablePosition(room, nextSide);
+      if (!chosen) {
+        res.status(400).json({ error: 'No open positions remaining on that team.' });
+        return;
+      }
+      member.side = nextSide;
+      member.position = chosen;
+    }
+    broadcastRoomState(room);
+    broadcastPublicRoomsList();
+    res.json({ ok: true, room });
+  });
+
+  app.post('/api/online/rooms/start', (req, res) => {
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    const meta = upsertHttpClientMeta(body);
+    const room = meta.roomCode ? rooms.get(meta.roomCode) : undefined;
+    if (!room || room.hostClientId !== meta.clientId) {
+      res.status(403).json({ error: 'Only host can start match.' });
+      return;
+    }
+    room.status = 'LIVE';
+    room.matchmakingOpen = false;
+    room.quarter = 1;
+    room.clockSec = Math.round(room.quarterLength * 60);
+    room.myScore = 0;
+    room.oppScore = 0;
+    room.possession = 'MY';
+    room.ballYard = 25;
+    room.down = 1;
+    room.yardsToGo = 10;
+    room.playSeed = 1;
+    room.latestPlay = 'KICKOFF! Match is underway.';
+    pushSystemChat(room, 'Match started! Good luck to both teams.');
+    broadcastRoomState(room);
+    broadcastPublicRoomsList();
+    res.json({ ok: true, room });
+  });
+
+  app.post('/api/online/rooms/rematch', (req, res) => {
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    const meta = upsertHttpClientMeta(body);
+    const room = meta.roomCode ? rooms.get(meta.roomCode) : undefined;
+    if (!room || room.hostClientId !== meta.clientId) {
+      res.status(403).json({ error: 'Only host can reset rematch.' });
+      return;
+    }
+    room.status = 'LOBBY';
+    room.quarter = 1;
+    room.clockSec = Math.round(room.quarterLength * 60);
+    room.myScore = 0;
+    room.oppScore = 0;
+    room.possession = 'MY';
+    room.ballYard = 25;
+    room.down = 1;
+    room.yardsToGo = 10;
+    room.playSeed += 1;
+    room.latestPlay = 'Rematch lobby open — adjust positions or start!';
+    pushSystemChat(room, 'Host opened Rematch lobby.');
+    broadcastRoomState(room);
+    broadcastPublicRoomsList();
+    res.json({ ok: true, room });
+  });
+
+  app.post('/api/online/rooms/chat', (req, res) => {
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    const meta = upsertHttpClientMeta(body);
+    const room = meta.roomCode ? rooms.get(meta.roomCode) : undefined;
+    const member = room?.members.find((m) => m.clientId === meta.clientId);
+    const text = typeof body.text === 'string' ? body.text.trim().slice(0, 240) : '';
+    if (!room || !member || !text) {
+      res.status(400).json({ error: 'Invalid chat message.' });
+      return;
+    }
+    const chatMsg: RoomChatMessage = {
+      id: crypto.randomUUID(),
+      senderName: member.name,
+      side: member.side,
+      position: member.position,
+      text,
+      ts: Date.now(),
+    };
+    room.chat.push(chatMsg);
+    if (room.chat.length > 80) room.chat.splice(0, room.chat.length - 80);
+    for (const m of room.members) {
+      const target = clients.get(m.clientId);
+      if (target) sendJson(target.ws, { type: 'room:chat', message: chatMsg });
+    }
+    res.json({ ok: true, message: chatMsg, room });
+  });
+
+  app.post('/api/online/rooms/outcome', (req, res) => {
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    const meta = upsertHttpClientMeta(body);
+    const room = meta.roomCode ? rooms.get(meta.roomCode) : undefined;
+    if (!room || room.hostClientId !== meta.clientId || room.status !== 'LIVE') {
+      res.status(400).json({ error: 'Unable to record match outcome.' });
+      return;
+    }
+    room.myScore = Math.max(0, Math.min(200, Number(body.myScore ?? room.myScore)));
+    room.oppScore = Math.max(0, Math.min(200, Number(body.oppScore ?? room.oppScore)));
+    if (typeof body.latestPlay === 'string' && body.latestPlay.trim()) {
+      room.latestPlay = body.latestPlay.trim().slice(0, 180);
+    }
+    if (body.isGameOver) {
+      room.status = 'FINAL';
+      pushSystemChat(room, `FINAL: HOME ${room.myScore} — AWAY ${room.oppScore}.`);
+    }
+    room.playSeed += 1;
+    broadcastRoomState(room);
+    if (room.status === 'FINAL') broadcastPublicRoomsList();
+    res.json({ ok: true, room });
+  });
+
+  app.post('/api/online/matchmake/find', (req, res) => {
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    const meta = upsertHttpClientMeta(body);
+    const out = handleMatchmakeFindAction(meta, body);
+    res.json({
+      ok: true,
+      clientId: meta.clientId,
+      matched: out.matched,
+      code: out.code ?? null,
+      room: out.room ?? null,
+      queueSize: out.queueSize,
+    });
+  });
+
+  app.post('/api/online/matchmake/cancel', (req, res) => {
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    const meta = upsertHttpClientMeta(body);
+    removeFromMatchmakingQueue(meta.clientId);
+    res.json({ ok: true });
+  });
+
   app.use('/api', (_req, res) => {
     res.status(404).json({ error: 'API route not found.' });
   });
@@ -773,396 +1351,111 @@ async function startServer() {
   const wss = new WebSocketServer({ server: httpServer, path: '/ws' });
 
   wss.on('connection', (ws) => {
-    const clientId = crypto.randomUUID();
-    const meta: ClientSocketMeta = {
-      ws,
-      clientId,
-      name: 'Player',
-      elo: 1000,
-      teamId: 'nfl_kc',
-      roomCode: null,
-      isAlive: true,
-    };
-    clients.set(clientId, meta);
+      const clientId = crypto.randomUUID();
+      const meta: ClientSocketMeta = {
+        ws,
+        clientId,
+        name: 'Player',
+        elo: 1000,
+        teamId: 'nfl_kc',
+        roomCode: null,
+        isAlive: true,
+        lastSeenAt: Date.now(),
+      };
+      clients.set(clientId, meta);
 
-    const initialPlayers = getGlobalPresenceList();
-    sendJson(ws, {
-      type: 'welcome',
-      clientId,
-      rooms: getPublicRoomSummaries(),
-      onlineCount: initialPlayers.length,
-      players: initialPlayers,
-    });
-    broadcastPresence();
+      const initialPlayers = getGlobalPresenceList();
+      sendJson(ws, {
+        type: 'welcome',
+        clientId,
+        rooms: getPublicRoomSummaries(),
+        onlineCount: initialPlayers.length,
+        players: initialPlayers,
+      });
+      broadcastPresence();
 
-    ws.on('pong', () => {
-      meta.isAlive = true;
-    });
+      ws.on('pong', () => {
+        meta.isAlive = true;
+        meta.lastSeenAt = Date.now();
+      });
 
-    ws.on('message', (raw) => {
-      let msg: Record<string, unknown>;
-      try {
-        msg = JSON.parse(raw.toString()) as Record<string, unknown>;
-      } catch {
-        return;
-      }
+      ws.on('message', (raw) => {
+        let msg: Record<string, unknown>;
+        try {
+          msg = JSON.parse(raw.toString()) as Record<string, unknown>;
+        } catch {
+          return;
+        }
 
-      const type = msg.type;
-      if (typeof type !== 'string') return;
+        meta.lastSeenAt = Date.now();
+        meta.isAlive = true;
 
-      if (type === 'hello') {
-        meta.name = sanitizeName(msg.name);
-        if (typeof msg.uid === 'string' && msg.uid.length > 0) meta.uid = msg.uid.slice(0, 128);
-        if (typeof msg.elo === 'number' && Number.isFinite(msg.elo)) meta.elo = Math.round(msg.elo);
-        if (typeof msg.teamId === 'string' && msg.teamId.trim()) meta.teamId = msg.teamId.trim().slice(0, 48);
-        const playersNow = getGlobalPresenceList();
-        sendJson(ws, {
-          type: 'welcome',
-          clientId: meta.clientId,
-          rooms: getPublicRoomSummaries(),
-          onlineCount: playersNow.length,
-          players: playersNow,
-        });
-        broadcastPresence();
-        return;
-      }
+        const type = msg.type;
+        if (typeof type !== 'string') return;
 
-      if (type === 'presence:sync') {
-        const playersNow = getGlobalPresenceList();
-        sendJson(ws, {
-          type: 'presence:update',
-          onlineCount: playersNow.length,
-          players: playersNow,
-        });
-        return;
-      }
+        if (type === 'ping') {
+          sendJson(ws, { type: 'pong', ts: Date.now() });
+          return;
+        }
 
-      if (type === 'rooms:list') {
-        sendJson(ws, { type: 'rooms:list', rooms: getPublicRoomSummaries() });
-        return;
-      }
-
-      if (type === 'room:create') {
-        removeFromMatchmakingQueue(meta.clientId);
-        removeClientFromCurrentRoom(meta);
-        if (typeof msg.playerName === 'string') {
-          meta.name = sanitizeName(msg.playerName);
-        } else if (typeof msg.name === 'string') {
+        if (type === 'hello') {
           meta.name = sanitizeName(msg.name);
-        }
-        if (typeof msg.uid === 'string' && msg.uid.length > 0) meta.uid = msg.uid.slice(0, 128);
-        if (typeof msg.elo === 'number' && Number.isFinite(msg.elo)) meta.elo = Math.round(msg.elo);
-
-        const code = generateRoomCode();
-        const mode: RoomMode = msg.mode === 'SOLO' ? 'SOLO' : 'COOP';
-        const qtrRaw = msg.quarterLength;
-        const quarterLength: 2 | 2.5 | 3 = qtrRaw === 2 ? 2 : qtrRaw === 3 ? 3 : 2.5;
-        const weatherRaw = typeof msg.weather === 'string' && VALID_WEATHERS.has(msg.weather as WeatherType)
-          ? (msg.weather as WeatherType)
-          : 'SUN';
-        const posRaw = typeof msg.position === 'string' && VALID_POSITIONS.has(msg.position as Position)
-          ? (msg.position as Position)
-          : 'QB';
-        const isPublic = msg.isPublic !== false;
-        const matchmakingOpen =
-          typeof msg.matchmakingOpen === 'boolean'
-            ? msg.matchmakingOpen && isPublic
-            : isPublic && mode === 'COOP';
-
-        const room: RoomRecord = {
-          code,
-          name: (typeof msg.roomName === 'string' && msg.roomName.trim() ? msg.roomName.trim() : `${meta.name}'s Room`).slice(0, 36),
-          isPublic,
-          matchmakingOpen,
-          mode,
-          status: 'LOBBY',
-          quarterLength,
-          teamAId: typeof msg.teamAId === 'string' && msg.teamAId.trim() ? msg.teamAId.slice(0, 48) : 'nfl_kc',
-          teamBId: typeof msg.teamBId === 'string' && msg.teamBId.trim() ? msg.teamBId.slice(0, 48) : 'nfl_phi',
-          evenTeams: Boolean(msg.evenTeams),
-          weather: weatherRaw,
-          hostClientId: meta.clientId,
-          quarter: 1,
-          clockSec: Math.round(quarterLength * 60),
-          myScore: 0,
-          oppScore: 0,
-          possession: 'MY',
-          ballYard: 25,
-          down: 1,
-          yardsToGo: 10,
-          playSeed: 1,
-          latestPlay: 'Lobby open. Pick your positions!',
-          members: [
-            {
-              clientId: meta.clientId,
-              uid: meta.uid,
-              name: meta.name,
-              elo: meta.elo,
-              side: 'MY',
-              position: posRaw,
-            },
-          ],
-          chat: [],
-          createdAt: Date.now(),
-        };
-
-        pushSystemChat(room, `${meta.name} opened ${mode === 'COOP' ? '5v5 Co-Op' : '1v1 Solo'} room (${code}).`);
-        rooms.set(code, room);
-        meta.roomCode = code;
-        broadcastRoomState(room);
-        broadcastPublicRoomsList();
-        return;
-      }
-
-      if (type === 'matchmake:cancel') {
-        removeFromMatchmakingQueue(meta.clientId);
-        sendJson(ws, { type: 'matchmake:cancelled' });
-        return;
-      }
-
-      if (type === 'matchmake:find') {
-        removeFromMatchmakingQueue(meta.clientId);
-        removeClientFromCurrentRoom(meta);
-
-        if (typeof msg.playerName === 'string') meta.name = sanitizeName(msg.playerName);
-        if (typeof msg.uid === 'string' && msg.uid.length > 0) meta.uid = msg.uid.slice(0, 128);
-        if (typeof msg.elo === 'number' && Number.isFinite(msg.elo)) meta.elo = Math.round(msg.elo);
-
-        const prefMode: MatchPrefMode =
-          msg.preferredMode === 'SOLO' ? 'SOLO' : msg.preferredMode === 'COOP' ? 'COOP' : 'ANY';
-        const prefPos =
-          typeof msg.preferredPosition === 'string' && VALID_POSITIONS.has(msg.preferredPosition as Position)
-            ? (msg.preferredPosition as Position)
-            : undefined;
-
-        // 1) Look for an existing open LOBBY matchmaking room with distinct live player spots
-        const candidateRooms = Array.from(rooms.values())
-          .filter(
-            (r) =>
-              r.status === 'LOBBY' &&
-              r.matchmakingOpen &&
-              isModeCompatible(r.mode, prefMode) &&
-              findBalancedTeamSide(r) !== null &&
-              r.members.some(
-                (m) =>
-                  m.clientId !== meta.clientId &&
-                  (!meta.uid || !m.uid || m.uid !== meta.uid)
-              ) &&
-              !r.members.some(
-                (m) =>
-                  m.clientId === meta.clientId ||
-                  (Boolean(meta.uid) && Boolean(m.uid) && m.uid === meta.uid)
-              )
-          )
-          .sort((a, b) => a.createdAt - b.createdAt);
-
-        for (const openRoom of candidateRooms) {
-          const targetSide = findBalancedTeamSide(openRoom);
-          if (!targetSide) continue;
-          const assignedPos = pickAvailablePosition(openRoom, targetSide, prefPos);
-          if (!assignedPos) continue;
-
-          openRoom.members.push({
+          if (typeof msg.uid === 'string' && msg.uid.length > 0) meta.uid = msg.uid.slice(0, 128);
+          if (typeof msg.elo === 'number' && Number.isFinite(msg.elo)) meta.elo = Math.round(msg.elo);
+          if (typeof msg.teamId === 'string' && msg.teamId.trim()) meta.teamId = msg.teamId.trim().slice(0, 48);
+          const playersNow = getGlobalPresenceList();
+          sendJson(ws, {
+            type: 'welcome',
             clientId: meta.clientId,
-            uid: meta.uid,
-            name: meta.name,
-            elo: meta.elo,
-            side: targetSide,
-            position: assignedPos,
+            rooms: getPublicRoomSummaries(),
+            onlineCount: playersNow.length,
+            players: playersNow,
           });
-          meta.roomCode = openRoom.code;
-
-          pushSystemChat(
-            openRoom,
-            `${meta.name} joined via Find a Player (${targetSide === 'MY' ? 'Home' : 'Away'} ${assignedPos}).`
-          );
-          sendJson(ws, { type: 'matchmake:matched', code: openRoom.code });
-          broadcastRoomState(openRoom);
-          broadcastPublicRoomsList();
           broadcastPresence();
           return;
         }
 
-        // 2) Otherwise pair with a distinct compatible player waiting in queue (never self!)
-        let matchedEntry: MatchmakingEntry | null = null;
-        for (const entry of matchmakingQueue.values()) {
-          if (entry.clientId === meta.clientId) continue;
-          const otherMeta = clients.get(entry.clientId);
-          if (!otherMeta || otherMeta.ws.readyState !== WebSocket.OPEN) {
-            matchmakingQueue.delete(entry.clientId);
-            continue;
-          }
-          if (meta.uid && otherMeta.uid && meta.uid === otherMeta.uid) {
-            continue;
-          }
-          const compatible =
-            entry.preferredMode === 'ANY' ||
-            prefMode === 'ANY' ||
-            entry.preferredMode === prefMode;
-          if (compatible) {
-            matchedEntry = entry;
-            break;
-          }
+        if (type === 'presence:sync') {
+          const playersNow = getGlobalPresenceList();
+          sendJson(ws, {
+            type: 'presence:update',
+            onlineCount: playersNow.length,
+            players: playersNow,
+          });
+          return;
         }
 
-        if (matchedEntry) {
-          matchmakingQueue.delete(matchedEntry.clientId);
-          const p1 = clients.get(matchedEntry.clientId)!;
-          const p2 = meta;
-          const roomMode: RoomMode =
-            matchedEntry.preferredMode === 'SOLO' && prefMode === 'SOLO' ? 'SOLO' : 'COOP';
-          const code = generateRoomCode();
-          const [teamAId, teamBId] = pickRandomMatchupTeams();
-          const pos1 = matchedEntry.preferredPosition && VALID_POSITIONS.has(matchedEntry.preferredPosition)
-            ? matchedEntry.preferredPosition
-            : 'QB';
-          const pos2 = prefPos ?? 'QB';
+        if (type === 'rooms:list') {
+          sendJson(ws, { type: 'rooms:list', rooms: getPublicRoomSummaries() });
+          return;
+        }
 
-          const newRoom: RoomRecord = {
-            code,
-            name: roomMode === 'COOP' ? `Quick Match ${code}` : `1v1 Match ${code}`,
-            isPublic: true,
-            matchmakingOpen: roomMode === 'COOP',
-            mode: roomMode,
-            status: 'LOBBY',
-            quarterLength: 2.5,
-            teamAId,
-            teamBId,
-            weather: 'SUN',
-            hostClientId: p1.clientId,
-            quarter: 1,
-            clockSec: 150,
-            myScore: 0,
-            oppScore: 0,
-            possession: 'MY',
-            ballYard: 25,
-            down: 1,
-            yardsToGo: 10,
-            playSeed: 1,
-            latestPlay: 'Players matched! Lock positions and kick off.',
-            members: [
-              {
-                clientId: p1.clientId,
-                uid: p1.uid,
-                name: p1.name,
-                elo: p1.elo,
-                side: 'MY',
-                position: pos1,
-              },
-              {
-                clientId: p2.clientId,
-                uid: p2.uid,
-                name: p2.name,
-                elo: p2.elo,
-                side: 'OPP',
-                position: pos2,
-              },
-            ],
-            chat: [],
-            createdAt: Date.now(),
-          };
+        if (type === 'room:create') {
+          handleRoomCreateAction(meta, msg);
+          return;
+        }
 
-          pushSystemChat(
-            newRoom,
-            roomMode === 'COOP'
-              ? `Match found: ${p1.name} vs ${p2.name}. More players finding a match can join this room up to 5v5!`
-              : `1v1 Match found: ${p1.name} vs ${p2.name}.`
-          );
-          rooms.set(code, newRoom);
-          p1.roomCode = code;
-          p2.roomCode = code;
+        if (type === 'matchmake:cancel') {
+          removeFromMatchmakingQueue(meta.clientId);
+          sendJson(ws, { type: 'matchmake:cancelled' });
+          return;
+        }
 
-          sendJson(p1.ws, { type: 'matchmake:matched', code });
-          sendJson(p2.ws, { type: 'matchmake:matched', code });
-          broadcastRoomState(newRoom);
-          broadcastPublicRoomsList();
-          broadcastPresence();
-
-          // Update remaining queued searchers
-          for (const rem of matchmakingQueue.values()) {
-            const m = clients.get(rem.clientId);
-            if (m) sendJson(m.ws, { type: 'matchmake:searching', queueSize: matchmakingQueue.size });
+        if (type === 'matchmake:find') {
+          const out = handleMatchmakeFindAction(meta, msg);
+          if (!out.matched) {
+            sendJson(ws, { type: 'matchmake:searching', queueSize: out.queueSize });
           }
           return;
         }
 
-        // 3) No open room or waiting player yet — add to queue
-        matchmakingQueue.set(meta.clientId, {
-          clientId: meta.clientId,
-          preferredMode: prefMode,
-          preferredPosition: prefPos,
-          queuedAt: Date.now(),
-        });
-        broadcastPresence();
-        for (const rem of matchmakingQueue.values()) {
-          const m = clients.get(rem.clientId);
-          if (m) sendJson(m.ws, { type: 'matchmake:searching', queueSize: matchmakingQueue.size });
-        }
-        return;
-      }
-
-      if (type === 'room:join') {
-        removeFromMatchmakingQueue(meta.clientId);
-        const code = typeof msg.code === 'string' ? msg.code.trim().toUpperCase() : '';
-        const room = rooms.get(code);
-        if (!room) {
-          sendJson(ws, { type: 'room:error', error: `Room "${code}" not found.` });
+        if (type === 'room:join') {
+          const resJoin = handleRoomJoinAction(meta, msg);
+          if (resJoin.error) {
+            sendJson(ws, { type: 'room:error', error: resJoin.error });
+          }
           return;
         }
-        if (typeof msg.playerName === 'string') meta.name = sanitizeName(msg.playerName);
-        if (typeof msg.uid === 'string' && msg.uid.length > 0) meta.uid = msg.uid.slice(0, 128);
-        if (typeof msg.elo === 'number' && Number.isFinite(msg.elo)) meta.elo = Math.round(msg.elo);
-
-        removeClientFromCurrentRoom(meta);
-
-        const maxPerTeam = room.mode === 'SOLO' ? 1 : 5;
-        const requestedSide: MemberSide =
-          msg.side === 'OPP' ? 'OPP' : msg.side === 'SPECTATOR' ? 'SPECTATOR' : 'MY';
-        let finalSide: MemberSide = requestedSide;
-
-        const countMy = room.members.filter((m) => m.side === 'MY').length;
-        const countOpp = room.members.filter((m) => m.side === 'OPP').length;
-
-        if (finalSide !== 'SPECTATOR') {
-          if (finalSide === 'MY' && countMy >= maxPerTeam) {
-            finalSide = countOpp < maxPerTeam ? 'OPP' : 'SPECTATOR';
-          } else if (finalSide === 'OPP' && countOpp >= maxPerTeam) {
-            finalSide = countMy < maxPerTeam ? 'MY' : 'SPECTATOR';
-          }
-        }
-
-        let assignedPos: Position | undefined = undefined;
-        if (finalSide === 'MY' || finalSide === 'OPP') {
-          const preferred = typeof msg.position === 'string' ? (msg.position as Position) : undefined;
-          const openPos = pickAvailablePosition(room, finalSide, preferred);
-          if (!openPos) {
-            finalSide = 'SPECTATOR';
-          } else {
-            assignedPos = openPos;
-          }
-        }
-
-        room.members.push({
-          clientId: meta.clientId,
-          uid: meta.uid,
-          name: meta.name,
-          elo: meta.elo,
-          side: finalSide,
-          position: assignedPos,
-        });
-        meta.roomCode = room.code;
-
-        pushSystemChat(
-          room,
-          finalSide === 'SPECTATOR'
-            ? `${meta.name} joined as Spectator.`
-            : `${meta.name} locked ${finalSide === 'MY' ? 'HOME' : 'AWAY'} ${assignedPos}.`
-        );
-        broadcastRoomState(room);
-        broadcastPublicRoomsList();
-        broadcastPresence();
-        return;
-      }
 
       if (type === 'room:leave') {
         removeClientFromCurrentRoom(meta);
@@ -1393,10 +1686,20 @@ async function startServer() {
     });
   });
 
-  // Clean up disconnected sockets
+  // Clean up disconnected WebSocket & stale HTTP fallback clients
   setInterval(() => {
     let changed = false;
+    const now = Date.now();
     for (const [id, meta] of clients.entries()) {
+      if (!meta.ws) {
+        if (now - meta.lastSeenAt > 45000) {
+          removeFromMatchmakingQueue(meta.clientId);
+          removeClientFromCurrentRoom(meta);
+          clients.delete(id);
+          changed = true;
+        }
+        continue;
+      }
       if (!meta.isAlive) {
         meta.ws.terminate();
         removeFromMatchmakingQueue(meta.clientId);
@@ -1411,7 +1714,10 @@ async function startServer() {
       }
     }
     if (changed) broadcastPresence();
-  }, 25000);
+  }, 15000);
+
+  // Serve Retro Bowl iframe engine assets directly before Vite/SPA fallback
+  app.use('/retrobowl', express.static(path.resolve('public/retrobowl')));
 
   if (process.env.NODE_ENV === 'production') {
     const distDir = path.resolve('dist');
