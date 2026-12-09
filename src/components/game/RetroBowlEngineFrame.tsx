@@ -9,7 +9,9 @@ import {
   StatLine,
 } from '../../types/career';
 import {
+  buildStatLineFromTelemetry,
   DecodedGmRosterStats,
+  LiveMatchTelemetry,
   RetroBowlSaveSnapshot,
   snapshotRetroBowlSavedata,
 } from '../../engine/retroBowlBridge';
@@ -27,6 +29,8 @@ interface RetroBowlEngineFrameProps {
   homeRecord?: string;
   isHome?: boolean;
   uniformChoice?: 'home' | 'away' | 'alt';
+  playBothSides?: boolean;
+  replaysMode?: 'OFF' | 'BIG_PLAYS' | 'ALL';
   playerName: string;
   jersey: number;
   position: Position;
@@ -45,7 +49,8 @@ interface RetroBowlEngineFrameProps {
     myScore: number,
     oppScore: number,
     latestSnapshot: RetroBowlSaveSnapshot,
-    directStats?: StatLine
+    directStats?: StatLine,
+    rawTelemetry?: LiveMatchTelemetry
   ) => void;
   onAbort: () => void;
   onOpenOptions?: () => void;
@@ -67,22 +72,35 @@ interface LiveEngineState {
   bufferLabel: string;
   kicking: number;
   defensiveCover: number;
+  activePlayerPos: string;
   playerStats: {
+    passComp: number;
+    passAtt: number;
     passYds: number;
-    rushYds: number;
+    passTd: number;
+    receptions: number;
+    targets: number;
     recYds: number;
+    recTd: number;
+    rushAtt: number;
+    rushYds: number;
+    rushTd: number;
     tds: number;
     tackles: number;
     sacks: number;
     ints: number;
+    defInts: number;
     blocks: number;
     fgMade: number;
     fgAtt: number;
     fgLong: number;
+    xpMade: number;
+    xpAtt: number;
     punts: number;
     puntYds: number;
     puntIn20: number;
     retYds: number;
+    longestPlay: number;
   };
 }
 
@@ -121,6 +139,8 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
   awayRecord,
   homeRecord,
   isHome = true,
+  playBothSides = false,
+  replaysMode = 'BIG_PLAYS',
   playerName,
   jersey,
   position,
@@ -143,6 +163,8 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
   const [sidelineWatch, setSidelineWatch] = useState(false);
   const [phaseSummary, setPhaseSummary] = useState<string | null>(null);
   const [conversionPrompt, setConversionPrompt] = useState<{ awayScore: number; homeScore: number } | null>(null);
+  const [replayAvailable, setReplayAvailable] = useState<{ label: string; yards: number; ts: number } | null>(null);
+  const [replayPlaying, setReplayPlaying] = useState<{ label: string } | null>(null);
 
   const isDefensePos =
     position === 'DL' ||
@@ -154,8 +176,8 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
   const [coverageIdx, setCoverageIdx] = useState<number>(0);
   const [disguiseShell, setDisguiseShell] = useState<DisguiseShell>('BASE');
   const [leverage, setLeverage] = useState<'PRESS' | 'OFF'>('OFF');
-  const [showDefBar, setShowDefBar] = useState<boolean>(isDefensePos);
-  const [showStatsHud, setShowStatsHud] = useState<boolean>(false);
+  const [showDefBar, setShowDefBar] = useState<boolean>(isDefensePos || playBothSides);
+  const [showStatsHud, setShowStatsHud] = useState<boolean>(true);
   const [bufferState, setBufferState] = useState<{ label: string; until: number } | null>(null);
   const [bufferNow, setBufferNow] = useState<number>(() => Date.now());
 
@@ -175,22 +197,35 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
     bufferLabel: '',
     kicking: 0,
     defensiveCover: 0,
+    activePlayerPos: position,
     playerStats: {
+      passComp: 0,
+      passAtt: 0,
       passYds: 0,
-      rushYds: 0,
+      passTd: 0,
+      receptions: 0,
+      targets: 0,
       recYds: 0,
+      recTd: 0,
+      rushAtt: 0,
+      rushYds: 0,
+      rushTd: 0,
       tds: 0,
       tackles: 0,
       sacks: 0,
       ints: 0,
+      defInts: 0,
       blocks: 0,
       fgMade: 0,
       fgAtt: 0,
       fgLong: 0,
+      xpMade: 0,
+      xpAtt: 0,
       punts: 0,
       puntYds: 0,
       puntIn20: 0,
       retYds: 0,
+      longestPlay: 0,
     },
   });
 
@@ -227,6 +262,38 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
       // Ignore cross-frame timing
     }
   }, []);
+
+  const handleSwitchPlayer = useCallback(() => {
+    sendCommandToEngine({ type: 'RB_SWITCH_PLAYER' });
+  }, [sendCommandToEngine]);
+
+  const handleTriggerReplay = useCallback(() => {
+    sendCommandToEngine({ type: 'RB_PLAY_REPLAY' });
+  }, [sendCommandToEngine]);
+
+  const handleStopReplay = useCallback(() => {
+    sendCommandToEngine({ type: 'RB_STOP_REPLAY' });
+  }, [sendCommandToEngine]);
+
+  useEffect(() => {
+    if (!replayAvailable) return;
+    const t = window.setTimeout(() => setReplayAvailable(null), 14000);
+    return () => window.clearTimeout(t);
+  }, [replayAvailable]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (isPaused || conversionPrompt) return;
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA' || tag === 'BUTTON') return;
+      if (e.code === 'Space') {
+        e.preventDefault();
+        sendCommandToEngine({ type: 'RB_SWITCH_PLAYER' });
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [conversionPrompt, isPaused, sendCommandToEngine]);
 
   const handleSelectCoverage = useCallback(
     (idx: number, label: string) => {
@@ -281,12 +348,30 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
   };
 
   const finalizeMatchResult = useCallback(
-    (myScore: number, oppScore: number, snap: RetroBowlSaveSnapshot) => {
+    (
+      myScore: number,
+      oppScore: number,
+      snap: RetroBowlSaveSnapshot,
+      telemetry?: LiveMatchTelemetry
+    ) => {
       if (hasAutoRecordedRef.current) return;
       hasAutoRecordedRef.current = true;
-      onRecordRef.current(Math.round(myScore), Math.round(oppScore), snap);
+      const hasTelemetry =
+        telemetry &&
+        ((telemetry.passAtt ?? 0) > 0 ||
+          (telemetry.rushAtt ?? 0) > 0 ||
+          (telemetry.receptions ?? 0) > 0 ||
+          (telemetry.tackles ?? 0) > 0 ||
+          (telemetry.blocks ?? 0) > 0 ||
+          (telemetry.fgAtt ?? 0) > 0 ||
+          (telemetry.xpAtt ?? 0) > 0 ||
+          (telemetry.punts ?? 0) > 0);
+      const directStats = hasTelemetry
+        ? buildStatLineFromTelemetry(telemetry, snap, position)
+        : undefined;
+      onRecordRef.current(Math.round(myScore), Math.round(oppScore), snap, directStats, telemetry);
     },
-    []
+    [position]
   );
 
   const checkAndAutoRecord = useCallback(() => {
@@ -308,10 +393,14 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
         type?: string;
         summary?: string;
         label?: string;
+        yards?: number;
+        playing?: boolean;
+        ts?: number;
         until?: number;
         myScore?: number;
         oppScore?: number;
         rosterEntries?: DecodedGmRosterStats[];
+        telemetry?: LiveMatchTelemetry;
         awayScore?: number;
         homeScore?: number;
         quarter?: number;
@@ -327,6 +416,7 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
         bufferLabel?: string;
         kicking?: number;
         defensiveCover?: number;
+        activePlayerPos?: string;
         playerStats?: Partial<LiveEngineState['playerStats']>;
       } | null;
       if (!data || typeof data !== 'object') return;
@@ -340,6 +430,22 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
           label: typeof data.label === 'string' && data.label ? data.label : 'READY',
           until: data.until,
         });
+      } else if (data.type === 'RB_REPLAY_AVAILABLE') {
+        if (replaysMode !== 'OFF') {
+          setReplayAvailable({
+            label: typeof data.label === 'string' && data.label ? data.label : 'BIG PLAY',
+            yards: typeof data.yards === 'number' ? Math.round(data.yards) : 0,
+            ts: typeof data.ts === 'number' ? data.ts : Date.now(),
+          });
+        }
+      } else if (data.type === 'RB_REPLAY_STATUS') {
+        if (data.playing) {
+          setReplayPlaying({
+            label: typeof data.label === 'string' && data.label ? data.label : 'INSTANT REPLAY',
+          });
+        } else {
+          setReplayPlaying(null);
+        }
       } else if (data.type === 'RB_CONVERSION_PROMPT') {
         setConversionPrompt({
           awayScore: typeof data.awayScore === 'number' ? Math.round(data.awayScore) : liveState.awayScore,
@@ -365,23 +471,39 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
           bufferLabel: typeof data.bufferLabel === 'string' ? data.bufferLabel : '',
           kicking: typeof data.kicking === 'number' ? data.kicking : 0,
           defensiveCover: typeof data.defensiveCover === 'number' ? data.defensiveCover : prev.defensiveCover,
+          activePlayerPos:
+            typeof data.activePlayerPos === 'string' && data.activePlayerPos
+              ? data.activePlayerPos
+              : prev.activePlayerPos,
           playerStats: rawStats
             ? {
+                passComp: Math.round(rawStats.passComp ?? prev.playerStats.passComp),
+                passAtt: Math.round(rawStats.passAtt ?? prev.playerStats.passAtt),
                 passYds: Math.round(rawStats.passYds ?? prev.playerStats.passYds),
-                rushYds: Math.round(rawStats.rushYds ?? prev.playerStats.rushYds),
+                passTd: Math.round(rawStats.passTd ?? prev.playerStats.passTd),
+                receptions: Math.round(rawStats.receptions ?? prev.playerStats.receptions),
+                targets: Math.round(rawStats.targets ?? prev.playerStats.targets),
                 recYds: Math.round(rawStats.recYds ?? prev.playerStats.recYds),
+                recTd: Math.round(rawStats.recTd ?? prev.playerStats.recTd),
+                rushAtt: Math.round(rawStats.rushAtt ?? prev.playerStats.rushAtt),
+                rushYds: Math.round(rawStats.rushYds ?? prev.playerStats.rushYds),
+                rushTd: Math.round(rawStats.rushTd ?? prev.playerStats.rushTd),
                 tds: Math.round(rawStats.tds ?? prev.playerStats.tds),
                 tackles: Math.round(rawStats.tackles ?? prev.playerStats.tackles),
                 sacks: Math.round(rawStats.sacks ?? prev.playerStats.sacks),
                 ints: Math.round(rawStats.ints ?? prev.playerStats.ints),
+                defInts: Math.round(rawStats.defInts ?? prev.playerStats.defInts),
                 blocks: Math.round(rawStats.blocks ?? prev.playerStats.blocks),
                 fgMade: Math.round(rawStats.fgMade ?? prev.playerStats.fgMade),
                 fgAtt: Math.round(rawStats.fgAtt ?? prev.playerStats.fgAtt),
                 fgLong: Math.round(rawStats.fgLong ?? prev.playerStats.fgLong),
+                xpMade: Math.round(rawStats.xpMade ?? prev.playerStats.xpMade),
+                xpAtt: Math.round(rawStats.xpAtt ?? prev.playerStats.xpAtt),
                 punts: Math.round(rawStats.punts ?? prev.playerStats.punts),
                 puntYds: Math.round(rawStats.puntYds ?? prev.playerStats.puntYds),
                 puntIn20: Math.round(rawStats.puntIn20 ?? prev.playerStats.puntIn20),
                 retYds: Math.round(rawStats.retYds ?? prev.playerStats.retYds),
+                longestPlay: Math.round(rawStats.longestPlay ?? prev.playerStats.longestPlay),
               }
             : prev.playerStats,
         }));
@@ -402,7 +524,11 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
             oppScore: Math.round(data.oppScore),
           },
         };
-        finalizeMatchResult(data.myScore, data.oppScore, mergedSnap);
+        const mergedTelemetry: LiveMatchTelemetry = {
+          ...liveState.playerStats,
+          ...(data.telemetry ?? {}),
+        };
+        finalizeMatchResult(data.myScore, data.oppScore, mergedSnap, mergedTelemetry);
       } else if (data.type === 'RB_SAVEDATA_UPDATED') {
         checkAndAutoRecord();
       }
@@ -414,7 +540,7 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
       window.removeEventListener('message', onMessage);
       window.clearInterval(poll);
     };
-  }, [checkAndAutoRecord, finalizeMatchResult, liveState.awayScore, liveState.homeScore]);
+  }, [checkAndAutoRecord, finalizeMatchResult, liveState.awayScore, liveState.homeScore, liveState.playerStats, replaysMode]);
 
   const awayTeam = isHome ? oppTeam : myTeam;
   const homeTeam = isHome ? myTeam : oppTeam;
@@ -439,6 +565,9 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
 
   const activeCoverage = COVERAGE_OPTIONS[coverageIdx] ?? COVERAGE_OPTIONS[0];
   const s = liveState.playerStats;
+  const onDefenseNow = playBothSides && liveState.possession !== liveState.humanTeam;
+  const displayCtrlPos = liveState.activePlayerPos || position;
+  const showSwitchControl = playBothSides || isDefensePos || onDefenseNow || liveState.isLivePlay;
 
   return (
     <div className="fixed inset-0 w-screen h-screen overflow-hidden bg-[#070B14] flex flex-col select-none">
@@ -447,13 +576,13 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
         <div className="flex items-center gap-1.5 pointer-events-none">
           <div className="bg-[#041D48] border-2 border-white px-2 py-0.5 flex items-center gap-1.5">
             <span className="text-[8px] text-[#E8C14B]">
-              {position} #{jersey}
+              {displayCtrlPos} {displayCtrlPos === position ? `#${jersey}` : 'CTRL'}
             </span>
             <span className="hidden sm:inline text-[8px] text-white truncate max-w-[110px]">
               {playerName.toUpperCase()}
             </span>
           </div>
-          {isDefensePos && (
+          {(isDefensePos || onDefenseNow) && (
             <div className="bg-[#041D48] border-2 border-[#E8C14B] px-2 py-0.5">
               <span className="text-[8px] text-[#E8C14B]">{activeCoverage.label}</span>
             </div>
@@ -465,25 +594,62 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
           )}
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1.5 flex-wrap">
           {showStatsHud && (
             <div className="bg-[#041D48] border-2 border-white px-2.5 py-0.5 text-[8px] text-[#E8C14B] pointer-events-none tabular-nums">
-              {position === 'QB' && `PASS ${Math.round(s.passYds)} · ${Math.round(s.tds)} TD`}
-              {position === 'RB' && `RUSH ${Math.round(s.rushYds)} · ${Math.round(s.tds)} TD`}
-              {(position === 'WR' || position === 'TE') &&
-                `REC ${Math.round(s.recYds)} · ${Math.round(s.tds)} TD`}
-              {position === 'OL' &&
-                `BLK ${Math.round(s.blocks)} · ${myTeam.shortName} ${isHome ? Math.round(liveState.homeScore) : Math.round(liveState.awayScore)}`}
-              {isDefensePos &&
-                `${Math.round(s.tackles)} TCK · ${Math.round(s.sacks)} SCK · ${Math.round(s.ints)} INT`}
-              {position === 'K' &&
-                `FG ${Math.round(s.fgMade)}/${Math.round(s.fgAtt)} · LNG ${Math.round(s.fgLong)}Y`}
-              {position === 'P' &&
-                `PUNT ${Math.round(s.punts)} · ${Math.round(s.puntYds)}Y · ${Math.round(s.puntIn20)} I20`}
-              {(position === 'KR' || position === 'PR') &&
-                `RET ${Math.round(s.retYds)}Y · ${Math.round(s.tds)} TD`}
+              {playBothSides
+                ? `PASS ${Math.round(s.passComp)}/${Math.round(s.passAtt)} ${Math.round(s.passYds)}Y · RUSH ${Math.round(s.rushYds)}Y · REC ${Math.round(s.receptions)} (${Math.round(s.recYds)}Y) · TCK ${Math.round(s.tackles)}`
+                : (
+                  <>
+                    {position === 'QB' &&
+                      `PASS ${Math.round(s.passComp)}/${Math.round(s.passAtt)} ${Math.round(s.passYds)}Y · ${Math.round(s.passTd)} TD${s.ints > 0 ? ` · ${Math.round(s.ints)} INT` : ''}`}
+                    {position === 'RB' &&
+                      `RUSH ${Math.round(s.rushAtt)} CAR ${Math.round(s.rushYds)}Y${s.receptions > 0 || s.targets > 0 ? ` · REC ${Math.round(s.receptions)}/${Math.round(s.targets)} ${Math.round(s.recYds)}Y` : ''} · ${Math.round(s.tds)} TD`}
+                    {(position === 'WR' || position === 'TE') &&
+                      `REC ${Math.round(s.receptions)}/${Math.round(s.targets)} ${Math.round(s.recYds)}Y · ${Math.round(s.recTd || s.tds)} TD`}
+                    {position === 'OL' &&
+                      `BLK ${Math.round(s.blocks)} · ${myTeam.shortName} ${isHome ? Math.round(liveState.homeScore) : Math.round(liveState.awayScore)}`}
+                    {isDefensePos &&
+                      `${Math.round(s.tackles)} TCK · ${Math.round(s.sacks)} SCK · ${Math.round(s.defInts || s.ints)} INT`}
+                    {position === 'K' &&
+                      `FG ${Math.round(s.fgMade)}/${Math.round(s.fgAtt)} · PAT ${Math.round(s.xpMade)}/${Math.round(s.xpAtt)} · LNG ${Math.round(s.fgLong)}Y`}
+                    {position === 'P' &&
+                      `PUNT ${Math.round(s.punts)} · ${Math.round(s.puntYds)}Y · ${Math.round(s.puntIn20)} I20`}
+                    {(position === 'KR' || position === 'PR') &&
+                      `RET ${Math.round(s.retYds)}Y · ${Math.round(s.tds)} TD`}
+                  </>
+                )}
             </div>
           )}
+
+          {showSwitchControl && (
+            <button
+              type="button"
+              onClick={handleSwitchPlayer}
+              title="Switch controlled player (Spacebar)"
+              className="px-2 py-0.5 bg-[#E8C14B] border-2 border-white text-[7px] text-black cursor-pointer hover:brightness-110"
+            >
+              SWITCH [SPC]
+            </button>
+          )}
+
+          {replaysMode !== 'OFF' && (replayPlaying ? (
+            <button
+              type="button"
+              onClick={handleStopReplay}
+              className="px-2 py-0.5 bg-[#DC2626] border-2 border-white text-[7px] text-white cursor-pointer"
+            >
+              SKIP REPLAY
+            </button>
+          ) : replayAvailable ? (
+            <button
+              type="button"
+              onClick={handleTriggerReplay}
+              className="px-2 py-0.5 bg-[#16A34A] border-2 border-[#E8C14B] text-[7px] text-[#E8C14B] cursor-pointer"
+            >
+              REPLAY ({replayAvailable.label})
+            </button>
+          ) : null)}
 
           <button
             type="button"
@@ -509,7 +675,7 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
             SIM:{sidelineWatch ? 'WATCH' : 'AUTO'}
           </button>
 
-          {isDefensePos && (
+          {(isDefensePos || playBothSides) && (
             <button
               type="button"
               onClick={() => setShowDefBar((v) => !v)}
@@ -604,8 +770,18 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
           </div>
         )}
 
+        {/* Instant Replay Retro Corner Badge */}
+        {replayPlaying && (
+          <div className="absolute top-3 left-3 z-30 flex items-center gap-2 bg-[#7F1D1D] border-2 border-[#E8C14B] px-3 py-1.5 shadow-[3px_3px_0_#000]">
+            <span className="inline-block w-2 h-2 bg-[#EF4444] animate-pulse" />
+            <span className="text-[9px] text-[#E8C14B]">
+              REPLAY · {replayPlaying.label.toUpperCase()}
+            </span>
+          </div>
+        )}
+
         {/* Defensive Play-Call Bar */}
-        {isDefensePos && showDefBar && (
+        {(isDefensePos || onDefenseNow) && showDefBar && (
           <div className="absolute bottom-2 left-1/2 -translate-x-1/2 z-30 flex flex-col items-center bg-[#062B66]/95 border-2 border-[#E8C14B] shadow-[3px_3px_0_#000] px-1.5 py-1 gap-1 max-w-[96vw]">
             <div className="flex flex-wrap items-center justify-center gap-1">
               {COVERAGE_OPTIONS.map((opt) => {

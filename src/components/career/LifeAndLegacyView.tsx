@@ -52,7 +52,7 @@ export const LifeAndLegacyView: React.FC<LifeAndLegacyViewProps> = ({
       const compPct = st.passAtt > 0 ? Math.round((st.passComp / st.passAtt) * 100) : 0;
       return [
         { label: 'PASS YDS', value: `${Math.round(st.passYards || 0).toLocaleString()}`, sub: `${Math.round((st.passYards || 0) / games)} YDS/G` },
-        { label: 'PASS TD / INT', value: `${Math.round(st.passTD || 0)} / ${Math.round(st.interceptions || 0)}`, sub: `${compPct}% COMP` },
+        { label: 'PASS TD / INT', value: `${Math.round(st.passTD || 0)} / ${Math.round(st.interceptions || 0)}`, sub: `${Math.round(st.passComp || 0)}/${Math.round(st.passAtt || 0)} (${compPct}%)` },
         { label: 'RUSH YDS / TD', value: `${Math.round(st.rushYards || 0)} / ${Math.round(st.rushTD || 0)}`, sub: `${Math.round(st.rushAtt || 0)} ATT` },
         { label: playerRank.label.toUpperCase(), value: `#${playerRank.rank}`, sub: `TEAM #${myTeamRank.rank} (${myTeamRank.wins}-${myTeamRank.losses})` },
       ];
@@ -63,7 +63,7 @@ export const LifeAndLegacyView: React.FC<LifeAndLegacyViewProps> = ({
       return [
         { label: pos === 'KR' || pos === 'PR' ? 'ALL-PURPOSE' : 'SCRIMMAGE', value: `${scrim.toLocaleString()}`, sub: `${Math.round(scrim / games)} YDS/G` },
         { label: 'TOTAL TDS', value: `${totalTd}`, sub: `${Math.round(st.rushTD || 0)} RUSH · ${Math.round(st.recTD || 0)} REC` },
-        { label: 'REC / LONG', value: `${Math.round(st.receptions || 0)} / ${Math.round(st.longestPlay || 0)}Y`, sub: `${Math.round(st.blocks || 0)} BLOCKS` },
+        { label: 'REC / TGT', value: `${Math.round(st.receptions || 0)} / ${Math.round(st.targets || 0)}`, sub: `LONG ${Math.round(st.longestPlay || 0)}Y · ${Math.round(st.blocks || 0)} BLK` },
         { label: playerRank.label.toUpperCase(), value: `#${playerRank.rank}`, sub: `TEAM #${myTeamRank.rank} (${myTeamRank.wins}-${myTeamRank.losses})` },
       ];
     }

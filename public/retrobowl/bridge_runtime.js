@@ -15,6 +15,8 @@
     activePlayerId: -4,
     activePlayerX: 0,
     activePlayerY: 0,
+    activePlayerPosLabel: '',
+    switchPlayerRequested: false,
     userRosterLastName: '',
     userGmPos: 1,
     lastPlayKey: '',
@@ -53,6 +55,45 @@
     awaitingConversionChoice: false,
     suppressBufferOnce: false,
     midfieldLogoCache: {},
+    midfieldLogoLoading: {},
+    replayRing: [],
+    replayClip: null,
+    replayPlaying: false,
+    replayIndex: 0,
+    replayLabel: '',
+    replayAvailable: false,
+    replayFrameTick: 0,
+    playTargetReceiverId: -4,
+    playBallWasThrown: false,
+    playLastYardGain: 0,
+    matchTelemetry: {
+      passComp: 0,
+      passAtt: 0,
+      passYds: 0,
+      passTd: 0,
+      ints: 0,
+      receptions: 0,
+      targets: 0,
+      recYds: 0,
+      recTd: 0,
+      rushAtt: 0,
+      rushYds: 0,
+      rushTd: 0,
+      tackles: 0,
+      sacks: 0,
+      defInts: 0,
+      blocks: 0,
+      fgMade: 0,
+      fgAtt: 0,
+      fgLong: 0,
+      xpMade: 0,
+      xpAtt: 0,
+      punts: 0,
+      puntYds: 0,
+      puntIn20: 0,
+      retYds: 0,
+      longestPlay: 0,
+    },
     simDrive: {
       poss: -1,
       down: 1,
@@ -66,6 +107,7 @@
       right: false,
       action: false,
       actionPressed: false,
+      switchPressed: false,
     },
   });
 
@@ -92,13 +134,23 @@
     else if (code === 'KeyS' || code === 'ArrowDown') k.down = isDown;
     else if (code === 'KeyA' || code === 'ArrowLeft') k.left = isDown;
     else if (code === 'KeyD' || code === 'ArrowRight') k.right = isDown;
-    else if (code === 'Space' || code === 'ShiftLeft' || code === 'ShiftRight') {
+    else if (code === 'Space') {
+      if (isDown && !k.action) {
+        k.actionPressed = true;
+        k.switchPressed = true;
+        bridgeState.switchPlayerRequested = true;
+      }
+      k.action = isDown;
+    } else if (code === 'ShiftLeft' || code === 'ShiftRight') {
       if (isDown && !k.action) k.actionPressed = true;
       k.action = isDown;
     }
   }
 
   window.addEventListener('keydown', function (e) {
+    if (e.code === 'Space' && e.target === document.body) {
+      try { e.preventDefault(); } catch (err) {}
+    }
     setKeyFlag(e.code, true);
   });
   window.addEventListener('keyup', function (e) {
@@ -110,6 +162,7 @@
     bridgeState.keys.left = false;
     bridgeState.keys.right = false;
     bridgeState.keys.action = false;
+    bridgeState.keys.switchPressed = false;
   });
 
   // Intercept Teams.txt & uniforms_default.txt before GameMaker loads them
@@ -322,6 +375,22 @@
       } catch (e) {}
     } else if (msg.type === 'RB_SET_SIDELINE_WATCH') {
       bridgeState.sidelineWatch = Boolean(msg.enabled);
+    } else if (msg.type === 'RB_SWITCH_PLAYER') {
+      bridgeState.switchPlayerRequested = true;
+    } else if (msg.type === 'RB_PLAY_REPLAY') {
+      if (Array.isArray(bridgeState.replayClip) && bridgeState.replayClip.length > 8) {
+        bridgeState.replayPlaying = true;
+        bridgeState.replayIndex = 0;
+        postToParent({
+          type: 'RB_REPLAY_STATUS',
+          playing: true,
+          label: bridgeState.replayLabel || 'INSTANT REPLAY',
+          ts: Date.now(),
+        });
+      }
+    } else if (msg.type === 'RB_STOP_REPLAY') {
+      bridgeState.replayPlaying = false;
+      postToParent({ type: 'RB_REPLAY_STATUS', playing: false, label: '', ts: Date.now() });
     } else if (msg.type === 'RB_CHOOSE_CONVERSION') {
       try {
         var convChoice = Number(msg.points) === 2 ? 2 : 1;
@@ -577,6 +646,7 @@
         op.gmlstripe = hexToShaderVec(ofKit.stripe, 256);
         op.gmlsocks1 = hexToShaderVec(ofKit.socks1, 256);
         op.gmlsocks2 = hexToShaderVec(ofKit.socks2, 256);
+        op.__rbAppliedKitHex = ofKit.shirt + '|' + ofKit.sleeve;
       }
       var dfList = collectPlayers(YYASSET_REF(0x00000073));
       for (var j = 0; j < dfList.length; j++) {
@@ -590,6 +660,7 @@
         dp.gmlstripe = hexToShaderVec(dfKit.stripe, 256);
         dp.gmlsocks1 = hexToShaderVec(dfKit.socks1, 256);
         dp.gmlsocks2 = hexToShaderVec(dfKit.socks2, 256);
+        dp.__rbAppliedKitHex = dfKit.shirt + '|' + dfKit.sleeve;
       }
     } catch (e) {}
   }
@@ -608,6 +679,94 @@
 
   function isOffenseOffBallPosition(pos) {
     return pos === 'RB' || pos === 'WR' || pos === 'TE' || pos === 'OL';
+  }
+
+  function getPlayerPosLabel(gmPos) {
+    if (gmPos === 1) return 'QB';
+    if (gmPos === 2) return 'RB';
+    if (gmPos === 3) return 'TE';
+    if (gmPos === 4) return 'WR';
+    if (gmPos === 5) return 'OL';
+    if (gmPos === 6) return 'DL';
+    if (gmPos === 7) return 'LB';
+    if (gmPos === 8) return 'CB';
+    if (gmPos === 9) return 'S';
+    if (gmPos === 10) return 'K';
+    if (gmPos === 14) return 'KR';
+    return 'DEF';
+  }
+
+  function isDefenseLiveMode(cfg, ctrl) {
+    if (!cfg || !ctrl) return false;
+    var humanOffense = Number(ctrl.gmlpossession) === Number(ctrl.gmlhuman_team);
+    if (humanOffense) return false;
+    return Boolean(isDefensivePosition(cfg.position) || cfg.playBothSides);
+  }
+
+  function startMidfieldLogoLoad(homeLogoUrl) {
+    if (!homeLogoUrl || bridgeState.midfieldLogoLoading[homeLogoUrl] || bridgeState.midfieldLogoCache[homeLogoUrl]) return;
+    bridgeState.midfieldLogoLoading[homeLogoUrl] = true;
+    try {
+      var resolvedUrl = homeLogoUrl;
+      if (resolvedUrl.indexOf('http') !== 0 && resolvedUrl.indexOf('data:') !== 0) {
+        resolvedUrl = window.location.origin + (resolvedUrl.charAt(0) === '/' ? resolvedUrl : '/' + resolvedUrl);
+      }
+      var img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = function () {
+        try {
+          var size = 96;
+          var cvs = document.createElement('canvas');
+          cvs.width = size;
+          cvs.height = size;
+          var ctx = cvs.getContext('2d');
+          if (ctx && img.width > 0 && img.height > 0) {
+            var scale = (size - 6) / Math.max(img.width, img.height);
+            var dw = img.width * scale;
+            var dh = img.height * scale;
+            ctx.drawImage(img, (size - dw) * 0.5, (size - dh) * 0.5, dw, dh);
+            var pngUrl = cvs.toDataURL('image/png');
+            if (typeof sprite_add === 'function') {
+              var spr = sprite_add(pngUrl, 1, false, false, 0, 0);
+              bridgeState.midfieldLogoCache[homeLogoUrl] = { spr: spr, w: size, h: size, ready: true };
+            }
+          }
+        } catch (e) {
+          bridgeState.midfieldLogoCache[homeLogoUrl] = { spr: -1, ready: false };
+        }
+      };
+      img.onerror = function () {
+        bridgeState.midfieldLogoCache[homeLogoUrl] = { spr: -1, ready: false };
+      };
+      img.src = resolvedUrl;
+    } catch (e) {
+      bridgeState.midfieldLogoCache[homeLogoUrl] = { spr: -1, ready: false };
+    }
+  }
+
+  function saveInstantReplayClip(label, forceAutoPlay) {
+    var cfg = readBridgeConfig();
+    if (!cfg || cfg.replaysMode === 'OFF') return;
+    if (!Array.isArray(bridgeState.replayRing) || bridgeState.replayRing.length < 10) return;
+    bridgeState.replayClip = bridgeState.replayRing.slice(-150);
+    bridgeState.replayLabel = label || 'BIG PLAY REPLAY';
+    bridgeState.replayAvailable = true;
+    postToParent({
+      type: 'RB_REPLAY_AVAILABLE',
+      label: bridgeState.replayLabel,
+      frames: bridgeState.replayClip.length,
+      ts: Date.now(),
+    });
+    if (forceAutoPlay && cfg.replaysMode === 'ALL') {
+      bridgeState.replayPlaying = true;
+      bridgeState.replayIndex = 0;
+      postToParent({
+        type: 'RB_REPLAY_STATUS',
+        playing: true,
+        label: bridgeState.replayLabel,
+        ts: Date.now(),
+      });
+    }
   }
 
   // Solves Retro Bowl's exact horizontal throw distance equation (drag = 0.986, zvel = v * 0.35, g = 0.08)
@@ -688,7 +847,7 @@
     if (bInst && !isFieldPreSnap(ctrl, bInst)) return;
 
     var cfg = readBridgeConfig();
-    if (!cfg || !isDefensivePosition(cfg.position)) return;
+    if (!cfg || !isDefenseLiveMode(cfg, ctrl)) return;
     if (Number(ctrl.gmlpossession) === Number(ctrl.gmlhuman_team)) return;
 
     var dir = Number(ctrl.gmldrivedir) || 1;
@@ -805,10 +964,77 @@
     }
   }
 
+  function findNearestDefenderToBall(ctrl, excludeId) {
+    var dfList = collectPlayers(YYASSET_REF(0x00000073));
+    if (!dfList.length) return null;
+    var refX = ctrl ? (Number(ctrl.gmlx_scrim) || 1300) : 1300;
+    var refY = ctrl ? (Number(ctrl.gmly_scrim) || 300) : 300;
+    try {
+      var ball = global.gmlmaster_ball;
+      var bInst = ball && typeof instance_exists === 'function' && yyGetBool(instance_exists(ball))
+        ? yyInst(ctrl, ctrl, ball)
+        : null;
+      if (bInst) {
+        if (bInst.gmlholder && bInst.gmlholder !== -4) {
+          var h = yyInst(ctrl, ctrl, bInst.gmlholder);
+          if (h) {
+            refX = h.x;
+            refY = h.y;
+          }
+        } else {
+          refX = bInst.x;
+          refY = bInst.y;
+        }
+      }
+    } catch (e) {}
+    var sorted = dfList.slice().sort(function (a, b) {
+      var da = Math.hypot(a.x - refX, a.y - refY);
+      var db = Math.hypot(b.x - refX, b.y - refY);
+      return da - db;
+    });
+    if (excludeId && sorted.length > 1 && sorted[0].id === excludeId) {
+      return sorted[1];
+    }
+    return sorted[0] || null;
+  }
+
   function findLockedUserInstance(cfg, ctrl) {
     if (!cfg || !ctrl) return null;
     var pos = cfg.position || 'QB';
     var onUserOffense = Number(ctrl.gmlpossession) === Number(ctrl.gmlhuman_team);
+
+    // When playing BOTH sides (Exhibition / Online), user controls Offense on Offense AND nearest/switched Defender on Defense!
+    if (cfg.playBothSides) {
+      var poolBoth = collectPlayers(onUserOffense ? YYASSET_REF(0x00000074) : YYASSET_REF(0x00000073));
+      if (!poolBoth.length) return null;
+      if (bridgeState.activePlayerId && bridgeState.activePlayerId !== -4) {
+        for (var bi = 0; bi < poolBoth.length; bi++) {
+          if (poolBoth[bi].id === bridgeState.activePlayerId) return poolBoth[bi];
+        }
+      }
+      if (!onUserOffense) {
+        // Default to LB/DB/nearest defender on Defense
+        var nearestDef = findNearestDefenderToBall(ctrl, -4);
+        return nearestDef || poolBoth[0];
+      }
+      // On offense in full-team mode, follow ballholder if skill player, else QB
+      try {
+        var ballB = global.gmlmaster_ball;
+        var bInstB = ballB && typeof instance_exists === 'function' && yyGetBool(instance_exists(ballB))
+          ? yyInst(ctrl, ctrl, ballB)
+          : null;
+        if (bInstB && bInstB.gmlholder && bInstB.gmlholder !== -4) {
+          for (var hi = 0; hi < poolBoth.length; hi++) {
+            if (poolBoth[hi].id === bInstB.gmlholder) return poolBoth[hi];
+          }
+        }
+      } catch (eb) {}
+      for (var qi = 0; qi < poolBoth.length; qi++) {
+        if (Number(poolBoth[qi].gmlposition) === 1) return poolBoth[qi];
+      }
+      return poolBoth[0];
+    }
+
     var wantOffense = isDefensivePosition(pos) ? false : true;
     var isKickReturnPos = pos === 'KR' || pos === 'PR';
 
@@ -820,6 +1046,12 @@
 
     var pool = collectPlayers(wantOffense ? YYASSET_REF(0x00000074) : YYASSET_REF(0x00000073));
     if (!pool.length) return null;
+
+    if (!wantOffense && bridgeState.activePlayerId && bridgeState.activePlayerId !== -4) {
+      for (var si2 = 0; si2 < pool.length; si2++) {
+        if (pool[si2].id === bridgeState.activePlayerId) return pool[si2];
+      }
+    }
 
     var wantLast = String(cfg.playerLastName || '').toLowerCase();
     var targetGmPos = typeof cfg.gmPos === 'number' ? cfg.gmPos : 1;
@@ -1185,9 +1417,13 @@
             var master = yyInst(_inst, _other, OBJ_MASTER);
             applyKitToMasterAndControllers(cfg, master, _inst);
 
-            if (isDefensivePosition(cfg.position) && Number(_inst.gmlpossession) !== Number(_inst.gmlhuman_team)) {
+            if (isDefenseLiveMode(cfg, _inst) && Number(_inst.gmlpossession) !== Number(_inst.gmlhuman_team)) {
               _inst.gmldefensive_cover = mapCovIdxToGm(bridgeState.coverageIdx);
               applyDefensePreSnapShell(_inst);
+            }
+
+            if (cfg.playBothSides) {
+              bridgeState.activePlayerId = -4;
             }
 
             // Record initial pre-snap coordinates for all 22 players
@@ -1473,24 +1709,196 @@
       };
     });
 
-    // 3e. Hook s_action_result: prompt user for 1 PT (PAT Kick) vs 2 PT Conversion BEFORE running play!
+    // 3f. Hook s_shader_set_uniforms: enforce team primary/secondary uniform colors on every draw call (pre-snap, snap, run, tackle!)
+    hookGmlScript('gml_Script_s_shader_set_uniforms', 'kgml_Script_s_shader_set_uniforms', function (origShaderSet) {
+      return function (_inst, _other) {
+        try {
+          var cfgU = readBridgeConfig();
+          if (cfgU && cfgU.homeKit && cfgU.awayKit && _inst && typeof _inst.gmloffense !== 'undefined') {
+            var ctrlU = yyInst(_inst, _other, OBJ_CONTROLLER);
+            var isKickU = typeof gml_Script_s_is_kickoff === 'function' && ctrlU && yyGetBool(gml_Script_s_is_kickoff(ctrlU, ctrlU, 0));
+            var possU = ctrlU ? (Number(ctrlU.gmlpossession) === 1 ? 1 : 0) : 1;
+            var ofIsHomeU = isKickU ? (possU === 0) : (possU === 1);
+            var useHome = yyGetBool(_inst.gmloffense) ? ofIsHomeU : !ofIsHomeU;
+            var uKit = useHome ? cfgU.homeKit : cfgU.awayKit;
+            if (uKit) {
+              _inst.gmlhelmet = hexToShaderVec(uKit.helmet, 256);
+              _inst.gmllogo = hexToShaderVec(uKit.logo, 256);
+              _inst.gmlshirt = hexToShaderVec(uKit.shirt, 256);
+              _inst.gmlsleeve = hexToShaderVec(uKit.sleeve, 256);
+              _inst.gmlpants = hexToShaderVec(uKit.pants, 256);
+              _inst.gmlpants_b = hexToShaderVec(uKit.pants, 300);
+              _inst.gmlstripe = hexToShaderVec(uKit.stripe, 256);
+              _inst.gmlsocks1 = hexToShaderVec(uKit.socks1, 256);
+              _inst.gmlsocks2 = hexToShaderVec(uKit.socks2, 256);
+            }
+          }
+        } catch (eu) {}
+        return origShaderSet.apply(this, arguments);
+      };
+    });
+
+    // 3g. Explicit Stat Hooks: track passAtt/targets on throw, receptions/passComp on catch, INTs, yards & TDs accurately
+    hookGmlScript('gml_Script_s_throw_ball', 'kgml_Script_s_throw_ball', function (origThrowBall) {
+      return function (_inst, _other) {
+        var ctrlT = yyInst(_inst, _other, OBJ_CONTROLLER);
+        var cfgT = readBridgeConfig();
+        var isHumanPossT = ctrlT && Number(ctrlT.gmlpossession) === Number(ctrlT.gmlhuman_team);
+        var isLiveRegDown = ctrlT && Number(ctrlT.gmldown) < 5 && !yyGetBool(ctrlT.gmlkicking);
+        var res = origThrowBall.apply(this, arguments);
+        try {
+          if (ctrlT && cfgT && isLiveRegDown && !yyGetBool(ctrlT.gmlrunning_play)) {
+            bridgeState.playBallWasThrown = true;
+            // Find receiver closest to predicted trajectory / target to credit target stat
+            var angRad = ((Number(_inst.gmldirec) || 0) * Math.PI) / 180;
+            var estVelT = Number(_inst.gmlvelocity) || 5;
+            var approxDist = Math.min(420, Math.max(40, estVelT * 38));
+            var estX = _inst.x + Math.cos(angRad) * approxDist;
+            var estY = _inst.y - Math.sin(angRad) * approxDist;
+            var ofT = collectPlayers(OBJ_PLAYER_OF);
+            var bestTarget = null;
+            var bestTargetD = 9999;
+            for (var ti = 0; ti < ofT.length; ti++) {
+              var candT = ofT[ti];
+              var cp = Number(candT.gmlposition);
+              if (cp !== 2 && cp !== 3 && cp !== 4) continue;
+              var dTo = Math.hypot(candT.x - estX, candT.y - estY);
+              if (dTo < bestTargetD) {
+                bestTargetD = dTo;
+                bestTarget = candT;
+              }
+            }
+            bridgeState.playTargetReceiverId = bestTarget ? bestTarget.id : -4;
+            if (isHumanPossT) {
+              bridgeState.matchTelemetry.passAtt += 1;
+              if (
+                bestTarget &&
+                (bestTarget.id === bridgeState.activePlayerId ||
+                  isOffensivePosition(cfgT.position) ||
+                  cfgT.playBothSides)
+              ) {
+                if (bestTarget.id === bridgeState.activePlayerId || cfgT.playBothSides || cfgT.position === 'QB') {
+                  bridgeState.matchTelemetry.targets += 1;
+                }
+              }
+            }
+          }
+        } catch (et) {}
+        return res;
+      };
+    });
+
+    hookGmlScript('gml_Script_s_receive_ball', 'kgml_Script_s_receive_ball', function (origReceiveBall) {
+      return function (_inst, _other) {
+        var res = origReceiveBall.apply(this, arguments);
+        try {
+          var ctrlR = yyInst(_inst, _other, OBJ_CONTROLLER);
+          var cfgR = readBridgeConfig();
+          var isHumanPossR = ctrlR && Number(ctrlR.gmlpossession) === Number(ctrlR.gmlhuman_team);
+          var posR = Number(_inst.gmlposition);
+          var isRegPlay = ctrlR && Number(ctrlR.gmldown) < 5 && !yyGetBool(ctrlR.gmlkicking);
+          var isKoR = typeof gml_Script_s_is_kickoff === 'function' && yyGetBool(gml_Script_s_is_kickoff(_inst, _other, true));
+          if (ctrlR && cfgR && isRegPlay && !isKoR && yyGetBool(_inst.gmloffense) && !yyGetBool(ctrlR.gmlrunning_play) && (posR === 2 || posR === 3 || posR === 4)) {
+            if (isHumanPossR && bridgeState.playBallWasThrown) {
+              bridgeState.playBallWasThrown = false;
+              bridgeState.matchTelemetry.passComp += 1;
+              bridgeState.matchTelemetry.receptions += 1;
+              // Sync GML pmap stat_complete on receiver map too so RetroBowl roster tallies match
+              if (_inst.gmlpmap && typeof ds_map_find_value === 'function' && typeof ds_map_set === 'function') {
+                var prevComp = Number(ds_map_find_value(_inst.gmlpmap, 'stat_complete') || 0) || 0;
+                ds_map_set(_inst.gmlpmap, 'stat_complete', prevComp + 1);
+                if (bridgeState.playTargetReceiverId !== _inst.id) {
+                  bridgeState.matchTelemetry.targets = Math.max(bridgeState.matchTelemetry.targets, bridgeState.matchTelemetry.receptions);
+                }
+              }
+            }
+          }
+        } catch (er) {}
+        return res;
+      };
+    });
+
+    hookGmlScript('gml_Script_s_update_yard_gain', 'kgml_Script_s_update_yard_gain', function (origYardGain) {
+      return function (_inst, _other) {
+        var res = origYardGain.apply(this, arguments);
+        try {
+          var ctrlY = yyInst(_inst, _other, OBJ_CONTROLLER);
+          var ballY = global.gmlmaster_ball;
+          var bInstY = ballY && typeof instance_exists === 'function' && yyGetBool(instance_exists(ballY))
+            ? yyInst(_inst, _other, ballY)
+            : null;
+          if (ctrlY && bInstY && bInstY.gmlholder && bInstY.gmlholder !== -4) {
+            var hInst = yyInst(_inst, _other, bInstY.gmlholder);
+            var ddY = Number(ctrlY.gmldrivedir) || 1;
+            var bxY = Math.max(300, Math.min(2300, Number(bInstY.gmlxdead) || Number(bInstY.x) || 1300));
+            var gainY = ddY === -1
+              ? (Number(ctrlY.gmlx_scrim) - bxY) / 20
+              : (bxY - Number(ctrlY.gmlx_scrim)) / 20;
+            gainY = Math.round(gainY);
+            bridgeState.playLastYardGain = gainY;
+            var isHumanY = Number(ctrlY.gmlpossession) === Number(ctrlY.gmlhuman_team);
+            var isRunY = yyGetBool(ctrlY.gmlrunning_play);
+            var isTdState = Number(bInstY.gmlstate) === 6;
+            if (isHumanY && Number(ctrlY.gmldown) < 5 && hInst && yyGetBool(hInst.gmloffense)) {
+              if (gainY > bridgeState.matchTelemetry.longestPlay) {
+                bridgeState.matchTelemetry.longestPlay = gainY;
+              }
+              if (isRunY) {
+                bridgeState.matchTelemetry.rushAtt += 1;
+                bridgeState.matchTelemetry.rushYds += gainY;
+                if (isTdState) bridgeState.matchTelemetry.rushTd += 1;
+              } else if (Number(hInst.gmlposition) !== 1) {
+                bridgeState.matchTelemetry.passYds += gainY;
+                bridgeState.matchTelemetry.recYds += gainY;
+                if (isTdState) {
+                  bridgeState.matchTelemetry.passTd += 1;
+                  bridgeState.matchTelemetry.recTd += 1;
+                }
+              }
+            }
+            if (Math.abs(gainY) >= 20 && !isTdState) {
+              saveInstantReplayClip('BIG PLAY · ' + (gainY >= 0 ? '+' : '') + gainY + ' YDS', false);
+            }
+          }
+        } catch (ey) {}
+        return res;
+      };
+    });
+
+    // 3e. Hook s_action_result: prompt user for 1 PT (PAT Kick) vs 2 PT Conversion BEFORE running play + capture TD/TO/Sack replays!
     hookGmlScript('gml_Script_s_action_result', 'kgml_Script_s_action_result', function (origActionResult) {
       return function (_inst, _other, argument0) {
         var cfg = readBridgeConfig();
         var ctrlPre = yyInst(_inst, _other, OBJ_CONTROLLER);
-        var isTdAct = Number(argument0) === 1 || Number(argument0) === 2;
+        var actNum = Number(argument0);
+        var isTdAct = actNum === 1 || actNum === 2;
+        var isIntAct = actNum === 3;
+        var isFumbleAct = actNum === 4;
         var downBefore = ctrlPre ? Number(ctrlPre.gmldown) || 1 : 1;
         var humanIdx = ctrlPre ? (Number(ctrlPre.gmlhuman_team) || 0) : 0;
+        var isHumanPre = ctrlPre ? Number(ctrlPre.gmlpossession) === humanIdx : true;
         var scoreBefore = (ctrlPre && ctrlPre.gmlteam_score) ? Number(ctrlPre.gmlteam_score[humanIdx]) || 0 : 0;
+
+        if (isIntAct) {
+          if (isHumanPre) bridgeState.matchTelemetry.ints += 1;
+          else bridgeState.matchTelemetry.defInts += 1;
+        }
 
         var res = origActionResult.apply(this, arguments);
 
         try {
+          if (isTdAct) {
+            saveInstantReplayClip('TOUCHDOWN REPLAY', true);
+          } else if (isIntAct) {
+            saveInstantReplayClip('INTERCEPTION REPLAY', true);
+          } else if (isFumbleAct) {
+            saveInstantReplayClip('TURNOVER REPLAY', false);
+          }
           if (
             isTdAct &&
             cfg &&
             !bridgeState.sidelineWatch &&
-            (isOffensivePosition(cfg.position) || cfg.position === 'K') &&
+            (isOffensivePosition(cfg.position) || cfg.position === 'K' || cfg.playBothSides) &&
             ctrlPre &&
             !yyGetBool(ctrlPre.gmlcollege_overtime)
           ) {
@@ -1528,7 +1936,7 @@
       };
     });
 
-    // 4. Hook s_update_commentary: strict side-of-ball automation + realistic balanced drive simulation
+    // 4. Hook s_update_commentary: strict side-of-ball automation + playBothSides support + realistic balanced drive simulation
     hookGmlScript('gml_Script_s_update_commentary', 'kgml_Script_s_update_commentary', function (origUpdateComm) {
       return function (_inst, _other) {
         var cfg = readBridgeConfig();
@@ -1542,6 +1950,17 @@
           var lastPlay = Number(_inst.gmllast_play) || 0;
 
           if (!isSimming) {
+            // Play BOTH Sides (Exhibition / Online): play live on Defense when CPU has possession!
+            if (cfg.playBothSides && !isHumanPoss && commStage === 3) {
+              if (bridgeState.wasAutoSimmingPhase) {
+                bridgeState.wasAutoSimmingPhase = false;
+                triggerPhaseBuffer('DEFENSE', 'def_both_' + _inst.gmlquarter + '_' + _inst.gmldrives + '_' + _inst.gmlsnaps);
+              }
+              _inst.gmlphase = (Number(_inst.gmlphase) || 0) + 1;
+              _inst.gmlstate = 2;
+              return;
+            }
+
             // Defensive Lock: auto-sim user's Offense, play live on CPU's Offense
             if (isDefensivePosition(pos)) {
               if (commStage === 3 && !isHumanPoss) {
@@ -1560,8 +1979,8 @@
               }
             }
 
-            // Offensive Lock: auto-sim CPU Offense cleanly
-            if (isOffensivePosition(pos)) {
+            // Offensive Lock (only when NOT playBothSides): auto-sim CPU Offense cleanly
+            if (isOffensivePosition(pos) && !cfg.playBothSides) {
               if (commStage === 3 && isHumanPoss && bridgeState.wasAutoSimmingPhase) {
                 bridgeState.wasAutoSimmingPhase = false;
                 triggerPhaseBuffer('OFFENSE', 'off_' + _inst.gmlquarter + '_' + _inst.gmldrives + '_' + _inst.gmlsnaps);
@@ -1574,7 +1993,7 @@
             }
 
             // Special Teams Lock: auto-sim regular scrimmage plays, hand control ONLY for K / P / KR / PR situations
-            if (isSpecialTeamsPosition(pos)) {
+            if (isSpecialTeamsPosition(pos) && !cfg.playBothSides) {
               if (commStage === 8 && isHumanPoss) {
                 var wantPr = pos === 'PR' && lastPlay === 5;
                 var wantKr = pos === 'KR' && lastPlay === 1;
@@ -1901,8 +2320,20 @@
           } catch (e) {}
         }
 
-        if (cfg && isDefensivePosition(cfg.position)) {
+        if (cfg && isDefenseLiveMode(cfg, _inst)) {
           _inst.gmldefensive_cover = mapCovIdxToGm(bridgeState.coverageIdx);
+        }
+
+        // Advance Instant Replay playback frame timer if active
+        if (bridgeState.replayPlaying) {
+          bridgeState.replayIndex += 0.55;
+          if (!bridgeState.replayClip || bridgeState.replayIndex >= bridgeState.replayClip.length) {
+            bridgeState.replayPlaying = false;
+            bridgeState.replayIndex = 0;
+            postToParent({ type: 'RB_REPLAY_STATUS', playing: false, label: '', ts: Date.now() });
+          } else {
+            return;
+          }
         }
 
         // Track possession shifts to emit crisp drive summaries when inactive side finishes off-screen
@@ -1943,7 +2374,8 @@
           var stage = Number(_inst.gmlcomm_stage);
           var cpuOffenseSim =
             Number(_inst.gmlpossession) !== Number(_inst.gmlhuman_team) &&
-            !isDefensivePosition(cfg.position);
+            !isDefensivePosition(cfg.position) &&
+            !cfg.playBothSides;
           var preKickoffIntro = stage === 0 || stage === 1 || stage === 2 || stage === 3;
           var delayMs = preKickoffIntro ? 200 : cpuOffenseSim ? (bridgeState.sidelineWatch ? 900 : 160) : 520;
           if (nowMs - bridgeState.lastCommAutoAt > delayMs) {
@@ -1963,14 +2395,46 @@
             var bInst = yyInst(_inst, _other, ball);
             var pos = cfg.position || 'QB';
             var humanOffense = Number(_inst.gmlpossession) === Number(_inst.gmlhuman_team);
+
+            // Handle Spacebar or HUD SWITCH Player Request cleanly
+            if (bridgeState.switchPlayerRequested) {
+              bridgeState.switchPlayerRequested = false;
+              var allowSwitch = !humanOffense || cfg.playBothSides || !bInst.gmlholder || bInst.gmlholder !== bridgeState.activePlayerId;
+              if (allowSwitch) {
+                if (!humanOffense) {
+                  var nextDef = findNearestDefenderToBall(_inst, bridgeState.activePlayerId);
+                  if (nextDef) {
+                    bridgeState.activePlayerId = nextDef.id;
+                    bridgeState.activePlayerPosLabel = getPlayerPosLabel(Number(nextDef.gmlposition));
+                  }
+                } else if (cfg.playBothSides) {
+                  var ofCycle = collectPlayers(OBJ_PLAYER_OF).filter(function (opC) {
+                    var cpC = Number(opC.gmlposition);
+                    return cpC === 1 || cpC === 2 || cpC === 3 || cpC === 4;
+                  });
+                  if (ofCycle.length > 0) {
+                    var curIdxC = -1;
+                    for (var ciC = 0; ciC < ofCycle.length; ciC++) {
+                      if (ofCycle[ciC].id === bridgeState.activePlayerId) { curIdxC = ciC; break; }
+                    }
+                    var nextOff = ofCycle[(curIdxC + 1) % ofCycle.length];
+                    bridgeState.activePlayerId = nextOff.id;
+                    bridgeState.activePlayerPosLabel = getPlayerPosLabel(Number(nextOff.gmlposition));
+                  }
+                }
+              }
+            }
+
             var lockedInst = findLockedUserInstance(cfg, _inst);
 
             if (lockedInst) {
               bridgeState.activePlayerId = lockedInst.id;
               bridgeState.activePlayerX = lockedInst.x;
               bridgeState.activePlayerY = lockedInst.y;
+              bridgeState.activePlayerPosLabel = getPlayerPosLabel(Number(lockedInst.gmlposition));
             } else {
               bridgeState.activePlayerId = -4;
+              bridgeState.activePlayerPosLabel = '';
             }
 
             var playKey = [
@@ -1984,10 +2448,13 @@
               bridgeState.callForBall = false;
               bridgeState.aiHandoffDone = false;
               bridgeState.aiThrowAwayDone = false;
+              bridgeState.playBallWasThrown = false;
+              bridgeState.playTargetReceiverId = -4;
               bridgeState.aiQbMode = 'DROP';
               bridgeState.aiPlayInitAt = now;
               bridgeState.snapOccurredAt = 0;
               bridgeState.aiSnapCadenceMs = 950 + Math.random() * 550;
+              if (cfg.playBothSides) bridgeState.activePlayerId = -4;
               var baseRunRate =
                 !humanOffense && cfg.opponentTendencies && typeof cfg.opponentTendencies.runRate === 'number'
                   ? cfg.opponentTendencies.runRate
@@ -2005,7 +2472,7 @@
             }
 
             var bState = Number(bInst.gmlstate);
-            var needAiQb = !humanOffense || pos !== 'QB';
+            var needAiQb = !humanOffense || (pos !== 'QB' && !cfg.playBothSides);
             var preSnapNow = isFieldPreSnap(_inst, bInst);
 
             // Detect exact snap transition (pre-snap -> live play) for defensive rotation timing
@@ -2016,10 +2483,42 @@
               bridgeState.lastBallState = bState;
             }
 
+            // Capture 5-second coordinate ring buffer during live play for Instant Replay
+            if (!preSnapNow && !bridgeState.replayPlaying && Number(_inst.gmlstate) === 2) {
+              bridgeState.replayFrameTick += 1;
+              var camR = g_pBuiltIn.view_camera && g_pBuiltIn.view_camera[0];
+              var recPlayers = [];
+              var allRec = collectPlayers(OBJ_PLAYER_OF).concat(collectPlayers(OBJ_PLAYER_DF));
+              for (var rp = 0; rp < allRec.length; rp++) {
+                var rpInst = allRec[rp];
+                recPlayers.push({
+                  x: rpInst.x,
+                  y: rpInst.y,
+                  z: Number(rpInst.gmlz) || 0,
+                  spr: rpInst.sprite_index,
+                  img: rpInst.image_index,
+                  xs: rpInst.image_xscale,
+                  ys: rpInst.image_yscale,
+                  inst: rpInst,
+                });
+              }
+              bridgeState.replayRing.push({
+                camX: camR !== undefined && typeof camera_get_view_x === 'function' ? camera_get_view_x(camR) : Math.max(0, bInst.x - 320),
+                camY: camR !== undefined && typeof camera_get_view_y === 'function' ? camera_get_view_y(camR) : 0,
+                bx: bInst.x,
+                by: bInst.y,
+                bh: Number(bInst.gmlheight) || 0,
+                players: recPlayers,
+              });
+              if (bridgeState.replayRing.length > 165) {
+                bridgeState.replayRing.shift();
+              }
+            }
+
             // AI QB Cadence Snap when user is Defense or non-QB Offense (gated strictly by 5s buffer!)
             if (needAiQb && preSnapNow && now >= bridgeState.simBufferUntil) {
               var readyForAiSnap = now - bridgeState.aiPlayInitAt >= bridgeState.aiSnapCadenceMs;
-              var userForcedSnap = bridgeState.keys.actionPressed && now >= bridgeState.simBufferUntil;
+              var userForcedSnap = (bridgeState.keys.actionPressed && !bridgeState.keys.switchPressed) && now >= bridgeState.simBufferUntil;
               if (readyForAiSnap || userForcedSnap) {
                 bridgeState.snapOccurredAt = now;
                 bridgeState.aiPlayInitAt = now;
@@ -2102,7 +2601,6 @@
                     qb.gmljdir = driveDir === 1 ? 180 : 0;
                     qb.gmljforce = 0.72;
                   } else if (nearestDef && minDefDist < 58) {
-                    // Subtle pocket step-up/slide away from collapsing rusher
                     var awayX = qb.x - nearestDef.x;
                     var awayY = qb.y - nearestDef.y;
                     var evadeX = Math.max(-15, Math.min(25, awayX * 0.5 + 12 * driveDir));
@@ -2141,14 +2639,13 @@
                   var readyToScan = now >= (bridgeState.aiMinReadAt + skillDelayBonus) || bridgeState.callForBall || heavyPressure;
 
                   if (readyToScan && targets.length > 0) {
-                    // Sort targets by multi-read progression: WR -> TE -> RB (user target boosted if called)
                     var ordered = targets.slice().sort(function (a, b) {
                       var pa = Number(a.gmlposition) === 4 ? 1 : Number(a.gmlposition) === 3 ? 2 : 3;
                       var pb = Number(b.gmlposition) === 4 ? 1 : Number(b.gmlposition) === 3 ? 2 : 3;
                       return pa - pb;
                     });
-                    var readStepMs = qbSkill >= 8 ? 440 : qbSkill >= 5 ? 560 : 760;
-                    var maxReads = Math.min(ordered.length, 1 + Math.floor(Math.max(0, elapsedSinceSnap - 800) / readStepMs));
+                    var readStepMs = qbSkill >= 8 ? 420 : qbSkill >= 5 ? 540 : 720;
+                    var maxReads = Math.min(ordered.length, 1 + Math.floor(Math.max(0, elapsedSinceSnap - 750) / readStepMs));
                     if (heavyPressure || pocketExpired || bridgeState.callForBall) maxReads = ordered.length;
 
                     var bestOpen = null;
@@ -2160,29 +2657,40 @@
                     var checkLeadX = qb.x;
                     var checkLeadY = qb.y;
 
-                    var minLeadReq = (effDiffQ >= 3 ? 26 : effDiffQ === 2 ? 31 : 36) + (qbSkill <= 4 ? 6 : qbSkill >= 8 ? -3 : 0);
+                    var minLeadReq = (effDiffQ >= 3 ? 28 : effDiffQ === 2 ? 33 : 38) + (qbSkill <= 4 ? 6 : qbSkill >= 8 ? -3 : 0);
 
                     for (var ti = 0; ti < maxReads; ti++) {
                       var cand = ordered[ti];
-                      if (cand.y < 148 || cand.y > 452 || cand.x < 175 || cand.x > 2425) continue;
+                      if (cand.y < 146 || cand.y > 454 || cand.x < 170 || cand.x > 2430) continue;
                       var forwardDelta = (cand.x - qb.x) * driveDir;
-                      var isRbCheck = Number(cand.gmlposition) === 2;
-                      if (forwardDelta < (isRbCheck ? 4 : 18)) continue;
+                      var isRbOrTeCheck = Number(cand.gmlposition) === 2 || Number(cand.gmlposition) === 3;
+                      if (forwardDelta < (isRbOrTeCheck ? 2 : 14)) continue;
 
-                      var rawCdist = Math.hypot(cand.x - qb.x, cand.y - qb.y);
-                      if (rawCdist > 430) continue;
+                      // Use true tracked per-frame receiver velocity (handles GML path_start routes accurately!)
+                      var rvx = typeof cand.__rbVx === 'number' && Math.abs(cand.__rbVx) > 0.01 ? cand.__rbVx : (Number(cand.hspeed) || 0);
+                      var rvy = typeof cand.__rbVy === 'number' && Math.abs(cand.__rbVy) > 0.01 ? cand.__rbVy : (Number(cand.vspeed) || 0);
 
-                      // Project realistic lead point first using velocity & flight time
-                      var estVel0 = solveThrowVelocity(rawCdist);
-                      var flightFrames = 8.75 * estVel0 * 0.72;
-                      var projRawX = cand.x + (Number(cand.hspeed) || 0) * flightFrames;
-                      var minForwardX = qb.x + 14 * driveDir;
-                      var candLeadX = driveDir === 1
-                        ? Math.max(minForwardX, Math.min(2385, projRawX))
-                        : Math.min(minForwardX, Math.max(215, projRawX));
-                      var candLeadY = Math.max(154, Math.min(446, cand.y + (Number(cand.vspeed) || 0) * flightFrames));
+                      // Iterative 3-step exact lead point solver: targetX = rx + rvx * flightTime, targetY = ry + rvy * flightTime
+                      var minForwardX = qb.x + 12 * driveDir;
+                      var candLeadX = cand.x;
+                      var candLeadY = cand.y;
+                      var flightFrames = 0;
+                      for (var itLead = 0; itLead < 3; itLead++) {
+                        var iterDist = Math.hypot(candLeadX - qb.x, candLeadY - qb.y);
+                        var iterVel = solveThrowVelocity(iterDist);
+                        flightFrames = 8.75 * iterVel * 0.94;
+                        var projX = cand.x + rvx * flightFrames;
+                        var projY = cand.y + rvy * flightFrames;
+                        candLeadX = driveDir === 1
+                          ? Math.max(minForwardX, Math.min(2388, projX))
+                          : Math.min(minForwardX, Math.max(212, projX));
+                        candLeadY = Math.max(150, Math.min(450, projY));
+                      }
 
-                      // Measure defender separation at catch point + throwing-lane occlusion along segment
+                      var throwDistFinal = Math.hypot(candLeadX - qb.x, candLeadY - qb.y);
+                      if (throwDistFinal > 445) continue;
+
+                      // Project both static & closing defender distance at catch point + throwing-lane occlusion
                       var sepAtCatch = 999;
                       var trailingDef = true;
                       var laneMinDist = 999;
@@ -2190,14 +2698,20 @@
 
                       for (var dj = 0; dj < dfList.length; dj++) {
                         var defObj = dfList[dj];
-                        var sCatch = Math.hypot(defObj.x - candLeadX, defObj.y - candLeadY);
+                        var dvx = typeof defObj.__rbVx === 'number' ? defObj.__rbVx : (Number(defObj.hspeed) || 0);
+                        var dvy = typeof defObj.__rbVy === 'number' ? defObj.__rbVy : (Number(defObj.vspeed) || 0);
+                        var defProjX = defObj.x + dvx * Math.min(26, flightFrames * 0.55);
+                        var defProjY = defObj.y + dvy * Math.min(26, flightFrames * 0.55);
+                        var sStatic = Math.hypot(defObj.x - candLeadX, defObj.y - candLeadY);
+                        var sProj = Math.hypot(defProjX - candLeadX, defProjY - candLeadY);
+                        var sCatch = Math.min(sStatic, sProj * 0.95);
                         if (sCatch < sepAtCatch) {
                           sepAtCatch = sCatch;
                           trailingDef = (defObj.x - cand.x) * driveDir < 8;
                         }
                         if (segLenSq > 100 && Number(defObj.gmlposition) !== 6) {
                           var tProj = ((defObj.x - qb.x) * (candLeadX - qb.x) + (defObj.y - qb.y) * (candLeadY - qb.y)) / segLenSq;
-                          if (tProj > 0.18 && tProj < 0.96) {
+                          if (tProj > 0.16 && tProj < 0.96) {
                             var cx = qb.x + tProj * (candLeadX - qb.x);
                             var cy = qb.y + tProj * (candLeadY - qb.y);
                             var lDist = Math.hypot(defObj.x - cx, defObj.y - cy);
@@ -2206,23 +2720,25 @@
                         }
                       }
 
-                      // Reject tight throwing lanes unless forced under duress
-                      if (laneMinDist < 15 && !heavyPressure && !pocketExpired) continue;
+                      // Reject clogged lanes or tight coverage to prevent forcing picks
+                      if (laneMinDist < 17 && !heavyPressure && !pocketExpired) continue;
 
                       var isUserTarget = lockedInst && cand.id === lockedInst.id;
                       var isBreaking = typeof path_exists === 'function' && !yyGetBool(path_exists(cand.gmlmy_route));
                       var isOpen =
-                        (sepAtCatch >= minLeadReq && laneMinDist >= 18) ||
-                        (sepAtCatch >= 24 && trailingDef && laneMinDist >= 18) ||
-                        (isUserTarget && bridgeState.callForBall && sepAtCatch >= 20 && laneMinDist >= 15);
+                        (sepAtCatch >= minLeadReq && laneMinDist >= 20) ||
+                        (sepAtCatch >= 26 && trailingDef && laneMinDist >= 19) ||
+                        (isRbOrTeCheck && sepAtCatch >= 25 && laneMinDist >= 18) ||
+                        (isUserTarget && bridgeState.callForBall && sepAtCatch >= 21 && laneMinDist >= 16);
 
                       var sc =
-                        sepAtCatch * 2.2 +
-                        (Number(cand.gmlposition) === 4 ? 14 : 0) +
+                        sepAtCatch * 2.35 +
+                        (Number(cand.gmlposition) === 4 ? 12 : 0) +
+                        (isRbOrTeCheck && sepAtCatch >= 30 ? 18 : 0) +
                         (isBreaking ? 16 : 0) +
-                        (passAggr > 0.65 && forwardDelta > 160 ? 12 : 0) -
-                        (laneMinDist < 24 ? (24 - laneMinDist) * 4.5 : 0) -
-                        Math.abs(rawCdist - 170) * 0.16;
+                        (passAggr > 0.65 && forwardDelta > 160 ? 10 : 0) -
+                        (laneMinDist < 26 ? (26 - laneMinDist) * 5.0 : 0) -
+                        Math.abs(throwDistFinal - 160) * 0.16;
                       if (isUserTarget) sc += bridgeState.callForBall ? 88 : 26;
 
                       if (isOpen && sc > bestOpenScore) {
@@ -2231,8 +2747,10 @@
                         bestLeadX = candLeadX;
                         bestLeadY = candLeadY;
                       }
-                      if (sepAtCatch >= 18 && laneMinDist >= 13 && sc > bestCheckScore) {
-                        bestCheckScore = sc;
+                      // Prefer safe checkdown underneath when deep options are blanketed
+                      var checkSc = sepAtCatch * 2.1 + (isRbOrTeCheck ? 28 : 0) - throwDistFinal * 0.12;
+                      if (sepAtCatch >= 20 && laneMinDist >= 15 && checkSc > bestCheckScore) {
+                        bestCheckScore = checkSc;
                         checkdown = cand;
                         checkLeadX = candLeadX;
                         checkLeadY = candLeadY;
@@ -2259,24 +2777,25 @@
                       lockedInst.y <= 450
                     ) {
                       chosen = lockedInst;
-                      var uDist = Math.hypot(lockedInst.x - qb.x, lockedInst.y - qb.y);
-                      var uF = 8.75 * solveThrowVelocity(uDist) * 0.7;
+                      var uVx = typeof lockedInst.__rbVx === 'number' ? lockedInst.__rbVx : (Number(lockedInst.hspeed) || 0);
+                      var uVy = typeof lockedInst.__rbVy === 'number' ? lockedInst.__rbVy : (Number(lockedInst.vspeed) || 0);
+                      var uF = 8.75 * solveThrowVelocity(Math.hypot(lockedInst.x - qb.x, lockedInst.y - qb.y)) * 0.94;
                       finalLeadX = driveDir === 1
-                        ? Math.max(qb.x + 14, Math.min(2385, lockedInst.x + (Number(lockedInst.hspeed) || 0) * uF))
-                        : Math.min(qb.x - 14, Math.max(215, lockedInst.x + (Number(lockedInst.hspeed) || 0) * uF));
-                      finalLeadY = Math.max(154, Math.min(446, lockedInst.y + (Number(lockedInst.vspeed) || 0) * uF));
+                        ? Math.max(qb.x + 12, Math.min(2388, lockedInst.x + uVx * uF))
+                        : Math.min(qb.x - 12, Math.max(212, lockedInst.x + uVx * uF));
+                      finalLeadY = Math.max(150, Math.min(450, lockedInst.y + uVy * uF));
                     }
 
                     if (chosen) {
-                      // Skill + Difficulty throw scatter (elite QBs drop dimes; low-skill QBs miss wider under pressure)
-                      var baseScatter = effDiffQ >= 4 ? 2 : effDiffQ === 3 ? 4 : effDiffQ === 2 ? 8 : 13;
-                      var skillScatter = Math.max(0, (8 - qbSkill) * 2.1);
+                      // Skill + Difficulty throw scatter (elite QBs lead cleanly in stride)
+                      var baseScatter = effDiffQ >= 4 ? 1.5 : effDiffQ === 3 ? 3 : effDiffQ === 2 ? 6 : 10;
+                      var skillScatter = Math.max(0, (8 - qbSkill) * 1.8);
                       var scatterAmp = baseScatter + skillScatter;
-                      if (heavyPressure) scatterAmp += qbSkill >= 8 ? 4 : 8;
-                      if (humanOffense && (pos === 'WR' || pos === 'TE' || pos === 'RB')) scatterAmp = Math.min(scatterAmp, 5 + Math.max(0, (7 - qbSkill) * 1.1));
+                      if (heavyPressure) scatterAmp += qbSkill >= 8 ? 3 : 6;
+                      if (humanOffense && (pos === 'WR' || pos === 'TE' || pos === 'RB')) scatterAmp = Math.min(scatterAmp, 4 + Math.max(0, (7 - qbSkill) * 0.9));
 
                       var tgtX = finalLeadX + (Math.random() * 2 - 1) * scatterAmp;
-                      var tgtY = Math.max(148, Math.min(452, finalLeadY + (Math.random() * 2 - 1) * (scatterAmp * 0.85)));
+                      var tgtY = Math.max(148, Math.min(452, finalLeadY + (Math.random() * 2 - 1) * (scatterAmp * 0.75)));
                       var dx = tgtX - qb.x;
                       var dy = tgtY - qb.y;
                       var finalDist = Math.hypot(dx, dy);
@@ -2352,22 +2871,35 @@
             var secs = Number(_inst.gmlseconds) || 0;
             var humanIdx = Number(_inst.gmlhuman_team) || 0;
 
+            var mt = bridgeState.matchTelemetry;
             var playerStats = {
-              passYds: 0,
-              rushYds: 0,
-              recYds: 0,
-              tds: 0,
-              tackles: 0,
-              sacks: 0,
-              ints: 0,
-              blocks: bridgeState.liveBlocks,
-              fgMade: 0,
-              fgAtt: 0,
-              fgLong: 0,
+              passComp: mt.passComp,
+              passAtt: mt.passAtt,
+              passYds: mt.passYds,
+              passTd: mt.passTd,
+              ints: mt.ints,
+              receptions: mt.receptions,
+              targets: mt.targets,
+              recYds: mt.recYds,
+              recTd: mt.recTd,
+              rushAtt: mt.rushAtt,
+              rushYds: mt.rushYds,
+              rushTd: mt.rushTd,
+              tds: mt.passTd + mt.rushTd + mt.recTd,
+              tackles: mt.tackles,
+              sacks: mt.sacks,
+              defInts: mt.defInts,
+              blocks: Math.max(bridgeState.liveBlocks, mt.blocks),
+              fgMade: mt.fgMade,
+              fgAtt: mt.fgAtt,
+              fgLong: mt.fgLong,
+              xpMade: mt.xpMade,
+              xpAtt: mt.xpAtt,
               punts: bridgeState.livePunts,
               puntYds: bridgeState.livePuntYds,
               puntIn20: bridgeState.livePuntIn20,
-              retYds: bridgeState.liveRetYds,
+              retYds: Math.max(bridgeState.liveRetYds, mt.retYds),
+              longestPlay: mt.longestPlay,
             };
             try {
               var hRoster = _inst.gmlteam_roster ? _inst.gmlteam_roster[humanIdx] : -4;
@@ -2382,30 +2914,50 @@
                   if ((targetLast && pmLast === targetLast) || (cfg && pmPos === cfg.gmPos)) {
                     var yds = Math.round(Number(ds_map_find_value(pm, 'stat_yards') || 0) || 0);
                     var rYds = Math.round(Number(ds_map_find_value(pm, 'stat_rush_yards') || 0) || 0);
+                    var rAtt = Math.round(Number(ds_map_find_value(pm, 'stat_rush_attempts') || 0) || 0);
+                    var rTd = Math.round(Number(ds_map_find_value(pm, 'stat_rush_touchdowns') || 0) || 0);
                     var retY = Math.round(Number(ds_map_find_value(pm, 'stat_return_yards') || 0) || 0);
-                    var fgAtt = Math.round(Number(ds_map_find_value(pm, 'stat_attempts') || 0) || 0);
-                    var fgMade = Math.round(Number(ds_map_find_value(pm, 'stat_complete') || 0) || 0);
-                    var fgLong = Math.round(Number(ds_map_find_value(pm, 'stat_longest') || 0) || 0);
+                    var gmAtt = Math.round(Number(ds_map_find_value(pm, 'stat_attempts') || 0) || 0);
+                    var gmComp = Math.round(Number(ds_map_find_value(pm, 'stat_complete') || 0) || 0);
+                    var gmTd = Math.round(Number(ds_map_find_value(pm, 'stat_touchdowns') || 0) || 0);
+                    var gmLong = Math.round(Number(ds_map_find_value(pm, 'stat_longest') || 0) || 0);
+                    var gmXpAtt = Math.round(Number(ds_map_find_value(pm, 'stat_attempts_XP') || 0) || 0);
+                    var gmXpMade = Math.round(Number(ds_map_find_value(pm, 'stat_complete_XP') || 0) || 0);
                     playerStats = {
-                      passYds: pmPos === 1 ? yds : 0,
-                      rushYds: rYds,
-                      recYds: (pmPos === 3 || pmPos === 4) ? yds : 0,
-                      tds: Math.round(
-                        (Number(ds_map_find_value(pm, 'stat_touchdowns') || 0) || 0) +
-                        (Number(ds_map_find_value(pm, 'stat_rush_touchdowns') || 0) || 0) +
-                        (Number(ds_map_find_value(pm, 'stat_return_tds') || 0) || 0)
+                      passComp: pmPos === 1 ? Math.max(gmComp, mt.passComp) : mt.passComp,
+                      passAtt: pmPos === 1 ? Math.max(gmAtt, mt.passAtt) : mt.passAtt,
+                      passYds: pmPos === 1 ? Math.max(yds, mt.passYds) : mt.passYds,
+                      passTd: pmPos === 1 ? Math.max(gmTd, mt.passTd) : mt.passTd,
+                      ints: Math.max(Math.round(Number(ds_map_find_value(pm, 'stat_int') || 0) || 0), mt.ints),
+                      receptions: (pmPos === 2 || pmPos === 3 || pmPos === 4) ? Math.max(gmComp, mt.receptions) : mt.receptions,
+                      targets: (pmPos === 2 || pmPos === 3 || pmPos === 4) ? Math.max(gmAtt, mt.targets, mt.receptions) : mt.targets,
+                      recYds: (pmPos === 2 || pmPos === 3 || pmPos === 4) ? Math.max(yds, mt.recYds) : mt.recYds,
+                      recTd: (pmPos === 2 || pmPos === 3 || pmPos === 4) ? Math.max(gmTd, mt.recTd) : mt.recTd,
+                      rushAtt: Math.max(rAtt, mt.rushAtt),
+                      rushYds: Math.max(rYds, mt.rushYds),
+                      rushTd: Math.max(rTd, mt.rushTd),
+                      tds: Math.max(
+                        mt.passTd + mt.rushTd + mt.recTd,
+                        Math.round(
+                          gmTd +
+                          rTd +
+                          (Number(ds_map_find_value(pm, 'stat_return_tds') || 0) || 0)
+                        )
                       ),
-                      tackles: Math.round(Number(ds_map_find_value(pm, 'stat_tackles') || 0) || 0),
-                      sacks: Math.round(Number(ds_map_find_value(pm, 'stat_sacks') || 0) || 0),
-                      ints: Math.round(Number(ds_map_find_value(pm, 'stat_int') || 0) || 0),
-                      blocks: bridgeState.liveBlocks || Math.round(Number(ds_map_find_value(pm, 'stat_tackles') || 0) || 0),
-                      fgMade: pmPos === 10 ? fgMade : 0,
-                      fgAtt: pmPos === 10 ? fgAtt : 0,
-                      fgLong: pmPos === 10 ? fgLong : 0,
+                      tackles: Math.max(Math.round(Number(ds_map_find_value(pm, 'stat_tackles') || 0) || 0), mt.tackles),
+                      sacks: Math.max(Math.round(Number(ds_map_find_value(pm, 'stat_sacks') || 0) || 0), mt.sacks),
+                      defInts: mt.defInts,
+                      blocks: Math.max(bridgeState.liveBlocks, mt.blocks, Math.round(Number(ds_map_find_value(pm, 'stat_tackles') || 0) || 0)),
+                      fgMade: pmPos === 10 ? gmComp : mt.fgMade,
+                      fgAtt: pmPos === 10 ? gmAtt : mt.fgAtt,
+                      fgLong: pmPos === 10 ? gmLong : mt.fgLong,
+                      xpMade: pmPos === 10 ? Math.max(gmXpMade, mt.xpMade) : mt.xpMade,
+                      xpAtt: pmPos === 10 ? Math.max(gmXpAtt, mt.xpAtt) : mt.xpAtt,
                       punts: bridgeState.livePunts,
                       puntYds: bridgeState.livePuntYds,
                       puntIn20: bridgeState.livePuntIn20,
                       retYds: Math.max(bridgeState.liveRetYds, retY),
+                      longestPlay: Math.max(gmLong, mt.longestPlay),
                     };
                     break;
                   }
@@ -2434,6 +2986,7 @@
               bufferLabel: bufLeft > 0 ? bridgeState.simBufferLabel : '',
               kicking: Number(_inst.gmlkicking) || 0,
               defensiveCover: bridgeState.coverageIdx,
+              activePlayerPos: bridgeState.activePlayerPosLabel || (cfg ? cfg.position : ''),
               playerStats: playerStats,
               ts: now,
             });
@@ -2441,14 +2994,23 @@
         } catch (e) {}
 
         bridgeState.keys.actionPressed = false;
+        bridgeState.keys.switchPressed = false;
         return res;
       };
     });
 
-    // 6. Hook s_check_human_control: strict Position Lock on ball-carrier handoffs/completions
+    // 6. Hook s_check_human_control: strict Position Lock on ball-carrier handoffs/completions + playBothSides support
     hookGmlScript('gml_Script_s_check_human_control', 'kgml_Script_s_check_human_control', function (origHumanCtrl) {
       return function (_inst, _other) {
         var cfg = readBridgeConfig();
+        if (cfg && cfg.playBothSides) {
+          var ctrlH = yyInst(_inst, _other, OBJ_CONTROLLER);
+          var isHumanOffH = ctrlH && Number(ctrlH.gmlpossession) === Number(ctrlH.gmlhuman_team);
+          if (!isHumanOffH && _inst.id !== bridgeState.activePlayerId) {
+            return;
+          }
+          return origHumanCtrl.apply(this, arguments);
+        }
         if (cfg && cfg.position && cfg.position !== 'QB') {
           var isKr = cfg.position === 'KR' || cfg.position === 'PR';
           var matchUser =
@@ -2465,7 +3027,7 @@
       };
     });
 
-    // 6b. Hook s_received_AI_new: AI ballcarriers auto-juke & stiff-arm defenders based on speed/strength/skill
+    // 6b. Hook s_received_AI_new: AI WRs/RBs/TEs actively juke, cutback away from traffic & stiff-arm defenders
     hookGmlScript('gml_Script_s_received_AI_new', 'kgml_Script_s_received_AI_new', function (origRecAi) {
       return function (_inst, _other) {
         var res = origRecAi.apply(this, arguments);
@@ -2487,38 +3049,50 @@
             var dfList = collectPlayers(OBJ_PLAYER_DF);
             var threat = null;
             var threatDist = 999;
+            var upPressure = 0;
+            var downPressure = 0;
             for (var di = 0; di < dfList.length; di++) {
               var df = dfList[di];
               var ahead = (df.x - _inst.x) * dirAi;
               var dd = Math.hypot(df.x - _inst.x, df.y - _inst.y);
-              if (ahead > -8 && ahead < 52 && dd < threatDist) {
-                threatDist = dd;
-                threat = df;
+              if (ahead > -10 && ahead < 74) {
+                if (dd < threatDist) {
+                  threatDist = dd;
+                  threat = df;
+                }
+                if (dd < 78) {
+                  if (df.y < _inst.y) upPressure += 1 / Math.max(10, dd);
+                  else downPressure += 1 / Math.max(10, dd);
+                }
               }
             }
-            var cSkill = 5, cStr = 5, cSpd = 6;
+            var cSkill = 6, cStr = 5, cSpd = 6;
             try {
               if (_inst.gmlpmap && typeof ds_map_find_value === 'function') {
-                cSkill = Number(ds_map_find_value(_inst.gmlpmap, 'skill') || 5) || 5;
+                cSkill = Number(ds_map_find_value(_inst.gmlpmap, 'skill') || 6) || 6;
                 cStr = Number(ds_map_find_value(_inst.gmlpmap, 'strength') || 5) || 5;
                 cSpd = Number(ds_map_find_value(_inst.gmlpmap, 'speed') || 6) || 6;
               }
             } catch (pe) {}
-            if (threat && threatDist < 48) {
-              if (!(_inst.__rbNextJukeAt > nowAi) && threatDist >= 20 && Math.random() < 0.28 + (cSpd + cSkill) * 0.035) {
-                _inst.__rbNextJukeAt = nowAi + 900;
-                _inst.__rbJukeUntil = nowAi + 280;
-                var cutUp = threat.y >= _inst.y;
+            if (threat && threatDist < 68) {
+              if (!(_inst.__rbNextJukeAt > nowAi) && threatDist >= 18 && Math.random() < 0.45 + (cSpd + cSkill) * 0.04) {
+                _inst.__rbNextJukeAt = nowAi + 650;
+                _inst.__rbJukeUntil = nowAi + 320;
+                var cutUp = downPressure > upPressure || (downPressure === upPressure && threat.y >= _inst.y);
                 if (_inst.y < 185) cutUp = false;
                 else if (_inst.y > 415) cutUp = true;
-                _inst.__rbJukeAngle = dirAi === 1 ? (cutUp ? 48 : 312) : (cutUp ? 132 : 228);
+                var cutAngleOff = threatDist < 34 ? 58 : 42;
+                _inst.__rbJukeAngle = dirAi === 1 ? (cutUp ? cutAngleOff : 360 - cutAngleOff) : (cutUp ? 180 - cutAngleOff : 180 + cutAngleOff);
               }
-              if (!(_inst.__rbNextStiffAt > nowAi) && threatDist < 26 && cStr >= 4) {
-                _inst.__rbNextStiffAt = nowAi + 1150;
+              if (!(_inst.__rbNextStiffAt > nowAi) && threatDist < 28 && cStr >= 3) {
+                _inst.__rbNextStiffAt = nowAi + 950;
                 _inst.gmlstiff_arm = Math.max(Number(_inst.gmlstiff_arm) || 0, cStr >= 7 ? 2 : 1);
               }
             }
             if (_inst.__rbJukeUntil && nowAi < _inst.__rbJukeUntil && typeof _inst.__rbJukeAngle === 'number') {
+              if (typeof path_exists === 'function' && yyGetBool(path_exists(_inst.gmlmy_route))) {
+                path_delete(_inst.gmlmy_route);
+              }
               _inst.gmljdir = _inst.__rbJukeAngle;
               _inst.gmljforce = 1;
             }
@@ -2545,7 +3119,8 @@
     hookGmlScript('gml_Script_s_aim_AI_defense', 'kgml_Script_s_aim_AI_defense', function (origDefAi) {
       return function (_inst, _other) {
         var cfg = readBridgeConfig();
-        if (!cfg || !isDefensivePosition(cfg.position)) {
+        var ctrl = yyInst(_inst, _other, OBJ_CONTROLLER);
+        if (!cfg || !isDefenseLiveMode(cfg, ctrl)) {
           return origDefAi.apply(this, arguments);
         }
         if (_inst.id === bridgeState.activePlayerId) {
@@ -2725,7 +3300,15 @@
           return;
         }
 
+        var prevX = typeof _inst.__rbPrevX === 'number' ? _inst.__rbPrevX : _inst.x;
+        var prevY = typeof _inst.__rbPrevY === 'number' ? _inst.__rbPrevY : _inst.y;
+
         var res = origPlayerStep.apply(this, arguments);
+
+        _inst.__rbVx = _inst.x - prevX;
+        _inst.__rbVy = _inst.y - prevY;
+        _inst.__rbPrevX = _inst.x;
+        _inst.__rbPrevY = _inst.y;
 
         try {
           var cfg = readBridgeConfig();
@@ -2737,7 +3320,6 @@
           // Sound AI OL pass protection & RB vision when AI teammates are off-ball
           if (_inst.id !== bridgeState.activePlayerId) {
             if (yyGetBool(_inst.gmloffense) && Number(_inst.gmlposition) === 5 && !_inst.gmltackling) {
-              // Keep OL anchored between rusher & pocket
               var dirOl = Number(ctrl.gmldrivedir) || 1;
               var wallX = (Number(ctrl.gmlx_scrim) || 1300) - 24 * dirOl;
               if ((_inst.x - wallX) * dirOl > 18) {
@@ -2752,8 +3334,9 @@
           var k = bridgeState.keys;
           var bsCarrier = Number(bInst.gmlstate);
           var isCarrier = bInst.gmlholder === _inst.id && (bsCarrier === 5 || bsCarrier === 6 || bsCarrier === 9);
+          var defLiveNow = isDefenseLiveMode(cfg, ctrl);
 
-          if (!isCarrier && (isOffenseOffBallPosition(pos) || isDefensivePosition(pos))) {
+          if (!isCarrier && (defLiveNow || isOffenseOffBallPosition(pos) || (cfg.playBothSides && Number(_inst.gmlposition) !== 1))) {
             var dx = (k.right ? 1 : 0) - (k.left ? 1 : 0);
             var dy = (k.down ? 1 : 0) - (k.up ? 1 : 0);
 
@@ -2769,8 +3352,8 @@
               }
             }
 
-            if (k.actionPressed) {
-              if (isDefensivePosition(pos) && typeof gml_Script_s_do_dive === 'function') {
+            if (k.actionPressed && !k.switchPressed) {
+              if (defLiveNow && typeof gml_Script_s_do_dive === 'function') {
                 if (bInst.gmlholder && bInst.gmlholder !== -4) {
                   var tgt = yyInst(_inst, _other, bInst.gmlholder);
                   if (tgt) {
@@ -2792,7 +3375,7 @@
       };
     });
 
-    // 8. Hook s_obj_controller_draw_begin: Painted Custom Field (Turf Stripes, Endzones, 5-Yard Numbers, Midfield Logo, Sponsors, Stamps) + Highlight Ring
+    // 8. Hook s_obj_controller_draw_begin: Painted Custom Field (Turf Stripes, Endzones, 5-Yard Numbers, Midfield Logo, Sponsors, Stamps) + Highlight Ring + Replay Overlay
     hookGmlScript('gml_Script_s_obj_controller_draw_begin', 'kgml_Script_s_obj_controller_draw_begin', function (origDrawBegin) {
       return function (_inst, _other) {
         var res = origDrawBegin.apply(this, arguments);
@@ -2833,7 +3416,7 @@
             }
           }
 
-          // Paint both Endzones cleanly in team colors (left 100..300 = Home/Away, right 2300..2500 = Home)
+          // Paint both Endzones cleanly in team colors (left 100..300 = Away, right 2300..2500 = Home)
           if (typeof draw_rectangle_colour === 'function') {
             draw_set_alpha(0.9);
             draw_rectangle_colour(102, 134, 298, 466, ezBgAway, ezBgAway, ezBgAway, ezBgAway, false);
@@ -2859,7 +3442,7 @@
             if (homeEzLabel) draw_text_transformed(2400, 300, homeEzLabel, 1.35, 1.35, 270);
           }
 
-          // Optional 5-yard numbers (LSU Tiger Stadium style: 5, 10, 15, 20, 25, 30, 35, 40, 45, 50)
+          // Optional 5-yard numbers
           if (cf && cf.fiveYardNumbers && typeof draw_text_transformed === 'function') {
             draw_set_alpha(0.78);
             draw_set_color(16777215);
@@ -2873,33 +3456,30 @@
             }
           }
 
-          // Midfield Logo Sprite (centered at 50-yd line x=1300, y=300 with crisp pixel-art scaling & turf blend)
+          // Real Scorebug Midfield Logo Sprite (centered at 50-yd line x=1300, y=300 via offscreen canvas DataURL)
           var midLogoDrawn = false;
           var homeLogoUrl = String(cfg.homeLogoUrl || '').trim();
-          if (homeLogoUrl && typeof sprite_add === 'function' && typeof draw_sprite_ext === 'function') {
+          if (homeLogoUrl) {
+            startMidfieldLogoLoad(homeLogoUrl);
             var cachedLogo = bridgeState.midfieldLogoCache[homeLogoUrl];
-            if (!cachedLogo) {
-              try {
-                var addedSpr = sprite_add(homeLogoUrl, 1, false, false, 0, 0);
-                cachedLogo = { spr: addedSpr, ts: Date.now() };
-                bridgeState.midfieldLogoCache[homeLogoUrl] = cachedLogo;
-              } catch (le) {
-                bridgeState.midfieldLogoCache[homeLogoUrl] = { spr: -1 };
-              }
-            }
-            if (cachedLogo && cachedLogo.spr >= 0 && typeof sprite_exists === 'function' && yyGetBool(sprite_exists(cachedLogo.spr))) {
-              var sprW = typeof sprite_get_width === 'function' ? Number(sprite_get_width(cachedLogo.spr)) : 0;
-              var sprH = typeof sprite_get_height === 'function' ? Number(sprite_get_height(cachedLogo.spr)) : 0;
-              if (sprW > 0 && sprH > 0) {
-                var targetPx = 76;
-                var scl = targetPx / Math.max(sprW, sprH);
-                var drawW = sprW * scl;
-                var drawH = sprH * scl;
-                draw_set_alpha(0.58);
-                draw_sprite_ext(_inst, cachedLogo.spr, 0, 1300 - drawW * 0.5, 300 - drawH * 0.5, scl, scl, 0, 16777215, 0.58);
-                draw_set_alpha(1);
-                midLogoDrawn = true;
-              }
+            if (
+              cachedLogo &&
+              cachedLogo.ready &&
+              cachedLogo.spr >= 0 &&
+              typeof sprite_exists === 'function' &&
+              yyGetBool(sprite_exists(cachedLogo.spr)) &&
+              typeof draw_sprite_ext === 'function'
+            ) {
+              var sprW = Number(sprite_get_width(cachedLogo.spr)) || cachedLogo.w || 96;
+              var sprH = Number(sprite_get_height(cachedLogo.spr)) || cachedLogo.h || 96;
+              var targetPx = 84;
+              var scl = targetPx / Math.max(sprW, sprH);
+              var drawW = sprW * scl;
+              var drawH = sprH * scl;
+              draw_set_alpha(0.88);
+              draw_sprite_ext(_inst, cachedLogo.spr, 0, 1300 - drawW * 0.5, 300 - drawH * 0.5, scl, scl, 0, 16777215, 0.88);
+              draw_set_alpha(1);
+              midLogoDrawn = true;
             }
           }
 
@@ -2917,6 +3497,38 @@
               draw_set_alpha(0.95);
               draw_set_color(ezTextCol);
               draw_text_transformed(1300, 300, midText.toUpperCase(), 1.25, 1.25, 0);
+            }
+          }
+
+          // Instant Replay Frame Renderer (renders recorded 5-sec player + ball coordinates cleanly)
+          if (bridgeState.replayPlaying && Array.isArray(bridgeState.replayClip) && bridgeState.replayClip.length > 0) {
+            var rfIdx = Math.max(0, Math.min(bridgeState.replayClip.length - 1, Math.floor(bridgeState.replayIndex)));
+            var rf = bridgeState.replayClip[rfIdx];
+            if (rf) {
+              var camRep = g_pBuiltIn.view_camera && g_pBuiltIn.view_camera[0];
+              if (camRep !== undefined && typeof camera_set_view_pos === 'function') {
+                camera_set_view_pos(camRep, rf.camX, rf.camY);
+              }
+              if (Array.isArray(rf.players) && typeof draw_sprite_ext === 'function') {
+                for (var piR = 0; piR < rf.players.length; piR++) {
+                  var rpD = rf.players[piR];
+                  try {
+                    if (rpD.inst && typeof gml_Script_s_shader_set_uniforms === 'function') {
+                      gml_Script_s_shader_set_uniforms(rpD.inst, _other);
+                    }
+                    draw_sprite_ext(_inst, rpD.spr, rpD.img, rpD.x, rpD.y - (rpD.z || 0), rpD.xs || 1, rpD.ys || 1, 0, 16777215, 0.92);
+                    if (typeof shader_reset === 'function') shader_reset();
+                  } catch (reDraw) {}
+                }
+              }
+              if (typeof draw_circle_color === 'function') {
+                var ballColR = hexToGmColor('#b45309');
+                var ballBorderR = hexToGmColor('#fde68a');
+                draw_set_alpha(0.35);
+                draw_circle_color(rf.bx, rf.by + 2, 4, 0, 0, false);
+                draw_set_alpha(1);
+                draw_circle_color(rf.bx, rf.by - (rf.bh || 0), 4, ballColR, ballBorderR, false);
+              }
             }
           }
 
@@ -3078,6 +3690,7 @@
               myScore: myScore,
               oppScore: oppScore,
               rosterEntries: rosterEntries,
+              telemetry: bridgeState.matchTelemetry,
               ts: Date.now(),
             };
           }

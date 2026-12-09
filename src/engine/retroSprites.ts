@@ -79,7 +79,7 @@ function matchColor(
   kr: number,
   kg: number,
   kb: number,
-  eps = 6
+  eps = 22
 ): boolean {
   return Math.abs(r - kr) <= eps && Math.abs(g - kg) <= eps && Math.abs(b - kb) <= eps;
 }

@@ -30,7 +30,7 @@ interface CareerCreatorProps {
   saves: CareerSave[];
   onSelectSave: (saveId: string) => void;
   onDeleteSave: (saveId: string) => void;
-  onCreateSave: (save: CareerSave) => void;
+  onCreateSave: (save: CareerSave, targetSlotIndex?: number) => void;
 }
 
 const DIFFICULTY_OPTIONS: Array<{ id: CareerSave['difficulty']; label: string }> = [
@@ -49,6 +49,11 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
 }) => {
   const [showCreator, setShowCreator] = useState<boolean>(() => saves.length === 0);
   const [showTeamPicker, setShowTeamPicker] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [targetSlotIndex, setTargetSlotIndex] = useState<number | null>(() =>
+    saves.length < 5 ? saves.length : null
+  );
+  const [slotFullNotice, setSlotFullNotice] = useState(false);
 
   const [firstName, setFirstName] = useState('Marcus');
   const [lastName, setLastName] = useState('Vance');
@@ -211,7 +216,7 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
         remainingSkillPoints: bonusPointsLeft,
       },
     });
-    onCreateSave(save);
+    onCreateSave(save, targetSlotIndex ?? undefined);
   };
 
   // Authentic Choose Team Grid Screen matching RBC 27 / Retro Bowl screenshot
@@ -398,6 +403,14 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
             type="button"
             onClick={() => {
               retroAudio.play('click');
+              if (!showCreator && saves.length >= 5) {
+                setSlotFullNotice(true);
+                return;
+              }
+              setSlotFullNotice(false);
+              if (!showCreator) {
+                setTargetSlotIndex(Math.min(4, saves.length));
+              }
               setShowCreator((v) => !v);
             }}
             className="rb-pixel-btn bg-[#16A34A] text-[#E8C14B] px-4 py-2 text-[9px]"
@@ -405,6 +418,19 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
             {showCreator ? 'HIDE NEW CAREER' : '+ NEW CAREER'}
           </button>
         </div>
+
+        {slotFullNotice && (
+          <div className="bg-[#7F1D1D] border-2 border-[#E8C14B] px-4 py-2.5 flex items-center justify-between gap-3 text-[8px] text-white">
+            <span>ALL 5 SAVE SLOTS FULL — DELETE AN EXISTING SAVE TO CREATE A NEW CAREER.</span>
+            <button
+              type="button"
+              onClick={() => setSlotFullNotice(false)}
+              className="text-[#E8C14B] cursor-pointer shrink-0"
+            >
+              OK
+            </button>
+          </div>
+        )}
 
         <div className="space-y-2">
           {[0, 1, 2, 3, 4].map((slotIdx) => {
@@ -416,6 +442,8 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
                   type="button"
                   onClick={() => {
                     retroAudio.play('click');
+                    setSlotFullNotice(false);
+                    setTargetSlotIndex(slotIdx);
                     setShowCreator(true);
                   }}
                   className="w-full bg-[#062B66]/70 hover:bg-[#062B66] border-2 border-dashed border-white/60 px-4 py-3 flex items-center justify-between text-left cursor-pointer"
@@ -435,6 +463,7 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
             const rec = s.standings?.[s.teamId];
             const recWins = Number(rec?.wins) || 0;
             const recLosses = Number(rec?.losses) || 0;
+            const confirmingDelete = confirmDeleteId === s.id;
             return (
               <div
                 key={s.id}
@@ -474,24 +503,57 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
                 </div>
 
                 <div className="flex items-center gap-2 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      retroAudio.play('click');
-                      onSelectSave(s.id);
-                    }}
-                    className="rb-pixel-btn bg-[#16A34A] text-[#E8C14B] px-4 py-2 text-[9px]"
-                  >
-                    PLAY &gt;
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onDeleteSave(s.id)}
-                    className="rb-pixel-btn bg-[#7F1D1D] text-white p-2"
-                    aria-label="Delete career save"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
+                  {confirmingDelete ? (
+                    <div className="flex items-center gap-1.5 bg-[#041D48] border border-[#F87171] px-2 py-1">
+                      <span className="text-[7px] text-[#F87171]">DELETE?</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setConfirmDeleteId(null);
+                          setSlotFullNotice(false);
+                          onDeleteSave(s.id);
+                        }}
+                        className="rb-pixel-btn bg-[#7F1D1D] text-white px-2 py-1 text-[8px]"
+                      >
+                        YES
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          retroAudio.play('click');
+                          setConfirmDeleteId(null);
+                        }}
+                        className="rb-pixel-btn bg-[#062B66] text-white px-2 py-1 text-[8px]"
+                      >
+                        NO
+                      </button>
+                    </div>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          retroAudio.play('click');
+                          setConfirmDeleteId(null);
+                          onSelectSave(s.id);
+                        }}
+                        className="rb-pixel-btn bg-[#16A34A] text-[#E8C14B] px-4 py-2 text-[9px]"
+                      >
+                        PLAY &gt;
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          retroAudio.play('click');
+                          setConfirmDeleteId(s.id);
+                        }}
+                        className="rb-pixel-btn bg-[#7F1D1D] text-white p-2"
+                        aria-label="Delete career save"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </>
+                  )}
                 </div>
               </div>
             );
@@ -506,7 +568,9 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
             <span className="text-[#EF4444]">*</span>
             <span className="text-white">*</span>
             <span className="text-[#94A3B8]">*</span>
-            <span className="mx-3">NEW CAREER</span>
+            <span className="mx-3">
+              NEW CAREER · SLOT {Math.min(5, (targetSlotIndex ?? saves.length) + 1)}
+            </span>
             <span className="text-[#94A3B8]">*</span>
             <span className="text-white">*</span>
             <span className="text-[#EF4444]">*</span>

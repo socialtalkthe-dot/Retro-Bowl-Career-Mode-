@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
   Copy,
@@ -10,6 +10,7 @@ import {
   Shield,
   Swords,
   Trophy,
+  Users,
   X,
 } from 'lucide-react';
 import { CareerSave, Position, WeatherType } from '../../types/career';
@@ -29,45 +30,80 @@ import { TeamLogo } from '../shared/TeamLogo';
 import { buildDefaultFieldConfig } from '../../engine/fieldDesigner';
 
 type TeamSide = 'MY' | 'OPP';
-type TeamSizeFormat = '1v1' | '2v2' | '3v3' | '4v4' | '5v5' | '7v7' | '11v11';
+type MemberSide = TeamSide | 'SPECTATOR';
+type TeamSizeFormat = '1v1' | '2v2' | '3v3' | '4v4' | '5v5';
 
-interface ArenaParticipant {
-  id: string;
+interface GlobalOnlinePlayer {
   clientId: string;
+  uid: string;
   name: string;
   elo: number;
-  side: TeamSide;
-  position: Position;
+  teamId: string;
+  status: 'ONLINE' | 'SEARCHING' | 'IN_LOBBY' | 'LIVE';
+  roomCode: string | null;
 }
 
-interface ArenaChatMessage {
+interface ServerRoomMember {
+  clientId: string;
+  uid?: string;
+  name: string;
+  elo: number;
+  side: MemberSide;
+  position?: Position;
+}
+
+interface ServerRoomChatMessage {
   id: string;
-  sender: string;
+  senderName: string;
+  side: MemberSide;
+  position?: Position;
   text: string;
   ts: number;
   isSystem?: boolean;
 }
 
-interface ArenaRoom {
+interface ServerRoomRecord {
   code: string;
   name: string;
-  format: TeamSizeFormat;
-  isPrivate: boolean;
+  isPublic: boolean;
+  matchmakingOpen: boolean;
+  mode: 'SOLO' | 'COOP';
   status: 'LOBBY' | 'LIVE' | 'FINAL';
+  quarterLength: 2 | 2.5 | 3;
   teamAId: string;
   teamBId: string;
   weather: WeatherType;
-  quarterLength: 2 | 2.5 | 3;
+  hostClientId: string;
   myScore: number;
   oppScore: number;
-  members: ArenaParticipant[];
-  chat: ArenaChatMessage[];
-  updatedAt: number;
+  playSeed: number;
+  latestPlay: string;
+  members: ServerRoomMember[];
+  chat: ServerRoomChatMessage[];
+}
+
+interface ServerRoomSummary {
+  code: string;
+  name: string;
+  mode: 'SOLO' | 'COOP';
+  matchmakingOpen: boolean;
+  status: 'LOBBY' | 'LIVE' | 'FINAL';
+  quarterLength: 2 | 2.5 | 3;
+  teamAId: string;
+  teamBId: string;
+  weather: WeatherType;
+  teamACount: number;
+  teamBCount: number;
+  spectatorCount: number;
+  myScore: number;
+  oppScore: number;
+  quarter: number;
 }
 
 interface OnlineArenaViewProps {
   activeSave: CareerSave | null;
   account?: PlayerAccount | null;
+  replaysMode?: 'OFF' | 'BIG_PLAYS' | 'ALL';
   onAccountUpdated?: (account: PlayerAccount) => void;
   onOpenRankings: () => void;
   onGoCareerOrExhibition?: () => void;
@@ -81,99 +117,15 @@ const ALL_ARENA_POSITIONS: Position[] = [
   'OL',
   'DL',
   'LB',
-  'DB',
+  'CB',
+  'S',
   'K',
-  'P',
-  'KR',
-  'PR',
 ];
-
-const ARENA_ROOMS_STORAGE_KEY = 'rb_online_arena_rooms_v1';
-const ARENA_CHANNEL_NAME = 'rb_online_arena_channel_v1';
-const CLIENT_SESSION_KEY = 'rb_arena_client_id_v1';
-
-function getSessionClientId(): string {
-  try {
-    let cid = sessionStorage.getItem(CLIENT_SESSION_KEY);
-    if (!cid) {
-      cid = `tab_${Math.random().toString(36).slice(2, 10)}_${Date.now().toString(36)}`;
-      sessionStorage.setItem(CLIENT_SESSION_KEY, cid);
-    }
-    return cid;
-  } catch {
-    return `tab_${Math.random().toString(36).slice(2, 10)}`;
-  }
-}
-
-function isDistinctMember(a: ArenaParticipant, myId: string, myClientId: string): boolean {
-  if (!a) return false;
-  if (a.clientId && a.clientId === myClientId) return false;
-  if (myId && myId !== 'me' && a.id === myId) return false;
-  if (!a.clientId && a.id === myId) return false;
-  return true;
-}
-
-function readRoomsFromStorage(): ArenaRoom[] {
-  try {
-    const raw = localStorage.getItem(ARENA_ROOMS_STORAGE_KEY);
-    if (!raw) return [];
-    type LegacyMember = ArenaParticipant & { isBot?: boolean };
-    type LegacyRoom = Omit<ArenaRoom, 'members'> & { members?: LegacyMember[] };
-    const parsed = JSON.parse(raw) as LegacyRoom[];
-    if (!Array.isArray(parsed)) return [];
-    const now = Date.now();
-    const cleaned: ArenaRoom[] = [];
-    for (const room of parsed) {
-      if (!room || room.code === 'RBL1V1' || room.code === 'SQUAD5') continue;
-      // Purge stale rooms older than 45 minutes so ghost lobbies never linger
-      if (room.updatedAt && now - room.updatedAt > 45 * 60 * 1000) continue;
-      const seenClients = new Set<string>();
-      const realMembers = (Array.isArray(room.members) ? room.members : [])
-        .filter(
-          (m: LegacyMember) =>
-            !m.isBot &&
-            !String(m.id || '').startsWith('bot_') &&
-            !String(m.id || '').startsWith('peer_')
-        )
-        .map(({ id, clientId, name, elo, side, position }) => ({
-          id,
-          clientId: clientId || id,
-          name,
-          elo,
-          side,
-          position,
-        }))
-        .filter((m) => {
-          const key = `${m.clientId}::${m.id}`;
-          if (seenClients.has(key)) return false;
-          seenClients.add(key);
-          return true;
-        });
-      if (realMembers.length === 0) continue;
-      cleaned.push({ ...room, members: realMembers });
-    }
-    return cleaned;
-  } catch {
-    return [];
-  }
-}
-
-function writeRoomsToStorage(rooms: ArenaRoom[]) {
-  try {
-    localStorage.setItem(ARENA_ROOMS_STORAGE_KEY, JSON.stringify(rooms.slice(0, 16)));
-    if (typeof BroadcastChannel !== 'undefined') {
-      const ch = new BroadcastChannel(ARENA_CHANNEL_NAME);
-      ch.postMessage({ type: 'ROOMS_SYNC', ts: Date.now() });
-      ch.close();
-    }
-  } catch {
-    // Ignore storage issues
-  }
-}
 
 export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
   activeSave,
   account,
+  replaysMode = 'BIG_PLAYS',
   onAccountUpdated,
   onOpenRankings,
   onGoCareerOrExhibition,
@@ -183,167 +135,225 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
     account?.username ||
     (activeSave ? `${activeSave.player.firstName} ${activeSave.player.lastName}` : 'Player');
   const myElo = account?.onlineElo ?? 1000;
-  const myId = account?.id || 'me';
-  const [myClientId] = useState<string>(() => getSessionClientId());
+  const myUid = account?.id || '';
 
   const [playerName, setPlayerName] = useState(defaultName);
   const [selectedFormat, setSelectedFormat] = useState<TeamSizeFormat>('1v1');
-  const [lockedPos, setLockedPos] = useState<Position>(activeSave?.player.position ?? 'QB');
+  const [lockedPos, setLockedPos] = useState<Position>(() => {
+    const pos = activeSave?.player.position ?? 'QB';
+    return ALL_ARENA_POSITIONS.includes(pos) ? pos : 'QB';
+  });
   const [teamAId, setTeamAId] = useState<string>(activeSave?.teamId || 'nfl_kc');
   const [teamBId, setTeamBId] = useState<string>('nfl_phi');
   const [quarterLength, setQuarterLength] = useState<2 | 2.5 | 3>(2.5);
   const [isPrivateRoom, setIsPrivateRoom] = useState(false);
   const [roomNameInput, setRoomNameInput] = useState('RETRO BOWL ARENA');
   const [joinCodeInput, setJoinCodeInput] = useState('');
+
+  const [wsConnected, setWsConnected] = useState(false);
+  const [serverClientId, setServerClientId] = useState<string | null>(null);
+  const [onlinePlayers, setOnlinePlayers] = useState<GlobalOnlinePlayer[]>([]);
+  const [publicRooms, setPublicRooms] = useState<ServerRoomSummary[]>([]);
+  const [activeRoom, setActiveRoom] = useState<ServerRoomRecord | null>(null);
+
   const [isSearching, setIsSearching] = useState(false);
+  const [queueSize, setQueueSize] = useState(0);
   const [noOpponentModal, setNoOpponentModal] = useState(false);
-
-  const [rooms, setRooms] = useState<ArenaRoom[]>(() => {
-    const cleaned = readRoomsFromStorage();
-    writeRoomsToStorage(cleaned);
-    return cleaned;
-  });
-
-  const [activeRoomCode, setActiveRoomCode] = useState<string | null>(null);
   const [liveSnapshot, setLiveSnapshot] = useState<RetroBowlSaveSnapshot | null>(null);
   const [chatInput, setChatInput] = useState('');
   const [copied, setCopied] = useState(false);
   const [eloBanner, setEloBanner] = useState<string | null>(null);
-  const searchTimerRef = useRef<number | null>(null);
 
-  const activeRoom = useMemo(
-    () => rooms.find((r) => r.code === activeRoomCode) ?? null,
-    [rooms, activeRoomCode]
+  const wsRef = useRef<WebSocket | null>(null);
+  const searchTimeoutRef = useRef<number | null>(null);
+
+  const isDistinctMember = useCallback(
+    (m: { clientId: string; uid?: string }) => {
+      if (!m) return false;
+      if (serverClientId && m.clientId === serverClientId) return false;
+      if (myUid && m.uid && m.uid === myUid) return false;
+      return true;
+    },
+    [myUid, serverClientId]
   );
 
-  useEffect(() => {
-    if (typeof BroadcastChannel === 'undefined') return;
-    const ch = new BroadcastChannel(ARENA_CHANNEL_NAME);
-    ch.onmessage = () => {
-      setRooms(readRoomsFromStorage());
-    };
-    return () => ch.close();
+  const sendWs = useCallback((payload: Record<string, unknown>) => {
+    const ws = wsRef.current;
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify(payload));
+      return true;
+    }
+    return false;
   }, []);
 
   useEffect(() => {
+    let closedByUnmount = false;
+    let reconnectTimer: number | null = null;
+
+    const connect = () => {
+      if (closedByUnmount) return;
+      const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const url = `${proto}//${window.location.host}/ws`;
+      const ws = new WebSocket(url);
+      wsRef.current = ws;
+
+      ws.onopen = () => {
+        setWsConnected(true);
+        ws.send(
+          JSON.stringify({
+            type: 'hello',
+            name: playerName.trim() || 'Player',
+            uid: myUid || undefined,
+            elo: myElo,
+            teamId: teamAId,
+          })
+        );
+      };
+
+      ws.onmessage = (event) => {
+        let data: Record<string, unknown>;
+        try {
+          data = JSON.parse(String(event.data || '{}')) as Record<string, unknown>;
+        } catch {
+          return;
+        }
+        const type = data.type;
+        if (type === 'welcome') {
+          if (typeof data.clientId === 'string') setServerClientId(data.clientId);
+          if (Array.isArray(data.rooms)) setPublicRooms(data.rooms as ServerRoomSummary[]);
+          if (Array.isArray(data.players)) setOnlinePlayers(data.players as GlobalOnlinePlayer[]);
+        } else if (type === 'presence:update') {
+          if (Array.isArray(data.players)) setOnlinePlayers(data.players as GlobalOnlinePlayer[]);
+        } else if (type === 'rooms:list') {
+          if (Array.isArray(data.rooms)) setPublicRooms(data.rooms as ServerRoomSummary[]);
+        } else if (type === 'room:state') {
+          const room = data.room as ServerRoomRecord | undefined;
+          if (room) {
+            setActiveRoom(room);
+            if (room.status === 'LIVE' && !liveSnapshot) {
+              const prep = prepareRetroBowlExhibitionMatch({
+                teamAId: room.teamAId,
+                teamBId: room.teamBId,
+                position: lockedPos,
+                quarterLength: room.quarterLength,
+                controlMode: 'TEAM_USER',
+                playBothSides: true,
+                replaysMode,
+              });
+              setLiveSnapshot(prep.snapshot);
+            }
+          }
+        } else if (type === 'room:chat' && data.message) {
+          const msg = data.message as ServerRoomChatMessage;
+          setActiveRoom((prev) =>
+            prev ? { ...prev, chat: [...prev.chat, msg].slice(-80) } : prev
+          );
+        } else if (type === 'room:left') {
+          setActiveRoom(null);
+          setLiveSnapshot(null);
+        } else if (type === 'room:error' && typeof data.error === 'string') {
+          setEloBanner(data.error.toUpperCase());
+        } else if (type === 'matchmake:searching') {
+          setIsSearching(true);
+          setQueueSize(typeof data.queueSize === 'number' ? data.queueSize : 1);
+        } else if (type === 'matchmake:matched') {
+          if (searchTimeoutRef.current) window.clearTimeout(searchTimeoutRef.current);
+          setIsSearching(false);
+          setNoOpponentModal(false);
+        } else if (type === 'matchmake:cancelled') {
+          if (searchTimeoutRef.current) window.clearTimeout(searchTimeoutRef.current);
+          setIsSearching(false);
+        }
+      };
+
+      ws.onclose = () => {
+        setWsConnected(false);
+        if (!closedByUnmount) {
+          reconnectTimer = window.setTimeout(connect, 2000);
+        }
+      };
+    };
+
+    connect();
     return () => {
-      if (searchTimerRef.current) window.clearTimeout(searchTimerRef.current);
+      closedByUnmount = true;
+      if (reconnectTimer) window.clearTimeout(reconnectTimer);
+      if (searchTimeoutRef.current) window.clearTimeout(searchTimeoutRef.current);
+      try {
+        wsRef.current?.close();
+      } catch {
+        // Ignore close
+      }
     };
+    // Connect once on mount
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const persistRoomUpdate = (nextRoom: ArenaRoom) => {
-    setRooms((prev) => {
-      const idx = prev.findIndex((r) => r.code === nextRoom.code);
-      const nextList =
-        idx >= 0
-          ? prev.map((r) => (r.code === nextRoom.code ? nextRoom : r))
-          : [nextRoom, ...prev];
-      writeRoomsToStorage(nextList);
-      return nextList;
+  // Re-announce handle/team when player updates profile or switches teams
+  useEffect(() => {
+    if (!wsConnected) return;
+    sendWs({
+      type: 'hello',
+      name: playerName.trim() || 'Player',
+      uid: myUid || undefined,
+      elo: myElo,
+      teamId: teamAId,
     });
-  };
+  }, [wsConnected, playerName, myUid, myElo, teamAId, sendWs]);
 
-  const perSideLimit = (fmt: TeamSizeFormat) => Number(fmt.split('v')[0]) || 1;
+  const distinctOnlinePlayers = useMemo(
+    () => onlinePlayers.filter((p) => isDistinctMember(p)),
+    [onlinePlayers, isDistinctMember]
+  );
 
   const createHostedRoom = (privateFlag: boolean, title?: string) => {
-    const code = Math.random().toString(36).slice(2, 8).toUpperCase();
-    const members: ArenaParticipant[] = [
-      {
-        id: myId,
-        clientId: myClientId,
-        name: playerName.trim() || 'Player',
-        elo: myElo,
-        side: 'MY',
-        position: lockedPos,
-      },
-    ];
-    const newRoom: ArenaRoom = {
-      code,
-      name: (title || roomNameInput).trim() || `${selectedFormat} ARENA`,
-      format: selectedFormat,
-      isPrivate: privateFlag,
-      status: 'LOBBY',
+    setEloBanner(null);
+    setNoOpponentModal(false);
+    sendWs({
+      type: 'room:create',
+      playerName: playerName.trim() || 'Player',
+      uid: myUid || undefined,
+      elo: myElo,
+      mode: selectedFormat === '1v1' ? 'SOLO' : 'COOP',
+      isPublic: !privateFlag,
+      matchmakingOpen: !privateFlag,
+      quarterLength,
       teamAId,
       teamBId: teamBId === teamAId ? 'nfl_dal' : teamBId,
       weather: 'SUN',
-      quarterLength,
-      myScore: 0,
-      oppScore: 0,
-      members,
-      chat: [
-        {
-          id: `sys_${Date.now()}`,
-          sender: 'ARENA',
-          text: `ROOM ${code} CREATED (${selectedFormat} · LOCK: ${lockedPos}). WAITING FOR LIVE OPPONENT.`,
-          ts: Date.now(),
-          isSystem: true,
-        },
-      ],
-      updatedAt: Date.now(),
-    };
-    persistRoomUpdate(newRoom);
-    setActiveRoomCode(code);
-    setNoOpponentModal(false);
+      position: lockedPos,
+      roomName: (title || roomNameInput).trim() || `${selectedFormat} ARENA`,
+    });
   };
 
   const handleQuickMatchmake = () => {
-    setIsSearching(true);
-    setNoOpponentModal(false);
     setEloBanner(null);
-    if (searchTimerRef.current) window.clearTimeout(searchTimerRef.current);
-    searchTimerRef.current = window.setTimeout(() => {
-      const freshRooms = readRoomsFromStorage();
-      setRooms(freshRooms);
+    setNoOpponentModal(false);
+    setIsSearching(true);
+    sendWs({
+      type: 'matchmake:find',
+      playerName: playerName.trim() || 'Player',
+      uid: myUid || undefined,
+      elo: myElo,
+      preferredMode: selectedFormat === '1v1' ? 'SOLO' : 'COOP',
+      preferredPosition: lockedPos,
+    });
+    if (searchTimeoutRef.current) window.clearTimeout(searchTimeoutRef.current);
+    searchTimeoutRef.current = window.setTimeout(() => {
+      setIsSearching((searching) => {
+        if (searching) {
+          sendWs({ type: 'matchmake:cancel' });
+          setNoOpponentModal(true);
+        }
+        return false;
+      });
+    }, 6500);
+  };
 
-      // Strict distinct live player check: opponent room must contain a different user AND different browser clientId!
-      const existingOpen = freshRooms.find(
-        (r) =>
-          !r.isPrivate &&
-          r.status === 'LOBBY' &&
-          r.format === selectedFormat &&
-          r.members.some((m) => isDistinctMember(m, myId, myClientId)) &&
-          !r.members.some((m) => m.clientId === myClientId || (myId !== 'me' && m.id === myId))
-      );
-
-      if (existingOpen) {
-        const oppCount = existingOpen.members.filter((m) => m.side === 'OPP').length;
-        const limit = perSideLimit(existingOpen.format);
-        const side: TeamSide = oppCount < limit ? 'OPP' : 'MY';
-        const joined: ArenaRoom = {
-          ...existingOpen,
-          members: [
-            ...existingOpen.members,
-            {
-              id: myId,
-              clientId: myClientId,
-              name: playerName.trim() || 'Player',
-              elo: myElo,
-              side,
-              position: lockedPos,
-            },
-          ],
-          chat: [
-            ...existingOpen.chat,
-            {
-              id: `sys_${Date.now()}`,
-              sender: 'MATCHMAKER',
-              text: `${(playerName.trim() || 'Player').toUpperCase()} JOINED ${side === 'OPP' ? 'AWAY' : 'HOME'} (${lockedPos}).`,
-              ts: Date.now(),
-              isSystem: true,
-            },
-          ],
-          updatedAt: Date.now(),
-        };
-        persistRoomUpdate(joined);
-        setActiveRoomCode(joined.code);
-        setIsSearching(false);
-        return;
-      }
-
-      // No distinct live player found — block ghost/self match and show clear retro dialog!
-      setIsSearching(false);
-      setNoOpponentModal(true);
-    }, 550);
+  const handleCancelSearch = () => {
+    if (searchTimeoutRef.current) window.clearTimeout(searchTimeoutRef.current);
+    setIsSearching(false);
+    sendWs({ type: 'matchmake:cancel' });
   };
 
   const handleCreateRoom = (e: React.FormEvent) => {
@@ -353,58 +363,22 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
 
   const handleJoinRoom = (targetCode: string) => {
     const clean = targetCode.trim().toUpperCase();
-    const freshRooms = readRoomsFromStorage();
-    const found = freshRooms.find((r) => r.code === clean);
-    if (!found) {
-      setEloBanner(`ROOM "${clean}" NOT FOUND. CHECK CODE OR HOST A ROOM.`);
-      return;
-    }
-
-    const alreadySameSession = found.members.some(
-      (m) => m.clientId === myClientId || (myId !== 'me' && m.id === myId)
-    );
-    if (alreadySameSession) {
-      setActiveRoomCode(found.code);
-      return;
-    }
-
-    const oppCount = found.members.filter((m) => m.side === 'OPP').length;
-    const limit = perSideLimit(found.format);
-    const side: TeamSide = oppCount < limit ? 'OPP' : 'MY';
-    const updated: ArenaRoom = {
-      ...found,
-      members: [
-        ...found.members,
-        {
-          id: myId,
-          clientId: myClientId,
-          name: playerName.trim() || 'Player',
-          elo: myElo,
-          side,
-          position: lockedPos,
-        },
-      ],
-      chat: [
-        ...found.chat,
-        {
-          id: `join_${Date.now()}`,
-          sender: 'ARENA',
-          text: `${playerName.toUpperCase()} JOINED AT ${lockedPos}.`,
-          ts: Date.now(),
-          isSystem: true,
-        },
-      ],
-      updatedAt: Date.now(),
-    };
-    persistRoomUpdate(updated);
-    setActiveRoomCode(found.code);
+    if (!clean) return;
+    setEloBanner(null);
+    sendWs({
+      type: 'room:join',
+      code: clean,
+      playerName: playerName.trim() || 'Player',
+      uid: myUid || undefined,
+      elo: myElo,
+      side: 'OPP',
+      position: lockedPos,
+    });
   };
 
   const handleLaunchRoomMatch = () => {
     if (!activeRoom) return;
-    const distinctOpponents = activeRoom.members.filter((m) =>
-      isDistinctMember(m, myId, myClientId)
-    );
+    const distinctOpponents = activeRoom.members.filter((m) => isDistinctMember(m));
     if (distinctOpponents.length === 0) {
       setNoOpponentModal(true);
       return;
@@ -414,12 +388,11 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
       teamBId: activeRoom.teamBId,
       position: lockedPos,
       quarterLength: activeRoom.quarterLength,
+      controlMode: 'TEAM_USER',
+      playBothSides: true,
+      replaysMode,
     });
-    persistRoomUpdate({
-      ...activeRoom,
-      status: 'LIVE',
-      updatedAt: Date.now(),
-    });
+    sendWs({ type: 'room:start' });
     setLiveSnapshot(prep.snapshot);
   };
 
@@ -455,22 +428,13 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
       });
     }
 
-    persistRoomUpdate({
-      ...activeRoom,
-      status: 'FINAL',
+    sendWs({
+      type: 'room:play_outcome',
+      playSeed: activeRoom.playSeed,
       myScore,
       oppScore,
-      chat: [
-        ...activeRoom.chat,
-        {
-          id: `fin_${Date.now()}`,
-          sender: 'ARENA',
-          text: `FINAL: ${getTeamById(activeRoom.teamAId).shortName} ${myScore} - ${oppScore} ${getTeamById(activeRoom.teamBId).shortName}`,
-          ts: Date.now(),
-          isSystem: true,
-        },
-      ],
-      updatedAt: Date.now(),
+      isGameOver: true,
+      latestPlay: `FINAL: ${getTeamById(activeRoom.teamAId).shortName} ${myScore} - ${oppScore} ${getTeamById(activeRoom.teamBId).shortName}`,
     });
     setLiveSnapshot(null);
   };
@@ -478,38 +442,14 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
   const handleSendChat = (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeRoom || !chatInput.trim()) return;
-    const msg: ArenaChatMessage = {
-      id: `chat_${Date.now()}`,
-      sender: playerName,
-      text: chatInput.trim().slice(0, 140),
-      ts: Date.now(),
-    };
-    persistRoomUpdate({
-      ...activeRoom,
-      chat: [...activeRoom.chat, msg].slice(-40),
-      updatedAt: Date.now(),
-    });
+    sendWs({ type: 'room:chat', text: chatInput.trim().slice(0, 200) });
     setChatInput('');
   };
 
   const handleLeaveRoom = () => {
-    if (activeRoom) {
-      const remaining = activeRoom.members.filter(
-        (m) => !(m.clientId === myClientId && m.id === myId)
-      );
-      if (remaining.length === 0) {
-        const nextList = rooms.filter((r) => r.code !== activeRoom.code);
-        setRooms(nextList);
-        writeRoomsToStorage(nextList);
-      } else {
-        persistRoomUpdate({
-          ...activeRoom,
-          members: remaining,
-          updatedAt: Date.now(),
-        });
-      }
-    }
-    setActiveRoomCode(null);
+    sendWs({ type: 'room:leave' });
+    setActiveRoom(null);
+    setLiveSnapshot(null);
   };
 
   if (activeRoom && activeRoom.status === 'LIVE' && liveSnapshot) {
@@ -518,12 +458,14 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
     return (
       <RetroBowlEngineFrame
         era={teamA.era}
-        title={`ONLINE ARENA · ${activeRoom.format} (${activeRoom.code})`}
-        eraLabel={`ONLINE ${activeRoom.format}`}
+        title={`ONLINE ARENA (${activeRoom.code})`}
+        eraLabel={`ONLINE ${activeRoom.mode}`}
         myTeam={teamA}
         oppTeam={teamB}
         isHome={true}
         uniformChoice="home"
+        playBothSides={true}
+        replaysMode={replaysMode}
         playerName={playerName}
         jersey={activeSave?.player.jersey ?? 7}
         position={lockedPos}
@@ -540,7 +482,7 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
         initialSnapshot={liveSnapshot}
         onSyncCompletedMatch={(myScore, oppScore) => void handleSyncOnlineMatch(myScore, oppScore)}
         onAbort={() => {
-          persistRoomUpdate({ ...activeRoom, status: 'LOBBY' });
+          sendWs({ type: 'room:rematch' });
           setLiveSnapshot(null);
         }}
       />
@@ -551,10 +493,10 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
     <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
       <div className="rb-wire-box bg-[#062B66] max-w-md w-full p-5 space-y-4">
         <div className="text-[11px] text-[#E8C14B] leading-relaxed text-center">
-          NO LIVE OPPONENTS FOUND - TRY AGAIN OR PLAY CAREER / EXHIBITION
+          WAITING FOR ANOTHER GLOBAL PLAYER
         </div>
         <p className="text-[8px] text-white/80 leading-relaxed text-center">
-          ONLINE ARENA ONLY MATCHES AGAINST DISTINCT LIVE PLAYERS IN ANOTHER SESSION. SOLO OR GHOST MATCHES ARE BLOCKED.
+          NO OTHER DISTINCT LIVE PLAYER WAS FOUND IN QUEUE RIGHT NOW ({distinctOnlinePlayers.length} OTHER ONLINE). HOST AN OPEN LOBBY FOR OTHERS TO JOIN OR PLAY CAREER / EXHIBITION!
         </p>
         <div className="grid grid-cols-1 gap-2">
           <button
@@ -562,7 +504,7 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
             onClick={handleQuickMatchmake}
             className="rb-pixel-btn bg-[#E8C14B] text-black py-2.5 text-[9px]"
           >
-            TRY AGAIN
+            SCAN AGAIN
           </button>
           <button
             type="button"
@@ -600,9 +542,8 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
     const teamB = getTeamById(activeRoom.teamBId);
     const mySideMembers = activeRoom.members.filter((m) => m.side === 'MY');
     const oppSideMembers = activeRoom.members.filter((m) => m.side === 'OPP');
-    const hasLiveOpponent = activeRoom.members.some((m) =>
-      isDistinctMember(m, myId, myClientId)
-    );
+    const hasLiveOpponent = activeRoom.members.some((m) => isDistinctMember(m));
+    const isHost = activeRoom.hostClientId === serverClientId;
 
     return (
       <div className="max-w-[1160px] mx-auto px-4 py-6 space-y-5">
@@ -620,7 +561,7 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
             <TeamLogo team={teamB} size="sm" />
             <div>
               <div className="text-[9px] text-[#E8C14B]">
-                ONLINE ARENA LOBBY · {activeRoom.format} · {teamA.shortName} VS {teamB.shortName}
+                GLOBAL ONLINE LOBBY · {activeRoom.mode} · {teamA.shortName} VS {teamB.shortName}
               </div>
               <h1 className="text-xs sm:text-sm text-white mt-1">{activeRoom.name}</h1>
             </div>
@@ -654,7 +595,7 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
           <div className="lg:col-span-7 rb-wire-box bg-[#062B66] p-4 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-white pb-2">
               <span className="text-[9px] text-[#E8C14B]">
-                SQUAD LINEUPS ({activeRoom.format})
+                SQUAD LINEUPS ({onlinePlayers.length} GLOBAL PLAYERS ONLINE)
               </span>
               <div className="flex items-center gap-2">
                 <span className="text-[8px] text-white">POS:</span>
@@ -663,11 +604,11 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
                   onChange={(e) => {
                     const p = e.target.value as Position;
                     setLockedPos(p);
-                    persistRoomUpdate({
-                      ...activeRoom,
-                      members: activeRoom.members.map((m) =>
-                        m.clientId === myClientId ? { ...m, position: p } : m
-                      ),
+                    const meMember = activeRoom.members.find((m) => m.clientId === serverClientId);
+                    sendWs({
+                      type: 'room:select_slot',
+                      side: meMember?.side || 'MY',
+                      position: p,
                     });
                   }}
                   className="bg-[#0B1E3D] border-2 border-white px-2 py-1 text-[9px] text-[#E8C14B]"
@@ -685,16 +626,18 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
               <div className="bg-[#0B1E3D] border-2 border-white p-3 space-y-2">
                 <div className="text-[8px] text-[#E8C14B] flex items-center gap-2">
                   <TeamLogo team={teamA} size="xs" />
-                  <span>HOME ({mySideMembers.length}/{perSideLimit(activeRoom.format)})</span>
+                  <span>HOME ({mySideMembers.length})</span>
                 </div>
                 {mySideMembers.map((m) => (
                   <div
-                    key={`${m.clientId}_${m.id}`}
+                    key={m.clientId}
                     className="flex items-center justify-between text-[8px] border-b border-white/20 pb-1"
                   >
-                    <span className="text-white truncate">{m.name}</span>
+                    <span className="text-white truncate">
+                      {m.name} {m.clientId === serverClientId ? '(YOU)' : ''}
+                    </span>
                     <span className="text-[#4ade80]">
-                      {m.position} · {m.elo}
+                      {m.position || 'QB'} · {m.elo}
                     </span>
                   </div>
                 ))}
@@ -703,7 +646,7 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
               <div className="bg-[#0B1E3D] border-2 border-white p-3 space-y-2">
                 <div className="text-[8px] text-[#F87171] flex items-center gap-2">
                   <TeamLogo team={teamB} size="xs" />
-                  <span>AWAY ({oppSideMembers.length}/{perSideLimit(activeRoom.format)})</span>
+                  <span>AWAY ({oppSideMembers.length})</span>
                 </div>
                 {oppSideMembers.length === 0 ? (
                   <div className="text-[8px] text-white/75 leading-relaxed py-2">
@@ -713,12 +656,14 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
                 ) : (
                   oppSideMembers.map((m) => (
                     <div
-                      key={`${m.clientId}_${m.id}`}
+                      key={m.clientId}
                       className="flex items-center justify-between text-[8px] border-b border-white/20 pb-1"
                     >
-                      <span className="text-white truncate">{m.name}</span>
+                      <span className="text-white truncate">
+                        {m.name} {m.clientId === serverClientId ? '(YOU)' : ''}
+                      </span>
                       <span className="text-[#E8C14B]">
-                        {m.position} · {m.elo}
+                        {m.position || 'QB'} · {m.elo}
                       </span>
                     </div>
                   ))
@@ -729,18 +674,20 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
             <div className="pt-2">
               <button
                 type="button"
-                disabled={!hasLiveOpponent}
+                disabled={!hasLiveOpponent || !isHost}
                 onClick={handleLaunchRoomMatch}
                 className={`rb-pixel-btn w-full py-3 px-5 text-[10px] flex items-center justify-center gap-2 ${
-                  hasLiveOpponent
+                  hasLiveOpponent && isHost
                     ? 'bg-[#16A34A] text-white'
                     : 'bg-[#1E293B] text-white/45 cursor-not-allowed'
                 }`}
               >
                 <Swords className="w-4 h-4" />
-                {hasLiveOpponent
-                  ? 'LAUNCH MATCH IN RETRO BOWL'
-                  : 'WAITING FOR LIVE OPPONENT TO JOIN'}
+                {!hasLiveOpponent
+                  ? 'WAITING FOR LIVE OPPONENT TO JOIN'
+                  : isHost
+                    ? 'LAUNCH MATCH IN RETRO BOWL'
+                    : 'WAITING FOR HOST TO LAUNCH'}
               </button>
             </div>
           </div>
@@ -753,7 +700,7 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
             <div className="bg-[#0B1E3D] border-2 border-white p-3 h-52 overflow-y-auto space-y-2 text-[8px] leading-relaxed">
               {activeRoom.chat.map((c) => (
                 <div key={c.id} className={c.isSystem ? 'text-[#E8C14B]' : 'text-white'}>
-                  <span>{c.sender}: </span>
+                  <span>{c.senderName}: </span>
                   <span>{c.text}</span>
                 </div>
               ))}
@@ -776,8 +723,6 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
     );
   }
 
-  const publicRooms = rooms.filter((r) => !r.isPrivate);
-
   return (
     <div className="max-w-[1160px] mx-auto px-4 py-6 space-y-6">
       {noOpponentDialog}
@@ -792,14 +737,26 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
         <div>
           <div className="text-[11px] text-[#E8C14B] flex items-center gap-2">
             <Swords className="w-4 h-4" />
-            ONLINE ARENA · 1V1 TO 11V11 RANKED
+            GLOBAL ONLINE ARENA · 1V1 TO 5V5 RANKED
           </div>
           <p className="text-[8px] text-white/85 mt-2 leading-relaxed">
-            MATCH STRICTLY AGAINST OTHER LIVE ONLINE PLAYERS OR HOST A PRIVATE ROOM CODE.
+            CONNECTED TO GLOBAL MULTIPLAYER SERVER — MATCH AGAINST OTHER LIVE PLAYERS WORLDWIDE.
           </p>
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
+          <span
+            className={`px-3 py-1.5 border-2 text-[8px] flex items-center gap-1.5 ${
+              wsConnected
+                ? 'bg-[#041D48] border-[#4ade80] text-[#4ade80]'
+                : 'bg-[#7F1D1D] border-white text-white'
+            }`}
+          >
+            <Users className="w-3.5 h-3.5" />
+            {wsConnected
+              ? `${onlinePlayers.length} ONLINE GLOBAL (${distinctOnlinePlayers.length} OTHERS)`
+              : 'CONNECTING SERVER...'}
+          </span>
           <span className={`px-3 py-1.5 border-2 text-[8px] ${getLeagueBadgeColor(getEloLeague(myElo))}`}>
             {myElo} ELO · {getEloLeague(myElo)}
           </span>
@@ -832,9 +789,9 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
           </div>
 
           <div className="space-y-1.5">
-            <label className="block text-[8px] text-white/80">FORMAT (1V1 – 11V11)</label>
-            <div className="grid grid-cols-4 sm:grid-cols-7 gap-1.5">
-              {(['1v1', '2v2', '3v3', '4v4', '5v5', '7v7', '11v11'] as TeamSizeFormat[]).map((fmt) => (
+            <label className="block text-[8px] text-white/80">FORMAT (1V1 – 5V5)</label>
+            <div className="grid grid-cols-5 gap-1.5">
+              {(['1v1', '2v2', '3v3', '4v4', '5v5'] as TeamSizeFormat[]).map((fmt) => (
                 <button
                   key={fmt}
                   type="button"
@@ -931,15 +888,26 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
             </label>
           </div>
 
-          <button
-            type="button"
-            disabled={isSearching}
-            onClick={handleQuickMatchmake}
-            className="rb-pixel-btn bg-[#16A34A] text-white w-full py-3 text-[9px] flex items-center justify-center gap-2"
-          >
-            <Search className="w-4 h-4" />
-            {isSearching ? 'SCANNING...' : `QUICK MATCH (${selectedFormat})`}
-          </button>
+          {!isSearching ? (
+            <button
+              type="button"
+              disabled={!wsConnected}
+              onClick={handleQuickMatchmake}
+              className="rb-pixel-btn bg-[#16A34A] text-white w-full py-3 text-[9px] flex items-center justify-center gap-2 disabled:opacity-50"
+            >
+              <Search className="w-4 h-4" />
+              QUICK MATCH ({selectedFormat})
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={handleCancelSearch}
+              className="rb-pixel-btn bg-[#B45309] text-[#E8C14B] w-full py-3 text-[9px] flex items-center justify-center gap-2"
+            >
+              <X className="w-4 h-4" />
+              SEARCHING GLOBAL QUEUE ({queueSize}) · CLICK TO CANCEL
+            </button>
+          )}
 
           <form onSubmit={handleCreateRoom} className="border-t-2 border-white pt-4 space-y-3">
             <div className="text-[8px] text-[#E8C14B]">HOST CUSTOM ROOM</div>
@@ -960,7 +928,8 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
             </label>
             <button
               type="submit"
-              className="rb-pixel-btn bg-[#E8C14B] text-black w-full py-2.5 text-[9px] flex items-center justify-center gap-1.5"
+              disabled={!wsConnected}
+              className="rb-pixel-btn bg-[#E8C14B] text-black w-full py-2.5 text-[9px] flex items-center justify-center gap-1.5 disabled:opacity-50"
             >
               <Plus className="w-3.5 h-3.5" />
               CREATE {selectedFormat} ROOM
@@ -968,76 +937,138 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
           </form>
         </div>
 
-        <div className="lg:col-span-7 rb-wire-box bg-[#062B66] p-4 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b-2 border-white pb-2">
-            <span className="text-[9px] text-[#E8C14B] flex items-center gap-1.5">
-              <Crown className="w-3.5 h-3.5" />
-              OPEN LIVE ROOMS
-            </span>
-            <div className="flex items-center gap-2">
-              <input
-                type="text"
-                maxLength={8}
-                value={joinCodeInput}
-                onChange={(e) => setJoinCodeInput(e.target.value.toUpperCase())}
-                placeholder="CODE"
-                className="w-28 bg-[#0B1E3D] border-2 border-white px-2.5 py-1.5 text-[8px] text-white uppercase"
-              />
+        <div className="lg:col-span-7 space-y-5">
+          {/* Global Online Players Real-Time Directory */}
+          <div className="rb-wire-box bg-[#062B66] p-4 space-y-3">
+            <div className="flex items-center justify-between border-b-2 border-white pb-2">
+              <span className="text-[9px] text-[#E8C14B] flex items-center gap-1.5">
+                <Users className="w-3.5 h-3.5" />
+                GLOBAL ONLINE PLAYERS ({onlinePlayers.length})
+              </span>
               <button
                 type="button"
-                onClick={() => handleJoinRoom(joinCodeInput)}
-                className="rb-pixel-btn bg-[#2855FF] text-white px-3 py-1.5 text-[8px]"
+                onClick={() => sendWs({ type: 'presence:sync' })}
+                className="px-2 py-1 bg-[#0B1E3D] border border-white text-[7px] text-white cursor-pointer"
               >
-                JOIN
+                REFRESH
               </button>
+            </div>
+            <div className="max-h-48 overflow-y-auto space-y-2">
+              {onlinePlayers.length === 0 ? (
+                <div className="bg-[#0B1E3D] border-2 border-white p-4 text-center text-[8px] text-white/75">
+                  CONNECTING TO GLOBAL PRESENCE SERVER...
+                </div>
+              ) : (
+                onlinePlayers.map((p) => {
+                  const pTeam = getTeamById(p.teamId);
+                  const isMe = !isDistinctMember(p);
+                  return (
+                    <div
+                      key={p.clientId}
+                      className={`bg-[#0B1E3D] border-2 p-2.5 flex items-center justify-between gap-2 ${
+                        isMe ? 'border-[#E8C14B]' : 'border-white/70'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <TeamLogo team={pTeam} size="xs" />
+                        <div className="min-w-0">
+                          <div className="text-[8px] text-white truncate">
+                            {p.name.toUpperCase()} {isMe ? '(YOU)' : ''}
+                          </div>
+                          <div className="text-[7px] text-[#E8C14B]">
+                            {p.elo} ELO · {p.status.replace('_', ' ')}
+                          </div>
+                        </div>
+                      </div>
+                      {!isMe && p.roomCode && p.status === 'IN_LOBBY' && (
+                        <button
+                          type="button"
+                          onClick={() => handleJoinRoom(p.roomCode!)}
+                          className="rb-pixel-btn bg-[#16A34A] text-white px-2.5 py-1 text-[7px] shrink-0"
+                        >
+                          JOIN {p.roomCode}
+                        </button>
+                      )}
+                    </div>
+                  );
+                })
+              )}
             </div>
           </div>
 
-          <div className="space-y-3">
-            {publicRooms.length === 0 ? (
-              <div className="bg-[#0B1E3D] border-2 border-white p-8 text-center text-[9px] text-white/80 leading-relaxed">
-                NO OPEN LIVE ROOMS FOUND — HOST A ROOM OR SHARE YOUR CODE WITH A LIVE OPPONENT.
+          {/* Public Global Rooms */}
+          <div className="rb-wire-box bg-[#062B66] p-4 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b-2 border-white pb-2">
+              <span className="text-[9px] text-[#E8C14B] flex items-center gap-1.5">
+                <Crown className="w-3.5 h-3.5" />
+                OPEN GLOBAL ROOMS ({publicRooms.length})
+              </span>
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  maxLength={8}
+                  value={joinCodeInput}
+                  onChange={(e) => setJoinCodeInput(e.target.value.toUpperCase())}
+                  placeholder="CODE"
+                  className="w-28 bg-[#0B1E3D] border-2 border-white px-2.5 py-1.5 text-[8px] text-white uppercase"
+                />
+                <button
+                  type="button"
+                  onClick={() => handleJoinRoom(joinCodeInput)}
+                  className="rb-pixel-btn bg-[#2855FF] text-white px-3 py-1.5 text-[8px]"
+                >
+                  JOIN
+                </button>
               </div>
-            ) : (
-              publicRooms.map((r) => {
-                const tA = getTeamById(r.teamAId);
-                const tB = getTeamById(r.teamBId);
-                return (
-                  <div
-                    key={r.code}
-                    className="bg-[#0B1E3D] border-2 border-white p-3.5 flex flex-wrap items-center justify-between gap-3"
-                  >
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <span className="bg-[#E8C14B] text-black px-2 py-0.5 text-[8px] border border-white">
-                          {r.format}
-                        </span>
-                        <span className="text-[9px] text-white">{r.name}</span>
-                      </div>
-                      <div className="text-[8px] text-white/80 mt-2 flex items-center gap-1.5 flex-wrap">
-                        <TeamLogo team={tA} size="xs" />
-                        <span>
-                          {tA.shortName} VS {tB.shortName}
-                        </span>
-                        <TeamLogo team={tB} size="xs" />
-                        <span>
-                          · CODE: <span className="text-[#E8C14B]">{r.code}</span> · {r.members.length} LIVE
-                        </span>
-                      </div>
-                    </div>
+            </div>
 
-                    <button
-                      type="button"
-                      onClick={() => handleJoinRoom(r.code)}
-                      className="rb-pixel-btn bg-[#16A34A] text-white px-3.5 py-2 text-[8px] flex items-center gap-1.5"
+            <div className="space-y-3">
+              {publicRooms.length === 0 ? (
+                <div className="bg-[#0B1E3D] border-2 border-white p-6 text-center text-[9px] text-white/80 leading-relaxed">
+                  NO OPEN GLOBAL ROOMS RIGHT NOW — HIT QUICK MATCH OR CREATE A ROOM.
+                </div>
+              ) : (
+                publicRooms.map((r) => {
+                  const tA = getTeamById(r.teamAId);
+                  const tB = getTeamById(r.teamBId);
+                  const liveCount = r.teamACount + r.teamBCount;
+                  return (
+                    <div
+                      key={r.code}
+                      className="bg-[#0B1E3D] border-2 border-white p-3.5 flex flex-wrap items-center justify-between gap-3"
                     >
-                      <Shield className="w-3.5 h-3.5" />
-                      ENTER LOBBY
-                    </button>
-                  </div>
-                );
-              })
-            )}
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span className="bg-[#E8C14B] text-black px-2 py-0.5 text-[8px] border border-white">
+                            {r.mode}
+                          </span>
+                          <span className="text-[9px] text-white">{r.name}</span>
+                        </div>
+                        <div className="text-[8px] text-white/80 mt-2 flex items-center gap-1.5 flex-wrap">
+                          <TeamLogo team={tA} size="xs" />
+                          <span>
+                            {tA.shortName} VS {tB.shortName}
+                          </span>
+                          <TeamLogo team={tB} size="xs" />
+                          <span>
+                            · CODE: <span className="text-[#E8C14B]">{r.code}</span> · {liveCount} LIVE · {r.status}
+                          </span>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => handleJoinRoom(r.code)}
+                        className="rb-pixel-btn bg-[#16A34A] text-white px-3.5 py-2 text-[8px] flex items-center gap-1.5"
+                      >
+                        <Shield className="w-3.5 h-3.5" />
+                        ENTER LOBBY
+                      </button>
+                    </div>
+                  );
+                })
+              )}
+            </div>
           </div>
         </div>
       </div>

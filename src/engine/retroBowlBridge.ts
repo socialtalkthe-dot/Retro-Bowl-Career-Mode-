@@ -12,6 +12,7 @@ import {
   getTeamById,
   getTeamsForEra,
   NFL_TEAMS,
+  resolveNflLogoUrl,
 } from '../data/teams';
 import { REAL_ROSTERS_BY_TEAM } from '../data/realRosters';
 import { emptyStats } from './careerEngine';
@@ -156,6 +157,8 @@ function sanitizeTeamName(name: string): string {
 const PIXEL_CREST_CACHE = new Map<string, string>();
 
 function buildPixelCrestDataUrl(team: LeagueTeam): string {
+  const scorebugLogo = resolveNflLogoUrl(team);
+  if (scorebugLogo && scorebugLogo.trim().length > 0) return scorebugLogo.trim();
   if (team.logoUrl && team.logoUrl.trim().length > 0) return team.logoUrl.trim();
   const primary = team.uniforms?.home?.shirt || '#1d4ed8';
   const accent = team.uniforms?.home?.stripe || team.uniforms?.home?.helmet || '#E8C14B';
@@ -1187,11 +1190,109 @@ export function prepareRetroBowlPracticeDrill(params: {
   };
 }
 
+export interface LiveMatchTelemetry {
+  passComp?: number;
+  passAtt?: number;
+  passYds?: number;
+  passTd?: number;
+  ints?: number;
+  receptions?: number;
+  targets?: number;
+  recYds?: number;
+  recTd?: number;
+  rushAtt?: number;
+  rushYds?: number;
+  rushTd?: number;
+  tds?: number;
+  tackles?: number;
+  sacks?: number;
+  defInts?: number;
+  blocks?: number;
+  fgMade?: number;
+  fgAtt?: number;
+  fgLong?: number;
+  xpMade?: number;
+  xpAtt?: number;
+  punts?: number;
+  puntYds?: number;
+  puntIn20?: number;
+  retYds?: number;
+  longestPlay?: number;
+}
+
+export function buildStatLineFromTelemetry(
+  telemetry: LiveMatchTelemetry | undefined,
+  gmAfter?: RetroBowlSaveSnapshot,
+  position?: Position
+): StatLine {
+  const stats = emptyStats();
+  stats.games = 1;
+  const gmEntries = gmAfter?.rosterEntries ?? [];
+  const gmQb = gmEntries.find((r) => r.pos === 1);
+  const gmRb = gmEntries.find((r) => r.pos === 2);
+  const gmTe = gmEntries.find((r) => r.pos === 3);
+  const gmWr = gmEntries.find((r) => r.pos === 4);
+  const gmOl = gmEntries.find((r) => r.pos === 5);
+  const gmDef = gmEntries.filter((r) => [6, 7, 8, 9].includes(r.pos));
+  const gmK = gmEntries.find((r) => r.pos === 10 || r.pos === 11);
+  const gmKr = gmEntries.find((r) => r.statReturnAttempts > 0 || r.statReturnYards > 0);
+  const t = telemetry ?? {};
+
+  stats.passAtt = Math.round(Math.max(t.passAtt ?? 0, gmQb?.statAttempts ?? 0));
+  stats.passComp = Math.round(Math.max(t.passComp ?? 0, gmQb?.statComplete ?? 0));
+  stats.passYards = Math.round(Math.max(t.passYds ?? 0, gmQb?.statYards ?? 0));
+  stats.passTD = Math.round(Math.max(t.passTd ?? 0, gmQb?.statTouchdowns ?? 0));
+  stats.interceptions = Math.round(Math.max(t.ints ?? 0, gmQb?.statInt ?? 0));
+
+  const recSrc = position === 'TE' ? gmTe : position === 'WR' ? gmWr : gmWr ?? gmTe;
+  stats.receptions = Math.round(Math.max(t.receptions ?? 0, recSrc?.statComplete ?? 0));
+  stats.targets = Math.round(
+    Math.max(t.targets ?? 0, stats.receptions, recSrc?.statAttempts ?? 0)
+  );
+  stats.recYards = Math.round(Math.max(t.recYds ?? 0, recSrc?.statYards ?? 0));
+  stats.recTD = Math.round(Math.max(t.recTd ?? 0, recSrc?.statTouchdowns ?? 0));
+
+  const rushSrc = position === 'QB' ? gmQb : gmRb;
+  stats.rushAtt = Math.round(Math.max(t.rushAtt ?? 0, rushSrc?.statRushAttempts ?? 0));
+  stats.rushYards = Math.round(Math.max(t.rushYds ?? 0, rushSrc?.statRushYards ?? 0));
+  stats.rushTD = Math.round(Math.max(t.rushTd ?? 0, rushSrc?.statRushTouchdowns ?? 0));
+  stats.fumbles = Math.round(gmRb?.statFumbles ?? 0);
+
+  stats.blocks = Math.round(Math.max(t.blocks ?? 0, gmOl?.statTackles ?? 0));
+  const defBest = gmDef[0];
+  stats.tackles = Math.round(Math.max(t.tackles ?? 0, defBest?.statTackles ?? 0));
+  stats.sacks = Math.round(Math.max(t.sacks ?? 0, defBest?.statSacks ?? 0));
+  stats.defInt = Math.round(Math.max(t.defInts ?? 0, defBest?.statInt ?? 0));
+  stats.forcedFumbles = Math.round(defBest?.statFumbles ?? 0);
+
+  stats.fgAtt = Math.round(Math.max(t.fgAtt ?? 0, gmK?.statAttempts ?? 0));
+  stats.fgMade = Math.round(Math.max(t.fgMade ?? 0, gmK?.statComplete ?? 0));
+  stats.fgLong = Math.round(Math.max(t.fgLong ?? 0, gmK?.statLongest ?? 0));
+  stats.xpAtt = Math.round(Math.max(t.xpAtt ?? 0, stats.fgAtt > 0 ? t.xpAtt ?? 0 : 0));
+  stats.xpMade = Math.round(Math.max(t.xpMade ?? 0, 0));
+
+  stats.punts = Math.round(t.punts ?? 0);
+  stats.puntYards = Math.round(t.puntYds ?? 0);
+  stats.puntIn20 = Math.round(t.puntIn20 ?? 0);
+  stats.returnYards = Math.round(Math.max(t.retYds ?? 0, gmKr?.statReturnYards ?? 0));
+  stats.longestPlay = Math.round(
+    Math.max(
+      t.longestPlay ?? 0,
+      gmQb?.statLongest ?? 0,
+      gmRb?.statRushLongest ?? 0,
+      gmWr?.statLongest ?? 0,
+      gmTe?.statLongest ?? 0
+    )
+  );
+  return stats;
+}
+
 export function buildPositionStatsFromMatchScore(
   save: CareerSave,
   myScore: number,
   oppScore: number,
-  gmAfter?: RetroBowlSaveSnapshot
+  gmAfter?: RetroBowlSaveSnapshot,
+  telemetry?: LiveMatchTelemetry
 ): { stats: StatLine; gameRating: number } {
   const stats = emptyStats();
   stats.games = 1;
@@ -1201,6 +1302,7 @@ export function buildPositionStatsFromMatchScore(
   const strength = save.player.attributes.strength;
   const iq = save.player.attributes.footballIq ?? 5;
   const clutch = save.player.attributes.clutch ?? 5;
+  const tel = telemetry ?? {};
 
   // Match Retro Bowl's actual position IDs (1=QB, 2=RB, 3=TE, 4=WR, 5=OL, 6=DL, 7=LB, 8/9=DB, 10=K, 11=P)
   const gmEntries = gmAfter?.rosterEntries ?? [];
@@ -1216,16 +1318,23 @@ export function buildPositionStatsFromMatchScore(
   const estimatedTds = Math.max(1, Math.floor(myScore / 7));
 
   if (pos === 'QB') {
-    if (gmQb && (gmQb.statYards > 0 || gmQb.statAttempts > 0)) {
-      stats.passAtt = Math.round(gmQb.statAttempts);
-      stats.passComp = Math.round(gmQb.statComplete);
-      stats.passYards = Math.round(gmQb.statYards);
-      stats.passTD = Math.round(gmQb.statTouchdowns);
-      stats.interceptions = Math.round(gmQb.statInt);
-      stats.rushAtt = Math.round(gmQb.statRushAttempts);
-      stats.rushYards = Math.round(gmQb.statRushYards);
-      stats.rushTD = Math.round(gmQb.statRushTouchdowns);
-      stats.longestPlay = Math.round(Math.max(gmQb.statLongest, gmQb.statRushLongest));
+    const hasLiveQb =
+      (tel.passAtt ?? 0) > 0 ||
+      (tel.passYds ?? 0) > 0 ||
+      (tel.rushAtt ?? 0) > 0 ||
+      Boolean(gmQb && (gmQb.statYards > 0 || gmQb.statAttempts > 0 || gmQb.statRushAttempts > 0));
+    if (hasLiveQb) {
+      stats.passAtt = Math.round(Math.max(tel.passAtt ?? 0, gmQb?.statAttempts ?? 0));
+      stats.passComp = Math.round(Math.max(tel.passComp ?? 0, gmQb?.statComplete ?? 0));
+      stats.passYards = Math.round(Math.max(tel.passYds ?? 0, gmQb?.statYards ?? 0));
+      stats.passTD = Math.round(Math.max(tel.passTd ?? 0, gmQb?.statTouchdowns ?? 0));
+      stats.interceptions = Math.round(Math.max(tel.ints ?? 0, gmQb?.statInt ?? 0));
+      stats.rushAtt = Math.round(Math.max(tel.rushAtt ?? 0, gmQb?.statRushAttempts ?? 0));
+      stats.rushYards = Math.round(Math.max(tel.rushYds ?? 0, gmQb?.statRushYards ?? 0));
+      stats.rushTD = Math.round(Math.max(tel.rushTd ?? 0, gmQb?.statRushTouchdowns ?? 0));
+      stats.longestPlay = Math.round(
+        Math.max(tel.longestPlay ?? 0, gmQb?.statLongest ?? 0, gmQb?.statRushLongest ?? 0)
+      );
     } else {
       const tds = Math.max(1, Math.round(estimatedTds * 0.72));
       stats.passAtt = Math.round(22 + skill * 1.4);
@@ -1237,12 +1346,23 @@ export function buildPositionStatsFromMatchScore(
       stats.longestPlay = Math.round(24 + speed * 3);
     }
   } else if (pos === 'RB') {
-    if (gmRb && (gmRb.statRushYards > 0 || gmRb.statYards > 0)) {
-      stats.rushAtt = Math.round(gmRb.statRushAttempts || gmRb.statAttempts);
-      stats.rushYards = Math.round(gmRb.statRushYards || gmRb.statYards);
-      stats.rushTD = Math.round(gmRb.statRushTouchdowns || gmRb.statTouchdowns);
-      stats.fumbles = Math.round(gmRb.statFumbles);
-      stats.longestPlay = Math.round(Math.max(gmRb.statRushLongest, gmRb.statLongest));
+    const hasLiveRb =
+      (tel.rushAtt ?? 0) > 0 ||
+      (tel.rushYds ?? 0) > 0 ||
+      (tel.receptions ?? 0) > 0 ||
+      Boolean(gmRb && (gmRb.statRushYards > 0 || gmRb.statYards > 0 || gmRb.statRushAttempts > 0));
+    if (hasLiveRb) {
+      stats.rushAtt = Math.round(Math.max(tel.rushAtt ?? 0, gmRb?.statRushAttempts || gmRb?.statAttempts || 0));
+      stats.rushYards = Math.round(Math.max(tel.rushYds ?? 0, gmRb?.statRushYards || gmRb?.statYards || 0));
+      stats.rushTD = Math.round(Math.max(tel.rushTd ?? 0, gmRb?.statRushTouchdowns || gmRb?.statTouchdowns || 0));
+      stats.receptions = Math.round(Math.max(tel.receptions ?? 0, gmRb?.statComplete ?? 0));
+      stats.targets = Math.round(Math.max(tel.targets ?? 0, stats.receptions));
+      stats.recYards = Math.round(Math.max(tel.recYds ?? 0, 0));
+      stats.recTD = Math.round(Math.max(tel.recTd ?? 0, 0));
+      stats.fumbles = Math.round(gmRb?.statFumbles ?? 0);
+      stats.longestPlay = Math.round(
+        Math.max(tel.longestPlay ?? 0, gmRb?.statRushLongest ?? 0, gmRb?.statLongest ?? 0)
+      );
     } else {
       stats.rushAtt = Math.round(15 + save.player.attributes.stamina * 1.1);
       stats.rushYards = Math.round(Math.max(55, myScore * 4 + speed * 8 + strength * 4));
@@ -1254,12 +1374,20 @@ export function buildPositionStatsFromMatchScore(
     }
   } else if (pos === 'WR' || pos === 'TE') {
     const src = pos === 'WR' ? gmWr : gmTe;
-    if (src && (src.statYards > 0 || src.statComplete > 0)) {
-      stats.targets = Math.round(src.statAttempts || src.statComplete + 2);
-      stats.receptions = Math.round(src.statComplete);
-      stats.recYards = Math.round(src.statYards);
-      stats.recTD = Math.round(src.statTouchdowns);
-      stats.longestPlay = Math.round(src.statLongest);
+    const hasLiveRec =
+      (tel.receptions ?? 0) > 0 ||
+      (tel.targets ?? 0) > 0 ||
+      (tel.recYds ?? 0) > 0 ||
+      Boolean(src && (src.statYards > 0 || src.statComplete > 0 || src.statAttempts > 0));
+    if (hasLiveRec) {
+      stats.receptions = Math.round(Math.max(tel.receptions ?? 0, src?.statComplete ?? 0));
+      stats.targets = Math.round(Math.max(tel.targets ?? 0, stats.receptions, src?.statAttempts ?? 0));
+      stats.recYards = Math.round(Math.max(tel.recYds ?? 0, src?.statYards ?? 0));
+      stats.recTD = Math.round(Math.max(tel.recTd ?? 0, src?.statTouchdowns ?? 0));
+      stats.longestPlay = Math.round(Math.max(tel.longestPlay ?? 0, src?.statLongest ?? 0));
+      if (pos === 'TE') {
+        stats.blocks = Math.round(Math.max(tel.blocks ?? 0, 2));
+      }
     } else {
       stats.receptions = (pos === 'WR' ? 5 : 4) + Math.floor(skill * 0.5);
       stats.targets = stats.receptions + 2;
@@ -1269,17 +1397,18 @@ export function buildPositionStatsFromMatchScore(
       if (pos === 'TE') stats.blocks = Math.round(6 + strength);
     }
   } else if (pos === 'OL') {
-    stats.blocks = Math.round((gmOl?.statTackles ?? 0) > 0 ? gmOl!.statTackles : 14 + strength + iq);
+    stats.blocks = Math.round(Math.max(tel.blocks ?? 0, (gmOl?.statTackles ?? 0) > 0 ? gmOl!.statTackles : 14 + strength + iq));
     stats.pancakes = Math.max(1, Math.floor((strength + skill) / 3));
     stats.sacksAllowed = oppScore > myScore + 14 ? 1 : 0;
   } else if (pos === 'DL' || pos === 'LB' || pos === 'DB' || pos === 'CB' || pos === 'S') {
     const picked = gmDef[0];
-    if (picked && picked.statTackles > 0) {
-      stats.tackles = Math.round(picked.statTackles);
-      stats.sacks = Math.round(picked.statSacks);
-      stats.defInt = Math.round(picked.statInt);
-      stats.forcedFumbles = Math.round(picked.statFumbles);
-      stats.tfl = Math.max(1, Math.floor(picked.statTackles / 4));
+    const hasLiveDef = (tel.tackles ?? 0) > 0 || (tel.sacks ?? 0) > 0 || (tel.defInts ?? 0) > 0 || Boolean(picked && picked.statTackles > 0);
+    if (hasLiveDef) {
+      stats.tackles = Math.round(Math.max(tel.tackles ?? 0, picked?.statTackles ?? 0));
+      stats.sacks = Math.round(Math.max(tel.sacks ?? 0, picked?.statSacks ?? 0));
+      stats.defInt = Math.round(Math.max(tel.defInts ?? 0, picked?.statInt ?? 0));
+      stats.forcedFumbles = Math.round(picked?.statFumbles ?? 0);
+      stats.tfl = Math.max(1, Math.floor(stats.tackles / 4));
       stats.passDeflections = pos === 'DB' || pos === 'CB' || pos === 'S' ? 2 : 1;
     } else {
       stats.tackles = (pos === 'LB' ? 7 : 5) + Math.floor((strength + iq) * 0.5);
@@ -1289,12 +1418,20 @@ export function buildPositionStatsFromMatchScore(
       stats.passDeflections = pos === 'DB' || pos === 'CB' || pos === 'S' ? 2 : 1;
     }
   } else if (pos === 'K' || pos === 'P') {
-    if (gmK && (gmK.statAttempts > 0 || gmK.statComplete > 0)) {
-      stats.fgAtt = Math.round(gmK.statAttempts);
-      stats.fgMade = Math.round(gmK.statComplete);
-      stats.fgLong = Math.round(gmK.statLongest || 42);
-      stats.xpMade = Math.max(0, Math.floor(myScore / 7));
-      stats.xpAtt = stats.xpMade;
+    const hasLiveKick =
+      (tel.fgAtt ?? 0) > 0 ||
+      (tel.xpAtt ?? 0) > 0 ||
+      (tel.punts ?? 0) > 0 ||
+      Boolean(gmK && (gmK.statAttempts > 0 || gmK.statComplete > 0));
+    if (hasLiveKick) {
+      stats.fgAtt = Math.round(Math.max(tel.fgAtt ?? 0, gmK?.statAttempts ?? 0));
+      stats.fgMade = Math.round(Math.max(tel.fgMade ?? 0, gmK?.statComplete ?? 0));
+      stats.fgLong = Math.round(Math.max(tel.fgLong ?? 0, gmK?.statLongest ?? 0));
+      stats.xpAtt = Math.round(Math.max(tel.xpAtt ?? 0, Math.floor(myScore / 7)));
+      stats.xpMade = Math.round(Math.max(tel.xpMade ?? 0, Math.min(stats.xpAtt, Math.floor(myScore / 7))));
+      stats.punts = Math.round(tel.punts ?? 0);
+      stats.puntYards = Math.round(tel.puntYds ?? 0);
+      stats.puntIn20 = Math.round(tel.puntIn20 ?? 0);
     } else {
       stats.fgAtt = pos === 'K' ? 2 + (myScore >= 17 ? 1 : 0) : 0;
       stats.fgMade = pos === 'K' ? Math.max(1, stats.fgAtt - (skill < 6 ? 1 : 0)) : 0;
@@ -1307,15 +1444,18 @@ export function buildPositionStatsFromMatchScore(
       }
     }
   } else if (pos === 'KR' || pos === 'PR') {
-    if (gmKr && gmKr.statReturnYards > 0) {
-      stats.recYards = Math.round(gmKr.statReturnYards);
-      stats.receptions = Math.round(gmKr.statReturnAttempts || 3);
-      stats.recTD = Math.round(gmKr.statReturnTds);
-      stats.longestPlay = Math.round(gmKr.statReturnLongest);
+    const hasLiveRet = (tel.retYds ?? 0) > 0 || Boolean(gmKr && gmKr.statReturnYards > 0);
+    if (hasLiveRet) {
+      stats.returnYards = Math.round(Math.max(tel.retYds ?? 0, gmKr?.statReturnYards ?? 0));
+      stats.recYards = stats.returnYards;
+      stats.receptions = Math.round(gmKr?.statReturnAttempts || 3);
+      stats.recTD = Math.round(gmKr?.statReturnTds ?? 0);
+      stats.longestPlay = Math.round(Math.max(tel.longestPlay ?? 0, gmKr?.statReturnLongest ?? 0));
     } else {
       stats.receptions = 3 + Math.floor(oppScore / 14);
       stats.targets = stats.receptions;
       stats.recYards = Math.round(stats.receptions * (20 + speed * 2));
+      stats.returnYards = stats.recYards;
       stats.recTD = speed >= 8 && Math.random() < 0.25 + clutch * 0.02 ? 1 : 0;
       stats.longestPlay = Math.round(32 + speed * 4);
     }

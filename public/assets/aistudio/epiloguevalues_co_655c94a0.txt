@@ -3809,7 +3809,7 @@ epilogue_country	24	Brunei
 epilogue_country	25	Bulgaria
 epilogue_country	26	Burkina Faso
 epilogue_country	27	Burundi
-epilogue_country	28	Côte d'Ivoire
+epilogue_country	28	Cï¿½te d'Ivoire
 epilogue_country	29	Cabo Verde
 epilogue_country	30	Cambodia
 epilogue_country	31	Cameroon
@@ -4200,7 +4200,7 @@ epilogue_college	222	San Diego
 epilogue_college	223	DeLand
 epilogue_college	224	Valparaiso
 epilogue_college	225	Chattanooga
-epilogue_college	226	Charl’ton C.
+epilogue_college	226	Charlï¿½ton C.
 epilogue_college	227	E. Tennessee
 epilogue_college	228	Greenville
 epilogue_college	229	Macon
@@ -4616,7 +4616,7 @@ epilogue_subject	345	Visual Arts
 epilogue_subject	346	Webpage Design
 epilogue_subject	347	Welding Technology
 epilogue_subject	348	Wildlife Management
-epilogue_subject	349	Women’s Studies
+epilogue_subject	349	Womenï¿½s Studies
 epilogue_subject	350	Writing 
 epilogue_subject	351	Yiddish Studies
 epilogue_subject	352	Zoology
@@ -4693,7 +4693,7 @@ epilogue_job	51	Construction site engineer
 epilogue_job	52	Copy editor
 epilogue_job	53	Coroner
 epilogue_job	54	Cosmetics creator
-epilogue_job	55	Crèche assistant
+epilogue_job	55	Crï¿½che assistant
 epilogue_job	56	Customer service team manager
 epilogue_job	57	Cyber security expert
 epilogue_job	58	Dancer

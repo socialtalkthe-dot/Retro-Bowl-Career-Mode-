@@ -20,6 +20,7 @@ import { getLifestylePerks } from '../../data/shopping';
 import { getWeatherMeta } from '../../engine/weatherEngine';
 import {
   buildPositionStatsFromMatchScore,
+  LiveMatchTelemetry,
   prepareRetroBowlCareerMatch,
   RetroBowlSaveSnapshot,
 } from '../../engine/retroBowlBridge';
@@ -225,17 +226,43 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
     myScore: number,
     oppScore: number,
     latestSnapshot: RetroBowlSaveSnapshot,
-    directStats?: StatLine
+    directStats?: StatLine,
+    rawTelemetry?: LiveMatchTelemetry
   ) => {
-    const built = directStats
-      ? {
-          stats: directStats,
-          gameRating: Math.max(
-            4,
-            Math.min(10, Math.round(6.5 + (myScore - oppScore) * 0.14))
-          ),
-        }
-      : buildPositionStatsFromMatchScore(save, myScore, oppScore, latestSnapshot);
+    const built = buildPositionStatsFromMatchScore(
+      save,
+      myScore,
+      oppScore,
+      latestSnapshot,
+      rawTelemetry ?? (directStats ? {
+        passAtt: directStats.passAtt,
+        passComp: directStats.passComp,
+        passYds: directStats.passYards,
+        passTd: directStats.passTD,
+        ints: directStats.interceptions,
+        receptions: directStats.receptions,
+        targets: directStats.targets,
+        recYds: directStats.recYards,
+        recTd: directStats.recTD,
+        rushAtt: directStats.rushAtt,
+        rushYds: directStats.rushYards,
+        rushTd: directStats.rushTD,
+        tackles: directStats.tackles,
+        sacks: directStats.sacks,
+        defInts: directStats.defInt,
+        blocks: directStats.blocks,
+        fgMade: directStats.fgMade,
+        fgAtt: directStats.fgAtt,
+        fgLong: directStats.fgLong,
+        xpMade: directStats.xpMade,
+        xpAtt: directStats.xpAtt,
+        punts: directStats.punts,
+        puntYds: directStats.puntYards,
+        puntIn20: directStats.puntIn20,
+        retYds: directStats.returnYards,
+        longestPlay: directStats.longestPlay,
+      } : undefined)
+    );
     onSaveMatchResult(myScore, oppScore, built.stats, built.gameRating);
     setFinalResult({
       myScore,
@@ -282,6 +309,7 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
         homeRecord={homeRecStr}
         isHome={lockedGame.isHome}
         uniformChoice={uniformChoice}
+        replaysMode={save.replaysMode ?? 'BIG_PLAYS'}
         playerName={`${save.player.firstName} ${save.player.lastName}`}
         jersey={save.player.jersey}
         position={save.player.position}
@@ -357,9 +385,12 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
                   <StatTile label="LONG" value={`${Math.round(st.longestPlay)} YD`} />
                 </>
               )}
-              {st.receptions > 0 && (
+              {(st.receptions > 0 || st.targets > 0) && (
                 <>
-                  <StatTile label="REC" value={`${Math.round(st.receptions)}/${Math.round(st.targets)}`} />
+                  <StatTile
+                    label="REC / TGT"
+                    value={`${Math.round(st.receptions)}/${Math.round(Math.max(st.targets, st.receptions))}`}
+                  />
                   <StatTile label="REC YDS" value={String(Math.round(st.recYards))} />
                   <StatTile label="REC TD" value={String(Math.round(st.recTD))} />
                   <StatTile label="LONG" value={`${Math.round(st.longestPlay)} YD`} />

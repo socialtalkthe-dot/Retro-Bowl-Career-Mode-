@@ -1,5 +1,7 @@
 import { CareerSave, Position } from '../types/career';
 
+export type GlobalRegion = 'US' | 'INTL';
+
 export type RankLeague =
   | 'Bronze'
   | 'Silver'
@@ -8,8 +10,6 @@ export type RankLeague =
   | 'Diamond'
   | 'All-Pro'
   | 'Retro Legend';
-
-export type GlobalRegion = 'US' | 'INTL';
 
 export interface RankingProfile {
   uid: string;
@@ -29,11 +29,10 @@ export interface RankingProfile {
   careerGames: number;
   position: Position;
   starRating: number;
-  isPublic: boolean;
+  isPublic?: boolean;
 }
 
-const LOCAL_RANKINGS_KEY = 'rb_local_rankings_store_v2';
-
+const RANKINGS_STORAGE_KEY = 'rb_local_rankings_store_v1';
 
 export function getEloLeague(elo: number): RankLeague {
   if (elo >= 2200) return 'Retro Legend';
@@ -45,209 +44,195 @@ export function getEloLeague(elo: number): RankLeague {
   return 'Bronze';
 }
 
-export function getCareerLeague(legacyScore: number): RankLeague {
-  if (legacyScore >= 45000) return 'Retro Legend';
-  if (legacyScore >= 28000) return 'All-Pro';
-  if (legacyScore >= 15000) return 'Diamond';
-  if (legacyScore >= 8000) return 'Platinum';
-  if (legacyScore >= 4000) return 'Gold';
-  if (legacyScore >= 1500) return 'Silver';
+export function getCareerLeague(legacy: number): RankLeague {
+  if (legacy >= 45000) return 'Retro Legend';
+  if (legacy >= 28000) return 'All-Pro';
+  if (legacy >= 15000) return 'Diamond';
+  if (legacy >= 8000) return 'Platinum';
+  if (legacy >= 4000) return 'Gold';
+  if (legacy >= 1500) return 'Silver';
   return 'Bronze';
 }
 
 export function getLeagueBadgeColor(league: RankLeague): string {
   switch (league) {
     case 'Retro Legend':
-      return 'bg-[#ffdd00] border-[#000000] text-[#000000]';
+      return 'bg-[#E8C14B] text-black border-white';
     case 'All-Pro':
-      return 'bg-[#dc2626] border-[#000000] text-white';
+      return 'bg-[#DC2626] text-white border-[#E8C14B]';
     case 'Diamond':
-      return 'bg-[#0284c7] border-[#000000] text-white';
+      return 'bg-[#0EA5E9] text-white border-white';
     case 'Platinum':
-      return 'bg-[#7e22ce] border-[#000000] text-white';
+      return 'bg-[#64748B] text-white border-white';
     case 'Gold':
-      return 'bg-[#d97706] border-[#000000] text-white';
+      return 'bg-[#CA8A04] text-black border-white';
     case 'Silver':
-      return 'bg-[#64748b] border-[#000000] text-white';
+      return 'bg-[#94A3B8] text-black border-white';
+    case 'Bronze':
     default:
-      return 'bg-[#78350f] border-[#000000] text-[#fde68a]';
+      return 'bg-[#78350F] text-[#FDE68A] border-[#D97706]';
   }
-}
-
-export function calculateLegacyScore(save: CareerSave | null): number {
-  if (!save) return 0;
-  const c = save.careerStats;
-  const yards = c.passYards + c.rushYards + c.recYards;
-  const tds = c.passTD + c.rushTD + c.recTD;
-  const defImpact =
-    c.tackles * 18 + c.sacks * 110 + c.defInt * 160 + c.tfl * 45 + c.forcedFumbles * 140;
-  const kickImpact = c.fgMade * 85 + c.xpMade * 15;
-  const olImpact = c.blocks * 22 + c.pancakes * 95;
-  const titlesScore = save.trophies.length * 1400;
-  const mvpScore = c.mvpAwards * 1200;
-  const eraBonus =
-    save.era === 'RETIRED' ? 3500 : save.era === 'NFL' ? 1800 : save.era === 'COLLEGE' ? 750 : 200;
-  const wins = save.history.reduce((acc, h) => {
-    const w = parseInt(h.record.split('-')[0] || '0', 10);
-    return acc + (Number.isFinite(w) ? w : 0);
-  }, 0);
-  const raw =
-    Math.round(yards * 0.45) +
-    tds * 95 +
-    defImpact +
-    kickImpact +
-    olImpact +
-    titlesScore +
-    mvpScore +
-    eraBonus +
-    wins * 140 +
-    Math.round(save.player.starRating * 300);
-  return Math.max(0, Math.min(100000, Math.round(raw)));
 }
 
 export function calculateNewElo(
   myElo: number,
   oppElo: number,
   won: boolean,
-  margin: number
+  margin = 0
 ): number {
-  const expected = 1 / (1 + Math.pow(10, (oppElo - myElo) / 400));
-  const actual = won ? 1 : 0;
-  const marginMult = 1 + Math.min(0.45, Math.abs(margin) * 0.02);
-  const delta = Math.round(32 * marginMult * (actual - expected));
-  return Math.max(100, Math.min(4000, myElo + delta));
+  const safeMy = Math.max(100, Math.min(4000, Number(myElo) || 1000));
+  const safeOpp = Math.max(100, Math.min(4000, Number(oppElo) || 1000));
+  const expected = 1 / (1 + Math.pow(10, (safeOpp - safeMy) / 400));
+  const marginMult = 1 + Math.min(0.45, Math.abs(Number(margin) || 0) * 0.02);
+  const delta = Math.round(32 * marginMult * ((won ? 1 : 0) - expected));
+  return Math.max(100, Math.min(4000, safeMy + delta));
 }
 
-function readLocalRankingsMap(): Record<string, RankingProfile> {
+export function calculateLegacyScore(save: CareerSave | null | undefined): number {
+  if (!save) return 0;
+  const c = save.careerStats;
+  const yards = (Number(c.passYards) || 0) + (Number(c.rushYards) || 0) + (Number(c.recYards) || 0);
+  const tds = (Number(c.passTD) || 0) + (Number(c.rushTD) || 0) + (Number(c.recTD) || 0);
+  const defImpact =
+    (Number(c.tackles) || 0) * 18 +
+    (Number(c.sacks) || 0) * 110 +
+    (Number(c.defInt) || 0) * 160 +
+    (Number(c.tfl) || 0) * 45 +
+    (Number(c.forcedFumbles) || 0) * 140;
+  const kickImpact = (Number(c.fgMade) || 0) * 85 + (Number(c.xpMade) || 0) * 15;
+  const olImpact = (Number(c.blocks) || 0) * 22 + (Number(c.pancakes) || 0) * 95;
+  const titles = save.trophies?.length || 0;
+  const mvpAwards = Number(c.mvpAwards) || 0;
+  const eraBonus =
+    save.era === 'RETIRED'
+      ? 3500
+      : save.era === 'NFL'
+        ? 1800
+        : save.era === 'COLLEGE'
+          ? 750
+          : 200;
+  const wins = (save.history || []).reduce((acc, h) => {
+    const w = parseInt(String(h.record || '0-0').split('-')[0] || '0', 10);
+    return acc + (Number.isFinite(w) ? w : 0);
+  }, 0);
+  const starRating = Math.max(1, Math.min(5, Number(save.player?.starRating) || 3));
+
+  return Math.max(
+    0,
+    Math.min(
+      100000,
+      Math.round(
+        yards * 0.45 +
+          tds * 95 +
+          defImpact +
+          kickImpact +
+          olImpact +
+          titles * 1400 +
+          mvpAwards * 1200 +
+          eraBonus +
+          wins * 140 +
+          starRating * 300
+      )
+    )
+  );
+}
+
+function readLocalRankings(): RankingProfile[] {
   try {
-    const raw = localStorage.getItem(LOCAL_RANKINGS_KEY);
-    if (!raw) return {};
-    const parsed = JSON.parse(raw) as Record<string, RankingProfile>;
-    if (!parsed || typeof parsed !== 'object') return {};
-    const cleaned: Record<string, RankingProfile> = {};
-    for (const [uid, profile] of Object.entries(parsed)) {
-      if (!uid.startsWith('seed_') && profile && !String(profile.uid || '').startsWith('seed_')) {
-        cleaned[uid] = profile;
-      }
-    }
-    return cleaned;
+    const raw = localStorage.getItem(RANKINGS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as RankingProfile[];
+    return Array.isArray(parsed) ? parsed : [];
   } catch {
-    return {};
+    return [];
   }
 }
 
-export function upsertLocalRankingRecord(profile: RankingProfile) {
+function writeLocalRankings(list: RankingProfile[]): void {
   try {
-    const map = readLocalRankingsMap();
-    map[profile.uid] = profile;
-    localStorage.setItem(LOCAL_RANKINGS_KEY, JSON.stringify(map));
+    localStorage.setItem(RANKINGS_STORAGE_KEY, JSON.stringify(list.slice(0, 200)));
   } catch {
-    // Ignore storage quota issues
+    // Ignore storage issues
   }
+}
+
+export function upsertLocalRankingRecord(profile: RankingProfile): void {
+  const existing = readLocalRankings();
+  const next = [profile, ...existing.filter((p) => p.uid !== profile.uid)];
+  writeLocalRankings(next);
 }
 
 export function getAllSeededAndLocalRankings(
-  regionFilter: 'ALL' | GlobalRegion = 'ALL'
+  region: 'ALL' | GlobalRegion = 'ALL'
 ): RankingProfile[] {
-  const local = readLocalRankingsMap();
-  return Object.values(local).filter(
-    (p) => !p.uid.startsWith('seed_') && (regionFilter === 'ALL' || p.region === regionFilter)
-  );
-}
-
-export async function fetchGlobalRankings(
-  regionFilter: 'ALL' | GlobalRegion = 'ALL'
-): Promise<RankingProfile[]> {
-  return getAllSeededAndLocalRankings(regionFilter);
-}
-
-export async function fetchMyRankingProfile(uid: string): Promise<RankingProfile | null> {
-  const map = readLocalRankingsMap();
-  return map[uid] ?? null;
+  const all = readLocalRankings();
+  if (region === 'ALL') return all;
+  return all.filter((p) => p.region === region);
 }
 
 export async function upsertMyRankingProfile(params: {
-  uid?: string;
+  uid: string;
   displayName: string;
   region: GlobalRegion;
   countryCode: string;
-  save: CareerSave | null;
-  onlineEloDelta?: { won: boolean; oppElo: number; margin: number };
-}): Promise<RankingProfile | null> {
-  const uid = params.uid || 'local_player';
-  const existing = readLocalRankingsMap()[uid] ?? null;
-
-  let onlineElo = existing?.onlineElo ?? 1000;
-  let onlineWins = existing?.onlineWins ?? 0;
-  let onlineLosses = existing?.onlineLosses ?? 0;
-
-  if (params.onlineEloDelta) {
-    onlineElo = calculateNewElo(
-      onlineElo,
-      params.onlineEloDelta.oppElo,
-      params.onlineEloDelta.won,
-      params.onlineEloDelta.margin
-    );
-    if (params.onlineEloDelta.won) onlineWins += 1;
-    else onlineLosses += 1;
-  }
-
-  const save = params.save;
-  const legacyFromSave = calculateLegacyScore(save);
-  const legacyScore = Math.max(existing?.legacyScore ?? 0, legacyFromSave);
-  const careerTitles = Math.max(existing?.careerTitles ?? 0, save?.trophies.length ?? 0);
-  const careerYards = Math.max(
-    existing?.careerYards ?? 0,
-    save ? save.careerStats.passYards + save.careerStats.rushYards + save.careerStats.recYards : 0
-  );
-  const careerTDs = Math.max(
-    existing?.careerTDs ?? 0,
-    save ? save.careerStats.passTD + save.careerStats.rushTD + save.careerStats.recTD : 0
-  );
-  const careerGames = Math.max(existing?.careerGames ?? 0, save?.careerStats.games ?? 0);
-  const countryCode = (params.countryCode || 'US').toUpperCase().slice(0, 4) || 'US';
-  const region: GlobalRegion = countryCode === 'US' ? 'US' : params.region;
+  save?: CareerSave | null;
+  onlineEloDelta?: {
+    won: boolean;
+    oppElo: number;
+    margin: number;
+  };
+}): Promise<RankingProfile> {
+  const existing = readLocalRankings().find((p) => p.uid === params.uid);
+  const prevElo = existing?.onlineElo ?? 1000;
+  const nextElo = params.onlineEloDelta
+    ? calculateNewElo(
+        prevElo,
+        params.onlineEloDelta.oppElo,
+        params.onlineEloDelta.won,
+        params.onlineEloDelta.margin
+      )
+    : prevElo;
+  const legacy = Math.max(existing?.legacyScore ?? 0, calculateLegacyScore(params.save));
+  const saveYds = params.save
+    ? params.save.careerStats.passYards +
+      params.save.careerStats.rushYards +
+      params.save.careerStats.recYards
+    : 0;
+  const saveTds = params.save
+    ? params.save.careerStats.passTD +
+      params.save.careerStats.rushTD +
+      params.save.careerStats.recTD
+    : 0;
 
   const profile: RankingProfile = {
-    uid,
-    displayName: params.displayName.trim().slice(0, 40) || 'Player',
-    region,
-    countryCode,
-    favoriteTeamId: save?.teamId || existing?.favoriteTeamId || 'nfl_kc',
-    onlineElo,
-    onlineWins,
-    onlineLosses,
-    onlineLeague: getEloLeague(onlineElo),
-    legacyScore,
-    careerLeague: getCareerLeague(legacyScore),
-    careerTitles,
-    careerYards,
-    careerTDs,
-    careerGames,
-    position: save?.player.position || existing?.position || 'QB',
-    starRating: Number((save?.player.starRating ?? existing?.starRating ?? 3.0).toFixed(1)),
+    uid: params.uid,
+    displayName: params.displayName,
+    region: params.region,
+    countryCode: params.countryCode,
+    favoriteTeamId: params.save?.teamId ?? existing?.favoriteTeamId ?? 'nfl_kc',
+    onlineElo: nextElo,
+    onlineWins:
+      (existing?.onlineWins ?? 0) + (params.onlineEloDelta?.won ? 1 : 0),
+    onlineLosses:
+      (existing?.onlineLosses ?? 0) +
+      (params.onlineEloDelta && !params.onlineEloDelta.won ? 1 : 0),
+    onlineLeague: getEloLeague(nextElo),
+    legacyScore: legacy,
+    careerLeague: getCareerLeague(legacy),
+    careerTitles: Math.max(
+      existing?.careerTitles ?? 0,
+      params.save?.trophies.length ?? 0
+    ),
+    careerYards: Math.max(existing?.careerYards ?? 0, saveYds),
+    careerTDs: Math.max(existing?.careerTDs ?? 0, saveTds),
+    careerGames: Math.max(
+      existing?.careerGames ?? 0,
+      params.save?.careerStats.games ?? 0
+    ),
+    position: params.save?.player.position ?? existing?.position ?? 'QB',
+    starRating: params.save?.player.starRating ?? existing?.starRating ?? 3.0,
     isPublic: true,
   };
-
   upsertLocalRankingRecord(profile);
   return profile;
-}
-
-export async function recordOnlineMatchResult(params: {
-  matchId: string;
-  mode: 'COOP_VS_PVP' | 'SOLO_PVP';
-  homeTeamName: string;
-  awayTeamName: string;
-  homeScore: number;
-  awayScore: number;
-  participantUids: string[];
-}): Promise<void> {
-  try {
-    const key = 'rb_online_match_history_v1';
-    const existing = JSON.parse(localStorage.getItem(key) || '[]') as unknown[];
-    existing.unshift({ ...params, recordedAt: Date.now() });
-    localStorage.setItem(key, JSON.stringify(existing.slice(0, 50)));
-  } catch {
-    // Ignore quota issues
-  }
 }

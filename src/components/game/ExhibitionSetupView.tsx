@@ -4,6 +4,7 @@ import {
   CareerSave,
   CustomFieldConfig,
   Position,
+  StatLine,
 } from '../../types/career';
 import {
   COLLEGE_TEAMS,
@@ -31,12 +32,16 @@ import { FieldDesignerModal } from './FieldDesignerModal';
 import { retroAudio } from '../../audio/retroAudio';
 
 interface ExhibitionSetupViewProps {
+  replaysMode?: 'OFF' | 'BIG_PLAYS' | 'ALL';
   onBack: () => void;
 }
 
 const DIFFICULTIES: CareerSave['difficulty'][] = ['Dynamic', 'Easy', 'Medium', 'Hard', 'Extreme'];
 
-export const ExhibitionSetupView: React.FC<ExhibitionSetupViewProps> = ({ onBack }) => {
+export const ExhibitionSetupView: React.FC<ExhibitionSetupViewProps> = ({
+  replaysMode = 'BIG_PLAYS',
+  onBack,
+}) => {
   const customTeams = useMemo(() => loadCustomTeams(), []);
   const [era, setEra] = useState<'HIGH_SCHOOL' | 'COLLEGE' | 'NFL'>('COLLEGE');
   const [hsState, setHsState] = useState<string>('ALL');
@@ -94,6 +99,11 @@ export const ExhibitionSetupView: React.FC<ExhibitionSetupViewProps> = ({ onBack
   );
   const [liveSnapshot, setLiveSnapshot] = useState<RetroBowlSaveSnapshot | null>(null);
   const [playing, setPlaying] = useState(false);
+  const [lastBoxScore, setLastBoxScore] = useState<{
+    myScore: number;
+    oppScore: number;
+    stats: StatLine;
+  } | null>(null);
 
   const handleChangeEra = (nextEra: 'HIGH_SCHOOL' | 'COLLEGE' | 'NFL') => {
     retroAudio.play('click');
@@ -122,9 +132,13 @@ export const ExhibitionSetupView: React.FC<ExhibitionSetupViewProps> = ({ onBack
       isHome: false,
       uniformChoice,
       customField,
+      controlMode: 'TEAM_USER',
+      playBothSides: true,
+      replaysMode,
     });
     saveFieldPreset(homeTeam.id, customField);
     setLiveSnapshot(prep.snapshot);
+    setLastBoxScore(null);
     setPlaying(true);
   };
 
@@ -138,6 +152,8 @@ export const ExhibitionSetupView: React.FC<ExhibitionSetupViewProps> = ({ onBack
         oppTeam={homeTeam}
         isHome={false}
         uniformChoice={uniformChoice}
+        playBothSides={true}
+        replaysMode={replaysMode}
         playerName="Exhibition Star"
         jersey={7}
         position={position}
@@ -150,8 +166,11 @@ export const ExhibitionSetupView: React.FC<ExhibitionSetupViewProps> = ({ onBack
         preferredNetwork={preferredNetwork}
         onChangeNetwork={setPreferredNetwork}
         initialSnapshot={liveSnapshot}
-        onSyncCompletedMatch={() => {
+        onSyncCompletedMatch={(myScore, oppScore, _snap, directStats) => {
           setPlaying(false);
+          if (directStats) {
+            setLastBoxScore({ myScore, oppScore, stats: directStats });
+          }
         }}
         onAbort={() => setPlaying(false)}
       />
@@ -177,6 +196,39 @@ export const ExhibitionSetupView: React.FC<ExhibitionSetupViewProps> = ({ onBack
       </div>
 
       <div className="max-w-5xl w-full mx-auto my-auto py-4 space-y-5">
+        {lastBoxScore && (
+          <WireBox
+            title={`FINAL: ${awayTeam.shortName} ${lastBoxScore.myScore} - ${lastBoxScore.oppScore} ${homeTeam.shortName}`}
+            stageBg="#2855FF"
+          >
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1 text-center">
+              <div className="bg-[#062B66] border border-white/60 p-2">
+                <div className="text-[7px] text-white/75">PASSING</div>
+                <div className="text-[10px] text-[#E8C14B] mt-1 tabular-nums">
+                  {lastBoxScore.stats.passComp}/{lastBoxScore.stats.passAtt} · {lastBoxScore.stats.passYards}Y · {lastBoxScore.stats.passTD}TD
+                </div>
+              </div>
+              <div className="bg-[#062B66] border border-white/60 p-2">
+                <div className="text-[7px] text-white/75">RUSHING</div>
+                <div className="text-[10px] text-[#E8C14B] mt-1 tabular-nums">
+                  {lastBoxScore.stats.rushAtt} CAR · {lastBoxScore.stats.rushYards}Y · {lastBoxScore.stats.rushTD}TD
+                </div>
+              </div>
+              <div className="bg-[#062B66] border border-white/60 p-2">
+                <div className="text-[7px] text-white/75">RECEIVING</div>
+                <div className="text-[10px] text-[#E8C14B] mt-1 tabular-nums">
+                  {lastBoxScore.stats.receptions}/{lastBoxScore.stats.targets} REC · {lastBoxScore.stats.recYards}Y · {lastBoxScore.stats.recTD}TD
+                </div>
+              </div>
+              <div className="bg-[#062B66] border border-white/60 p-2">
+                <div className="text-[7px] text-white/75">DEF / ST</div>
+                <div className="text-[10px] text-[#E8C14B] mt-1 tabular-nums">
+                  {lastBoxScore.stats.tackles} TCK · {lastBoxScore.stats.sacks} SCK · FG {lastBoxScore.stats.fgMade}/{lastBoxScore.stats.fgAtt}
+                </div>
+              </div>
+            </div>
+          </WireBox>
+        )}
         {/* Era Toggle */}
         <div className="grid grid-cols-3 gap-2">
           {(

@@ -69,6 +69,7 @@ interface ClientSocketMeta {
   uid?: string;
   name: string;
   elo: number;
+  teamId: string;
   roomCode: string | null;
   isAlive: boolean;
 }
@@ -407,6 +408,52 @@ function getPublicRoomSummaries() {
   return list.sort((a, b) => (a.status === 'LOBBY' ? -1 : 1) - (b.status === 'LOBBY' ? -1 : 1));
 }
 
+function getGlobalPresenceList() {
+  const players: Array<{
+    clientId: string;
+    uid: string;
+    name: string;
+    elo: number;
+    teamId: string;
+    status: 'ONLINE' | 'SEARCHING' | 'IN_LOBBY' | 'LIVE';
+    roomCode: string | null;
+  }> = [];
+
+  for (const m of clients.values()) {
+    if (m.ws.readyState !== WebSocket.OPEN) continue;
+    let status: 'ONLINE' | 'SEARCHING' | 'IN_LOBBY' | 'LIVE' = 'ONLINE';
+    if (matchmakingQueue.has(m.clientId)) {
+      status = 'SEARCHING';
+    } else if (m.roomCode) {
+      const r = rooms.get(m.roomCode);
+      status = r?.status === 'LIVE' ? 'LIVE' : 'IN_LOBBY';
+    }
+    players.push({
+      clientId: m.clientId,
+      uid: m.uid || m.clientId,
+      name: m.name,
+      elo: m.elo,
+      teamId: m.teamId || 'nfl_kc',
+      status,
+      roomCode: m.roomCode,
+    });
+  }
+
+  return players;
+}
+
+function broadcastPresence() {
+  const players = getGlobalPresenceList();
+  const payload = {
+    type: 'presence:update',
+    onlineCount: players.length,
+    players,
+  };
+  for (const meta of clients.values()) {
+    sendJson(meta.ws, payload);
+  }
+}
+
 function broadcastRoomState(room: RoomRecord) {
   const payload = { type: 'room:state', room };
   for (const m of room.members) {
@@ -464,6 +511,7 @@ function removeClientFromCurrentRoom(meta: ClientSocketMeta) {
 
   broadcastRoomState(room);
   broadcastPublicRoomsList();
+  broadcastPresence();
 }
 
 function removeFromMatchmakingQueue(clientId: string) {
@@ -473,6 +521,7 @@ function removeFromMatchmakingQueue(clientId: string) {
       const m = clients.get(entry.clientId);
       if (m) sendJson(m.ws, { type: 'matchmake:searching', queueSize });
     }
+    broadcastPresence();
   }
 }
 
@@ -714,16 +763,21 @@ async function startServer() {
       clientId,
       name: 'Player',
       elo: 1000,
+      teamId: 'nfl_kc',
       roomCode: null,
       isAlive: true,
     };
     clients.set(clientId, meta);
 
+    const initialPlayers = getGlobalPresenceList();
     sendJson(ws, {
       type: 'welcome',
       clientId,
       rooms: getPublicRoomSummaries(),
+      onlineCount: initialPlayers.length,
+      players: initialPlayers,
     });
+    broadcastPresence();
 
     ws.on('pong', () => {
       meta.isAlive = true;
@@ -744,7 +798,26 @@ async function startServer() {
         meta.name = sanitizeName(msg.name);
         if (typeof msg.uid === 'string' && msg.uid.length > 0) meta.uid = msg.uid.slice(0, 128);
         if (typeof msg.elo === 'number' && Number.isFinite(msg.elo)) meta.elo = Math.round(msg.elo);
-        sendJson(ws, { type: 'welcome', clientId: meta.clientId, rooms: getPublicRoomSummaries() });
+        if (typeof msg.teamId === 'string' && msg.teamId.trim()) meta.teamId = msg.teamId.trim().slice(0, 48);
+        const playersNow = getGlobalPresenceList();
+        sendJson(ws, {
+          type: 'welcome',
+          clientId: meta.clientId,
+          rooms: getPublicRoomSummaries(),
+          onlineCount: playersNow.length,
+          players: playersNow,
+        });
+        broadcastPresence();
+        return;
+      }
+
+      if (type === 'presence:sync') {
+        const playersNow = getGlobalPresenceList();
+        sendJson(ws, {
+          type: 'presence:update',
+          onlineCount: playersNow.length,
+          players: playersNow,
+        });
         return;
       }
 
@@ -845,14 +918,24 @@ async function startServer() {
             ? (msg.preferredPosition as Position)
             : undefined;
 
-        // 1) Look for an existing open LOBBY matchmaking room with open spots so more players keep joining the same room
+        // 1) Look for an existing open LOBBY matchmaking room with distinct live player spots
         const candidateRooms = Array.from(rooms.values())
           .filter(
             (r) =>
               r.status === 'LOBBY' &&
               r.matchmakingOpen &&
               isModeCompatible(r.mode, prefMode) &&
-              findBalancedTeamSide(r) !== null
+              findBalancedTeamSide(r) !== null &&
+              r.members.some(
+                (m) =>
+                  m.clientId !== meta.clientId &&
+                  (!meta.uid || !m.uid || m.uid !== meta.uid)
+              ) &&
+              !r.members.some(
+                (m) =>
+                  m.clientId === meta.clientId ||
+                  (Boolean(meta.uid) && Boolean(m.uid) && m.uid === meta.uid)
+              )
           )
           .sort((a, b) => a.createdAt - b.createdAt);
 
@@ -879,16 +962,20 @@ async function startServer() {
           sendJson(ws, { type: 'matchmake:matched', code: openRoom.code });
           broadcastRoomState(openRoom);
           broadcastPublicRoomsList();
+          broadcastPresence();
           return;
         }
 
-        // 2) Otherwise pair with a compatible player waiting in queue and open an expanding matchmaking room
+        // 2) Otherwise pair with a distinct compatible player waiting in queue (never self!)
         let matchedEntry: MatchmakingEntry | null = null;
         for (const entry of matchmakingQueue.values()) {
           if (entry.clientId === meta.clientId) continue;
           const otherMeta = clients.get(entry.clientId);
           if (!otherMeta || otherMeta.ws.readyState !== WebSocket.OPEN) {
             matchmakingQueue.delete(entry.clientId);
+            continue;
+          }
+          if (meta.uid && otherMeta.uid && meta.uid === otherMeta.uid) {
             continue;
           }
           const compatible =
@@ -972,6 +1059,7 @@ async function startServer() {
           sendJson(p2.ws, { type: 'matchmake:matched', code });
           broadcastRoomState(newRoom);
           broadcastPublicRoomsList();
+          broadcastPresence();
 
           // Update remaining queued searchers
           for (const rem of matchmakingQueue.values()) {
@@ -988,6 +1076,7 @@ async function startServer() {
           preferredPosition: prefPos,
           queuedAt: Date.now(),
         });
+        broadcastPresence();
         for (const rem of matchmakingQueue.values()) {
           const m = clients.get(rem.clientId);
           if (m) sendJson(m.ws, { type: 'matchmake:searching', queueSize: matchmakingQueue.size });
@@ -1054,12 +1143,14 @@ async function startServer() {
         );
         broadcastRoomState(room);
         broadcastPublicRoomsList();
+        broadcastPresence();
         return;
       }
 
       if (type === 'room:leave') {
         removeClientFromCurrentRoom(meta);
         sendJson(ws, { type: 'room:left' });
+        broadcastPresence();
         return;
       }
 
@@ -1278,17 +1369,20 @@ async function startServer() {
       removeFromMatchmakingQueue(meta.clientId);
       removeClientFromCurrentRoom(meta);
       clients.delete(meta.clientId);
+      broadcastPresence();
     });
   });
 
   // Clean up disconnected sockets
   setInterval(() => {
+    let changed = false;
     for (const [id, meta] of clients.entries()) {
       if (!meta.isAlive) {
         meta.ws.terminate();
         removeFromMatchmakingQueue(meta.clientId);
         removeClientFromCurrentRoom(meta);
         clients.delete(id);
+        changed = true;
         continue;
       }
       meta.isAlive = false;
@@ -1296,6 +1390,7 @@ async function startServer() {
         meta.ws.ping();
       }
     }
+    if (changed) broadcastPresence();
   }, 25000);
 
   if (process.env.NODE_ENV === 'production') {

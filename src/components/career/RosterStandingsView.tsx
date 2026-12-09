@@ -227,7 +227,7 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
         level: Math.max(1, Math.round(computedRating)),
         skinTone: tm.skinTone,
         hairColor: tm.hairColor,
-        faceStyle: tm.faceId,
+        faceStyle: tm.faceStyle ?? tm.faceId ?? (i % 8),
         redshirt: Boolean(tm.redshirt),
         reserve: Boolean(tm.reserve),
         benched: Boolean(tm.benched),

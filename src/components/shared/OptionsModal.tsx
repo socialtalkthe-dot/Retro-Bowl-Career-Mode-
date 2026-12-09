@@ -11,6 +11,7 @@ export interface AppRetroSettings {
   rosterLimit: 10 | 12 | 30;
   driveDirection: 'RIGHT' | 'LEFT' | 'BOTH';
   difficulty: DifficultyMode;
+  replaysMode: 'OFF' | 'BIG_PLAYS' | 'ALL';
 }
 
 interface OptionsModalProps {
@@ -27,6 +28,7 @@ const DIFF_ORDER: DifficultyMode[] = ['DYNAMIC', 'EASY', 'MEDIUM', 'HARD', 'EXTR
 const ROSTER_ORDER: Array<10 | 12 | 30> = [10, 12, 30];
 const DIR_ORDER: Array<'RIGHT' | 'LEFT' | 'BOTH'> = ['RIGHT', 'LEFT', 'BOTH'];
 const QTR_ORDER: QuarterMinutes[] = [2, 2.5, 3];
+const REPLAY_ORDER: Array<'BIG_PLAYS' | 'ALL' | 'OFF'> = ['BIG_PLAYS', 'ALL', 'OFF'];
 
 export const OptionsModal: React.FC<OptionsModalProps> = ({
   isOpen,
@@ -65,6 +67,13 @@ export const OptionsModal: React.FC<OptionsModalProps> = ({
     const idx = DIR_ORDER.indexOf(settings.driveDirection);
     const next = DIR_ORDER[(idx + 1) % DIR_ORDER.length];
     onUpdateSettings({ driveDirection: next });
+  };
+
+  const cycleReplays = () => {
+    const cur = settings.replaysMode ?? 'BIG_PLAYS';
+    const idx = REPLAY_ORDER.indexOf(cur);
+    const next = REPLAY_ORDER[(idx + 1) % REPLAY_ORDER.length];
+    onUpdateSettings({ replaysMode: next });
   };
 
   const handleExport = () => {
@@ -183,7 +192,7 @@ export const OptionsModal: React.FC<OptionsModalProps> = ({
               }}
               className="rb-pixel-btn bg-[#2855FF] text-white w-full py-3.5 px-3 text-[10px]"
             >
-              EXIT GAME
+              SAVE &amp; EXIT TO MENU
             </button>
 
             <button
@@ -277,6 +286,19 @@ export const OptionsModal: React.FC<OptionsModalProps> = ({
 
           {/* Column 3 */}
           <div className="space-y-3">
+            <button
+              type="button"
+              onClick={cycleReplays}
+              className="rb-pixel-btn bg-[#0B1E3D] text-white w-full py-3.5 px-3 text-[10px] flex items-center justify-between"
+            >
+              <span>REPLAYS</span>
+              <span className="text-[#E8C14B]">
+                {(settings.replaysMode ?? 'BIG_PLAYS') === 'BIG_PLAYS'
+                  ? 'BIG PLAYS'
+                  : (settings.replaysMode ?? 'BIG_PLAYS')}
+              </span>
+            </button>
+
             <button
               type="button"
               onClick={() => setSubPanel(subPanel === 'PRIVACY' ? 'NONE' : 'PRIVACY')}

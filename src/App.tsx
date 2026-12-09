@@ -30,6 +30,7 @@ import {
 import { retroAudio } from './audio/retroAudio';
 
 const STORAGE_KEY = 'rb_career_mode_saves_v1';
+const ACTIVE_SAVE_STORAGE_KEY = 'rb_active_career_save_id_v1';
 const OPTIONS_STORAGE_KEY = 'rb_retro_options_v1';
 const SYNC_CHANNEL_NAME = 'rb_career_sync_v1';
 
@@ -46,6 +47,7 @@ const DEFAULT_SETTINGS: AppRetroSettings = {
   rosterLimit: 12,
   driveDirection: 'RIGHT',
   difficulty: 'DYNAMIC',
+  replaysMode: 'BIG_PLAYS',
 };
 
 function loadRetroSettings(): AppRetroSettings {
@@ -77,9 +79,11 @@ export default function App() {
   });
   const [activeSaveId, setActiveSaveId] = useState<string | null>(() => {
     try {
+      const savedId = localStorage.getItem(ACTIVE_SAVE_STORAGE_KEY);
+      if (!savedId) return null;
       const raw = localStorage.getItem(STORAGE_KEY);
       const parsed = raw ? (JSON.parse(raw) as CareerSave[]) : [];
-      return parsed.length > 0 ? parsed[0].id : null;
+      return parsed.some((s) => s.id === savedId) ? savedId : null;
     } catch {
       return null;
     }
@@ -103,6 +107,19 @@ export default function App() {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(nextSaves));
     } catch {
       // Ignore quota issues
+    }
+  };
+
+  const selectActiveSave = (id: string | null) => {
+    setActiveSaveId(id);
+    try {
+      if (id) {
+        localStorage.setItem(ACTIVE_SAVE_STORAGE_KEY, id);
+      } else {
+        localStorage.removeItem(ACTIVE_SAVE_STORAGE_KEY);
+      }
+    } catch {
+      // Ignore storage error
     }
   };
 
@@ -134,7 +151,17 @@ export default function App() {
         setAccount(acc);
         if (acc.saves && acc.saves.length > 0) {
           setSaves(acc.saves);
-          setActiveSaveId(acc.saves[0].id);
+          let storedActiveId: string | null = null;
+          try {
+            storedActiveId = localStorage.getItem(ACTIVE_SAVE_STORAGE_KEY);
+          } catch {
+            storedActiveId = null;
+          }
+          if (storedActiveId && acc.saves.some((s) => s.id === storedActiveId)) {
+            selectActiveSave(storedActiveId);
+          } else {
+            selectActiveSave(null);
+          }
         }
         setShowModeSelect(true);
       }
@@ -186,7 +213,17 @@ export default function App() {
     if (acc.saves && acc.saves.length > 0) {
       setSaves(acc.saves);
       persistSaves(acc.saves);
-      setActiveSaveId(acc.saves[0].id);
+      let storedActiveId: string | null = null;
+      try {
+        storedActiveId = localStorage.getItem(ACTIVE_SAVE_STORAGE_KEY);
+      } catch {
+        storedActiveId = null;
+      }
+      if (storedActiveId && acc.saves.some((s) => s.id === storedActiveId)) {
+        selectActiveSave(storedActiveId);
+      } else {
+        selectActiveSave(null);
+      }
     } else if (saves.length > 0) {
       void syncSavesToServer(saves);
     }
@@ -237,7 +274,7 @@ export default function App() {
       setSaves(merged);
       persistSaves(merged);
       if (importedSaves[0]) {
-        setActiveSaveId(importedSaves[0].id);
+        selectActiveSave(importedSaves[0].id);
       }
       const updatedAcc = await syncSavesToServer(merged);
       if (updatedAcc) {
@@ -289,11 +326,31 @@ export default function App() {
         rosterLimit: merged.rosterLimit,
         driveDirection: merged.driveDirection,
         difficulty: toSaveDifficulty(merged.difficulty),
+        replaysMode: merged.replaysMode,
       });
     }
   };
 
-  const handleCreateSave = (save: CareerSave) => {
+  const handleSaveAndExitCareer = (dest: 'MAIN_MENU' | 'SLOTS' = 'MAIN_MENU') => {
+    retroAudio.play('click');
+    persistSaves(saves);
+    if (account) {
+      void syncSavesToServer(saves);
+    }
+    selectActiveSave(null);
+    setInMatch(false);
+    setActiveMatchGame(null);
+    setTab('HUB');
+    setShowOptions(false);
+    if (dest === 'MAIN_MENU') {
+      setShowModeSelect(true);
+    } else {
+      setAppMode('CAREER');
+      setShowModeSelect(false);
+    }
+  };
+
+  const handleCreateSave = (save: CareerSave, targetSlotIndex?: number) => {
     const enriched: CareerSave = {
       ...save,
       quarterLength: retroSettings.quarterMinutes,
@@ -304,13 +361,21 @@ export default function App() {
       sfxEnabled: retroSettings.sfxEnabled,
       rosterLimit: retroSettings.rosterLimit,
       driveDirection: retroSettings.driveDirection,
+      replaysMode: retroSettings.replaysMode,
     };
     setSaves((prev) => {
-      const updated = [enriched, ...prev];
+      const next = [...prev];
+      if (typeof targetSlotIndex === 'number' && targetSlotIndex >= 0 && targetSlotIndex < 5) {
+        const clampedIdx = Math.min(targetSlotIndex, next.length);
+        next.splice(clampedIdx, 0, enriched);
+      } else {
+        next.unshift(enriched);
+      }
+      const updated = next.slice(0, 5);
       persistSaves(updated);
       return updated;
     });
-    setActiveSaveId(enriched.id);
+    selectActiveSave(enriched.id);
     setAppMode('CAREER');
     setTab('HUB');
     setInMatch(false);
@@ -324,7 +389,7 @@ export default function App() {
       return updated;
     });
     if (activeSaveId === saveId) {
-      setActiveSaveId(null);
+      selectActiveSave(null);
       setInMatch(false);
     }
   };
@@ -380,6 +445,7 @@ export default function App() {
             : retroSettings.rosterLimit,
         driveDirection: activeSave.driveDirection ?? retroSettings.driveDirection,
         difficulty: (activeSave.difficulty?.toUpperCase() as DifficultyMode) || retroSettings.difficulty,
+        replaysMode: activeSave.replaysMode ?? retroSettings.replaysMode,
       }
     : retroSettings;
 
@@ -640,11 +706,7 @@ export default function App() {
               {appMode === 'CAREER' && activeSave ? (
                 <button
                   type="button"
-                  onClick={() => {
-                    retroAudio.play('click');
-                    setActiveSaveId(null);
-                    setTab('HUB');
-                  }}
+                  onClick={() => handleSaveAndExitCareer('SLOTS')}
                   className="rb-pixel-btn bg-[#0B1E3D] text-[#E8C14B] px-2.5 py-1.5"
                 >
                   SAVES
@@ -727,6 +789,13 @@ export default function App() {
                 >
                   STATS
                 </button>
+                <button
+                  type="button"
+                  onClick={() => handleSaveAndExitCareer('SLOTS')}
+                  className="px-2 py-1 border border-white whitespace-nowrap bg-[#0B1E3D] text-[#E8C14B]"
+                >
+                  SAVES
+                </button>
               </>
             )}
             <button
@@ -798,12 +867,14 @@ export default function App() {
           <OnlineArenaView
             activeSave={activeSave}
             account={account}
+            replaysMode={effectiveSettings.replaysMode}
             onAccountUpdated={setAccount}
             onOpenRankings={() => setAppMode('RANKINGS')}
             onGoCareerOrExhibition={() => setAppMode('EXHIBITION')}
           />
         ) : appMode === 'EXHIBITION' ? (
           <ExhibitionSetupView
+            replaysMode={effectiveSettings.replaysMode}
             onBack={() => {
               setAppMode('CAREER');
               setShowModeSelect(true);
@@ -835,7 +906,7 @@ export default function App() {
           <CareerCreator
             saves={saves}
             onSelectSave={(id) => {
-              setActiveSaveId(id);
+              selectActiveSave(id);
               setTab('HUB');
             }}
             onDeleteSave={handleDeleteSave}
@@ -858,7 +929,7 @@ export default function App() {
           <OffseasonView
             save={activeSave}
             onUpdateSave={updateActiveSave}
-            onReturnHome={() => setActiveSaveId(null)}
+            onReturnHome={() => handleSaveAndExitCareer('SLOTS')}
           />
         ) : tab === 'CLUBHOUSE' ? (
           <RosterStandingsView
@@ -898,6 +969,8 @@ export default function App() {
             onOpenHallOfFame={() => setTab('HALL_OF_FAME')}
             onOpenShop={() => setTab('LIFE')}
             onOpenOptions={() => setShowOptions(true)}
+            onSaveAndExit={() => handleSaveAndExitCareer('MAIN_MENU')}
+            onOpenSaveSlots={() => handleSaveAndExitCareer('SLOTS')}
             onPlayGame={() => {
               if (nextGame) {
                 setActiveMatchGame(nextGame);
@@ -912,11 +985,7 @@ export default function App() {
         isOpen={showOptions}
         settings={effectiveSettings}
         onUpdateSettings={handleUpdateRetroSettings}
-        onExitGame={() => {
-          setInMatch(false);
-          setActiveMatchGame(null);
-          setShowModeSelect(true);
-        }}
+        onExitGame={() => handleSaveAndExitCareer('MAIN_MENU')}
         onExportSaveJson={() => exportAccountBackupJson(account, saves)}
         onImportSaveJson={(jsonStr) => {
           try {
@@ -925,7 +994,7 @@ export default function App() {
             const merged = [...importedSaves, ...saves.filter((s) => !importedIds.has(s.id))];
             setSaves(merged);
             persistSaves(merged);
-            if (importedSaves[0]) setActiveSaveId(importedSaves[0].id);
+            if (importedSaves[0]) selectActiveSave(importedSaves[0].id);
             void syncSavesToServer(merged);
             return true;
           } catch {

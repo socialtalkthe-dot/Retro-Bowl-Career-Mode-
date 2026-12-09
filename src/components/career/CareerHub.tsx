@@ -30,6 +30,8 @@ interface CareerHubProps {
   onOpenHallOfFame?: () => void;
   onOpenShop?: () => void;
   onOpenOptions?: () => void;
+  onSaveAndExit?: () => void;
+  onOpenSaveSlots?: () => void;
 }
 
 function clamp100(v: number): number {
@@ -499,6 +501,8 @@ export const CareerHub: React.FC<CareerHubProps> = ({
   onOpenHallOfFame,
   onOpenShop,
   onOpenOptions,
+  onSaveAndExit,
+  onOpenSaveSlots,
 }) => {
   const myTeam = getTeamById(save.teamId);
   const fo = useMemo(
@@ -702,7 +706,7 @@ export const CareerHub: React.FC<CareerHubProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {save.era !== 'NFL' && (
             <div className="border-2 border-white bg-black/45 px-2.5 py-1.5 text-[8px] text-white">
               GPA {(Number(save.player.relationships.gpa) || 3.0).toFixed(2)}
@@ -711,6 +715,30 @@ export const CareerHub: React.FC<CareerHubProps> = ({
           <div className="border-2 border-white bg-black/45 px-3 py-1.5 text-[10px] text-white">
             Y{save.seasonNumber}
           </div>
+          {onOpenSaveSlots && (
+            <button
+              type="button"
+              onClick={() => {
+                retroAudio.play('click');
+                onOpenSaveSlots();
+              }}
+              className="rb-pixel-btn bg-[#062B66] text-[#E8C14B] px-2.5 py-1.5 text-[8px]"
+            >
+              SLOTS
+            </button>
+          )}
+          {onSaveAndExit && (
+            <button
+              type="button"
+              onClick={() => {
+                retroAudio.play('click');
+                onSaveAndExit();
+              }}
+              className="rb-pixel-btn bg-[#7F1D1D] text-white px-2.5 py-1.5 text-[8px]"
+            >
+              SAVE &amp; EXIT
+            </button>
+          )}
         </div>
       </div>
 
