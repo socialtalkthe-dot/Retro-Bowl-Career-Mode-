@@ -448,22 +448,6 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
     sendCommandToEngine({ type: 'RB_CHOOSE_4TH_DOWN', choice });
   };
 
-  const handleCallTimeout = useCallback(
-    (e: React.MouseEvent) => {
-      e.stopPropagation();
-      sendCommandToEngine({ type: 'RB_CALL_TIMEOUT' });
-    },
-    [sendCommandToEngine]
-  );
-
-  const handleCallAudible = useCallback(
-    (e: React.MouseEvent) => {
-      e.stopPropagation();
-      sendCommandToEngine({ type: 'RB_AUDIBLE' });
-    },
-    [sendCommandToEngine]
-  );
-
   const handleSimRemaining = () => {
     setIsPaused(false);
     sendCommandToEngine({ type: 'RB_SIM_REMAINING' });
@@ -1108,58 +1092,6 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
             </div>
           </div>
         )}
-        {/* Authentic Pre-Snap Pixel TO (Timeout w/ 3 yellow bars) & AUD (Audible) Corner Controls */}
-        {practiceMode === 0 &&
-          !shouldFreezeEngine &&
-          liveState.isPreSnapLock &&
-          liveState.kicking === 0 &&
-          liveState.possession === liveState.humanTeam &&
-          !isDefensePos &&
-          position !== 'K' &&
-          position !== 'P' && (
-            <>
-              {/* Timeout Button */}
-              <button
-                type="button"
-                onMouseDown={(e) => e.stopPropagation()}
-                onClick={handleCallTimeout}
-                disabled={liveState.timeoutsLeft <= 0}
-                title="Call Timeout"
-                className={`absolute bottom-3 z-30 ${
-                  liveState.driveDir === -1 ? 'left-3' : 'right-3'
-                } bg-[#062B66] border-2 border-white shadow-[3px_3px_0_#000] px-2.5 py-1.5 flex flex-col items-center gap-1 cursor-pointer active:translate-y-0.5 disabled:opacity-45`}
-              >
-                <span className="text-[9px] text-white tracking-wider leading-none">TO</span>
-                <div className="flex items-center gap-1">
-                  {[0, 1, 2].map((barIdx) => (
-                    <span
-                      key={barIdx}
-                      className={`inline-block w-2 h-1.5 border border-black ${
-                        barIdx < liveState.timeoutsLeft ? 'bg-[#E8C14B]' : 'bg-[#041D48]'
-                      }`}
-                    />
-                  ))}
-                </div>
-              </button>
-
-              {/* Audible Button */}
-              <button
-                type="button"
-                onMouseDown={(e) => e.stopPropagation()}
-                onClick={handleCallAudible}
-                disabled={liveState.audiblesLeft <= 0}
-                title="Call Audible"
-                className={`absolute bottom-3 z-30 ${
-                  liveState.driveDir === -1 ? 'right-3' : 'left-3'
-                } bg-[#062B66] border-2 border-white shadow-[3px_3px_0_#000] px-2.5 py-1.5 flex flex-col items-center gap-1 cursor-pointer active:translate-y-0.5 disabled:opacity-45`}
-              >
-                <span className="text-[9px] text-[#E8C14B] tracking-wider leading-none">AUD</span>
-                <span className="text-[7px] text-white leading-none">
-                  {liveState.audiblesLeft} LEFT
-                </span>
-              </button>
-            </>
-          )}
       </div>
 
       {/* 3RD / 4TH DOWN DECISION MODAL (Frozen Engine until user selects PLAY, PUNT, or FIELD GOAL) */}

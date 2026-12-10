@@ -1,172 +1,130 @@
-import { ALL_TEAMS, getTeamById } from '../data/teams';
-import { CareerHistoryEntry, CareerSave, LeagueTeam, StatLine } from '../types/career';
-import { getPlayerLegacyScore } from './careerEngine';
+import { CareerEra, CareerHistoryEntry, CareerSave, LeagueTeam, StatLine } from '../types/career';
+import { getTeamById } from '../data/teams';
 
-export interface TrophyCaseSlot {
+export interface LegacyTrophySlot {
   id: string;
-  label: string;
   eraTag: string;
-  earned: boolean;
+  label: string;
   detail: string;
+  earned: boolean;
 }
 
-export interface LegacyEraSummary {
-  era: 'HIGH_SCHOOL' | 'COLLEGE' | 'NFL';
+export interface LegacyEraNode {
+  era: Exclude<CareerEra, 'RETIRED'>;
   label: string;
   reached: boolean;
   isCurrent: boolean;
   stats: StatLine;
-  entries: Array<{
-    entry: CareerHistoryEntry;
-    team: LeagueTeam;
-  }>;
   currentTeam: LeagueTeam | null;
+  entries: Array<{ entry: CareerHistoryEntry; team: LeagueTeam }>;
 }
 
 export interface CareerLegacyBreakdown {
   legacyScore: number;
   hofPct: number;
   hofVerdict: string;
-  trophyCase: TrophyCaseSlot[];
-  eraTimeline: LegacyEraSummary[];
-}
-
-export function resolveHistoryTeam(entry: CareerHistoryEntry, fallbackTeamId: string): LeagueTeam {
-  if (entry.teamId) return getTeamById(entry.teamId);
-  const cleanName = (entry.teamName || '').trim().toLowerCase();
-  const byName = ALL_TEAMS.find((t) => t.name.toLowerCase() === cleanName);
-  if (byName) return byName;
-  return getTeamById(fallbackTeamId);
+  trophyCase: LegacyTrophySlot[];
+  eraTimeline: LegacyEraNode[];
 }
 
 export function getCareerLegacyBreakdown(save: CareerSave): CareerLegacyBreakdown {
-  const legacyScore = getPlayerLegacyScore(save);
-  const trophies = save.trophies ?? [];
-  const history = save.history ?? [];
-  const mvpAwards = Math.round(Number(save.careerStats.mvpAwards) || 0);
+  const st = save.careerStats;
+  const totalYds = Math.round((st.passYards || 0) + (st.rushYards || 0) + (st.recYards || 0));
+  const totalTds = Math.round((st.passTD || 0) + (st.rushTD || 0) + (st.recTD || 0));
+  const totalDef = Math.round((st.tackles || 0) + (st.sacks || 0) * 6 + (st.defInt || 0) * 12);
+  const totalFg = Math.round((st.fgMade || 0) * 10 + (st.xpMade || 0) * 2);
+  const rings = save.trophies.length;
+  const mvps = Math.round(Number(st.mvpAwards) || 0);
+  const games = Math.round(Number(st.games) || 0);
 
-  const scorePart = Math.min(52, Math.round((legacyScore / 2600) * 52));
-  const trophyPart = Math.min(28, trophies.length * 9);
-  const mvpPart = Math.min(12, mvpAwards * 6);
-  const eraPart =
-    save.era === 'NFL' || save.era === 'RETIRED'
-      ? 12
-      : save.era === 'COLLEGE'
-        ? 6
-        : 2;
-  const hofPct = Math.max(0, Math.min(100, scorePart + trophyPart + mvpPart + eraPart));
+  const legacyScore = Math.round(
+    rings * 450 +
+      mvps * 350 +
+      totalTds * 18 +
+      totalYds * 0.14 +
+      totalDef * 1.4 +
+      totalFg +
+      games * 12 +
+      (save.player.level || 1) * 35
+  );
 
+  const hofPct = Math.max(0, Math.min(100, Math.round((legacyScore / 5000) * 100)));
   const hofVerdict =
-    hofPct >= 85
-      ? 'FIRST-BALLOT LOCK'
-      : hofPct >= 60
-        ? 'HALL OF FAME FINALIST'
-        : hofPct >= 30
-          ? 'RISING LEGEND'
-          : 'EARLY CHAPTER';
+    hofPct >= 90
+      ? 'FIRST-BALLOT LEGEND'
+      : hofPct >= 70
+        ? 'HALL OF FAME LOCK'
+        : hofPct >= 45
+          ? 'PRO BOWL CALIBER'
+          : hofPct >= 20
+            ? 'RISING CONTENDER'
+            : 'ROOKIE RESUME';
 
-  const hasStateChamp = trophies.some((t) => /state/i.test(t));
-  const hasFiveStar = (save.player.recruitingStars ?? 0) >= 5;
-  const hasAllAmerican =
-    history.some((h) => h.awards.some((a) => /all-american/i.test(a))) ||
-    trophies.some((t) => /cfp|bowl|national|fcs|d2/i.test(t));
-  const hasHeisman =
-    history.some(
-      (h) =>
-        h.era === 'COLLEGE' &&
-        h.awards.some((a) => /trophy|heisman|all-american/i.test(a))
-    ) ||
-    (save.era === 'COLLEGE' && mvpAwards >= 1);
-  const hasFirstRound = Boolean(save.draftInfo && save.draftInfo.round === 1);
-  const hasLeagueMvp =
-    history.some((h) => h.awards.some((a) => /mvp|all-pro/i.test(a))) ||
-    ((save.era === 'NFL' || save.era === 'RETIRED') && mvpAwards >= 1);
-  const hasRetroBowl = trophies.some((t) => /retro bowl/i.test(t));
+  const trophiesUpper = save.trophies.map((t) => t.toUpperCase());
+  const hasHsChamp = trophiesUpper.some((t) => t.includes('STATE') || t.includes('HIGH SCHOOL'));
+  const hasConfChamp = trophiesUpper.some((t) => t.includes('CONFERENCE') || t.includes('BOWL'));
+  const hasNatty = trophiesUpper.some((t) => t.includes('NATIONAL') || t.includes('CFP') || t.includes('D2'));
+  const hasRetroBowl = trophiesUpper.some((t) => t.includes('RETRO BOWL') || t.includes('SUPER BOWL'));
 
-  const trophyCase: TrophyCaseSlot[] = [
+  const trophyCase: LegacyTrophySlot[] = [
     {
-      id: 'state_champ',
-      label: 'STATE CHAMP',
-      eraTag: 'HS',
-      earned: hasStateChamp,
-      detail: hasStateChamp ? 'STATE TITLE WON' : 'WIN STATE FINALS',
+      id: 'hs_state',
+      eraTag: 'HIGH SCHOOL',
+      label: 'STATE CHAMPION',
+      detail: 'Win HS State Title',
+      earned: hasHsChamp,
     },
     {
-      id: 'five_star',
-      label: '5-STAR RECRUIT',
-      eraTag: 'HS',
-      earned: hasFiveStar,
-      detail: `${save.player.recruitingStars}★ PROSPECT`,
+      id: 'cfb_conf',
+      eraTag: 'COLLEGE',
+      label: 'CONF / BOWL CHAMP',
+      detail: 'Win College Title or Bowl',
+      earned: hasConfChamp || hasNatty,
     },
     {
-      id: 'all_american',
-      label: 'ALL-AMERICAN',
-      eraTag: 'COL',
-      earned: hasAllAmerican,
-      detail: hasAllAmerican ? 'CFP / ALL-AMERICAN' : 'DOMINATE COLLEGE',
+      id: 'cfb_natty',
+      eraTag: 'COLLEGE',
+      label: 'NATIONAL CHAMP',
+      detail: 'Win National Championship',
+      earned: hasNatty,
     },
     {
-      id: 'heisman',
-      label: 'HEISMAN WINNER',
-      eraTag: 'COL',
-      earned: hasHeisman,
-      detail: hasHeisman ? 'COLLEGE POY HONOR' : 'WIN COL POY / MVP',
-    },
-    {
-      id: 'first_round',
-      label: '1ST RD DRAFT PICK',
-      eraTag: 'NFL',
-      earned: hasFirstRound,
-      detail: save.draftInfo
-        ? `RD ${save.draftInfo.round} · PK ${save.draftInfo.pick}`
-        : 'ENTER NFL DRAFT',
-    },
-    {
-      id: 'league_mvp',
-      label: 'LEAGUE MVP',
-      eraTag: 'NFL',
-      earned: hasLeagueMvp,
-      detail: `${mvpAwards} CAREER MVP`,
-    },
-    {
-      id: 'retro_bowl',
+      id: 'nfl_ring',
+      eraTag: 'PRO NFL',
       label: 'RETRO BOWL CHAMP',
-      eraTag: 'NFL',
-      earned: hasRetroBowl,
-      detail: hasRetroBowl ? 'CHAMPIONSHIP RING' : 'WIN RETRO BOWL',
+      detail: `${rings} Total Rings`,
+      earned: hasRetroBowl || (save.era === 'NFL' && rings > 0),
     },
   ];
 
-  const myTeam = getTeamById(save.teamId);
-  const erasOrder: Array<{ era: 'HIGH_SCHOOL' | 'COLLEGE' | 'NFL'; label: string }> = [
-    { era: 'HIGH_SCHOOL', label: 'HIGH SCHOOL' },
-    { era: 'COLLEGE', label: 'COLLEGE' },
-    { era: 'NFL', label: 'PRO / NFL' },
-  ];
+  const eraOrder: Array<Exclude<CareerEra, 'RETIRED'>> = ['HIGH_SCHOOL', 'COLLEGE', 'NFL'];
+  const eraLabels: Record<Exclude<CareerEra, 'RETIRED'>, string> = {
+    HIGH_SCHOOL: 'HIGH SCHOOL',
+    COLLEGE: 'COLLEGE',
+    NFL: 'PRO NFL',
+  };
+  const currentOrderIdx =
+    save.era === 'RETIRED' ? 3 : eraOrder.indexOf(save.era);
 
-  const eraTimeline: LegacyEraSummary[] = erasOrder.map(({ era, label }) => {
-    const entries = history
+  const eraTimeline: LegacyEraNode[] = eraOrder.map((era, idx) => {
+    const entries = (save.history || [])
       .filter((h) => h.era === era)
       .map((entry) => ({
         entry,
-        team: resolveHistoryTeam(entry, save.teamId),
+        team: getTeamById(entry.teamId || save.teamId),
       }));
-    const stats = save.careerByEra[era];
     const isCurrent = save.era === era;
-    const reached =
-      isCurrent ||
-      entries.length > 0 ||
-      (stats?.games ?? 0) > 0 ||
-      (era === 'HIGH_SCHOOL' && (save.era === 'COLLEGE' || save.era === 'NFL' || save.era === 'RETIRED')) ||
-      (era === 'COLLEGE' && (save.era === 'NFL' || save.era === 'RETIRED'));
+    const reached = isCurrent || idx < currentOrderIdx || entries.length > 0;
+    const stats = save.careerByEra[era];
+    const currentTeam = isCurrent ? getTeamById(save.teamId) : null;
     return {
       era,
-      label,
+      label: eraLabels[era],
       reached,
       isCurrent,
       stats,
+      currentTeam,
       entries,
-      currentTeam: isCurrent ? myTeam : null,
     };
   });
 
