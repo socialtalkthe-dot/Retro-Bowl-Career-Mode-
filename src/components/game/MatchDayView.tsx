@@ -10,9 +10,9 @@ import {
 import { getTeamById } from '../../data/teams';
 import {
   calcMatchXp,
+  calcNextLevelXp,
   calculatePointSpread,
   calculateStarRating,
-  generateCoachObjective,
   getDefaultFrontOffice,
   getSkillLabel,
   getTeamRank,
@@ -33,7 +33,6 @@ import {
 } from '../../engine/fieldDesigner';
 import { RetroSprite } from '../shared/RetroSprite';
 import { TeamLogo } from '../shared/TeamLogo';
-import { ConferenceEmblem } from '../shared/ConferenceEmblem';
 import {
   DifficultyFlag,
   getStageBgColor,
@@ -130,6 +129,7 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
     );
   });
   const [showFieldDesigner, setShowFieldDesigner] = useState(false);
+  const [showLevelUpModal, setShowLevelUpModal] = useState(false);
 
   const [stage, setStage] = useState<MatchStage>('PREGAME');
   const [initialSnapshot, setInitialSnapshot] = useState<RetroBowlSaveSnapshot | null>(null);
@@ -343,14 +343,19 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
       ? { ...getDefaultFrontOffice(save.era), ...save.frontOffice }
       : getDefaultFrontOffice(save.era);
     const facilityXpPct = Math.max(0, (fo.trainingLevel - 1) * 4);
-    const objResult = save.lastObjectiveResult;
-    const xpGained =
-      calcMatchXp(finalResult.gameRating, won, perks.xpBonusPct + facilityXpPct) +
-      (objResult?.achieved ? objResult.xpBonus : 0);
-    const xpBarVal = Math.max(
-      1,
-      Math.round((save.player.xp / Math.max(1, save.player.xpToNext)) * 10)
-    );
+    const xpGained = calcMatchXp(finalResult.gameRating, won, perks.xpBonusPct + facilityXpPct);
+
+    let projXp = (Number(save.player.xp) || 0) + xpGained;
+    let projLevel = Number(save.player.level) || 1;
+    let projToNext = Math.max(1, Number(save.player.xpToNext) || 100);
+    let levelsGained = 0;
+    while (projXp >= projToNext) {
+      projXp -= projToNext;
+      projLevel += 1;
+      levelsGained += 1;
+      projToNext = calcNextLevelXp(projToNext);
+    }
+    const xpBarSegments = Math.max(1, Math.min(10, Math.round((projXp / Math.max(1, projToNext)) * 10)));
 
     return (
       <div
@@ -359,11 +364,11 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
       >
         <div className="w-full max-w-2xl bg-[#062B66] border-2 border-white shadow-[5px_5px_0_#000] p-5 sm:p-6 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b-2 border-white/30 pb-3">
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-3 min-w-0">
               <TeamLogo team={myTeam} size="sm" />
-              <div>
+              <div className="min-w-0">
                 <div className="text-[9px] text-[#E8C14B] rb-shadow">
-                  {won ? 'VICTORY · FINAL SCORE' : 'FINAL SCORE'}
+                  {won ? 'VICTORY · FINAL' : 'FINAL WHISTLE'}
                 </div>
                 <h1 className="text-base sm:text-xl text-white rb-shadow mt-1 tabular-nums">
                   {myTeam.shortName} {Math.round(finalResult.myScore)} - {Math.round(finalResult.oppScore)} {oppTeam.shortName}
@@ -372,35 +377,12 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
               <TeamLogo team={oppTeam} size="sm" />
             </div>
             <div className="bg-[#041D48] border-2 border-[#E8C14B] px-4 py-2 text-center shadow-[3px_3px_0_#000]">
-              <div className="text-[8px] text-white/75">GAME GRADE</div>
+              <div className="text-[8px] text-white/75">RATING</div>
               <div className="text-base text-[#E8C14B] mt-0.5 tabular-nums">
                 {Math.round(finalResult.gameRating)}/10
               </div>
             </div>
           </div>
-
-          {objResult && (
-            <div
-              className={`border-2 px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-[8px] ${
-                objResult.achieved
-                  ? 'bg-[#14532D] border-[#4ADE80] text-white'
-                  : 'bg-[#041D48] border-white/50 text-white/80'
-              }`}
-            >
-              <div>
-                <span className={objResult.achieved ? 'text-[#4ADE80]' : 'text-[#E8C14B]'}>
-                  COACH OBJECTIVE ({objResult.achieved ? 'COMPLETE' : 'MISSED'}):{' '}
-                </span>
-                <span>{objResult.label}</span>
-              </div>
-              <div className="text-[#E8C14B] shrink-0">
-                {objResult.achieved
-                  ? `+${objResult.xpBonus} XP · +${objResult.coinBonus} CC`
-                  : 'NEXT WEEK GOAL READY'}
-                {objResult.promotedRole ? ` · PROMOTED: ${objResult.promotedRole.toUpperCase()}!` : ''}
-              </div>
-            </div>
-          )}
 
           <WireBox title="BOX SCORE STATS" stageBg="#062B66">
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-1">
@@ -454,86 +436,61 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
                   )}
                 </>
               )}
-              {(st.punts ?? 0) > 0 && (
-                <>
-                  <StatTile label="PUNTS" value={String(Math.round(st.punts ?? 0))} />
-                  <StatTile label="PUNT YDS" value={String(Math.round(st.puntYards ?? 0))} />
-                  <StatTile label="IN 20" value={String(Math.round(st.puntIn20 ?? 0))} />
-                </>
-              )}
-              {(st.returnYards ?? 0) > 0 && (
-                <StatTile label="RET YDS" value={String(Math.round(st.returnYards ?? 0))} />
-              )}
               {st.passAtt === 0 &&
                 st.rushAtt === 0 &&
                 st.receptions === 0 &&
                 st.blocks === 0 &&
                 st.tackles === 0 &&
                 st.fgAtt === 0 &&
-                st.xpAtt === 0 &&
-                (st.punts ?? 0) === 0 && (
+                st.xpAtt === 0 && (
                   <StatTile label="SNAPS" value="PLAYED" />
                 )}
             </div>
           </WireBox>
 
-          <WireBox title={`XP GAINED +${xpGained} · LVL ${save.player.level}`} stageBg="#062B66">
-            <div className="flex items-center justify-between gap-3 pt-1">
-              <div className="flex-1">
-                <TrackBar value={xpBarVal} cap={10} max={10} fillHex="#4ADE80" heightClass="h-5" />
+          {/* Retro Bowl Post-Game XP LVL Progress Bar */}
+          <WireBox
+            title={`XP LVL ${projLevel}${levelsGained > 0 ? ' · LEVEL UP!' : ''}`}
+            rightLabel={`+${xpGained} XP`}
+            stageBg="#062B66"
+          >
+            <div className="space-y-2 pt-1">
+              <div className="flex items-center gap-3">
+                <div className="flex-1">
+                  <TrackBar
+                    value={xpBarSegments}
+                    max={10}
+                    cap={10}
+                    fillHex="#4ADE80"
+                    heightClass="h-4"
+                  />
+                </div>
+                <span className="text-[8px] text-[#E8C14B] tabular-nums shrink-0">
+                  {Math.round(projXp)}/{Math.round(projToNext)}
+                </span>
               </div>
-              <span className="text-[9px] text-[#E8C14B] tabular-nums shrink-0">
-                {Math.round(save.player.xp)}/{Math.round(save.player.xpToNext)} XP
-              </span>
+              {levelsGained > 0 && (
+                <div className="text-[8px] text-[#4ADE80]">
+                  +{levelsGained} SKILL POINT{levelsGained > 1 ? 'S' : ''} UNLOCKED FOR HUB UPGRADES!
+                </div>
+              )}
             </div>
           </WireBox>
 
-          {save.player.skillPoints > 0 && onUpdateSave && (
-            <WireBox
-              title={`LEVEL UP · ${save.player.skillPoints} SKILL PT AVAILABLE`}
-              stageBg="#062B66"
-            >
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
-                {(['skill', 'speed', 'strength', 'stamina', 'footballIq', 'clutch'] as (keyof PlayerAttributes)[]).map(
-                  (attr) => {
-                    const val = save.player.attributes[attr] ?? 5;
-                    const maxVal = save.player.maxAttributes[attr] ?? 8;
-                    const lbl =
-                      attr === 'skill'
-                        ? getSkillLabel(save.player.position).toUpperCase()
-                        : attr === 'footballIq'
-                          ? 'IQ'
-                          : attr.toUpperCase();
-                    return (
-                      <div key={attr} className="bg-[#041D48] border-2 border-white/50 p-2 flex items-center gap-2.5">
-                        <div className="flex-1 space-y-1">
-                          <div className="flex justify-between text-[7px] text-white">
-                            <span>{lbl}</span>
-                            <span className="text-[#E8C14B]">
-                              {val}/{maxVal}
-                            </span>
-                          </div>
-                          <TrackBar value={val} cap={maxVal} max={10} heightClass="h-3.5" />
-                        </div>
-                        <button
-                          type="button"
-                          disabled={save.player.skillPoints <= 0 || val >= maxVal}
-                          onClick={() => handleUpgradeAttr(attr)}
-                          className="rb-pixel-btn bg-[#16A34A] text-white px-2.5 py-1.5 text-[8px] disabled:opacity-35"
-                        >
-                          +1
-                        </button>
-                      </div>
-                    );
-                  }
-                )}
-              </div>
-            </WireBox>
-          )}
-
           <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t-2 border-white/25">
-            <div className="text-[9px] text-[#4ADE80]">
-              {save.player.contract.role.toUpperCase()} · {save.player.starRating.toFixed(1)}★
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-[9px] text-[#4ADE80]">
+                {save.player.position} #{save.player.jersey} · {save.player.lastName.toUpperCase()}
+              </span>
+              {save.player.skillPoints > 0 && onUpdateSave && (
+                <button
+                  type="button"
+                  onClick={() => setShowLevelUpModal(true)}
+                  className="rb-pixel-btn bg-[#E8C14B] text-black px-3 py-2 text-[9px]"
+                >
+                  LEVEL UP! ({save.player.skillPoints})
+                </button>
+              )}
             </div>
             <button
               type="button"
@@ -552,6 +509,60 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
             </button>
           </div>
         </div>
+
+        {showLevelUpModal && (
+          <div className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-4">
+            <div className="w-full max-w-lg bg-[#062B66] border-2 border-white shadow-[5px_5px_0_#000] p-5 space-y-4">
+              <div className="flex items-center justify-between border-b-2 border-white/30 pb-2">
+                <div className="text-xs text-[#E8C14B]">
+                  LEVEL UP! · {save.player.skillPoints} SP AVAILABLE
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowLevelUpModal(false)}
+                  className="rb-pixel-btn bg-[#7F1D1D] text-white px-3 py-1 text-[9px]"
+                >
+                  X
+                </button>
+              </div>
+              <div className="space-y-2.5">
+                {(['skill', 'speed', 'strength', 'stamina', 'footballIq', 'clutch'] as (keyof PlayerAttributes)[]).map(
+                  (attr) => {
+                    const val = save.player.attributes[attr] ?? 5;
+                    const maxVal = save.player.maxAttributes[attr] ?? 8;
+                    const lbl =
+                      attr === 'skill'
+                        ? getSkillLabel(save.player.position).toUpperCase()
+                        : attr === 'footballIq'
+                          ? 'IQ'
+                          : attr.toUpperCase();
+                    return (
+                      <div key={attr} className="bg-[#041D48] border-2 border-white/50 p-2.5 flex items-center gap-3">
+                        <div className="flex-1 space-y-1">
+                          <div className="flex justify-between text-[8px] text-white">
+                            <span>{lbl}</span>
+                            <span className="text-[#E8C14B]">
+                              {val}/{maxVal}
+                            </span>
+                          </div>
+                          <TrackBar value={val} cap={maxVal} max={10} heightClass="h-4" />
+                        </div>
+                        <button
+                          type="button"
+                          disabled={save.player.skillPoints <= 0 || val >= maxVal}
+                          onClick={() => handleUpgradeAttr(attr)}
+                          className="rb-pixel-btn bg-[#16A34A] text-white px-3 py-2 text-[9px] disabled:opacity-35"
+                        >
+                          +1
+                        </button>
+                      </div>
+                    );
+                  }
+                )}
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     );
   }
@@ -692,37 +703,13 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
             </div>
           </div>
 
-          <div className="flex flex-col items-center justify-center gap-1.5 text-[9px] text-white text-center tracking-wide">
-            <ConferenceEmblem
-              conference={homeTeam.conference}
-              era={homeTeam.era}
-              subdivision={homeTeam.subdivision}
-              size={24}
-            />
-            <span>
-              {lockedGame.isPlayoff
-                ? 'POSTSEASON GAME'
-                : isConferenceGame
-                  ? `${myTeam.conference.toUpperCase()} GAME`
-                  : 'NON-CONFERENCE GAME'}
-            </span>
+          <div className="text-[9px] text-white text-center tracking-wide">
+            {lockedGame.isPlayoff
+              ? 'POSTSEASON GAME'
+              : isConferenceGame
+                ? `${myTeam.conference.toUpperCase()} GAME`
+                : 'NON-CONFERENCE GAME'}
           </div>
-
-          <WireBox title="COACH OBJECTIVE" stageBg={stageBg} className="w-full max-w-[270px]">
-            {(() => {
-              const goal =
-                save.activeObjective ??
-                generateCoachObjective({ era: save.era, week: lockedGame.week, player: save.player });
-              return (
-                <div className="text-center space-y-1 pt-0.5">
-                  <div className="text-[8px] text-[#E8C14B] leading-snug">{goal.label}</div>
-                  <div className="text-[7px] text-[#4ADE80]">
-                    REWARD: +{goal.xpBonus} XP · +{goal.coinBonus} CC
-                  </div>
-                </div>
-              );
-            })()}
-          </WireBox>
         </div>
 
         {/* HOME COLUMN */}

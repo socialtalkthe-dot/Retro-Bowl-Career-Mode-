@@ -17,7 +17,6 @@ import {
 } from '../../engine/badges';
 import { PixelPortrait } from '../shared/PixelPortrait';
 import { TeamLogo } from '../shared/TeamLogo';
-import { ConferenceEmblem } from '../shared/ConferenceEmblem';
 import { MoraleFace, PixelStars, TrackBar, WireBox } from '../shared/RetroUi';
 import { retroAudio } from '../../audio/retroAudio';
 
@@ -138,6 +137,7 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
   const [pageIdx, setPageIdx] = useState(0);
   const [selectedCardId, setSelectedCardId] = useState<string | null>(null);
   const [showStatsModal, setShowStatsModal] = useState(false);
+  const [standingsStatView, setStandingsStatView] = useState<'WLT' | 'PFPA'>('WLT');
   const [showRenameInput, setShowRenameInput] = useState(false);
   const [renameDraft, setRenameDraft] = useState('');
   const [detailNotice, setDetailNotice] = useState<string | null>(null);
@@ -745,23 +745,257 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
           </div>
         </div>
 
-        {showStatsModal && (
-          <div className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-4">
-            <div className="w-full max-w-md bg-[#062B66] border-2 border-white p-5 space-y-3">
-              <div className="text-xs text-[#E8C14B]">{selectedCard.fullName.toUpperCase()}</div>
-              <div className="border-2 border-white bg-[#041D48] p-3 text-[9px] text-white leading-relaxed">
-                SEASON LINE: {selectedCard.statsSummary}
+        {showStatsModal && (() => {
+          const isUser = selectedCard.kind === 'USER';
+          const ss = save.seasonStats;
+          const cs = save.careerStats;
+          const pos = selectedCard.position;
+          const playedGames = save.schedule.filter((g) => g.played);
+          const lastPlayed = playedGames.length > 0 ? playedGames[playedGames.length - 1] : null;
+          const seaGames = Math.max(isUser ? Number(ss.games) || playedGames.length : playedGames.length, 0);
+          const carGames = isUser ? Math.max(Number(cs.games) || 0, seaGames) : seaGames;
+
+          type StatPair = { label: string; game: string; season: string; career: string };
+          let rows: StatPair[] = [];
+          if (isUser) {
+            const perGameDiv = Math.max(1, seaGames);
+            if (pos === 'QB') {
+              rows = [
+                { label: 'GAMES', game: lastPlayed ? '1' : '0', season: String(seaGames), career: String(carGames) },
+                {
+                  label: 'COMP / ATT',
+                  game: lastPlayed ? `${Math.round(ss.passComp / perGameDiv)}/${Math.round(ss.passAtt / perGameDiv)}` : '0/0',
+                  season: `${Math.round(ss.passComp)}/${Math.round(ss.passAtt)}`,
+                  career: `${Math.round(cs.passComp)}/${Math.round(cs.passAtt)}`,
+                },
+                {
+                  label: 'PASS YDS',
+                  game: lastPlayed ? String(Math.round(ss.passYards / perGameDiv)) : '0',
+                  season: String(Math.round(ss.passYards)),
+                  career: String(Math.round(cs.passYards)),
+                },
+                {
+                  label: 'PASS TD',
+                  game: lastPlayed ? String(Math.round(ss.passTD / perGameDiv)) : '0',
+                  season: String(Math.round(ss.passTD)),
+                  career: String(Math.round(cs.passTD)),
+                },
+                {
+                  label: 'INT',
+                  game: lastPlayed ? String(Math.round(ss.interceptions / perGameDiv)) : '0',
+                  season: String(Math.round(ss.interceptions)),
+                  career: String(Math.round(cs.interceptions)),
+                },
+                {
+                  label: 'RUSH YDS',
+                  game: lastPlayed ? String(Math.round(ss.rushYards / perGameDiv)) : '0',
+                  season: String(Math.round(ss.rushYards)),
+                  career: String(Math.round(cs.rushYards)),
+                },
+                {
+                  label: 'LONGEST',
+                  game: `${Math.round(ss.longestPlay)} YD`,
+                  season: `${Math.round(ss.longestPlay)} YD`,
+                  career: `${Math.round(cs.longestPlay)} YD`,
+                },
+              ];
+            } else if (pos === 'RB' || pos === 'WR' || pos === 'TE' || pos === 'KR' || pos === 'PR') {
+              const seaYds = Math.round((ss.rushYards || 0) + (ss.recYards || 0));
+              const carYds = Math.round((cs.rushYards || 0) + (cs.recYards || 0));
+              const seaTds = Math.round((ss.rushTD || 0) + (ss.recTD || 0));
+              const carTds = Math.round((cs.rushTD || 0) + (cs.recTD || 0));
+              const seaAtt = Math.round((ss.rushAtt || 0) + (ss.receptions || 0));
+              const carAtt = Math.round((cs.rushAtt || 0) + (cs.receptions || 0));
+              rows = [
+                { label: 'GAMES', game: lastPlayed ? '1' : '0', season: String(seaGames), career: String(carGames) },
+                {
+                  label: pos === 'RB' ? 'TOUCHES' : 'RECEPTIONS',
+                  game: lastPlayed ? String(Math.round(seaAtt / perGameDiv)) : '0',
+                  season: String(seaAtt),
+                  career: String(carAtt),
+                },
+                {
+                  label: 'SCRIMMAGE YDS',
+                  game: lastPlayed ? String(Math.round(seaYds / perGameDiv)) : '0',
+                  season: String(seaYds),
+                  career: String(carYds),
+                },
+                {
+                  label: 'TOUCHDOWNS',
+                  game: lastPlayed ? String(Math.round(seaTds / perGameDiv)) : '0',
+                  season: String(seaTds),
+                  career: String(carTds),
+                },
+                {
+                  label: 'FUMBLES',
+                  game: lastPlayed ? String(Math.round((ss.fumbles || 0) / perGameDiv)) : '0',
+                  season: String(Math.round(ss.fumbles || 0)),
+                  career: String(Math.round(cs.fumbles || 0)),
+                },
+                {
+                  label: 'LONGEST',
+                  game: `${Math.round(ss.longestPlay)} YD`,
+                  season: `${Math.round(ss.longestPlay)} YD`,
+                  career: `${Math.round(cs.longestPlay)} YD`,
+                },
+              ];
+            } else if (pos === 'K' || pos === 'P') {
+              rows = [
+                { label: 'GAMES', game: lastPlayed ? '1' : '0', season: String(seaGames), career: String(carGames) },
+                {
+                  label: 'FG MADE / ATT',
+                  game: lastPlayed ? `${Math.round(ss.fgMade / perGameDiv)}/${Math.round(ss.fgAtt / perGameDiv)}` : '0/0',
+                  season: `${Math.round(ss.fgMade)}/${Math.round(ss.fgAtt)}`,
+                  career: `${Math.round(cs.fgMade)}/${Math.round(cs.fgAtt)}`,
+                },
+                {
+                  label: 'FG LONG',
+                  game: `${Math.round(ss.fgLong)} YD`,
+                  season: `${Math.round(ss.fgLong)} YD`,
+                  career: `${Math.round(cs.fgLong)} YD`,
+                },
+                {
+                  label: 'PAT MADE / ATT',
+                  game: lastPlayed ? `${Math.round(ss.xpMade / perGameDiv)}/${Math.round(ss.xpAtt / perGameDiv)}` : '0/0',
+                  season: `${Math.round(ss.xpMade)}/${Math.round(ss.xpAtt)}`,
+                  career: `${Math.round(cs.xpMade)}/${Math.round(cs.xpAtt)}`,
+                },
+                {
+                  label: 'PUNTS / IN 20',
+                  game: lastPlayed ? `${Math.round((ss.punts || 0) / perGameDiv)}/${Math.round((ss.puntIn20 || 0) / perGameDiv)}` : '0/0',
+                  season: `${Math.round(ss.punts || 0)}/${Math.round(ss.puntIn20 || 0)}`,
+                  career: `${Math.round(cs.punts || 0)}/${Math.round(cs.puntIn20 || 0)}`,
+                },
+              ];
+            } else {
+              rows = [
+                { label: 'GAMES', game: lastPlayed ? '1' : '0', season: String(seaGames), career: String(carGames) },
+                {
+                  label: pos === 'OL' ? 'BLOCKS' : 'TACKLES',
+                  game: lastPlayed ? String(Math.round((pos === 'OL' ? ss.blocks : ss.tackles) / perGameDiv)) : '0',
+                  season: String(Math.round(pos === 'OL' ? ss.blocks : ss.tackles)),
+                  career: String(Math.round(pos === 'OL' ? cs.blocks : cs.tackles)),
+                },
+                {
+                  label: pos === 'OL' ? 'PANCAKES' : 'SACKS',
+                  game: lastPlayed ? String(Math.round((pos === 'OL' ? ss.pancakes : ss.sacks) / perGameDiv)) : '0',
+                  season: String(Math.round(pos === 'OL' ? ss.pancakes : ss.sacks)),
+                  career: String(Math.round(pos === 'OL' ? cs.pancakes : cs.sacks)),
+                },
+                {
+                  label: pos === 'OL' ? 'SACKS ALLOWED' : 'TFL',
+                  game: lastPlayed ? String(Math.round((pos === 'OL' ? ss.sacksAllowed : ss.tfl) / perGameDiv)) : '0',
+                  season: String(Math.round(pos === 'OL' ? ss.sacksAllowed : ss.tfl)),
+                  career: String(Math.round(pos === 'OL' ? cs.sacksAllowed : cs.tfl)),
+                },
+                {
+                  label: 'DEF INT',
+                  game: lastPlayed ? String(Math.round(ss.defInt / perGameDiv)) : '0',
+                  season: String(Math.round(ss.defInt)),
+                  career: String(Math.round(cs.defInt)),
+                },
+              ];
+            }
+          } else {
+            const tm = save.roster.find((t) => t.id === selectedCard.id);
+            const y = Number(tm?.stats?.yards) || 0;
+            const tds = Number(tm?.stats?.tds) || 0;
+            const tck = Number(tm?.stats?.tackles) || 0;
+            const div = Math.max(1, seaGames);
+            rows = [
+              { label: 'GAMES', game: lastPlayed ? '1' : '0', season: String(seaGames), career: String(carGames) },
+              { label: 'YARDS', game: lastPlayed ? String(Math.round(y / div)) : '0', season: String(y), career: String(y) },
+              { label: 'TOUCHDOWNS', game: lastPlayed ? String(Math.round(tds / div)) : '0', season: String(tds), career: String(tds) },
+              { label: 'TACKLES', game: lastPlayed ? String(Math.round(tck / div)) : '0', season: String(tck), career: String(tck) },
+            ];
+          }
+
+          const trophies = save.trophies ?? [];
+          const ringsCount = isUser
+            ? trophies.filter((tr) => /CHAMP|BOWL|NATIONAL|STATE/i.test(tr)).length
+            : 0;
+          const mvpCount = isUser ? Math.max(Number(cs.mvpAwards) || 0, trophies.filter((tr) => /MVP/i.test(tr)).length) : 0;
+          const opoyCount = isUser ? trophies.filter((tr) => /OPOY|OFFENSIVE/i.test(tr)).length : 0;
+          const dpoyCount = isUser ? trophies.filter((tr) => /DPOY|DEFENSIVE/i.test(tr)).length : 0;
+          const rotyCount = isUser ? trophies.filter((tr) => /ROTY|ROOKIE|FRESHMAN/i.test(tr)).length : 0;
+          const rbmvpCount = isUser ? trophies.filter((tr) => /RETRO BOWL MVP|BOWL MVP/i.test(tr)).length : 0;
+
+          return (
+            <div className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-4">
+              <div className="w-full max-w-3xl bg-[#042A3A] border-2 border-white shadow-[6px_6px_0_#000] p-4 sm:p-6 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-white/30 pb-2.5">
+                  <div className="text-xs sm:text-sm text-[#E8C14B] rb-shadow">
+                    {selectedCard.position} - {selectedCard.fullName.toUpperCase()} · #{selectedCard.jersey}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowStatsModal(false)}
+                    className="rb-pixel-btn bg-[#7F1D1D] text-white px-3 py-1.5 text-[9px]"
+                  >
+                    CLOSE
+                  </button>
+                </div>
+
+                {/* 3-Column Retro Bowl Stats Table: GAME | SEASON | CAREER */}
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                  {(
+                    [
+                      { key: 'game', title: 'GAME' },
+                      { key: 'season', title: 'SEASON' },
+                      { key: 'career', title: 'CAREER' },
+                    ] as const
+                  ).map((col) => (
+                    <WireBox key={col.key} title={col.title} stageBg="#042A3A" className="bg-[#031F2C]">
+                      <div className="space-y-1.5 pt-1">
+                        {rows.map((r) => (
+                          <div key={`${col.key}_${r.label}`} className="flex items-center justify-between text-[8px]">
+                            <span className="text-white/75 truncate pr-2">{r.label}</span>
+                            <span className="text-[#E8C14B] tabular-nums shrink-0">{r[col.key]}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </WireBox>
+                  ))}
+                </div>
+
+                {/* Bottom Retro Bowl Accomplishments / Medals Strip */}
+                <WireBox title="AWARDS & RINGS" stageBg="#042A3A" className="bg-[#031F2C]">
+                  <div className="grid grid-cols-3 sm:grid-cols-6 gap-2 pt-1 text-center">
+                    {[
+                      { label: 'RINGS', val: ringsCount, color: '#E8C14B' },
+                      { label: 'MVP', val: mvpCount, color: '#FACC15' },
+                      { label: 'OPOY', val: opoyCount, color: '#38BDF8' },
+                      { label: 'DPOY', val: dpoyCount, color: '#EF4444' },
+                      { label: 'ROTY', val: rotyCount, color: '#4ADE80' },
+                      { label: 'RBMVP', val: rbmvpCount, color: '#C084FC' },
+                    ].map((award) => (
+                      <div
+                        key={award.label}
+                        className="border border-white/40 bg-[#062B66] py-2 px-1 flex flex-col items-center gap-1"
+                      >
+                        <span className="text-[7px] text-white/80">{award.label}</span>
+                        <span
+                          className="text-xs tabular-nums rb-shadow"
+                          style={{ color: award.val > 0 ? award.color : '#64748B' }}
+                        >
+                          {award.val}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </WireBox>
+
+                <button
+                  type="button"
+                  onClick={() => setShowStatsModal(false)}
+                  className="rb-pixel-btn bg-[#2855FF] text-white w-full py-2.5 text-[10px]"
+                >
+                  BACK TO PLAYER
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => setShowStatsModal(false)}
-                className="rb-pixel-btn bg-[#2855FF] text-white w-full py-2.5 text-[9px]"
-              >
-                CLOSE
-              </button>
             </div>
-          </div>
-        )}
+          );
+        })()}
       </div>
     );
   }
@@ -869,15 +1103,7 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
                         <span className="w-6 text-[#E8C14B] tabular-nums shrink-0">#{idx + 1}</span>
                         <TeamLogo team={t} size="xs" />
                         <span className="truncate">{t.name.toUpperCase()}</span>
-                        <span className="inline-flex items-center gap-1 text-[7px] text-white/70 shrink-0">
-                          <ConferenceEmblem
-                            conference={t.conference}
-                            era={t.era}
-                            subdivision={t.subdivision}
-                            size={14}
-                          />
-                          <span>{t.conference}</span>
-                        </span>
+                        <span className="text-[7px] text-white/55 shrink-0">{t.conference}</span>
                       </div>
                       <span className="tabular-nums shrink-0">
                         {row.wins}-{row.losses} ({diff >= 0 ? `+${diff}` : diff})
@@ -890,55 +1116,64 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
           )}
 
           {viewMode === 'LEAGUE' && (leagueTab !== 'TOP 25' || save.era === 'NFL') && (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {groupedStandings.map((grp) => {
-                const sampleTeam = grp.rows[0] ? getTeamById(grp.rows[0].teamId) : myTeam;
-                return (
-                <WireBox
-                  key={grp.groupName}
-                  title={
-                    <span className="inline-flex items-center gap-1.5">
-                      <ConferenceEmblem
-                        conference={sampleTeam.conference}
-                        era={save.era}
-                        subdivision={sampleTeam.subdivision}
-                        size={16}
-                      />
-                      <span>
-                        {grp.groupName} ({grp.rows.length})
-                      </span>
-                    </span>
-                  }
-                  rightLabel="W  L  T"
+            <div className="space-y-3">
+              <div className="flex items-center justify-end gap-2">
+                <span className="text-[7px] text-white/75">COLUMNS:</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    retroAudio.play('click');
+                    setStandingsStatView((v) => (v === 'WLT' ? 'PFPA' : 'WLT'));
+                  }}
+                  className="rb-pixel-btn bg-[#062B66] text-[#E8C14B] px-3 py-1.5 text-[8px]"
                 >
-                  <div className="space-y-1.5 max-h-72 overflow-y-auto pr-1">
-                    {grp.rows.map((row, rIdx) => {
-                      const t = getTeamById(row.teamId);
-                      const isMine = row.teamId === save.teamId;
-                      return (
-                        <div
-                          key={row.teamId}
-                          className={`flex items-center justify-between text-[9px] sm:text-[10px] ${
-                            isMine ? 'text-[#E8C14B]' : 'text-white'
-                          }`}
-                        >
-                          <div className="flex items-center gap-1.5 min-w-0 pr-2">
-                            <span className="w-4 text-[7px] text-white/50 tabular-nums shrink-0">
-                              {rIdx + 1}
-                            </span>
-                            <TeamLogo team={t} size="xs" />
-                            <span className="truncate">{t.name.toUpperCase()}</span>
+                  {standingsStatView === 'WLT' ? 'W - L - T (TAP FOR PF/PA)' : 'PF - PA - DIFF (TAP FOR W-L-T)'}
+                </button>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {groupedStandings.map((grp) => (
+                  <WireBox
+                    key={grp.groupName}
+                    title={`${grp.groupName} (${grp.rows.length})`}
+                    rightLabel={standingsStatView === 'WLT' ? 'W  L  T' : 'PF  PA  +-'}
+                  >
+                    <div className="space-y-1.5 max-h-72 overflow-y-auto pr-1">
+                      {grp.rows.map((row, rIdx) => {
+                        const t = getTeamById(row.teamId);
+                        const isMine = row.teamId === save.teamId;
+                        const pf = Number(row.pointsFor) || 0;
+                        const pa = Number(row.pointsAgainst) || 0;
+                        const diff = pf - pa;
+                        return (
+                          <div
+                            key={row.teamId}
+                            className={`flex items-center justify-between text-[9px] sm:text-[10px] ${
+                              isMine ? 'text-[#E8C14B]' : 'text-white'
+                            }`}
+                          >
+                            <div className="flex items-center gap-1.5 min-w-0 pr-2">
+                              <span className="w-4 text-[7px] text-white/50 tabular-nums shrink-0">
+                                {rIdx + 1}
+                              </span>
+                              <TeamLogo team={t} size="xs" />
+                              <span className="truncate">{t.name.toUpperCase()}</span>
+                            </div>
+                            {standingsStatView === 'WLT' ? (
+                              <span className="tabular-nums shrink-0 tracking-widest">
+                                {String(Number(row.wins) || 0).padStart(2, ' ')} {String(Number(row.losses) || 0).padStart(2, ' ')} {Number(row.ties) || 0}
+                              </span>
+                            ) : (
+                              <span className="tabular-nums shrink-0 text-[8px] tracking-wider">
+                                {String(pf).padStart(3, ' ')} {String(pa).padStart(3, ' ')} {diff >= 0 ? `+${diff}` : diff}
+                              </span>
+                            )}
                           </div>
-                          <span className="tabular-nums shrink-0 tracking-widest">
-                            {String(Number(row.wins) || 0).padStart(2, ' ')} {String(Number(row.losses) || 0).padStart(2, ' ')} {Number(row.ties) || 0}
-                          </span>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </WireBox>
-                );
-              })}
+                        );
+                      })}
+                    </div>
+                  </WireBox>
+                ))}
+              </div>
             </div>
           )}
 

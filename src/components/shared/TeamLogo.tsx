@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { LeagueTeam } from '../../types/career';
 import { resolveNflLogoUrl } from '../../data/teams';
+import { getTeamPixelCrestDataUrl } from '../../engine/pixelCrests';
 
 interface TeamLogoProps {
   team: LeagueTeam;
@@ -28,7 +29,8 @@ function getContrastTextColor(hex: string): string {
 
 export const TeamLogo: React.FC<TeamLogoProps> = ({ team, size = 'md', className = '' }) => {
   const [imgFailed, setImgFailed] = useState(false);
-  const resolvedLogoUrl = resolveNflLogoUrl(team);
+  const primaryLogoUrl = resolveNflLogoUrl(team) || team.logoUrl;
+  const resolvedLogoUrl = primaryLogoUrl || getTeamPixelCrestDataUrl(team);
 
   useEffect(() => {
     setImgFailed(false);

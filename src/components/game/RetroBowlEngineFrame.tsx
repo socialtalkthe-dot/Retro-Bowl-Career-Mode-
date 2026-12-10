@@ -16,7 +16,6 @@ import {
   snapshotRetroBowlSavedata,
 } from '../../engine/retroBowlBridge';
 import { BroadcastScorebug, ScorebugData } from './BroadcastScorebug';
-import { RetroOnFieldControls } from './RetroOnFieldControls';
 
 interface RetroBowlEngineFrameProps {
   era?: CareerEra;
@@ -71,14 +70,14 @@ interface LiveEngineState {
   scrimmage: number;
   possession: 'away' | 'home';
   humanTeam: 'away' | 'home';
+  driveDir: 1 | -1;
+  timeoutsLeft: number;
+  audiblesLeft: number;
   isLivePlay: boolean;
   isPreSnapLock: boolean;
   bufferSeconds: number;
   bufferLabel: string;
   kicking: number;
-  audibles: number;
-  awayTimeouts: number;
-  homeTimeouts: number;
   defensiveCover: number;
   activePlayerPos: string;
   playerStats: {
@@ -177,10 +176,12 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
   const [phaseSummary, setPhaseSummary] = useState<string | null>(null);
   const [conversionPrompt, setConversionPrompt] = useState<{ awayScore: number; homeScore: number } | null>(null);
   const [fourthDownPrompt, setFourthDownPrompt] = useState<{
+    down: number;
     yardsToGo: number;
     scrimmage: number;
     fgDist: number;
     inFgRange: boolean;
+    isLateHalfFg: boolean;
     playBothSides: boolean;
   } | null>(null);
   const [practiceStatus, setPracticeStatus] = useState<{
@@ -237,14 +238,14 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
     scrimmage: -15,
     possession: isHome ? 'home' : 'away',
     humanTeam: isHome ? 'home' : 'away',
+    driveDir: -1,
+    timeoutsLeft: 3,
+    audiblesLeft: 3,
     isLivePlay: false,
     isPreSnapLock: false,
     bufferSeconds: 0,
     bufferLabel: '',
     kicking: 0,
-    audibles: 3,
-    awayTimeouts: 3,
-    homeTimeouts: 3,
     defensiveCover: 0,
     activePlayerPos: position,
     playerStats: {
@@ -447,6 +448,22 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
     sendCommandToEngine({ type: 'RB_CHOOSE_4TH_DOWN', choice });
   };
 
+  const handleCallTimeout = useCallback(
+    (e: React.MouseEvent) => {
+      e.stopPropagation();
+      sendCommandToEngine({ type: 'RB_CALL_TIMEOUT' });
+    },
+    [sendCommandToEngine]
+  );
+
+  const handleCallAudible = useCallback(
+    (e: React.MouseEvent) => {
+      e.stopPropagation();
+      sendCommandToEngine({ type: 'RB_AUDIBLE' });
+    },
+    [sendCommandToEngine]
+  );
+
   const handleSimRemaining = () => {
     setIsPaused(false);
     sendCommandToEngine({ type: 'RB_SIM_REMAINING' });
@@ -515,14 +532,14 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
         scrimmage?: number;
         possession?: 'away' | 'home';
         humanTeam?: 'away' | 'home';
+        driveDir?: number;
+        timeoutsLeft?: number;
+        audiblesLeft?: number;
         isLivePlay?: boolean;
         isPreSnapLock?: boolean;
         bufferSeconds?: number;
         bufferLabel?: string;
         kicking?: number;
-        audibles?: number;
-        awayTimeouts?: number;
-        homeTimeouts?: number;
         defensiveCover?: number;
         activePlayerPos?: string;
         playerStats?: Partial<LiveEngineState['playerStats']>;
@@ -570,17 +587,21 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
       } else if (data.type === 'RB_4TH_DOWN_PROMPT') {
         if (practiceMode > 0) return;
         const raw4 = data as unknown as {
+          down?: number;
           yardsToGo?: number;
           scrimmage?: number;
           fgDist?: number;
           inFgRange?: boolean;
+          isLateHalfFg?: boolean;
           playBothSides?: boolean;
         };
         setFourthDownPrompt({
+          down: typeof raw4.down === 'number' ? Math.max(1, Math.min(4, Math.round(raw4.down))) : 4,
           yardsToGo: typeof raw4.yardsToGo === 'number' ? Math.max(1, Math.round(raw4.yardsToGo)) : 10,
           scrimmage: typeof raw4.scrimmage === 'number' ? Math.round(raw4.scrimmage) : 0,
           fgDist: typeof raw4.fgDist === 'number' ? Math.round(raw4.fgDist) : 45,
           inFgRange: Boolean(raw4.inFgRange),
+          isLateHalfFg: Boolean(raw4.isLateHalfFg),
           playBothSides: Boolean(raw4.playBothSides),
         });
       } else if (data.type === 'RB_PRACTICE_STATUS') {
@@ -621,16 +642,14 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
           scrimmage: typeof data.scrimmage === 'number' ? Math.round(data.scrimmage) : prev.scrimmage,
           possession: data.possession === 'home' ? 'home' : 'away',
           humanTeam: data.humanTeam === 'home' ? 'home' : 'away',
+          driveDir: data.driveDir === 1 ? 1 : -1,
+          timeoutsLeft: typeof data.timeoutsLeft === 'number' ? Math.max(0, Math.round(data.timeoutsLeft)) : prev.timeoutsLeft,
+          audiblesLeft: typeof data.audiblesLeft === 'number' ? Math.max(0, Math.round(data.audiblesLeft)) : prev.audiblesLeft,
           isLivePlay: Boolean(data.isLivePlay),
           isPreSnapLock: Boolean(data.isPreSnapLock),
           bufferSeconds: typeof data.bufferSeconds === 'number' ? Math.round(data.bufferSeconds) : 0,
           bufferLabel: typeof data.bufferLabel === 'string' ? data.bufferLabel : '',
           kicking: typeof data.kicking === 'number' ? data.kicking : 0,
-          audibles: typeof data.audibles === 'number' ? Math.max(0, Math.round(data.audibles)) : prev.audibles,
-          awayTimeouts:
-            typeof data.awayTimeouts === 'number' ? Math.max(0, Math.min(3, Math.round(data.awayTimeouts))) : prev.awayTimeouts,
-          homeTimeouts:
-            typeof data.homeTimeouts === 'number' ? Math.max(0, Math.min(3, Math.round(data.homeTimeouts))) : prev.homeTimeouts,
           defensiveCover: typeof data.defensiveCover === 'number' ? data.defensiveCover : prev.defensiveCover,
           activePlayerPos:
             typeof data.activePlayerPos === 'string' && data.activePlayerPos
@@ -721,8 +740,6 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
     down: liveState.down === 99 ? 1 : Math.min(4, Math.max(1, liveState.down)),
     yardsToGo: Math.round(liveState.yardsToGo),
     possession: liveState.possession,
-    awayTimeouts: liveState.awayTimeouts,
-    homeTimeouts: liveState.homeTimeouts,
     era,
   };
 
@@ -730,13 +747,6 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
   const s = liveState.playerStats;
   const onDefenseNow = playBothSides && liveState.possession !== liveState.humanTeam;
   const displayCtrlPos = liveState.activePlayerPos || position;
-  const myTimeoutsLeft = liveState.humanTeam === 'home' ? liveState.homeTimeouts : liveState.awayTimeouts;
-  const onOffensePreSnap =
-    practiceMode === 0 &&
-    !shouldFreezeEngine &&
-    liveState.isPreSnapLock &&
-    liveState.kicking === 0 &&
-    liveState.possession === liveState.humanTeam;
   const showSwitchControl =
     practiceMode === 0 && (playBothSides || isDefensePos || onDefenseNow || liveState.isLivePlay);
 
@@ -1098,66 +1108,107 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
             </div>
           </div>
         )}
+        {/* Authentic Pre-Snap Pixel TO (Timeout w/ 3 yellow bars) & AUD (Audible) Corner Controls */}
+        {practiceMode === 0 &&
+          !shouldFreezeEngine &&
+          liveState.isPreSnapLock &&
+          liveState.kicking === 0 &&
+          liveState.possession === liveState.humanTeam &&
+          !isDefensePos &&
+          position !== 'K' &&
+          position !== 'P' && (
+            <>
+              {/* Timeout Button */}
+              <button
+                type="button"
+                onMouseDown={(e) => e.stopPropagation()}
+                onClick={handleCallTimeout}
+                disabled={liveState.timeoutsLeft <= 0}
+                title="Call Timeout"
+                className={`absolute bottom-3 z-30 ${
+                  liveState.driveDir === -1 ? 'left-3' : 'right-3'
+                } bg-[#062B66] border-2 border-white shadow-[3px_3px_0_#000] px-2.5 py-1.5 flex flex-col items-center gap-1 cursor-pointer active:translate-y-0.5 disabled:opacity-45`}
+              >
+                <span className="text-[9px] text-white tracking-wider leading-none">TO</span>
+                <div className="flex items-center gap-1">
+                  {[0, 1, 2].map((barIdx) => (
+                    <span
+                      key={barIdx}
+                      className={`inline-block w-2 h-1.5 border border-black ${
+                        barIdx < liveState.timeoutsLeft ? 'bg-[#E8C14B]' : 'bg-[#041D48]'
+                      }`}
+                    />
+                  ))}
+                </div>
+              </button>
 
-        {/* Authentic Canvas-Drawn Retro Bowl Pre-Snap Corner AUD & TO Sprites (Hidden immediately on Snap) */}
-        <RetroOnFieldControls
-          visible={onOffensePreSnap}
-          audibles={liveState.audibles}
-          timeouts={myTimeoutsLeft}
-          onAudible={() => {
-            sendCommandToEngine({ type: 'RB_AUDIBLE' });
-            try {
-              iframeRef.current?.focus();
-              iframeRef.current?.contentWindow?.focus();
-            } catch {
-              // Ignore focus error
-            }
-          }}
-          onTimeout={() => {
-            sendCommandToEngine({ type: 'RB_CALL_TIMEOUT' });
-            try {
-              iframeRef.current?.focus();
-              iframeRef.current?.contentWindow?.focus();
-            } catch {
-              // Ignore focus error
-            }
-          }}
-        />
+              {/* Audible Button */}
+              <button
+                type="button"
+                onMouseDown={(e) => e.stopPropagation()}
+                onClick={handleCallAudible}
+                disabled={liveState.audiblesLeft <= 0}
+                title="Call Audible"
+                className={`absolute bottom-3 z-30 ${
+                  liveState.driveDir === -1 ? 'right-3' : 'left-3'
+                } bg-[#062B66] border-2 border-white shadow-[3px_3px_0_#000] px-2.5 py-1.5 flex flex-col items-center gap-1 cursor-pointer active:translate-y-0.5 disabled:opacity-45`}
+              >
+                <span className="text-[9px] text-[#E8C14B] tracking-wider leading-none">AUD</span>
+                <span className="text-[7px] text-white leading-none">
+                  {liveState.audiblesLeft} LEFT
+                </span>
+              </button>
+            </>
+          )}
       </div>
 
-      {/* 4TH DOWN DECISION MODAL (Frozen Engine until user selects GO FOR IT, PUNT, or FIELD GOAL) */}
+      {/* 3RD / 4TH DOWN DECISION MODAL (Frozen Engine until user selects PLAY, PUNT, or FIELD GOAL) */}
       {fourthDownPrompt && (
         <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
           <div className="bg-[#062B66] border-2 border-white shadow-[5px_5px_0_#000] max-w-lg w-full p-5 space-y-4 text-center">
             <div className="text-xs text-[#E8C14B]">
-              4TH &amp; {fourthDownPrompt.yardsToGo} ·{' '}
+              {fourthDownPrompt.down === 1
+                ? '1ST'
+                : fourthDownPrompt.down === 2
+                  ? '2ND'
+                  : fourthDownPrompt.down === 3
+                    ? '3RD'
+                    : '4TH'}{' '}
+              &amp; {fourthDownPrompt.yardsToGo} ·{' '}
               {fourthDownPrompt.scrimmage >= 0
                 ? `OPP ${Math.max(1, 50 - fourthDownPrompt.scrimmage)} YD`
                 : `OWN ${Math.max(1, 50 + fourthDownPrompt.scrimmage)} YD`}
             </div>
             <div className="text-[9px] text-white/90 leading-relaxed">
-              CHOOSE YOUR 4TH DOWN CALL ({awayTeam.shortName} {Math.round(liveState.awayScore)} -{' '}
-              {Math.round(liveState.homeScore)} {homeTeam.shortName})
+              {fourthDownPrompt.isLateHalfFg
+                ? `LATE-HALF FG DECISION — PLAY ${fourthDownPrompt.down === 3 ? '3RD DOWN' : 'DOWN'} OR KICK FIELD GOAL?`
+                : `CHOOSE YOUR 4TH DOWN CALL (${awayTeam.shortName} ${Math.round(liveState.awayScore)} - ${Math.round(liveState.homeScore)} ${homeTeam.shortName})`}
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
+            <div
+              className={`grid grid-cols-1 ${
+                fourthDownPrompt.isLateHalfFg ? 'sm:grid-cols-2' : 'sm:grid-cols-3'
+              } gap-3 pt-1`}
+            >
               <button
                 type="button"
                 onClick={() => handleChooseFourthDown('GO')}
                 className="rb-pixel-btn bg-[#16A34A] text-white py-3.5 px-3 text-[9px]"
               >
-                GO FOR IT
+                {fourthDownPrompt.isLateHalfFg ? `PLAY ${fourthDownPrompt.down === 3 ? '3RD' : 'DOWN'}` : 'GO FOR IT'}
                 <div className="text-[7px] text-white/80 mt-1">STAY ON FIELD</div>
               </button>
-              <button
-                type="button"
-                onClick={() => handleChooseFourthDown('PUNT')}
-                className="rb-pixel-btn bg-[#2855FF] text-white py-3.5 px-3 text-[9px]"
-              >
-                PUNT
-                <div className="text-[7px] text-white/80 mt-1">
-                  {!fourthDownPrompt.playBothSides && position !== 'P' ? 'AUTO-SIM PUNT' : 'PUNT UNIT'}
-                </div>
-              </button>
+              {!fourthDownPrompt.isLateHalfFg && (
+                <button
+                  type="button"
+                  onClick={() => handleChooseFourthDown('PUNT')}
+                  className="rb-pixel-btn bg-[#2855FF] text-white py-3.5 px-3 text-[9px]"
+                >
+                  PUNT
+                  <div className="text-[7px] text-white/80 mt-1">
+                    {!fourthDownPrompt.playBothSides && position !== 'P' ? 'AUTO-SIM PUNT' : 'PUNT UNIT'}
+                  </div>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => handleChooseFourthDown('FG')}

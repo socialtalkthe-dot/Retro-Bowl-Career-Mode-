@@ -15,10 +15,14 @@ import {
   resolveNflLogoUrl,
 } from '../data/teams';
 import { REAL_ROSTERS_BY_TEAM } from '../data/realRosters';
+import {
+  FieldEndzonePattern,
+  isNeutralSiteMatchLabel,
+  resolveCollegeSpecialField,
+} from '../data/collegeFieldAssets';
+import { getTeamPixelCrestDataUrl } from './pixelCrests';
 import { emptyStats } from './careerEngine';
 import { DifficultyProfile, getBadgeIdsForPlayer, getDifficultyProfile } from './badges';
-import { buildDefaultFieldConfig, getConferenceShort } from './fieldDesigner';
-import { getConferenceEmblemDataUrl } from './conferenceEmblems';
 
 export const GM_SAVE_INI_KEY = 'RetroBowl.0.savedata.ini';
 export const GM_CUSTOM_UNIFORMS_KEY = 'RetroBowl.0.uniforms_custom_1.txt';
@@ -69,12 +73,16 @@ export interface BridgeConfigPayload {
   homeKit?: LeagueTeam['uniforms']['home'];
   awayEndzoneHex?: string;
   homeEndzoneHex?: string;
+  awayEndzoneText?: string;
+  homeEndzoneText?: string;
+  endzonePattern?: FieldEndzonePattern;
+  isNeutralSite?: boolean;
+  eventLogoUrl?: string;
+  matchTitle?: string;
   awayShortName?: string;
   homeShortName?: string;
   homeLogoUrl?: string;
   awayLogoUrl?: string;
-  conferenceEmblemUrl?: string;
-  conferenceShort?: string;
   musicEnabled?: boolean;
   sfxEnabled?: boolean;
   camZoom?: boolean;
@@ -160,54 +168,11 @@ function sanitizeTeamName(name: string): string {
   return name.replace(/[\t\r\n]/g, ' ').trim().slice(0, 22) || 'Team';
 }
 
-const PIXEL_CREST_CACHE = new Map<string, string>();
-
 function buildPixelCrestDataUrl(team: LeagueTeam): string {
   const scorebugLogo = resolveNflLogoUrl(team);
   if (scorebugLogo && scorebugLogo.trim().length > 0) return scorebugLogo.trim();
   if (team.logoUrl && team.logoUrl.trim().length > 0) return team.logoUrl.trim();
-  const primary = team.uniforms?.home?.shirt || '#1d4ed8';
-  const accent = team.uniforms?.home?.stripe || team.uniforms?.home?.helmet || '#E8C14B';
-  const trim = team.uniforms?.home?.logo || '#ffffff';
-  const tla = toGmTla(team.shortName, 'RBL');
-  const cacheKey = `${team.id}|${tla}|${primary}|${accent}|${trim}`;
-  const cached = PIXEL_CREST_CACHE.get(cacheKey);
-  if (cached !== undefined) return cached;
-  if (typeof document === 'undefined') return '';
-  try {
-    const cvs = document.createElement('canvas');
-    cvs.width = 64;
-    cvs.height = 64;
-    const ctx = cvs.getContext('2d');
-    if (!ctx) return '';
-    ctx.imageSmoothingEnabled = false;
-    // Pixel shield silhouette
-    ctx.fillStyle = trim;
-    ctx.fillRect(10, 6, 44, 34);
-    ctx.fillRect(14, 40, 36, 8);
-    ctx.fillRect(18, 48, 28, 6);
-    ctx.fillRect(24, 54, 16, 4);
-    ctx.fillStyle = primary;
-    ctx.fillRect(14, 10, 36, 28);
-    ctx.fillRect(18, 38, 28, 8);
-    ctx.fillRect(22, 46, 20, 6);
-    ctx.fillRect(26, 52, 12, 3);
-    // Accent horizontal bar
-    ctx.fillStyle = accent;
-    ctx.fillRect(14, 12, 36, 6);
-    ctx.fillRect(26, 48, 12, 4);
-    // Crisp monogram
-    ctx.fillStyle = '#ffffff';
-    ctx.font = 'bold 17px monospace';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(tla, 32, 33);
-    const dataUrl = cvs.toDataURL('image/png');
-    PIXEL_CREST_CACHE.set(cacheKey, dataUrl);
-    return dataUrl;
-  } catch {
-    return '';
-  }
+  return getTeamPixelCrestDataUrl(team);
 }
 
 function buildLeague32Teams(
@@ -834,23 +799,39 @@ export function prepareRetroBowlCareerMatch(
             save.player.attributes as unknown as Record<string, number>
           );
 
-  const homePresetField = buildDefaultFieldConfig(homeTeamObj, game.weather);
-  const resolvedField: CustomFieldConfig = game.isHome
+  const isNeutralSite = isNeutralSiteMatchLabel(game.playoffRoundName, Boolean(game.isPlayoff));
+  const collegeTheme = homeTeamObj.era === 'COLLEGE'
+    ? resolveCollegeSpecialField(homeTeamObj, isNeutralSite, game.playoffRoundName)
+    : {};
+  const mergedCustomField: CustomFieldConfig | undefined = save.customField
     ? {
-        ...homePresetField,
-        ...(save.customField ?? {}),
-        mowedStripes: save.customField?.mowedStripes ?? homePresetField.mowedStripes,
+        ...save.customField,
+        turfPrimary:
+          save.customField.turfPrimary === '#2f8236' && collegeTheme.turfPrimary
+            ? collegeTheme.turfPrimary
+            : save.customField.turfPrimary,
+        turfSecondary:
+          save.customField.turfSecondary === '#29722f' && collegeTheme.turfSecondary
+            ? collegeTheme.turfSecondary
+            : save.customField.turfSecondary,
+        endzoneBg:
+          isNeutralSite
+            ? (homeTeamObj.uniforms.endzone || homeKit.shirt)
+            : (save.customField.endzoneBg || collegeTheme.endzoneBg || homeTeamObj.uniforms.endzone || homeKit.shirt),
+        commemorativeStamp:
+          isNeutralSite && era === 'NFL'
+            ? 'SUPER_BOWL'
+            : isNeutralSite && era === 'COLLEGE'
+              ? 'CFP'
+              : isNeutralSite && era === 'HIGH_SCHOOL'
+                ? 'STATE_FINALS'
+                : save.customField.commemorativeStamp,
       }
-    : homePresetField;
-  const confBadgeSource =
-    resolvedField.conferenceBadge && resolvedField.conferenceBadge !== 'AUTO'
-      ? resolvedField.conferenceBadge
-      : homeTeamObj.conference;
-  const conferenceEmblemUrl = getConferenceEmblemDataUrl(
-    confBadgeSource,
-    homeTeamObj.era,
-    homeTeamObj.subdivision
-  );
+    : undefined;
+  const awayEzWord = (awayTeamObj.endzoneText || awayTeamObj.mascot || awayTeamObj.name).toUpperCase().slice(0, 14);
+  const homeEzWord = (mergedCustomField?.endzoneText || homeTeamObj.endzoneText || homeTeamObj.mascot || homeTeamObj.name)
+    .toUpperCase()
+    .slice(0, 14);
 
   const config: BridgeConfigPayload = {
     era,
@@ -881,17 +862,21 @@ export function prepareRetroBowlCareerMatch(
       clutch: save.player.attributes.clutch ?? 5,
     },
     starRating: save.player.starRating,
-    customField: resolvedField,
+    customField: mergedCustomField,
     awayKit,
     homeKit,
     awayEndzoneHex: awayTeamObj.uniforms.endzone || awayKit.shirt,
-    homeEndzoneHex: resolvedField.endzoneBg || homeTeamObj.uniforms.endzone || homeKit.shirt,
+    homeEndzoneHex: mergedCustomField?.endzoneBg || homeTeamObj.uniforms.endzone || homeKit.shirt,
+    awayEndzoneText: awayEzWord,
+    homeEndzoneText: homeEzWord,
+    endzonePattern: collegeTheme.endzonePattern || 'SOLID',
+    isNeutralSite,
+    eventLogoUrl: collegeTheme.eventLogoUrl,
+    matchTitle: game.playoffRoundName,
     awayShortName: toGmTla(awayTeamObj.shortName),
     homeShortName: toGmTla(homeTeamObj.shortName),
     homeLogoUrl: buildPixelCrestDataUrl(homeTeamObj),
     awayLogoUrl: buildPixelCrestDataUrl(awayTeamObj),
-    conferenceEmblemUrl,
-    conferenceShort: getConferenceShort(confBadgeSource, homeTeamObj.era),
     musicEnabled: save.musicEnabled ?? true,
     sfxEnabled: save.sfxEnabled ?? true,
     camZoom: save.camZoom === 'NORMAL' ? false : (save.camZoom ?? true) ? true : false,
@@ -1013,21 +998,22 @@ export function prepareRetroBowlExhibitionMatch(params: {
   const controlMode = params.controlMode ?? 'TEAM_USER';
   const playBothSides = params.playBothSides ?? (controlMode === 'TEAM_USER' || controlMode === 'HUMAN_VS_HUMAN');
 
-  const homePresetFieldEx = buildDefaultFieldConfig(homeTeamObj, 'SUN');
-  const resolvedFieldEx: CustomFieldConfig = {
-    ...homePresetFieldEx,
-    ...(params.customField ?? {}),
-    mowedStripes: params.customField?.mowedStripes ?? homePresetFieldEx.mowedStripes,
-  };
-  const confBadgeEx =
-    resolvedFieldEx.conferenceBadge && resolvedFieldEx.conferenceBadge !== 'AUTO'
-      ? resolvedFieldEx.conferenceBadge
-      : homeTeamObj.conference;
-  const conferenceEmblemUrlEx = getConferenceEmblemDataUrl(
-    confBadgeEx,
-    homeTeamObj.era,
-    homeTeamObj.subdivision
-  );
+  const exCollegeTheme = homeTeamObj.era === 'COLLEGE'
+    ? resolveCollegeSpecialField(homeTeamObj, false)
+    : {};
+  const exCustomField: CustomFieldConfig | undefined = params.customField
+    ? {
+        ...params.customField,
+        turfPrimary:
+          params.customField.turfPrimary === '#2f8236' && exCollegeTheme.turfPrimary
+            ? exCollegeTheme.turfPrimary
+            : params.customField.turfPrimary,
+        turfSecondary:
+          params.customField.turfSecondary === '#29722f' && exCollegeTheme.turfSecondary
+            ? exCollegeTheme.turfSecondary
+            : params.customField.turfSecondary,
+      }
+    : undefined;
 
   const config: BridgeConfigPayload = {
     era,
@@ -1051,17 +1037,21 @@ export function prepareRetroBowlExhibitionMatch(params: {
     playerSkinTone: '#e0ac82',
     playerAttributes: playerAttrs,
     starRating: 4.0,
-    customField: resolvedFieldEx,
+    customField: exCustomField,
     awayKit,
     homeKit,
     awayEndzoneHex: awayTeamObj.uniforms.endzone || awayKit.shirt,
-    homeEndzoneHex: resolvedFieldEx.endzoneBg || homeTeamObj.uniforms.endzone || homeKit.shirt,
+    homeEndzoneHex: exCustomField?.endzoneBg || homeTeamObj.uniforms.endzone || homeKit.shirt,
+    awayEndzoneText: (awayTeamObj.endzoneText || awayTeamObj.mascot || awayTeamObj.name).toUpperCase().slice(0, 14),
+    homeEndzoneText: (exCustomField?.endzoneText || homeTeamObj.endzoneText || homeTeamObj.mascot || homeTeamObj.name)
+      .toUpperCase()
+      .slice(0, 14),
+    endzonePattern: exCollegeTheme.endzonePattern || 'SOLID',
+    isNeutralSite: false,
     awayShortName: toGmTla(awayTeamObj.shortName),
     homeShortName: toGmTla(homeTeamObj.shortName),
     homeLogoUrl: buildPixelCrestDataUrl(homeTeamObj),
     awayLogoUrl: buildPixelCrestDataUrl(awayTeamObj),
-    conferenceEmblemUrl: conferenceEmblemUrlEx,
-    conferenceShort: getConferenceShort(confBadgeEx, homeTeamObj.era),
     musicEnabled: true,
     sfxEnabled: true,
     camZoom: true,
@@ -1157,22 +1147,6 @@ export function prepareRetroBowlPracticeDrill(params: {
   const myKit = myTeam.uniforms[uni];
   const oppKit = oppTeam.uniforms.away;
 
-  const homePresetFieldPr = buildDefaultFieldConfig(myTeam, 'SUN');
-  const resolvedFieldPr: CustomFieldConfig = {
-    ...homePresetFieldPr,
-    ...(params.customField ?? {}),
-    mowedStripes: params.customField?.mowedStripes ?? homePresetFieldPr.mowedStripes,
-  };
-  const confBadgePr =
-    resolvedFieldPr.conferenceBadge && resolvedFieldPr.conferenceBadge !== 'AUTO'
-      ? resolvedFieldPr.conferenceBadge
-      : myTeam.conference;
-  const conferenceEmblemUrlPr = getConferenceEmblemDataUrl(
-    confBadgePr,
-    myTeam.era,
-    myTeam.subdivision
-  );
-
   const config: BridgeConfigPayload = {
     era: myTeam.era,
     myTeamId: myTeam.id,
@@ -1195,17 +1169,15 @@ export function prepareRetroBowlPracticeDrill(params: {
     playerSkinTone: params.playerSkinTone || '#f5d0b5',
     playerAttributes: attrs,
     starRating: 4.0,
-    customField: resolvedFieldPr,
+    customField: params.customField,
     awayKit: oppKit,
     homeKit: myKit,
     awayEndzoneHex: oppTeam.uniforms.endzone || oppKit.shirt,
-    homeEndzoneHex: resolvedFieldPr.endzoneBg || myTeam.uniforms.endzone || myKit.shirt,
+    homeEndzoneHex: params.customField?.endzoneBg || myTeam.uniforms.endzone || myKit.shirt,
     awayShortName: toGmTla(oppTeam.shortName),
     homeShortName: toGmTla(myTeam.shortName),
     homeLogoUrl: buildPixelCrestDataUrl(myTeam),
     awayLogoUrl: buildPixelCrestDataUrl(oppTeam),
-    conferenceEmblemUrl: conferenceEmblemUrlPr,
-    conferenceShort: getConferenceShort(confBadgePr, myTeam.era),
     musicEnabled: params.musicEnabled ?? true,
     sfxEnabled: params.sfxEnabled ?? true,
     camZoom: params.camZoom ?? true,

@@ -11,7 +11,6 @@ import {
   calcNextLevelXp,
   calculateStarRating,
   evaluateHighSchoolRecruiting,
-  generateCoachObjective,
   getDefaultFrontOffice,
   getSkillLabel,
   MAX_WEEKLY_TRAINING_REPS,
@@ -24,10 +23,9 @@ import {
 } from '../../engine/retroBowlBridge';
 import { buildDefaultFieldConfig } from '../../engine/fieldDesigner';
 import { RetroBowlEngineFrame } from '../game/RetroBowlEngineFrame';
+import { PixelPortrait } from '../shared/PixelPortrait';
 import { TeamLogo } from '../shared/TeamLogo';
-import { ConferenceEmblem } from '../shared/ConferenceEmblem';
 import { MoraleFace, PixelStars, TrackBar, WireBox } from '../shared/RetroUi';
-import { DilemmaModal } from './DilemmaModal';
 import { retroAudio } from '../../audio/retroAudio';
 
 interface CareerHubProps {
@@ -190,12 +188,6 @@ export const CareerHub: React.FC<CareerHubProps> = ({
   }, [save.standings, save.era, myTeam.conference, myTeam.division]);
 
   const hsRecruit = save.era === 'HIGH_SCHOOL' ? evaluateHighSchoolRecruiting(save) : null;
-  const activeGoal = useMemo(
-    () =>
-      save.activeObjective ??
-      generateCoachObjective({ era: save.era, week: save.week, player: save.player }),
-    [save.activeObjective, save.era, save.week, save.player]
-  );
 
   const tipText = useMemo(() => {
     if (save.player.skillPoints > 0) {
@@ -504,70 +496,131 @@ export const CareerHub: React.FC<CareerHubProps> = ({
         </div>
       </div>
 
-      {/* Full-Width Gold Horizontal Week Timeline Strip */}
-      <div className="w-full bg-[#E8C14B] border-y-2 border-black py-3.5 px-4">
-        <div className="max-w-[980px] mx-auto relative flex items-center justify-between gap-3">
-          <div className="absolute left-8 right-8 top-1/2 -translate-y-1/2 h-1 bg-black/35 z-0" />
-          {timelineWeeks.map((wk) => {
-            const opp = getTeamById(wk.opponentId);
-            const isCurrent = wk.week === save.week && !wk.played;
-            const won = wk.played && (wk.playerTeamScore ?? 0) > (wk.opponentScore ?? 0);
-            return (
-              <button
-                key={wk.week}
-                type="button"
-                onClick={isCurrent ? onPlayGame : undefined}
-                className={`relative z-10 flex flex-col items-center px-3 sm:px-5 py-2 border-2 shadow-[3px_3px_0_#000] min-w-[96px] sm:min-w-[152px] ${
-                  isCurrent
-                    ? 'bg-white text-black border-black cursor-pointer scale-105'
-                    : wk.played
-                      ? won
-                        ? 'bg-[#16A34A] text-white border-black'
-                        : 'bg-[#7F1D1D] text-white border-black'
-                      : 'bg-[#062B66] text-white border-black'
-                }`}
-              >
-                <span className="text-[8px] opacity-80">
-                  {wk.isPlayoff ? 'POST' : `WEEK ${wk.week}`}
-                </span>
-                <span className="text-[9px] sm:text-[10px] mt-1 inline-flex items-center gap-1.5">
-                  <TeamLogo team={opp} size="xs" />
-                  <span>
-                    {wk.isHome ? 'vs' : 'at'} {opp.shortName}
+      {/* Full-Width Gold Horizontal Week Timeline Strip (Retro Bowl Connected Oval Medallions) */}
+      <div className="w-full bg-[#D8C600] border-y-2 border-black py-2.5 px-4">
+        <div className="max-w-[980px] mx-auto relative">
+          {/* Continuous track line behind oval medallions */}
+          <div className="absolute left-12 right-12 top-[58%] -translate-y-1/2 h-1 bg-[#71717A] z-0" />
+          <div className="grid grid-cols-3 gap-2 sm:gap-4 relative z-10 items-center">
+            {timelineWeeks.map((wk) => {
+              const opp = getTeamById(wk.opponentId);
+              const isCurrent = wk.week === save.week && !wk.played;
+              const won = wk.played && (wk.playerTeamScore ?? 0) > (wk.opponentScore ?? 0);
+              const tied = wk.played && (wk.playerTeamScore ?? 0) === (wk.opponentScore ?? 0);
+              const ovalFill = isCurrent
+                ? '#FFFFFF'
+                : wk.played
+                  ? won
+                    ? '#16A34A'
+                    : tied
+                      ? '#94A3B8'
+                      : '#DC2626'
+                  : '#94A3B8';
+              const topLabel = wk.isPlayoff
+                ? (wk.playoffRoundName || 'POST').toUpperCase().slice(0, 14)
+                : `WEEK ${wk.week}`;
+              return (
+                <button
+                  key={wk.week}
+                  type="button"
+                  onClick={isCurrent ? onPlayGame : undefined}
+                  className={`flex flex-col items-center text-center py-0.5 ${
+                    isCurrent ? 'cursor-pointer hover:brightness-110' : 'cursor-default'
+                  }`}
+                >
+                  <span className="text-[8px] sm:text-[9px] text-white rb-shadow leading-tight">
+                    {topLabel}
                   </span>
-                </span>
-                <span className="text-[8px] mt-1 tabular-nums">
-                  {wk.played
-                    ? `${won ? 'W' : 'L'} ${wk.playerTeamScore}-${wk.opponentScore}`
-                    : isCurrent
-                      ? 'PLAY >'
-                      : 'NEXT'}
-                </span>
-              </button>
-            );
-          })}
+                  <span className="text-[8px] sm:text-[9px] text-white rb-shadow mt-0.5 inline-flex items-center justify-center gap-1 max-w-full truncate">
+                    <TeamLogo team={opp} size="xs" />
+                    <span className="truncate">
+                      {wk.isHome ? 'vs' : 'at'} {opp.shortName}
+                    </span>
+                  </span>
+
+                  {/* Pixel Oval Medallion sitting directly on the timeline track */}
+                  <div className="my-1.5 flex items-center justify-center">
+                    <svg
+                      width="36"
+                      height="16"
+                      viewBox="0 0 18 8"
+                      className="pixelated drop-shadow-[0_2px_0_rgba(0,0,0,0.85)]"
+                      aria-hidden="true"
+                    >
+                      <rect x="3" y="0" width="12" height="8" fill={ovalFill} />
+                      <rect x="1" y="1" width="16" height="6" fill={ovalFill} />
+                      <rect x="0" y="2" width="18" height="4" fill={ovalFill} />
+                      {isCurrent && <rect x="4" y="2" width="10" height="4" fill="#E8C14B" />}
+                    </svg>
+                  </div>
+
+                  <span
+                    className={`text-[8px] sm:text-[9px] rb-shadow tabular-nums leading-none ${
+                      isCurrent ? 'text-white' : 'text-white'
+                    }`}
+                  >
+                    {wk.played
+                      ? `${won ? 'W' : tied ? 'T' : 'L'} ${wk.playerTeamScore}-${wk.opponentScore}`
+                      : isCurrent
+                        ? 'PLAY ▶'
+                        : '\u00A0'}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
         </div>
       </div>
 
       {/* Main 2-Column Wireframe Body */}
       <div className="max-w-[1060px] w-full mx-auto px-4 pt-4 space-y-3 flex-1">
-        {save.pendingDilemma && (
-          <DilemmaModal
-            save={save}
-            dilemma={save.pendingDilemma}
-            onSelectChoice={handleResolveDilemma}
-          />
-        )}
-
-        <div className="bg-[#062B66] border-2 border-white px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-[8px] shadow-[3px_3px_0_#000]">
-          <div>
-            <span className="text-[#E8C14B]">COACH GOAL: </span>
-            <span className="text-white">{activeGoal.label}</span>
-          </div>
-          <span className="text-[#4ADE80] shrink-0">
-            REWARD +{activeGoal.xpBonus} XP · +{activeGoal.coinBonus} CC
-          </span>
-        </div>
+        {save.pendingDilemma && (() => {
+          const cat = save.pendingDilemma.category;
+          const isCoachDilemma = cat === 'DISCIPLINE' || cat === 'TEAM_CULTURE';
+          const uni = myTeam.uniforms[save.uniformChoice];
+          return (
+            <WireBox
+              title={`EVENT · ${save.pendingDilemma.title.toUpperCase()}`}
+              className="bg-[#062B66]/90 space-y-3"
+            >
+              <div className="flex flex-col sm:flex-row items-center sm:items-start gap-4">
+                <div className="shrink-0 flex flex-col items-center gap-1">
+                  <PixelPortrait
+                    skinTone={save.player.skinTone}
+                    hairColor={isCoachDilemma ? '#475569' : save.player.hairColor}
+                    faceStyle={isCoachDilemma ? 2 : save.player.faceStyle}
+                    jerseyColor={uni.shirt}
+                    sleeveColor={uni.sleeve}
+                    helmetColor={uni.helmet}
+                    jerseyNumber={isCoachDilemma ? undefined : save.player.jersey}
+                    isCoach={isCoachDilemma}
+                    coachIndex={cat === 'DISCIPLINE' ? 1 : 0}
+                    size={62}
+                  />
+                  <span className="text-[7px] text-[#E8C14B]">
+                    {isCoachDilemma ? 'COACH' : cat === 'MEDIA' ? 'PRESS' : cat === 'ACADEMICS' ? 'ADVISOR' : 'AGENT'}
+                  </span>
+                </div>
+                <div className="flex-1 space-y-3 min-w-0">
+                  <p className="text-[9px] text-white leading-relaxed">{save.pendingDilemma.prompt}</p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {save.pendingDilemma.choices.map((ch) => (
+                      <button
+                        key={ch.id}
+                        type="button"
+                        onClick={() => handleResolveDilemma(ch)}
+                        className="rb-pixel-btn bg-[#041D48] hover:bg-[#0C3E8F] p-2.5 text-left"
+                      >
+                        <div className="text-[9px] text-[#E8C14B]">{ch.label.toUpperCase()}</div>
+                        <div className="text-[8px] text-white/85 mt-1 leading-relaxed">{ch.summary}</div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </WireBox>
+          );
+        })()}
 
         {dilemmaFeedback && (
           <div className="border-2 border-[#4ADE80] bg-[#062B66] px-4 py-2 text-[8px] text-white flex items-center justify-between">
@@ -610,17 +663,7 @@ export const CareerHub: React.FC<CareerHubProps> = ({
             className={`lg:col-span-6 flex ${onOpenStandings ? 'cursor-pointer hover:brightness-110' : ''}`}
           >
             <WireBox
-              title={
-                <span className="inline-flex items-center gap-1.5">
-                  <ConferenceEmblem
-                    conference={myTeam.conference}
-                    era={save.era}
-                    subdivision={myTeam.subdivision}
-                    size={16}
-                  />
-                  <span>{divisionStandings.title}</span>
-                </span>
-              }
+              title={divisionStandings.title}
               rightLabel="W  L  T"
               className="w-full flex flex-col justify-between"
             >
@@ -744,10 +787,24 @@ export const CareerHub: React.FC<CareerHubProps> = ({
             <button
               type="button"
               onClick={onOpenOptions}
-              className="rb-pixel-btn bg-white text-[#062B66] px-3.5 py-3 text-[10px]"
+              className="rb-pixel-btn bg-[#2855FF] text-white px-3 py-2.5 flex items-center justify-center"
               title="Options"
+              aria-label="Options"
             >
-              OPT
+              <svg width="20" height="20" viewBox="0 0 16 16" className="pixelated" aria-hidden="true">
+                <rect x="9" y="1" width="4" height="2" fill="#FFFFFF" />
+                <rect x="8" y="2" width="2" height="3" fill="#FFFFFF" />
+                <rect x="11" y="3" width="3" height="2" fill="#FFFFFF" />
+                <rect x="9" y="4" width="4" height="2" fill="#FFFFFF" />
+                <rect x="7" y="5" width="3" height="2" fill="#FFFFFF" />
+                <rect x="6" y="6" width="3" height="2" fill="#FFFFFF" />
+                <rect x="5" y="7" width="3" height="2" fill="#FFFFFF" />
+                <rect x="4" y="8" width="3" height="2" fill="#FFFFFF" />
+                <rect x="3" y="9" width="3" height="2" fill="#FFFFFF" />
+                <rect x="2" y="10" width="3" height="3" fill="#FFFFFF" />
+                <rect x="1" y="11" width="3" height="3" fill="#FFFFFF" />
+                <rect x="2" y="12" width="1" height="1" fill="#062B66" />
+              </svg>
             </button>
           )}
           {onOpenFrontOffice && (
