@@ -119,26 +119,166 @@ export function saveFieldPreset(teamId: string, config: CustomFieldConfig): void
   }
 }
 
+export type ResolvedBroadcastNetwork =
+  | 'FOX_CFB'
+  | 'FOX_NFL'
+  | 'ESPN'
+  | 'ABC'
+  | 'ESPN_MNF'
+  | 'CBS'
+  | 'NBC'
+  | 'NBC_SNF'
+  | 'THE_CW'
+  | 'NFHS';
+
+export interface BroadcastResolutionContext {
+  isPlayoff?: boolean;
+  playoffRoundName?: string;
+  awayConference?: string;
+  awayTeamId?: string;
+  homeTeamId?: string;
+  awayName?: string;
+  homeName?: string;
+  week?: number;
+  timeslot?: 'AFTERNOON' | 'SNF' | 'MNF';
+  globalOverride?: BroadcastNetwork;
+}
+
+export const ALL_BROADCAST_NETWORKS: { id: BroadcastNetwork; label: string }[] = [
+  { id: 'AUTO', label: 'AUTO (BY MATCH)' },
+  { id: 'FOX_CFB', label: 'FOX CFB' },
+  { id: 'FOX_NFL', label: 'FOX NFL' },
+  { id: 'ESPN', label: 'ESPN CFB' },
+  { id: 'ABC', label: 'ABC CFB' },
+  { id: 'ESPN_MNF', label: 'ESPN / ABC MNF' },
+  { id: 'CBS', label: 'CBS NFL' },
+  { id: 'NBC', label: 'NBC COLLEGE' },
+  { id: 'NBC_SNF', label: 'NBC SNF' },
+  { id: 'THE_CW', label: 'THE CW CFB' },
+  { id: 'NFHS', label: 'NFHS NETWORK' },
+];
+
+function normalizeBroadcastChoice(net: BroadcastNetwork | undefined): ResolvedBroadcastNetwork | null {
+  if (!net || net === 'AUTO') return null;
+  if (net === 'MAXPREPS') return 'NFHS';
+  if (net === 'FOX') return 'FOX_CFB';
+  if (net === 'PRIME') return 'NBC_SNF';
+  return net;
+}
+
+function stableHash(str: string): number {
+  let h = 0;
+  for (let i = 0; i < str.length; i += 1) {
+    h = (h * 31 + str.charCodeAt(i)) | 0;
+  }
+  return Math.abs(h);
+}
+
 export function resolveBroadcastNetwork(
   preferred: BroadcastNetwork | undefined,
   era: CareerEra,
   conference?: string,
-  isPlayoff?: boolean
-): Exclude<BroadcastNetwork, 'AUTO'> {
-  if (preferred && preferred !== 'AUTO') return preferred;
-  if (era === 'HIGH_SCHOOL') return 'NFHS';
+  context?: boolean | BroadcastResolutionContext
+): ResolvedBroadcastNetwork {
+  const ctx: BroadcastResolutionContext =
+    typeof context === 'boolean' ? { isPlayoff: context } : (context ?? {});
+
+  const direct = normalizeBroadcastChoice(preferred);
+  if (direct) return direct;
+
+  const globalPick = normalizeBroadcastChoice(ctx.globalOverride);
+  if (globalPick) return globalPick;
+
+  if (era === 'HIGH_SCHOOL') {
+    return 'NFHS';
+  }
+
   if (era === 'COLLEGE') {
-    if (isPlayoff) return 'ESPN';
-    const c = (conference || '').toUpperCase();
-    if (c.includes('BIG TEN') || c.includes('BIG 12') || c.includes('MOUNTAIN')) {
-      return 'FOX_CFB';
+    const homeConf = (conference || '').toUpperCase();
+    const awayConf = (ctx.awayConference || '').toUpperCase();
+    const homeInfo = `${ctx.homeTeamId || ''} ${ctx.homeName || ''}`.toUpperCase();
+    const awayInfo = `${ctx.awayTeamId || ''} ${ctx.awayName || ''}`.toUpperCase();
+    const roundInfo = (ctx.playoffRoundName || '').toUpperCase();
+    const isBowlOrCfp =
+      Boolean(ctx.isPlayoff) ||
+      roundInfo.includes('CFP') ||
+      roundInfo.includes('BOWL') ||
+      roundInfo.includes('CHAMPIONSHIP') ||
+      roundInfo.includes('SEMIFINAL') ||
+      roundInfo.includes('QUARTERFINAL');
+
+    if (isBowlOrCfp) {
+      if (roundInfo.includes('BOWL') && !roundInfo.includes('ROSE') && !roundInfo.includes('SUGAR')) {
+        return 'ABC';
+      }
+      const h = (ctx.week ?? 0) + stableHash(`${ctx.homeTeamId || ''}_${ctx.awayTeamId || ''}`);
+      return h % 3 === 0 ? 'ABC' : 'ESPN';
     }
-    if (c.includes('ACC') || c.includes('PAC') || c.includes('C-USA')) {
+
+    // Big Ten / Notre Dame matchups -> NBC College
+    if (
+      homeConf.includes('BIG TEN') ||
+      homeConf.includes('B1G') ||
+      awayConf.includes('BIG TEN') ||
+      awayConf.includes('B1G') ||
+      homeInfo.includes('NOTRE DAME') ||
+      awayInfo.includes('NOTRE DAME')
+    ) {
+      return 'NBC';
+    }
+
+    // ACC / Pac-12 matchups -> The CW College
+    if (
+      homeConf.includes('ACC') ||
+      homeConf.includes('PAC') ||
+      awayConf.includes('ACC') ||
+      awayConf.includes('PAC')
+    ) {
       return 'THE_CW';
     }
+
+    // Big 12 / Mountain West -> FOX College (or ABC/ESPN rotation on Big 12)
+    if (homeConf.includes('BIG 12') || homeConf.includes('MOUNTAIN') || homeConf === 'MW') {
+      const slot = ((ctx.week ?? 1) + stableHash(ctx.homeTeamId || homeConf)) % 3;
+      if (slot === 0) return 'FOX_CFB';
+      if (slot === 1) return 'ESPN';
+      return 'ABC';
+    }
+
+    // SEC / CFP / Bowl / others -> ESPN, ABC, or FOX College
+    if (homeConf.includes('SEC')) {
+      const slot = ((ctx.week ?? 1) + stableHash(ctx.homeTeamId || homeConf)) % 2;
+      return slot === 0 ? 'ABC' : 'ESPN';
+    }
+
     return 'ESPN';
   }
-  if (isPlayoff) return 'CBS';
+
+  // PRO / NFL
+  const homeConf = (conference || '').toUpperCase();
+  const roundInfo = (ctx.playoffRoundName || '').toUpperCase();
+  if (ctx.timeslot === 'MNF') return 'ESPN_MNF';
+  if (ctx.timeslot === 'SNF') return 'NBC_SNF';
+
+  if (ctx.isPlayoff || roundInfo) {
+    if (roundInfo.includes('SUPER BOWL') || roundInfo.includes('CHAMPIONSHIP')) {
+      return homeConf.includes('AFC') ? 'CBS' : 'FOX_NFL';
+    }
+    const h = (ctx.week ?? 1) + stableHash(ctx.homeTeamId || '');
+    if (h % 4 === 0) return 'NBC_SNF';
+    if (h % 4 === 1) return 'ESPN_MNF';
+    return homeConf.includes('AFC') ? 'CBS' : 'FOX_NFL';
+  }
+
+  if (typeof ctx.week === 'number' && ctx.week > 0) {
+    const slot = (ctx.week + stableHash(`${ctx.homeTeamId || ''}_${ctx.awayTeamId || ''}`)) % 7;
+    if (slot === 0) return 'NBC_SNF';
+    if (slot === 1) return 'ESPN_MNF';
+  }
+
+  if (homeConf.includes('AFC')) {
+    return 'CBS';
+  }
   return 'FOX_NFL';
 }
 
@@ -146,24 +286,44 @@ export function getNetworksForEra(era: CareerEra): { id: BroadcastNetwork; label
   if (era === 'HIGH_SCHOOL') {
     return [
       { id: 'AUTO', label: 'AUTO (NFHS)' },
-      { id: 'NFHS', label: 'NFHS NETWORK 2026' },
-      { id: 'ESPN', label: 'ESPN HIGH SCHOOL' },
+      { id: 'NFHS', label: 'NFHS NETWORK' },
+      { id: 'ESPN', label: 'ESPN CFB' },
+      { id: 'ABC', label: 'ABC CFB' },
+      { id: 'FOX_CFB', label: 'FOX CFB' },
+      { id: 'NBC', label: 'NBC COLLEGE' },
+      { id: 'THE_CW', label: 'THE CW CFB' },
+      { id: 'CBS', label: 'CBS NFL' },
+      { id: 'FOX_NFL', label: 'FOX NFL' },
+      { id: 'NBC_SNF', label: 'NBC SNF' },
+      { id: 'ESPN_MNF', label: 'ESPN / ABC MNF' },
     ];
   }
   if (era === 'COLLEGE') {
     return [
       { id: 'AUTO', label: 'AUTO NETWORK' },
-      { id: 'ESPN', label: 'ESPN CFB 2026' },
-      { id: 'FOX_CFB', label: 'FOX CFB 2026' },
-      { id: 'THE_CW', label: 'THE CW CFB 2026' },
-      { id: 'CBS', label: 'CBS CFB 2026' },
+      { id: 'ESPN', label: 'ESPN COLLEGE' },
+      { id: 'ABC', label: 'ABC COLLEGE' },
+      { id: 'FOX_CFB', label: 'FOX COLLEGE' },
+      { id: 'NBC', label: 'NBC COLLEGE' },
+      { id: 'THE_CW', label: 'THE CW COLLEGE' },
+      { id: 'CBS', label: 'CBS NFL' },
+      { id: 'FOX_NFL', label: 'FOX NFL' },
+      { id: 'NBC_SNF', label: 'NBC SNF' },
+      { id: 'ESPN_MNF', label: 'ESPN / ABC MNF' },
+      { id: 'NFHS', label: 'NFHS NETWORK' },
     ];
   }
   return [
     { id: 'AUTO', label: 'AUTO NETWORK' },
-    { id: 'FOX_NFL', label: 'FOX NFL 2026' },
-    { id: 'CBS', label: 'CBS NFL 2026' },
-    { id: 'NBC_SNF', label: 'NBC SNF 2026' },
-    { id: 'ESPN', label: 'ESPN MNF 2026' },
+    { id: 'FOX_NFL', label: 'FOX NFL' },
+    { id: 'CBS', label: 'CBS NFL' },
+    { id: 'NBC_SNF', label: 'NBC SNF' },
+    { id: 'ESPN_MNF', label: 'ESPN / ABC MNF' },
+    { id: 'FOX_CFB', label: 'FOX COLLEGE' },
+    { id: 'ESPN', label: 'ESPN COLLEGE' },
+    { id: 'ABC', label: 'ABC COLLEGE' },
+    { id: 'NBC', label: 'NBC COLLEGE' },
+    { id: 'THE_CW', label: 'THE CW COLLEGE' },
+    { id: 'NFHS', label: 'NFHS NETWORK' },
   ];
 }

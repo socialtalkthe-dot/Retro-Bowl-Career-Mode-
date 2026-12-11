@@ -1,4 +1,4 @@
-import { CareerSave, DifficultyMode, QuarterMinutes } from '../types/career';
+import { BroadcastNetwork, CareerSave, DifficultyMode, QuarterMinutes } from '../types/career';
 
 export const OPTIONS_STORAGE_KEY = 'rb_retro_options_v1';
 
@@ -13,6 +13,7 @@ export interface AppRetroSettings {
   driveDirection: 'RIGHT' | 'LEFT' | 'BOTH';
   difficulty: DifficultyMode;
   replaysMode: 'OFF' | 'BIG_PLAYS' | 'ALL';
+  broadcastNetwork: BroadcastNetwork;
 }
 
 export const DEFAULT_RETRO_SETTINGS: AppRetroSettings = {
@@ -26,6 +27,7 @@ export const DEFAULT_RETRO_SETTINGS: AppRetroSettings = {
   driveDirection: 'RIGHT',
   difficulty: 'DYNAMIC',
   replaysMode: 'BIG_PLAYS',
+  broadcastNetwork: 'AUTO',
 };
 
 export function toSaveDifficulty(mode: DifficultyMode): CareerSave['difficulty'] {

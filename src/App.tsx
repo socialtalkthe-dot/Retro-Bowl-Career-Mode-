@@ -22,6 +22,7 @@ import { TeamLogo } from './components/shared/TeamLogo';
 import { getTeamById } from './data/teams';
 import {
   clearStoredAccountToken,
+  createOrLoadGuestAccount,
   exportAccountBackupJson,
   fetchCurrentAccount,
   importAccountBackupJson,
@@ -139,26 +140,27 @@ export default function App() {
   useEffect(() => {
     let active = true;
     (async () => {
-      const acc = await fetchCurrentAccount();
+      let acc = await fetchCurrentAccount();
       if (!active) return;
-      if (acc) {
-        setAccount(acc);
-        if (acc.saves && acc.saves.length > 0) {
-          setSaves(acc.saves);
-          let storedActiveId: string | null = null;
-          try {
-            storedActiveId = localStorage.getItem(ACTIVE_SAVE_STORAGE_KEY);
-          } catch {
-            storedActiveId = null;
-          }
-          if (storedActiveId && acc.saves.some((s) => s.id === storedActiveId)) {
-            selectActiveSave(storedActiveId);
-          } else {
-            selectActiveSave(null);
-          }
-        }
-        setShowModeSelect(true);
+      if (!acc) {
+        acc = createOrLoadGuestAccount();
       }
+      setAccount(acc);
+      if (acc.saves && acc.saves.length > 0) {
+        setSaves(acc.saves);
+        let storedActiveId: string | null = null;
+        try {
+          storedActiveId = localStorage.getItem(ACTIVE_SAVE_STORAGE_KEY);
+        } catch {
+          storedActiveId = null;
+        }
+        if (storedActiveId && acc.saves.some((s) => s.id === storedActiveId)) {
+          selectActiveSave(storedActiveId);
+        } else {
+          selectActiveSave(null);
+        }
+      }
+      setShowModeSelect(true);
       setAuthChecking(false);
     })();
     return () => {
@@ -321,6 +323,7 @@ export default function App() {
         driveDirection: merged.driveDirection,
         difficulty: toSaveDifficulty(merged.difficulty),
         replaysMode: merged.replaysMode,
+        preferredNetwork: merged.broadcastNetwork,
       });
     }
   };
@@ -356,6 +359,7 @@ export default function App() {
       rosterLimit: retroSettings.rosterLimit,
       driveDirection: retroSettings.driveDirection,
       replaysMode: retroSettings.replaysMode,
+      preferredNetwork: retroSettings.broadcastNetwork,
     };
     setSaves((prev) => {
       const next = [...prev];
@@ -440,14 +444,15 @@ export default function App() {
         driveDirection: activeSave.driveDirection ?? retroSettings.driveDirection,
         difficulty: (activeSave.difficulty?.toUpperCase() as DifficultyMode) || retroSettings.difficulty,
         replaysMode: activeSave.replaysMode ?? retroSettings.replaysMode,
+        broadcastNetwork: activeSave.preferredNetwork ?? retroSettings.broadcastNetwork,
       }
     : retroSettings;
 
   if (authChecking) {
     return (
-      <div className="min-h-screen bg-[#2855FF] text-white flex items-center justify-center px-4">
-        <div className="rb-panel px-6 py-5 text-[10px] text-[#E8C14B] rb-shadow">
-          LOADING ACCOUNT...
+      <div className="min-h-screen bg-[#2C68FF] text-white flex items-center justify-center px-4">
+        <div className="rb-panel px-6 py-5 text-[10px] text-[#D2D20A] rb-shadow">
+          LOADING RETRO BOWL...
         </div>
       </div>
     );
@@ -527,9 +532,9 @@ export default function App() {
         className="hidden"
       />
 
-      {/* Crisp Deep-Navy Retro Bowl Top Navigation Bar */}
+      {/* Crisp Retro Bowl Top Navigation Bar */}
       {!(appMode === 'CAREER' && inMatch) && (
-        <header className="border-b-2 border-white bg-[#062B66] sticky top-0 z-30">
+        <header className="border-b-2 border-white bg-[#05326E] sticky top-0 z-30">
           <div className="max-w-[1220px] mx-auto px-3 sm:px-4 h-14 flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 shrink-0">
               <button
@@ -540,7 +545,7 @@ export default function App() {
                   setInMatch(false);
                   setTab('HUB');
                 }}
-                className="text-[10px] sm:text-xs text-[#E8C14B] whitespace-nowrap shrink-0 hover:text-white rb-shadow cursor-pointer"
+                className="text-[10px] sm:text-xs text-[#D2D20A] whitespace-nowrap shrink-0 hover:text-white rb-shadow cursor-pointer"
               >
                 ★ RETRO BOWL
               </button>
@@ -550,7 +555,7 @@ export default function App() {
                 const w = Number(hudRow?.wins ?? 0) || 0;
                 const l = Number(hudRow?.losses ?? 0) || 0;
                 return (
-                  <div className="hidden sm:flex items-center gap-1.5 border border-white/50 bg-[#041D48] px-2 py-1">
+                  <div className="hidden sm:flex items-center gap-1.5 border-2 border-white bg-[#2C68FF] px-2 py-1">
                     <TeamLogo team={hudTeam} size="xs" />
                     <span className="text-[8px] text-white whitespace-nowrap">
                       {hudTeam.shortName} ({w}-{l})
@@ -570,8 +575,9 @@ export default function App() {
                       setTab('HUB');
                     }}
                     className={`rb-pixel-btn px-2.5 py-1.5 ${
-                      tab === 'HUB' ? 'bg-[#E8C14B] text-black' : 'bg-[#0B1E3D] text-white'
+                      tab === 'HUB' ? 'bg-[#D2D20A] text-black' : 'bg-[#2C68FF] text-white'
                     }`}
+                    style={tab === 'HUB' ? { textShadow: 'none' } : undefined}
                   >
                     HUB
                   </button>
@@ -582,8 +588,9 @@ export default function App() {
                       setTab('CLUBHOUSE');
                     }}
                     className={`rb-pixel-btn px-2.5 py-1.5 ${
-                      tab === 'CLUBHOUSE' ? 'bg-[#E8C14B] text-black' : 'bg-[#0B1E3D] text-white'
+                      tab === 'CLUBHOUSE' ? 'bg-[#D2D20A] text-black' : 'bg-[#2C68FF] text-white'
                     }`}
+                    style={tab === 'CLUBHOUSE' ? { textShadow: 'none' } : undefined}
                   >
                     ROSTER
                   </button>
@@ -594,8 +601,9 @@ export default function App() {
                       setTab('STANDINGS');
                     }}
                     className={`rb-pixel-btn px-2.5 py-1.5 ${
-                      tab === 'STANDINGS' ? 'bg-[#E8C14B] text-black' : 'bg-[#0B1E3D] text-white'
+                      tab === 'STANDINGS' ? 'bg-[#D2D20A] text-black' : 'bg-[#2C68FF] text-white'
                     }`}
+                    style={tab === 'STANDINGS' ? { textShadow: 'none' } : undefined}
                   >
                     STANDINGS
                   </button>
@@ -606,8 +614,9 @@ export default function App() {
                       setTab('FRONT_OFFICE');
                     }}
                     className={`rb-pixel-btn px-2.5 py-1.5 ${
-                      tab === 'FRONT_OFFICE' ? 'bg-[#E8C14B] text-black' : 'bg-[#0B1E3D] text-white'
+                      tab === 'FRONT_OFFICE' ? 'bg-[#D2D20A] text-black' : 'bg-[#2C68FF] text-white'
                     }`}
+                    style={tab === 'FRONT_OFFICE' ? { textShadow: 'none' } : undefined}
                   >
                     OFFICE
                   </button>
@@ -618,8 +627,9 @@ export default function App() {
                       setTab('HALL_OF_FAME');
                     }}
                     className={`rb-pixel-btn px-2.5 py-1.5 ${
-                      tab === 'HALL_OF_FAME' ? 'bg-[#E8C14B] text-black' : 'bg-[#0B1E3D] text-white'
+                      tab === 'HALL_OF_FAME' ? 'bg-[#D2D20A] text-black' : 'bg-[#2C68FF] text-white'
                     }`}
+                    style={tab === 'HALL_OF_FAME' ? { textShadow: 'none' } : undefined}
                   >
                     HOF
                   </button>
@@ -630,8 +640,9 @@ export default function App() {
                       setTab('LIFE');
                     }}
                     className={`rb-pixel-btn px-2.5 py-1.5 ${
-                      tab === 'LIFE' ? 'bg-[#E8C14B] text-black' : 'bg-[#0B1E3D] text-white'
+                      tab === 'LIFE' ? 'bg-[#D2D20A] text-black' : 'bg-[#2C68FF] text-white'
                     }`}
+                    style={tab === 'LIFE' ? { textShadow: 'none' } : undefined}
                   >
                     STATS
                   </button>
@@ -645,7 +656,7 @@ export default function App() {
                     retroAudio.play('click');
                     setAppMode('CAREER');
                   }}
-                  className="rb-pixel-btn bg-[#0B1E3D] text-white px-2.5 py-1.5"
+                  className="rb-pixel-btn bg-[#2C68FF] text-white px-2.5 py-1.5"
                 >
                   CAREER
                 </button>
@@ -668,8 +679,9 @@ export default function App() {
                     setAppMode(nav.id);
                   }}
                   className={`rb-pixel-btn px-2.5 py-1.5 ${
-                    appMode === nav.id ? 'bg-[#E8C14B] text-black' : 'bg-[#0B1E3D] text-white'
+                    appMode === nav.id ? 'bg-[#D2D20A] text-black' : 'bg-[#2C68FF] text-white'
                   }`}
+                  style={appMode === nav.id ? { textShadow: 'none' } : undefined}
                 >
                   {nav.label}
                 </button>
@@ -685,7 +697,7 @@ export default function App() {
                   setShowOptions(true);
                 }}
                 title="Options"
-                className="rb-pixel-btn bg-[#2855FF] text-white px-2.5 py-1.5"
+                className="rb-pixel-btn bg-[#2C68FF] text-white px-2.5 py-1.5"
               >
                 OPT
               </button>
@@ -695,7 +707,7 @@ export default function App() {
                   retroAudio.play('click');
                   setShowModeSelect(true);
                 }}
-                className="rb-pixel-btn bg-[#0B1E3D] text-white px-2.5 py-1.5"
+                className="rb-pixel-btn bg-[#2C68FF] text-white px-2.5 py-1.5"
               >
                 MODES
               </button>
@@ -703,7 +715,8 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => handleSaveAndExitCareer('SLOTS')}
-                  className="rb-pixel-btn bg-[#0B1E3D] text-[#E8C14B] px-2.5 py-1.5"
+                  className="rb-pixel-btn bg-[#D2D20A] text-black px-2.5 py-1.5"
+                  style={{ textShadow: 'none' }}
                 >
                   SAVES
                 </button>
@@ -711,7 +724,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={handleSignOutAccount}
-                className="rb-pixel-btn bg-[#7F1D1D] text-white px-2.5 py-1.5"
+                className="rb-pixel-btn bg-[#C82323] text-white px-2.5 py-1.5"
               >
                 EXIT
               </button>
@@ -723,8 +736,8 @@ export default function App() {
             <button
               type="button"
               onClick={() => setAppMode('CAREER')}
-              className={`px-2 py-1 border border-white whitespace-nowrap ${
-                appMode === 'CAREER' ? 'bg-[#E8C14B] text-black' : 'bg-[#0B1E3D] text-white'
+              className={`px-2 py-1 border-2 border-white whitespace-nowrap ${
+                appMode === 'CAREER' ? 'bg-[#D2D20A] text-black' : 'bg-[#2C68FF] text-white'
               }`}
             >
               CAREER
@@ -734,8 +747,8 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setTab('HUB')}
-                  className={`px-2 py-1 border border-white whitespace-nowrap ${
-                    tab === 'HUB' ? 'bg-[#E8C14B] text-black' : 'bg-[#0B1E3D] text-white'
+                  className={`px-2 py-1 border-2 border-white whitespace-nowrap ${
+                    tab === 'HUB' ? 'bg-[#D2D20A] text-black' : 'bg-[#2C68FF] text-white'
                   }`}
                 >
                   HUB
@@ -743,8 +756,8 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setTab('CLUBHOUSE')}
-                  className={`px-2 py-1 border border-white whitespace-nowrap ${
-                    tab === 'CLUBHOUSE' ? 'bg-[#E8C14B] text-black' : 'bg-[#0B1E3D] text-white'
+                  className={`px-2 py-1 border-2 border-white whitespace-nowrap ${
+                    tab === 'CLUBHOUSE' ? 'bg-[#D2D20A] text-black' : 'bg-[#2C68FF] text-white'
                   }`}
                 >
                   ROSTER
@@ -752,8 +765,8 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setTab('STANDINGS')}
-                  className={`px-2 py-1 border border-white whitespace-nowrap ${
-                    tab === 'STANDINGS' ? 'bg-[#E8C14B] text-black' : 'bg-[#0B1E3D] text-white'
+                  className={`px-2 py-1 border-2 border-white whitespace-nowrap ${
+                    tab === 'STANDINGS' ? 'bg-[#D2D20A] text-black' : 'bg-[#2C68FF] text-white'
                   }`}
                 >
                   STANDINGS
@@ -761,8 +774,8 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setTab('FRONT_OFFICE')}
-                  className={`px-2 py-1 border border-white whitespace-nowrap ${
-                    tab === 'FRONT_OFFICE' ? 'bg-[#E8C14B] text-black' : 'bg-[#0B1E3D] text-white'
+                  className={`px-2 py-1 border-2 border-white whitespace-nowrap ${
+                    tab === 'FRONT_OFFICE' ? 'bg-[#D2D20A] text-black' : 'bg-[#2C68FF] text-white'
                   }`}
                 >
                   OFFICE
@@ -770,8 +783,8 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setTab('HALL_OF_FAME')}
-                  className={`px-2 py-1 border border-white whitespace-nowrap ${
-                    tab === 'HALL_OF_FAME' ? 'bg-[#E8C14B] text-black' : 'bg-[#0B1E3D] text-white'
+                  className={`px-2 py-1 border-2 border-white whitespace-nowrap ${
+                    tab === 'HALL_OF_FAME' ? 'bg-[#D2D20A] text-black' : 'bg-[#2C68FF] text-white'
                   }`}
                 >
                   HOF
@@ -779,8 +792,8 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setTab('LIFE')}
-                  className={`px-2 py-1 border border-white whitespace-nowrap ${
-                    tab === 'LIFE' ? 'bg-[#E8C14B] text-black' : 'bg-[#0B1E3D] text-white'
+                  className={`px-2 py-1 border-2 border-white whitespace-nowrap ${
+                    tab === 'LIFE' ? 'bg-[#D2D20A] text-black' : 'bg-[#2C68FF] text-white'
                   }`}
                 >
                   STATS
@@ -788,7 +801,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => handleSaveAndExitCareer('SLOTS')}
-                  className="px-2 py-1 border border-white whitespace-nowrap bg-[#0B1E3D] text-[#E8C14B]"
+                  className="px-2 py-1 border-2 border-white whitespace-nowrap bg-[#2C68FF] text-[#D2D20A]"
                 >
                   SAVES
                 </button>
@@ -797,8 +810,8 @@ export default function App() {
             <button
               type="button"
               onClick={() => setAppMode('ONLINE')}
-              className={`px-2 py-1 border border-white whitespace-nowrap ${
-                appMode === 'ONLINE' ? 'bg-[#E8C14B] text-black' : 'bg-[#0B1E3D] text-white'
+              className={`px-2 py-1 border-2 border-white whitespace-nowrap ${
+                appMode === 'ONLINE' ? 'bg-[#D2D20A] text-black' : 'bg-[#2C68FF] text-white'
               }`}
             >
               ARENA
@@ -806,8 +819,8 @@ export default function App() {
             <button
               type="button"
               onClick={() => setAppMode('EXHIBITION')}
-              className={`px-2 py-1 border border-white whitespace-nowrap ${
-                appMode === 'EXHIBITION' ? 'bg-[#E8C14B] text-black' : 'bg-[#0B1E3D] text-white'
+              className={`px-2 py-1 border-2 border-white whitespace-nowrap ${
+                appMode === 'EXHIBITION' ? 'bg-[#D2D20A] text-black' : 'bg-[#2C68FF] text-white'
               }`}
             >
               EXHIBITION
@@ -815,8 +828,8 @@ export default function App() {
             <button
               type="button"
               onClick={() => setAppMode('LEAGUES')}
-              className={`px-2 py-1 border border-white whitespace-nowrap ${
-                appMode === 'LEAGUES' ? 'bg-[#E8C14B] text-black' : 'bg-[#0B1E3D] text-white'
+              className={`px-2 py-1 border-2 border-white whitespace-nowrap ${
+                appMode === 'LEAGUES' ? 'bg-[#D2D20A] text-black' : 'bg-[#2C68FF] text-white'
               }`}
             >
               LEAGUES
@@ -824,8 +837,8 @@ export default function App() {
             <button
               type="button"
               onClick={() => setAppMode('CUSTOM')}
-              className={`px-2 py-1 border border-white whitespace-nowrap ${
-                appMode === 'CUSTOM' ? 'bg-[#E8C14B] text-black' : 'bg-[#0B1E3D] text-white'
+              className={`px-2 py-1 border-2 border-white whitespace-nowrap ${
+                appMode === 'CUSTOM' ? 'bg-[#D2D20A] text-black' : 'bg-[#2C68FF] text-white'
               }`}
             >
               CUSTOM
@@ -833,8 +846,8 @@ export default function App() {
             <button
               type="button"
               onClick={() => setAppMode('RANKINGS')}
-              className={`px-2 py-1 border border-white whitespace-nowrap ${
-                appMode === 'RANKINGS' ? 'bg-[#E8C14B] text-black' : 'bg-[#0B1E3D] text-white'
+              className={`px-2 py-1 border-2 border-white whitespace-nowrap ${
+                appMode === 'RANKINGS' ? 'bg-[#D2D20A] text-black' : 'bg-[#2C68FF] text-white'
               }`}
             >
               RANKS
@@ -846,10 +859,10 @@ export default function App() {
       {backupNotice && !(appMode === 'CAREER' && inMatch) && (
         <div className="max-w-[1220px] w-full mx-auto px-4 pt-3">
           <div
-            className={`px-4 py-2 border-2 text-[9px] shadow-[3px_3px_0_#000] ${
+            className={`px-4 py-2 border-2 text-[9px] shadow-[-3px_3px_0_#000] ${
               backupNotice.kind === 'ok'
-                ? 'bg-[#062B66] border-[#4ADE80] text-[#4ADE80]'
-                : 'bg-[#7F1D1D] border-[#F87171] text-white'
+                ? 'bg-[#05326E] border-[#39B44A] text-[#39B44A]'
+                : 'bg-[#C82323] border-white text-white'
             }`}
           >
             {backupNotice.text}

@@ -253,9 +253,9 @@ export const OffseasonView: React.FC<OffseasonViewProps> = ({
           const hsEval = evaluateHighSchoolRecruiting(save);
           return (
             <div className="flex flex-col gap-5">
-              <div className="bg-[#062B66] border-2 border-white shadow-[4px_4px_0_#000] p-4 flex flex-wrap items-end justify-between gap-4">
+              <div className="bg-[#05326E] border-2 border-white shadow-[-3px_3px_0_#000] p-4 flex flex-wrap items-end justify-between gap-4">
                 <div>
-                  <div className="text-[9px] text-[#E8C14B]">NATIONAL SIGNING DAY</div>
+                  <div className="text-[9px] text-[#D2D20A]">NATIONAL SIGNING DAY</div>
                   <h1 className="text-base sm:text-xl text-white rb-shadow mt-1.5">
                     CHOOSE COLLEGE PROGRAM
                   </h1>
@@ -263,9 +263,9 @@ export const OffseasonView: React.FC<OffseasonViewProps> = ({
                     {hsEval.productionNote.toUpperCase()}
                   </p>
                 </div>
-                <div className="bg-[#041D48] border-2 border-[#E8C14B] px-4 py-2.5 flex items-center gap-4">
+                <div className="bg-[#05326E] border-2 border-[#D2D20A] px-4 py-2.5 flex items-center gap-4">
                   <div>
-                    <div className="text-[7px] text-[#E8C14B]">SCOUT GRADE</div>
+                    <div className="text-[7px] text-[#D2D20A]">SCOUT GRADE</div>
                     <div className="text-xs text-white mt-1">{hsEval.tierLabel.toUpperCase()}</div>
                   </div>
                   <div className="text-right">
@@ -283,7 +283,7 @@ export const OffseasonView: React.FC<OffseasonViewProps> = ({
                   return (
                     <div
                       key={off.id}
-                      className="bg-[#062B66] border-2 border-white shadow-[4px_4px_0_#000] p-4 flex flex-col justify-between gap-4"
+                      className="bg-[#05326E] border-2 border-white shadow-[-3px_3px_0_#000] p-4 flex flex-col justify-between gap-4"
                     >
                       <div className="flex items-center gap-3">
                         <PixelJerseyPreview
@@ -294,14 +294,14 @@ export const OffseasonView: React.FC<OffseasonViewProps> = ({
                           size={64}
                         />
                         <div className="min-w-0">
-                          <div className="text-[7px] text-[#E8C14B] flex items-center gap-1.5 flex-wrap">
+                          <div className="text-[7px] text-[#D2D20A] flex items-center gap-1.5 flex-wrap">
                             <ConferenceEmblem
                               conference={t.conference}
                               era={t.era}
                               subdivision={t.subdivision}
                               size={16}
                             />
-                            <span className="px-1.5 py-0.5 bg-[#041D48] border border-white/50 text-[#38BDF8]">
+                            <span className="px-1.5 py-0.5 bg-[#05326E] border border-white/50 text-[#38BDF8]">
                               {t.subdivision ?? 'FBS'}
                             </span>
                             <span>{t.conference.toUpperCase()}</span>
@@ -321,7 +321,7 @@ export const OffseasonView: React.FC<OffseasonViewProps> = ({
                       <button
                         type="button"
                         onClick={() => acceptCollegeOffer(off)}
-                        className="rb-pixel-btn bg-[#E8C14B] text-black w-full py-2.5 text-[9px]"
+                        className="rb-pixel-btn bg-[#D2D20A] text-black w-full py-2.5 text-[9px]"
                       >
                         SIGN LETTER ▶
                       </button>
@@ -337,10 +337,10 @@ export const OffseasonView: React.FC<OffseasonViewProps> = ({
         <div className="flex flex-col gap-5">
           {juniorModalOpen && save.eraYear === 3 && (
             <div className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-4">
-              <div className="w-full max-w-lg bg-[#062B66] border-2 border-[#E8C14B] shadow-[6px_6px_0_#000] p-6 space-y-5">
+              <div className="w-full max-w-lg bg-[#05326E] border-2 border-[#D2D20A] shadow-[-3px_3px_0_#000] p-6 space-y-5">
                 <div className="flex items-center justify-between gap-3 border-b-2 border-white/25 pb-3">
                   <div>
-                    <div className="text-[8px] text-[#E8C14B]">JUNIOR YEAR DECISION</div>
+                    <div className="text-[8px] text-[#D2D20A]">JUNIOR YEAR DECISION</div>
                     <h2 className="text-sm sm:text-base text-white rb-shadow mt-1">
                       NFL DRAFT ELIGIBLE!
                     </h2>
@@ -348,7 +348,7 @@ export const OffseasonView: React.FC<OffseasonViewProps> = ({
                   <TeamLogo team={getTeamById(save.teamId)} size="sm" />
                 </div>
 
-                <div className="bg-[#041D48] border-2 border-white p-4 space-y-2.5 text-[8px] sm:text-[9px] leading-relaxed">
+                <div className="bg-[#05326E] border-2 border-white p-4 space-y-2.5 text-[8px] sm:text-[9px] leading-relaxed">
                   <div className="flex items-center justify-between">
                     <span className="text-white/75">PLAYER:</span>
                     <span className="text-white">
@@ -357,7 +357,7 @@ export const OffseasonView: React.FC<OffseasonViewProps> = ({
                   </div>
                   <div className="flex items-center justify-between">
                     <span className="text-white/75">STAR RATING:</span>
-                    <span className="text-[#E8C14B]">{save.player.starRating.toFixed(1)}★</span>
+                    <span className="text-[#D2D20A]">{save.player.starRating.toFixed(1)}★</span>
                   </div>
                   {juniorDraftProj && (
                     <div className="flex items-center justify-between">
@@ -376,14 +376,14 @@ export const OffseasonView: React.FC<OffseasonViewProps> = ({
                   <button
                     type="button"
                     onClick={enterCombine}
-                    className="rb-pixel-btn bg-[#16A34A] text-[#E8C14B] py-3.5 px-4 text-[9px]"
+                    className="rb-pixel-btn bg-[#39B44A] text-[#D2D20A] py-3.5 px-4 text-[9px]"
                   >
                     DECLARE FOR PRO DRAFT ▶
                   </button>
                   <button
                     type="button"
                     onClick={stayInCollege}
-                    className="rb-pixel-btn bg-[#E8C14B] text-black py-3.5 px-4 text-[9px]"
+                    className="rb-pixel-btn bg-[#D2D20A] text-black py-3.5 px-4 text-[9px]"
                   >
                     RETURN FOR SENIOR YEAR
                   </button>
@@ -400,9 +400,9 @@ export const OffseasonView: React.FC<OffseasonViewProps> = ({
             </div>
           )}
 
-          <div className="bg-[#062B66] border-2 border-white shadow-[4px_4px_0_#000] p-4 flex flex-wrap items-center justify-between gap-4">
+          <div className="bg-[#05326E] border-2 border-white shadow-[-3px_3px_0_#000] p-4 flex flex-wrap items-center justify-between gap-4">
             <div>
-              <div className="text-[9px] text-[#E8C14B]">
+              <div className="text-[9px] text-[#D2D20A]">
                 COLLEGE OFFSEASON · YEAR {save.eraYear} {save.eraYear === 3 ? '(JUNIOR)' : save.eraYear >= 4 ? '(SENIOR)' : ''}
               </div>
               <h1 className="text-sm sm:text-lg text-white rb-shadow mt-1.5">
@@ -418,7 +418,7 @@ export const OffseasonView: React.FC<OffseasonViewProps> = ({
                 <button
                   type="button"
                   onClick={stayInCollege}
-                  className="rb-pixel-btn bg-[#041D48] text-white px-4 py-2.5 text-[9px]"
+                  className="rb-pixel-btn bg-[#05326E] text-white px-4 py-2.5 text-[9px]"
                 >
                   {save.eraYear === 3 ? 'RETURN FOR SENIOR YEAR' : `STAY AT ${getTeamById(save.teamId).shortName}`}
                 </button>
@@ -427,7 +427,7 @@ export const OffseasonView: React.FC<OffseasonViewProps> = ({
                 <button
                   type="button"
                   onClick={enterCombine}
-                  className="rb-pixel-btn bg-[#16A34A] text-[#E8C14B] px-5 py-2.5 text-[9px]"
+                  className="rb-pixel-btn bg-[#39B44A] text-[#D2D20A] px-5 py-2.5 text-[9px]"
                 >
                   DECLARE FOR PRO DRAFT ▶
                 </button>
@@ -443,7 +443,7 @@ export const OffseasonView: React.FC<OffseasonViewProps> = ({
                   return (
                     <div
                       key={off.id}
-                      className="bg-[#062B66] border-2 border-white shadow-[3px_3px_0_#000] p-4 flex flex-col justify-between gap-3"
+                      className="bg-[#05326E] border-2 border-white shadow-[-3px_3px_0_#000] p-4 flex flex-col justify-between gap-3"
                     >
                       <div className="flex items-center gap-3">
                         <PixelJerseyPreview
@@ -454,14 +454,14 @@ export const OffseasonView: React.FC<OffseasonViewProps> = ({
                           size={58}
                         />
                         <div className="min-w-0">
-                          <div className="text-[7px] text-[#E8C14B] flex items-center gap-1.5">
+                          <div className="text-[7px] text-[#D2D20A] flex items-center gap-1.5">
                             <ConferenceEmblem
                               conference={t.conference}
                               era={t.era}
                               subdivision={t.subdivision}
                               size={16}
                             />
-                            <span className="px-1 py-0.5 bg-[#041D48] border border-white/50 text-[#38BDF8]">
+                            <span className="px-1 py-0.5 bg-[#05326E] border border-white/50 text-[#38BDF8]">
                               {t.subdivision ?? 'FBS'}
                             </span>
                             <span>{t.conference.toUpperCase()}</span>
@@ -475,7 +475,7 @@ export const OffseasonView: React.FC<OffseasonViewProps> = ({
                       <button
                         type="button"
                         onClick={() => acceptCollegeOffer(off)}
-                        className="rb-pixel-btn bg-[#E8C14B] text-black w-full py-2 text-[9px]"
+                        className="rb-pixel-btn bg-[#D2D20A] text-black w-full py-2 text-[9px]"
                       >
                         TRANSFER TO {t.shortName}
                       </button>
@@ -489,13 +489,13 @@ export const OffseasonView: React.FC<OffseasonViewProps> = ({
       )}
 
       {save.phase === 'NFL_COMBINE' && (
-        <div className="bg-[#062B66] border-2 border-white shadow-[5px_5px_0_#000] p-8 flex flex-col items-center text-center gap-5">
-          <div className="text-[9px] text-[#E8C14B]">INDIANAPOLIS · PRO SCOUTING COMBINE</div>
+        <div className="bg-[#05326E] border-2 border-white shadow-[-3px_3px_0_#000] p-8 flex flex-col items-center text-center gap-5">
+          <div className="text-[9px] text-[#D2D20A]">INDIANAPOLIS · PRO SCOUTING COMBINE</div>
           <h1 className="text-lg sm:text-2xl text-white rb-shadow">40-YARD &amp; SHUTTLE BURST</h1>
           <p className="text-[9px] text-white/80 max-w-md leading-relaxed">
             TAP SPRINT FAST FOR 2.6 SECONDS TO BOOST YOUR DRAFT STOCK!
           </p>
-          <div className="text-2xl text-[#E8C14B] tabular-nums">
+          <div className="text-2xl text-[#D2D20A] tabular-nums">
             {combineClicks} <span className="text-[9px] text-white/75">BURST PTS</span>
           </div>
           <div className="flex flex-wrap gap-3">
@@ -503,7 +503,7 @@ export const OffseasonView: React.FC<OffseasonViewProps> = ({
               type="button"
               disabled={!combineActive && combineReps > 0}
               onClick={runCombineDrill}
-              className="rb-pixel-btn bg-[#E8C14B] text-black px-7 py-3.5 disabled:opacity-40 text-[10px]"
+              className="rb-pixel-btn bg-[#D2D20A] text-black px-7 py-3.5 disabled:opacity-40 text-[10px]"
             >
               {combineActive ? 'TAP FAST!' : combineReps > 0 ? 'DRILL COMPLETE' : 'START DRILL'}
             </button>
@@ -511,7 +511,7 @@ export const OffseasonView: React.FC<OffseasonViewProps> = ({
               <button
                 type="button"
                 onClick={submitCombineToDraft}
-                className="rb-pixel-btn bg-[#16A34A] text-white px-6 py-3.5 text-[10px]"
+                className="rb-pixel-btn bg-[#39B44A] text-white px-6 py-3.5 text-[10px]"
               >
                 ENTER DRAFT ▶
               </button>
@@ -522,9 +522,9 @@ export const OffseasonView: React.FC<OffseasonViewProps> = ({
 
       {save.phase === 'NFL_DRAFT_DAY' && save.draftInfo && (
         <div className="flex flex-col gap-5">
-          <div className="bg-[#062B66] border-2 border-white shadow-[4px_4px_0_#000] p-5 flex flex-wrap items-center justify-between gap-4">
+          <div className="bg-[#05326E] border-2 border-white shadow-[-3px_3px_0_#000] p-5 flex flex-wrap items-center justify-between gap-4">
             <div>
-              <div className="text-[9px] text-[#E8C14B]">
+              <div className="text-[9px] text-[#D2D20A]">
                 PRO DRAFT LIVE · PROJ RD {save.draftInfo.round}
               </div>
               <h1 className="text-sm sm:text-xl text-white rb-shadow mt-1.5">
@@ -545,7 +545,7 @@ export const OffseasonView: React.FC<OffseasonViewProps> = ({
                     setDraftRoundTab(Math.floor((nextVal - 1) / 32) + 1);
                     if (nextVal >= save.draftInfo!.pick) retroAudio.play('starrating');
                   }}
-                  className="rb-pixel-btn bg-[#041D48] text-white px-3.5 py-2.5 text-[9px]"
+                  className="rb-pixel-btn bg-[#05326E] text-white px-3.5 py-2.5 text-[9px]"
                 >
                   NEXT PICK
                 </button>
@@ -556,7 +556,7 @@ export const OffseasonView: React.FC<OffseasonViewProps> = ({
                     setDraftAuto((v) => !v);
                   }}
                   className={`rb-pixel-btn px-3.5 py-2.5 text-[9px] ${
-                    draftAuto ? 'bg-[#16A34A] text-white' : 'bg-[#041D48] text-white'
+                    draftAuto ? 'bg-[#39B44A] text-white' : 'bg-[#05326E] text-white'
                   }`}
                 >
                   {draftAuto ? 'PAUSE SIM' : 'AUTO-SIM'}
@@ -569,7 +569,7 @@ export const OffseasonView: React.FC<OffseasonViewProps> = ({
                     setDraftPickIdx(save.draftInfo!.pick);
                     setDraftRoundTab(save.draftInfo!.round);
                   }}
-                  className="rb-pixel-btn bg-[#E8C14B] text-black px-4 py-2.5 text-[9px]"
+                  className="rb-pixel-btn bg-[#D2D20A] text-black px-4 py-2.5 text-[9px]"
                 >
                   SKIP TO PICK
                 </button>
@@ -578,8 +578,8 @@ export const OffseasonView: React.FC<OffseasonViewProps> = ({
           </div>
 
           {isOnTheClockUser && (
-            <div className="bg-[#062B66] border-2 border-[#E8C14B] shadow-[5px_5px_0_#000] p-6 flex flex-col items-center text-center gap-4">
-              <div className="text-[9px] text-[#E8C14B]">
+            <div className="bg-[#05326E] border-2 border-[#D2D20A] shadow-[-3px_3px_0_#000] p-6 flex flex-col items-center text-center gap-4">
+              <div className="text-[9px] text-[#D2D20A]">
                 RD {save.draftInfo.round} · PICK #{save.draftInfo.pick} OVERALL
               </div>
               <PixelJerseyPreview
@@ -610,7 +610,7 @@ export const OffseasonView: React.FC<OffseasonViewProps> = ({
               <button
                 type="button"
                 onClick={acceptDraftSelection}
-                className="rb-pixel-btn bg-[#E8C14B] text-black px-7 py-3.5 text-[10px]"
+                className="rb-pixel-btn bg-[#D2D20A] text-black px-7 py-3.5 text-[10px]"
               >
                 SIGN ROOKIE DEAL ▶
               </button>
@@ -618,7 +618,7 @@ export const OffseasonView: React.FC<OffseasonViewProps> = ({
           )}
 
           <WireBox title="DRAFT BOARD (ROUNDS 1-7)">
-            <div className="bg-[#062B66] border-2 border-white/60 p-4 flex flex-col gap-3">
+            <div className="bg-[#05326E] border-2 border-white/60 p-4 flex flex-col gap-3">
               <div className="flex flex-wrap gap-1.5 border-b-2 border-white/25 pb-3">
                 {[1, 2, 3, 4, 5, 6, 7].map((rd) => (
                   <button
@@ -626,7 +626,7 @@ export const OffseasonView: React.FC<OffseasonViewProps> = ({
                     type="button"
                     onClick={() => setDraftRoundTab(rd)}
                     className={`rb-pixel-btn px-3 py-1.5 text-[8px] ${
-                      draftRoundTab === rd ? 'bg-[#E8C14B] text-black' : 'bg-[#041D48] text-white'
+                      draftRoundTab === rd ? 'bg-[#D2D20A] text-black' : 'bg-[#05326E] text-white'
                     }`}
                   >
                     RD {rd}
@@ -646,14 +646,14 @@ export const OffseasonView: React.FC<OffseasonViewProps> = ({
                         key={p.overall}
                         className={`px-3 py-2 border-2 flex items-center justify-between gap-2 text-[8px] ${
                           showUserBadge
-                            ? 'bg-[#2855FF] border-[#E8C14B] text-white'
+                            ? 'bg-[#2C68FF] border-[#D2D20A] text-white'
                             : p.overall === draftPickIdx
                               ? 'bg-[#0C3E8F] border-[#38BDF8] text-white'
-                              : 'bg-[#041D48] border-white/30 text-white/85'
+                              : 'bg-[#05326E] border-white/30 text-white/85'
                         }`}
                       >
                         <div className="flex items-center gap-2 min-w-0">
-                          <span className="text-[#E8C14B] w-9 shrink-0 tabular-nums">
+                          <span className="text-[#D2D20A] w-9 shrink-0 tabular-nums">
                             #{p.overall}
                           </span>
                           <TeamLogo team={tm} size="xs" />
@@ -674,7 +674,7 @@ export const OffseasonView: React.FC<OffseasonViewProps> = ({
                           </div>
                         </div>
                         {showUserBadge && (
-                          <span className="px-1.5 py-0.5 bg-[#E8C14B] text-black text-[7px]">
+                          <span className="px-1.5 py-0.5 bg-[#D2D20A] text-black text-[7px]">
                             YOU
                           </span>
                         )}
@@ -689,9 +689,9 @@ export const OffseasonView: React.FC<OffseasonViewProps> = ({
 
       {save.phase === 'OFFSEASON_FREE_AGENCY' && (
         <div className="flex flex-col gap-5">
-          <div className="bg-[#062B66] border-2 border-white shadow-[4px_4px_0_#000] p-4 flex flex-wrap items-center justify-between gap-4">
+          <div className="bg-[#05326E] border-2 border-white shadow-[-3px_3px_0_#000] p-4 flex flex-wrap items-center justify-between gap-4">
             <div>
-              <div className="text-[9px] text-[#E8C14B]">PRO FREE AGENCY</div>
+              <div className="text-[9px] text-[#D2D20A]">PRO FREE AGENCY</div>
               <h1 className="text-sm sm:text-lg text-white rb-shadow mt-1.5">
                 CONTRACT OFFERS
               </h1>
@@ -700,34 +700,34 @@ export const OffseasonView: React.FC<OffseasonViewProps> = ({
               <button
                 type="button"
                 onClick={reSignCurrentNfl}
-                className="rb-pixel-btn bg-[#16A34A] text-white px-4 py-2.5 text-[9px]"
+                className="rb-pixel-btn bg-[#39B44A] text-white px-4 py-2.5 text-[9px]"
               >
                 RE-SIGN {getTeamById(save.teamId).shortName}
               </button>
               <button
                 type="button"
                 onClick={retireToHallOfFame}
-                className="rb-pixel-btn bg-[#041D48] text-[#E8C14B] px-4 py-2.5 text-[9px]"
+                className="rb-pixel-btn bg-[#05326E] text-[#D2D20A] px-4 py-2.5 text-[9px]"
               >
                 HALL OF FAME
               </button>
             </div>
           </div>
 
-          <div className="bg-[#062B66] border-2 border-white p-4 flex flex-wrap items-center justify-between gap-4">
+          <div className="bg-[#05326E] border-2 border-white p-4 flex flex-wrap items-center justify-between gap-4">
             <div className="flex-1 min-w-[200px]">
-              <div className="text-[8px] text-[#E8C14B]">AGENT NEGOTIATION (1-11)</div>
+              <div className="text-[8px] text-[#D2D20A]">AGENT NEGOTIATION (1-11)</div>
               <div className="text-[9px] text-white mt-1.5 leading-relaxed">{negMsg}</div>
             </div>
             <div className="flex items-center gap-2">
-              <div className="text-base text-white bg-[#041D48] px-4 py-2 border-2 border-white tabular-nums">
+              <div className="text-base text-white bg-[#05326E] px-4 py-2 border-2 border-white tabular-nums">
                 {negCurrent}
               </div>
               <button
                 type="button"
                 disabled={negDone}
                 onClick={() => guessContract('HIGHER')}
-                className="rb-pixel-btn bg-[#E8C14B] text-black px-3.5 py-2 disabled:opacity-40 text-[9px]"
+                className="rb-pixel-btn bg-[#D2D20A] text-black px-3.5 py-2 disabled:opacity-40 text-[9px]"
               >
                 HIGHER
               </button>
@@ -735,7 +735,7 @@ export const OffseasonView: React.FC<OffseasonViewProps> = ({
                 type="button"
                 disabled={negDone}
                 onClick={() => guessContract('LOWER')}
-                className="rb-pixel-btn bg-[#041D48] text-white px-3.5 py-2 disabled:opacity-40 text-[9px]"
+                className="rb-pixel-btn bg-[#05326E] text-white px-3.5 py-2 disabled:opacity-40 text-[9px]"
               >
                 LOWER
               </button>
@@ -749,7 +749,7 @@ export const OffseasonView: React.FC<OffseasonViewProps> = ({
               return (
                 <div
                   key={off.id}
-                  className="bg-[#062B66] border-2 border-white shadow-[3px_3px_0_#000] p-4 flex flex-col justify-between gap-3"
+                  className="bg-[#05326E] border-2 border-white shadow-[-3px_3px_0_#000] p-4 flex flex-col justify-between gap-3"
                 >
                   <div className="flex items-center gap-3">
                     <PixelJerseyPreview
@@ -762,7 +762,7 @@ export const OffseasonView: React.FC<OffseasonViewProps> = ({
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-1.5">
                         <TeamLogo team={t} size="xs" />
-                        <span className="text-[7px] text-[#E8C14B] truncate">
+                        <span className="text-[7px] text-[#D2D20A] truncate">
                           {t.era === 'NFL' ? formatDivisionTitle(t.conference, t.division) : t.division.toUpperCase()}
                         </span>
                       </div>
@@ -775,7 +775,7 @@ export const OffseasonView: React.FC<OffseasonViewProps> = ({
                   <button
                     type="button"
                     onClick={() => acceptNflOffer(off)}
-                    className="rb-pixel-btn bg-[#E8C14B] text-black w-full py-2.5 text-[9px]"
+                    className="rb-pixel-btn bg-[#D2D20A] text-black w-full py-2.5 text-[9px]"
                   >
                     SIGN CONTRACT ▶
                   </button>
@@ -787,8 +787,8 @@ export const OffseasonView: React.FC<OffseasonViewProps> = ({
       )}
 
       {save.phase === 'HALL_OF_FAME' && (
-        <div className="bg-[#062B66] border-2 border-[#E8C14B] shadow-[5px_5px_0_#000] p-8 flex flex-col items-center text-center gap-5">
-          <div className="text-[9px] text-[#E8C14B]">CAREER RETIREMENT · HALL OF FAME</div>
+        <div className="bg-[#05326E] border-2 border-[#D2D20A] shadow-[-3px_3px_0_#000] p-8 flex flex-col items-center text-center gap-5">
+          <div className="text-[9px] text-[#D2D20A]">CAREER RETIREMENT · HALL OF FAME</div>
           <h1 className="text-lg sm:text-2xl text-white rb-shadow">
             {save.player.firstName.toUpperCase()} {save.player.lastName.toUpperCase()} (#{save.player.jersey})
           </h1>
@@ -797,11 +797,11 @@ export const OffseasonView: React.FC<OffseasonViewProps> = ({
             {save.trophies.length === 1 ? '' : 'S'}.
           </p>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 w-full max-w-2xl">
-            <div className="bg-[#041D48] border-2 border-white/60 p-3">
+            <div className="bg-[#05326E] border-2 border-white/60 p-3">
               <div className="text-[7px] text-white/75">GAMES</div>
               <div className="text-base text-white mt-1 tabular-nums">{save.careerStats.games}</div>
             </div>
-            <div className="bg-[#041D48] border-2 border-white/60 p-3">
+            <div className="bg-[#05326E] border-2 border-white/60 p-3">
               <div className="text-[7px] text-white/75">TOTAL YDS</div>
               <div className="text-base text-white mt-1 tabular-nums">
                 {Math.round(
@@ -809,13 +809,13 @@ export const OffseasonView: React.FC<OffseasonViewProps> = ({
                 )}
               </div>
             </div>
-            <div className="bg-[#041D48] border-2 border-white/60 p-3">
+            <div className="bg-[#05326E] border-2 border-white/60 p-3">
               <div className="text-[7px] text-white/75">TOTAL TDS</div>
-              <div className="text-base text-[#E8C14B] mt-1 tabular-nums">
+              <div className="text-base text-[#D2D20A] mt-1 tabular-nums">
                 {save.careerStats.passTD + save.careerStats.rushTD + save.careerStats.recTD}
               </div>
             </div>
-            <div className="bg-[#041D48] border-2 border-white/60 p-3">
+            <div className="bg-[#05326E] border-2 border-white/60 p-3">
               <div className="text-[7px] text-white/75">RINGS</div>
               <div className="text-base text-[#4ADE80] mt-1 tabular-nums">
                 {save.trophies.length}
@@ -825,7 +825,7 @@ export const OffseasonView: React.FC<OffseasonViewProps> = ({
           <button
             type="button"
             onClick={onReturnHome}
-            className="rb-pixel-btn bg-[#E8C14B] text-black px-6 py-3 text-[10px]"
+            className="rb-pixel-btn bg-[#D2D20A] text-black px-6 py-3 text-[10px]"
           >
             NEW CAREER ▶
           </button>

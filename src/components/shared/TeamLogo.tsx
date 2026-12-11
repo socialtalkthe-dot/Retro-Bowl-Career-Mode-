@@ -6,6 +6,7 @@ import { getTeamPixelCrestDataUrl } from '../../engine/pixelCrests';
 interface TeamLogoProps {
   team: LeagueTeam;
   size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl';
+  pxSize?: number;
   className?: string;
 }
 
@@ -27,7 +28,7 @@ function getContrastTextColor(hex: string): string {
   return luminance > 0.65 ? '#0f172a' : '#ffffff';
 }
 
-export const TeamLogo: React.FC<TeamLogoProps> = ({ team, size = 'md', className = '' }) => {
+export const TeamLogo: React.FC<TeamLogoProps> = ({ team, size = 'md', pxSize, className = '' }) => {
   const [imgFailed, setImgFailed] = useState(false);
   const primaryLogoUrl = resolveNflLogoUrl(team) || team.logoUrl;
   const resolvedLogoUrl = primaryLogoUrl || getTeamPixelCrestDataUrl(team);
@@ -36,12 +37,14 @@ export const TeamLogo: React.FC<TeamLogoProps> = ({ team, size = 'md', className
     setImgFailed(false);
   }, [team.id, resolvedLogoUrl]);
 
-  const sizeCls = SIZE_CLASSES[size];
+  const sizeCls = pxSize ? '' : SIZE_CLASSES[size];
+  const dimStyle = pxSize ? { width: `${pxSize}px`, height: `${pxSize}px` } : undefined;
 
   if (resolvedLogoUrl && !imgFailed) {
     return (
       <div
         className={`relative inline-flex items-center justify-center shrink-0 aspect-square select-none ${sizeCls} ${className}`}
+        style={dimStyle}
         title={team.name}
       >
         <img
@@ -49,7 +52,9 @@ export const TeamLogo: React.FC<TeamLogoProps> = ({ team, size = 'md', className
           alt={team.name}
           loading="lazy"
           onError={() => setImgFailed(true)}
-          className="w-full h-full object-contain pixelated drop-shadow-[2px_2px_0_rgba(0,0,0,0.85)]"
+          className={`w-full h-full object-contain ${
+            pxSize ? 'drop-shadow-[1px_1px_0_rgba(0,0,0,0.85)]' : 'pixelated drop-shadow-[2px_2px_0_rgba(0,0,0,0.85)]'
+          }`}
         />
       </div>
     );
@@ -62,11 +67,15 @@ export const TeamLogo: React.FC<TeamLogoProps> = ({ team, size = 'md', className
 
   return (
     <div
-      className={`relative inline-flex items-center justify-center shrink-0 select-none border-2 shadow-[2px_2px_0_#000] font-pixel leading-none ${sizeCls} ${className}`}
+      className={`relative inline-flex items-center justify-center shrink-0 select-none leading-none ${
+        pxSize ? 'border border-white/75 font-bold' : 'border-2 shadow-[2px_2px_0_#000] font-pixel'
+      } ${sizeCls} ${className}`}
       style={{
+        ...dimStyle,
         backgroundColor: bg,
         borderColor: border === bg ? '#ffffff' : border,
         color: textColor,
+        fontSize: pxSize ? `${Math.max(8, Math.round(pxSize * 0.36))}px` : undefined,
       }}
       title={team.name}
     >

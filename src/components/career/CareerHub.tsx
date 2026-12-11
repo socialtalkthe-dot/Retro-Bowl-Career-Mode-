@@ -67,7 +67,7 @@ const PRACTICE_DRILLS: Array<{
     xpBase: 75,
     condCost: 14,
     gpaCost: 0.08,
-    btnBg: 'bg-[#E8C14B] text-black',
+    btnBg: 'bg-[#D2D20A] text-black',
   },
   {
     sequence: 'PASS',
@@ -77,7 +77,7 @@ const PRACTICE_DRILLS: Array<{
     xpBase: 45,
     condCost: 8,
     gpaCost: 0.05,
-    btnBg: 'bg-[#2855FF] text-white',
+    btnBg: 'bg-[#2C68FF] text-white',
   },
   {
     sequence: 'RUSH',
@@ -87,7 +87,7 @@ const PRACTICE_DRILLS: Array<{
     xpBase: 45,
     condCost: 8,
     gpaCost: 0.05,
-    btnBg: 'bg-[#16A34A] text-white',
+    btnBg: 'bg-[#39B44A] text-white',
   },
   {
     sequence: 'KICK',
@@ -97,7 +97,7 @@ const PRACTICE_DRILLS: Array<{
     xpBase: 45,
     condCost: 8,
     gpaCost: 0.05,
-    btnBg: 'bg-[#041D48] text-[#E8C14B]',
+    btnBg: 'bg-[#05326E] text-[#D2D20A]',
   },
 ];
 
@@ -426,7 +426,7 @@ export const CareerHub: React.FC<CareerHubProps> = ({
         <div className="flex items-center gap-2">
           <div className="border-2 border-white bg-black/45 px-3 py-1.5 flex items-center gap-2 text-[10px]">
             <span className="text-white tabular-nums">{fo.cc}</span>
-            <span className="inline-block w-4 h-4 bg-[#E8C14B] border border-black text-black text-[6px] flex items-center justify-center">
+            <span className="inline-block w-4 h-4 bg-[#D2D20A] border border-black text-black text-[6px] flex items-center justify-center">
               CC
             </span>
           </div>
@@ -434,7 +434,7 @@ export const CareerHub: React.FC<CareerHubProps> = ({
             <button
               type="button"
               onClick={onOpenShop}
-              className="border-2 border-white bg-[#062B66] px-2.5 py-1.5 text-[8px] text-[#E8C14B] cursor-pointer hover:bg-[#041D48]"
+              className="rb-pixel-btn bg-[#05326E] px-2.5 py-1.5 text-[8px] text-[#D2D20A]"
             >
               ${(Number(save.player.cash) || 0).toLocaleString()} · SHOP
             </button>
@@ -453,7 +453,7 @@ export const CareerHub: React.FC<CareerHubProps> = ({
           </div>
           <div className="flex items-center justify-center gap-2 mt-1">
             <TeamLogo team={myTeam} size="xs" />
-            <div className="text-[8px] text-[#E8C14B]">
+            <div className="text-[8px] text-[#D2D20A]">
               {myTeam.name.toUpperCase()} ({Number(myRow.wins) || 0}-{Number(myRow.losses) || 0}) · #{save.player.jersey}{' '}
               {save.player.lastName.toUpperCase()} ({save.player.position})
             </div>
@@ -476,7 +476,7 @@ export const CareerHub: React.FC<CareerHubProps> = ({
                 retroAudio.play('click');
                 onOpenSaveSlots();
               }}
-              className="rb-pixel-btn bg-[#062B66] text-[#E8C14B] px-2.5 py-1.5 text-[8px]"
+              className="rb-pixel-btn bg-[#2C68FF] text-[#D2D20A] px-2.5 py-1.5 text-[8px]"
             >
               SLOTS
             </button>
@@ -488,7 +488,7 @@ export const CareerHub: React.FC<CareerHubProps> = ({
                 retroAudio.play('click');
                 onSaveAndExit();
               }}
-              className="rb-pixel-btn bg-[#7F1D1D] text-white px-2.5 py-1.5 text-[8px]"
+              className="rb-pixel-btn bg-[#C82323] text-white px-2.5 py-1.5 text-[8px]"
             >
               SAVE &amp; EXIT
             </button>
@@ -581,7 +581,7 @@ export const CareerHub: React.FC<CareerHubProps> = ({
           return (
             <WireBox
               title={`EVENT · ${save.pendingDilemma.title.toUpperCase()}`}
-              className="bg-[#062B66]/90 space-y-3"
+              className="space-y-3"
             >
               <div className="flex flex-col sm:flex-row items-center sm:items-start gap-4">
                 <div className="shrink-0 flex flex-col items-center gap-1">
@@ -597,7 +597,7 @@ export const CareerHub: React.FC<CareerHubProps> = ({
                     coachIndex={cat === 'DISCIPLINE' ? 1 : 0}
                     size={62}
                   />
-                  <span className="text-[7px] text-[#E8C14B]">
+                  <span className="text-[7px] text-[#D2D20A]">
                     {isCoachDilemma ? 'COACH' : cat === 'MEDIA' ? 'PRESS' : cat === 'ACADEMICS' ? 'ADVISOR' : 'AGENT'}
                   </span>
                 </div>
@@ -609,9 +609,9 @@ export const CareerHub: React.FC<CareerHubProps> = ({
                         key={ch.id}
                         type="button"
                         onClick={() => handleResolveDilemma(ch)}
-                        className="rb-pixel-btn bg-[#041D48] hover:bg-[#0C3E8F] p-2.5 text-left"
+                        className="rb-pixel-btn bg-[#05326E] hover:bg-[#2C68FF] p-2.5 text-left"
                       >
-                        <div className="text-[9px] text-[#E8C14B]">{ch.label.toUpperCase()}</div>
+                        <div className="text-[9px] text-[#D2D20A]">{ch.label.toUpperCase()}</div>
                         <div className="text-[8px] text-white/85 mt-1 leading-relaxed">{ch.summary}</div>
                       </button>
                     ))}
@@ -623,12 +623,12 @@ export const CareerHub: React.FC<CareerHubProps> = ({
         })()}
 
         {dilemmaFeedback && (
-          <div className="border-2 border-[#4ADE80] bg-[#062B66] px-4 py-2 text-[8px] text-white flex items-center justify-between">
+          <div className="border-2 border-[#39B44A] bg-[#05326E] px-4 py-2 text-[8px] text-white flex items-center justify-between">
             <span>{dilemmaFeedback.toUpperCase()}</span>
             <button
               type="button"
               onClick={() => setDilemmaFeedback(null)}
-              className="text-[#E8C14B] ml-3 cursor-pointer"
+              className="text-[#D2D20A] ml-3 cursor-pointer"
             >
               OK
             </button>
@@ -636,12 +636,12 @@ export const CareerHub: React.FC<CareerHubProps> = ({
         )}
 
         {drillBanner && !showTrainingModal && (
-          <div className="border-2 border-[#4ADE80] bg-[#062B66] px-4 py-2 text-[8px] text-[#4ADE80] flex items-center justify-between">
+          <div className="border-2 border-[#39B44A] bg-[#05326E] px-4 py-2 text-[8px] text-[#4ADE80] flex items-center justify-between">
             <span>{drillBanner.toUpperCase()}</span>
             <button
               type="button"
               onClick={() => setDrillBanner(null)}
-              className="text-[#E8C14B] ml-3 cursor-pointer"
+              className="text-[#D2D20A] ml-3 cursor-pointer"
             >
               OK
             </button>
@@ -675,7 +675,7 @@ export const CareerHub: React.FC<CareerHubProps> = ({
                     <div
                       key={row.teamId}
                       className={`flex items-center justify-between py-0.5 text-[10px] sm:text-xs ${
-                        isMe ? 'text-[#E8C14B]' : 'text-white'
+                        isMe ? 'text-[#D2D20A]' : 'text-white'
                       }`}
                     >
                       <div className="flex items-center gap-2 min-w-0">
@@ -693,7 +693,7 @@ export const CareerHub: React.FC<CareerHubProps> = ({
               {hsRecruit && (
                 <div className="mt-3 pt-2 border-t border-white/40 flex items-center justify-between text-[8px]">
                   <span>RECRUITING STOCK</span>
-                  <span className="text-[#E8C14B]">
+                  <span className="text-[#D2D20A]">
                     {hsRecruit.stars}★ · {hsRecruit.tierLabel}
                   </span>
                 </div>
@@ -715,7 +715,7 @@ export const CareerHub: React.FC<CareerHubProps> = ({
             <div className="grid grid-cols-3 gap-3">
               <WireBox title="MORALE">
                 <div className="flex items-center justify-between pt-1">
-                  <span className="text-[10px] sm:text-xs text-[#E8C14B]">
+                  <span className="text-[10px] sm:text-xs text-[#D2D20A]">
                     {clamp100(save.player.morale)}%
                   </span>
                   <MoraleFace morale={save.player.morale} size={20} />
@@ -762,10 +762,10 @@ export const CareerHub: React.FC<CareerHubProps> = ({
                     )}
                     max={10}
                     cap={10}
-                    fillHex="#4ADE80"
+                    fillHex="#39B44A"
                     heightClass="h-3.5"
                   />
-                  <span className="text-[7px] text-[#E8C14B] shrink-0 tabular-nums">
+                  <span className="text-[7px] text-[#D2D20A] shrink-0 tabular-nums">
                     {Math.round(save.player.xp)}/{Math.round(save.player.xpToNext)}
                   </span>
                 </div>
@@ -780,14 +780,14 @@ export const CareerHub: React.FC<CareerHubProps> = ({
         </div>
       </div>
 
-      {/* Bottom Retro Bowl Action Bar matching Screenshot 2026-12-07 6.15.30 PM.png */}
+      {/* Bottom Retro Bowl Action Bar */}
       <div className="max-w-[1060px] w-full mx-auto px-4 pt-3 flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
           {onOpenOptions && (
             <button
               type="button"
               onClick={onOpenOptions}
-              className="rb-pixel-btn bg-[#2855FF] text-white px-3 py-2.5 flex items-center justify-center"
+              className="rb-pixel-btn bg-[#2C68FF] text-white px-3 py-2.5 flex items-center justify-center"
               title="Options"
               aria-label="Options"
             >
@@ -803,7 +803,7 @@ export const CareerHub: React.FC<CareerHubProps> = ({
                 <rect x="3" y="9" width="3" height="2" fill="#FFFFFF" />
                 <rect x="2" y="10" width="3" height="3" fill="#FFFFFF" />
                 <rect x="1" y="11" width="3" height="3" fill="#FFFFFF" />
-                <rect x="2" y="12" width="1" height="1" fill="#062B66" />
+                <rect x="2" y="12" width="1" height="1" fill="#2C68FF" />
               </svg>
             </button>
           )}
@@ -811,7 +811,7 @@ export const CareerHub: React.FC<CareerHubProps> = ({
             <button
               type="button"
               onClick={onOpenFrontOffice}
-              className="rb-pixel-btn bg-[#2855FF] text-white px-3.5 py-3 text-[9px] leading-tight"
+              className="rb-pixel-btn bg-[#2C68FF] text-white px-3.5 py-3 text-[9px] leading-tight"
             >
               FRONT OFFICE
             </button>
@@ -820,7 +820,7 @@ export const CareerHub: React.FC<CareerHubProps> = ({
             <button
               type="button"
               onClick={onOpenRoster}
-              className="rb-pixel-btn bg-[#2855FF] text-white px-3.5 py-3 text-[9px]"
+              className="rb-pixel-btn bg-[#2C68FF] text-white px-3.5 py-3 text-[9px]"
             >
               ROSTER
             </button>
@@ -829,7 +829,7 @@ export const CareerHub: React.FC<CareerHubProps> = ({
             <button
               type="button"
               onClick={onOpenStandings}
-              className="rb-pixel-btn bg-[#2855FF] text-white px-3.5 py-3 text-[9px]"
+              className="rb-pixel-btn bg-[#2C68FF] text-white px-3.5 py-3 text-[9px]"
             >
               STANDINGS
             </button>
@@ -838,7 +838,7 @@ export const CareerHub: React.FC<CareerHubProps> = ({
             <button
               type="button"
               onClick={onOpenHallOfFame}
-              className="rb-pixel-btn bg-[#2855FF] text-white px-3.5 py-3 text-[9px] leading-tight"
+              className="rb-pixel-btn bg-[#2C68FF] text-white px-3.5 py-3 text-[9px] leading-tight"
             >
               HALL OF FAME
             </button>
@@ -850,7 +850,7 @@ export const CareerHub: React.FC<CareerHubProps> = ({
               setShowTrainingModal(true);
             }}
             className={`rb-pixel-btn px-3 py-3 text-[9px] ${
-              repsLeft > 0 ? 'bg-[#062B66] text-[#E8C14B]' : 'bg-[#041D48] text-white/55'
+              repsLeft > 0 ? 'bg-[#2C68FF] text-[#D2D20A]' : 'bg-[#404040] text-white/55'
             }`}
           >
             {repsLeft > 0
@@ -862,9 +862,10 @@ export const CareerHub: React.FC<CareerHubProps> = ({
             onClick={() => setShowLevelUpModal(true)}
             className={`rb-pixel-btn px-3 py-3 text-[9px] ${
               save.player.skillPoints > 0
-                ? 'bg-[#E8C14B] text-black'
-                : 'bg-[#062B66] text-white'
+                ? 'bg-[#D2D20A] text-black'
+                : 'bg-[#2C68FF] text-white'
             }`}
+            style={save.player.skillPoints > 0 ? { textShadow: 'none' } : undefined}
           >
             {save.player.skillPoints > 0 ? `LEVEL UP!(${save.player.skillPoints})` : `LVL ${save.player.level}`}
           </button>
@@ -874,7 +875,7 @@ export const CareerHub: React.FC<CareerHubProps> = ({
           type="button"
           onClick={onPlayGame}
           disabled={!nextGame}
-          className="rb-pixel-btn bg-[#2855FF] text-white px-6 py-3 text-[11px] disabled:opacity-50"
+          className="rb-pixel-btn bg-[#39B44A] text-white px-6 py-3 text-[11px] disabled:opacity-50"
         >
           CONTINUE ▶
         </button>
@@ -883,15 +884,15 @@ export const CareerHub: React.FC<CareerHubProps> = ({
       {/* LEVEL UP! Attribute Upgrade Modal */}
       {showLevelUpModal && (
         <div className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-4">
-          <div className="w-full max-w-lg bg-[#062B66] border-2 border-white shadow-[5px_5px_0_#000] p-5 space-y-4">
+          <div className="w-full max-w-lg bg-[#05326E] border-2 border-white shadow-[-3px_3px_0_#000] p-5 space-y-4">
             <div className="flex items-center justify-between border-b-2 border-white/30 pb-2">
-              <div className="text-xs text-[#E8C14B]">
+              <div className="text-xs text-[#D2D20A]">
                 LEVEL UP! · {save.player.skillPoints} SP AVAILABLE
               </div>
               <button
                 type="button"
                 onClick={() => setShowLevelUpModal(false)}
-                className="rb-pixel-btn bg-[#7F1D1D] text-white px-3 py-1 text-[9px]"
+                className="rb-pixel-btn bg-[#C82323] text-white px-3 py-1 text-[9px]"
               >
                 X
               </button>
@@ -908,11 +909,11 @@ export const CareerHub: React.FC<CareerHubProps> = ({
                         ? 'IQ'
                         : attr.toUpperCase();
                   return (
-                    <div key={attr} className="bg-[#041D48] border-2 border-white/50 p-2.5 flex items-center gap-3">
+                    <div key={attr} className="bg-[#05326E] border-2 border-white/50 p-2.5 flex items-center gap-3">
                       <div className="flex-1 space-y-1">
                         <div className="flex justify-between text-[8px] text-white">
                           <span>{lbl}</span>
-                          <span className="text-[#E8C14B]">
+                          <span className="text-[#D2D20A]">
                             {val}/{maxVal}
                           </span>
                         </div>
@@ -922,7 +923,7 @@ export const CareerHub: React.FC<CareerHubProps> = ({
                         type="button"
                         disabled={save.player.skillPoints <= 0 || val >= maxVal}
                         onClick={() => handleUpgradeAttr(attr)}
-                        className="rb-pixel-btn bg-[#16A34A] text-white px-3 py-2 text-[9px] disabled:opacity-35"
+                        className="rb-pixel-btn bg-[#39B44A] text-white px-3 py-2 text-[9px] disabled:opacity-35"
                       >
                         +1
                       </button>
@@ -938,59 +939,59 @@ export const CareerHub: React.FC<CareerHubProps> = ({
       {/* Authentic Live Retro Bowl Practice Drills Launcher Modal */}
       {showTrainingModal && (
         <div className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-4">
-          <div className="w-full max-w-xl bg-[#062B66] border-2 border-white shadow-[5px_5px_0_#000] p-5 space-y-4">
+          <div className="w-full max-w-xl bg-[#05326E] border-2 border-white shadow-[-3px_3px_0_#000] p-5 space-y-4">
             <div className="flex items-center justify-between border-b-2 border-white/30 pb-2">
-              <div className="text-xs text-[#E8C14B]">RETRO BOWL PRACTICE FIELD</div>
+              <div className="text-xs text-[#D2D20A]">RETRO BOWL PRACTICE FIELD</div>
               <button
                 type="button"
                 onClick={() => setShowTrainingModal(false)}
-                className="rb-pixel-btn bg-[#7F1D1D] text-white px-3 py-1 text-[9px]"
+                className="rb-pixel-btn bg-[#C82323] text-white px-3 py-1 text-[9px]"
               >
                 CLOSE
               </button>
             </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-              <div className="bg-[#041D48] border-2 border-white/60 px-3 py-2 text-[8px]">
+              <div className="bg-[#05326E] border-2 border-white/60 px-3 py-2 text-[8px]">
                 <span className="text-white/70 block">WEEKLY REPS</span>
                 <span className={repsLeft > 0 ? 'text-[#4ADE80]' : 'text-[#F87171]'}>
                   {repsLeft}/{MAX_WEEKLY_TRAINING_REPS} LEFT
                 </span>
               </div>
-              <div className="bg-[#041D48] border-2 border-white/60 px-3 py-2 text-[8px]">
+              <div className="bg-[#05326E] border-2 border-white/60 px-3 py-2 text-[8px]">
                 <span className="text-white/70 block">CONDITION</span>
                 <span className={currentCond >= 20 ? 'text-[#38BDF8]' : 'text-[#F87171]'}>
                   {currentCond}%
                 </span>
               </div>
               {save.era !== 'NFL' && (
-                <div className="bg-[#041D48] border-2 border-white/60 px-3 py-2 text-[8px] col-span-2 sm:col-span-1">
+                <div className="bg-[#05326E] border-2 border-white/60 px-3 py-2 text-[8px] col-span-2 sm:col-span-1">
                   <span className="text-white/70 block">ACADEMIC GPA</span>
-                  <span className={!hasAcademicBlock ? 'text-[#E8C14B]' : 'text-[#F87171]'}>
+                  <span className={!hasAcademicBlock ? 'text-[#D2D20A]' : 'text-[#F87171]'}>
                     {currentGpa.toFixed(2)}
                   </span>
                 </div>
               )}
             </div>
 
-            <div className="bg-[#041D48] border-2 border-white/50 p-3 text-[8px] text-white/85 leading-relaxed">
+            <div className="bg-[#05326E] border-2 border-white/50 p-3 text-[8px] text-white/85 leading-relaxed">
               EACH REP SHARPENS GAME SKILLS FOR BONUS XP, BUT DRAINS CONDITIONING{save.era !== 'NFL' ? ' AND STUDY TIME (GPA)' : ''}. MAX {MAX_WEEKLY_TRAINING_REPS} REPS PER WEEK!
             </div>
 
             {repsLeft <= 0 && (
-              <div className="border-2 border-[#F87171] bg-[#7F1D1D] p-3 text-center text-[8px] text-white">
+              <div className="border-2 border-[#FF4040] bg-[#C82323] p-3 text-center text-[8px] text-white">
                 WEEKLY CAP REACHED ({MAX_WEEKLY_TRAINING_REPS}/{MAX_WEEKLY_TRAINING_REPS} REPS USED). PLAY THIS WEEK TO RESET PRACTICE REPS!
               </div>
             )}
 
             {repsLeft > 0 && hasAcademicBlock && (
-              <div className="border-2 border-[#F87171] bg-[#7F1D1D] p-3 text-center text-[8px] text-white">
+              <div className="border-2 border-[#FF4040] bg-[#C82323] p-3 text-center text-[8px] text-white">
                 ACADEMIC WARNING: GPA BELOW 1.85 ({currentGpa.toFixed(2)}). PLAY GAMES OR HIT STUDY DILEMMAS BEFORE EXTRA PRACTICE!
               </div>
             )}
 
             {drillBanner && (
-              <div className="border-2 border-[#4ADE80] bg-[#041D48] p-3 text-center text-[8px] text-[#4ADE80]">
+              <div className="border-2 border-[#39B44A] bg-[#05326E] p-3 text-center text-[8px] text-[#4ADE80]">
                 {drillBanner}
               </div>
             )}

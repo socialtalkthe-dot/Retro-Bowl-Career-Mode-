@@ -59,6 +59,7 @@ export type BroadcastNetwork =
   | 'NFHS'
   | 'ESPN'
   | 'ABC'
+  | 'ESPN_MNF'
   | 'FOX'
   | 'FOX_CFB'
   | 'THE_CW'

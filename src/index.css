@@ -4,10 +4,17 @@
 @layer base {
   :root {
     --font-pixel: 'Press Start 2P', monospace;
-    --rb-stage-bg: #2855FF;
+    --rb-stage-bg: #2C68FF;
+    --rb-bg: #2C68FF;
+    --rb-primary: #D2D20A;
+    --rb-highlight: #E6E682;
+    --rb-shadow: #606060;
+    --rb-green: #39B44A;
+    --rb-offense: #5CC8FF;
+    --rb-defense: #FF4040;
   }
 
-  *,
+  *:not(.rb-broadcast-bug):not(.rb-broadcast-bug *),
   *::before,
   *::after {
     font-family: var(--font-pixel) !important;
@@ -17,16 +24,16 @@
   html,
   body {
     font-family: var(--font-pixel) !important;
-    background-color: var(--rb-stage-bg, #2855FF);
+    background-color: var(--rb-stage-bg, #2C68FF);
     color: #ffffff;
     font-variant-numeric: tabular-nums;
     letter-spacing: 0.03em;
   }
 
-  button,
-  input,
-  select,
-  textarea {
+  button:not(.rb-broadcast-bug):not(.rb-broadcast-bug *),
+  input:not(.rb-broadcast-bug):not(.rb-broadcast-bug *),
+  select:not(.rb-broadcast-bug):not(.rb-broadcast-bug *),
+  textarea:not(.rb-broadcast-bug):not(.rb-broadcast-bug *) {
     font-family: var(--font-pixel) !important;
     border-radius: 0 !important;
   }
@@ -50,16 +57,16 @@
 }
 
 .rb-shadow {
-  text-shadow: 2px 2px 0 #000000;
+  text-shadow: -1px 2px 0 #000000;
 }
 
 .rb-stage-screen {
-  background-color: var(--rb-stage-bg, #2855FF);
+  background-color: var(--rb-stage-bg, #2C68FF);
   min-height: 100vh;
   transition: background-color 140ms ease;
 }
 
-/* Authentic Retro Bowl / RBC 27 Wireframe Box with 2px solid white border */
+/* Authentic Retro Bowl Wireframe Box with 2px solid white border directly on stage */
 .rb-wire-box {
   position: relative;
   border: 2px solid #ffffff;
@@ -67,16 +74,17 @@
 }
 
 .rb-wire-legend {
-  background-color: var(--rb-stage-bg, #2855FF);
+  background-color: var(--rb-stage-bg, #2C68FF);
   padding: 0 8px;
 }
 
-/* Authentic Retro Bowl / RBC 27 sharp pixel button with 3px black drop shadow */
+/* Authentic Retro Bowl obj_button_9s / obj_button_med pixel button:
+   2px solid white outer border, solid bottom-left step shadow, down-left press into shadow */
 .rb-pixel-btn {
   border: 2px solid #ffffff;
-  box-shadow: 3px 3px 0 #000000;
-  text-shadow: 1px 1px 0 rgba(0, 0, 0, 0.35);
-  transition: transform 50ms ease, filter 90ms ease;
+  box-shadow: -3px 3px 0 #000000;
+  text-shadow: -1px 1px 0 #000000;
+  transition: transform 40ms linear, filter 80ms linear;
   cursor: pointer;
 }
 
@@ -85,39 +93,48 @@
 }
 
 .rb-pixel-btn:active:not(:disabled) {
-  transform: translate(2px, 2px);
-  box-shadow: 1px 1px 0 #000000;
+  transform: translate(-2px, 2px);
+  box-shadow: 0 0 0 #000000;
+}
+
+.rb-pixel-btn:disabled {
+  background-color: #404040 !important;
+  border-color: #808080 !important;
+  color: #a0a0a0 !important;
+  box-shadow: none !important;
+  cursor: not-allowed;
 }
 
 .rb-btn-gold {
-  background-color: #E8C14B;
+  background-color: #D2D20A;
   color: #000000;
+  text-shadow: none;
   border: 2px solid #ffffff;
-  box-shadow: 3px 3px 0 #000000;
+  box-shadow: -3px 3px 0 #000000;
 }
 
 .rb-btn-green {
-  background-color: #16A34A;
+  background-color: #39B44A;
   color: #ffffff;
   border: 2px solid #ffffff;
-  box-shadow: 3px 3px 0 #000000;
+  box-shadow: -3px 3px 0 #000000;
 }
 
 .rb-btn-slate {
-  background-color: #062B66;
+  background-color: #2C68FF;
   color: #ffffff;
   border: 2px solid #ffffff;
-  box-shadow: 3px 3px 0 #000000;
+  box-shadow: -3px 3px 0 #000000;
 }
 
 .rb-panel {
-  background-color: #062B66;
+  background-color: #2C68FF;
   border: 2px solid #ffffff;
-  box-shadow: 3px 3px 0 #000000;
+  box-shadow: -3px 3px 0 #000000;
 }
 
 .rb-panel-inset {
-  background-color: #041D48;
+  background-color: #05326E;
   border: 2px solid #ffffff;
 }
 

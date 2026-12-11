@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   BroadcastNetwork,
   CareerSave,
@@ -118,6 +118,11 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
   const [preferredNetwork, setPreferredNetwork] = useState<BroadcastNetwork>(
     save.preferredNetwork ?? 'AUTO'
   );
+  useEffect(() => {
+    if (save.preferredNetwork && save.preferredNetwork !== preferredNetwork) {
+      setPreferredNetwork(save.preferredNetwork);
+    }
+  }, [save.preferredNetwork, preferredNetwork]);
   const [showHsSpreads, setShowHsSpreads] = useState<boolean>(
     save.useMaxPrepsSpreads ?? save.era !== 'HIGH_SCHOOL'
   );
@@ -323,6 +328,9 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
         quarterLengthLabel={qtrLenText}
         customField={customField}
         preferredNetwork={preferredNetwork}
+        week={lockedGame.week}
+        isPlayoff={lockedGame.isPlayoff}
+        playoffRoundName={lockedGame.playoffRoundName}
         onChangeNetwork={(net) => {
           setPreferredNetwork(net);
           onUpdateSave?.({ ...save, preferredNetwork: net });
@@ -362,12 +370,12 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
         className="min-h-screen flex items-center justify-center p-4"
         style={{ backgroundColor: stageBg }}
       >
-        <div className="w-full max-w-2xl bg-[#062B66] border-2 border-white shadow-[5px_5px_0_#000] p-5 sm:p-6 space-y-4">
+        <div className="w-full max-w-2xl bg-[#05326E] border-2 border-white shadow-[-3px_3px_0_#000] p-5 sm:p-6 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b-2 border-white/30 pb-3">
             <div className="flex items-center gap-3 min-w-0">
               <TeamLogo team={myTeam} size="sm" />
               <div className="min-w-0">
-                <div className="text-[9px] text-[#E8C14B] rb-shadow">
+                <div className="text-[9px] text-[#D2D20A] rb-shadow">
                   {won ? 'VICTORY · FINAL' : 'FINAL WHISTLE'}
                 </div>
                 <h1 className="text-base sm:text-xl text-white rb-shadow mt-1 tabular-nums">
@@ -376,15 +384,15 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
               </div>
               <TeamLogo team={oppTeam} size="sm" />
             </div>
-            <div className="bg-[#041D48] border-2 border-[#E8C14B] px-4 py-2 text-center shadow-[3px_3px_0_#000]">
+            <div className="bg-[#05326E] border-2 border-[#D2D20A] px-4 py-2 text-center shadow-[-3px_3px_0_#000]">
               <div className="text-[8px] text-white/75">RATING</div>
-              <div className="text-base text-[#E8C14B] mt-0.5 tabular-nums">
+              <div className="text-base text-[#D2D20A] mt-0.5 tabular-nums">
                 {Math.round(finalResult.gameRating)}/10
               </div>
             </div>
           </div>
 
-          <WireBox title="BOX SCORE STATS" stageBg="#062B66">
+          <WireBox title="BOX SCORE STATS" stageBg="#05326E">
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-1">
               {st.passAtt > 0 && (
                 <>
@@ -452,7 +460,7 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
           <WireBox
             title={`XP LVL ${projLevel}${levelsGained > 0 ? ' · LEVEL UP!' : ''}`}
             rightLabel={`+${xpGained} XP`}
-            stageBg="#062B66"
+            stageBg="#05326E"
           >
             <div className="space-y-2 pt-1">
               <div className="flex items-center gap-3">
@@ -465,7 +473,7 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
                     heightClass="h-4"
                   />
                 </div>
-                <span className="text-[8px] text-[#E8C14B] tabular-nums shrink-0">
+                <span className="text-[8px] text-[#D2D20A] tabular-nums shrink-0">
                   {Math.round(projXp)}/{Math.round(projToNext)}
                 </span>
               </div>
@@ -486,7 +494,7 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setShowLevelUpModal(true)}
-                  className="rb-pixel-btn bg-[#E8C14B] text-black px-3 py-2 text-[9px]"
+                  className="rb-pixel-btn bg-[#D2D20A] text-black px-3 py-2 text-[9px]"
                 >
                   LEVEL UP! ({save.player.skillPoints})
                 </button>
@@ -503,7 +511,7 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
                   true
                 )
               }
-              className="rb-pixel-btn bg-[#16A34A] text-white px-6 py-3 text-xs"
+              className="rb-pixel-btn bg-[#39B44A] text-white px-6 py-3 text-xs"
             >
               CONTINUE ▶
             </button>
@@ -512,15 +520,15 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
 
         {showLevelUpModal && (
           <div className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-4">
-            <div className="w-full max-w-lg bg-[#062B66] border-2 border-white shadow-[5px_5px_0_#000] p-5 space-y-4">
+            <div className="w-full max-w-lg bg-[#05326E] border-2 border-white shadow-[-3px_3px_0_#000] p-5 space-y-4">
               <div className="flex items-center justify-between border-b-2 border-white/30 pb-2">
-                <div className="text-xs text-[#E8C14B]">
+                <div className="text-xs text-[#D2D20A]">
                   LEVEL UP! · {save.player.skillPoints} SP AVAILABLE
                 </div>
                 <button
                   type="button"
                   onClick={() => setShowLevelUpModal(false)}
-                  className="rb-pixel-btn bg-[#7F1D1D] text-white px-3 py-1 text-[9px]"
+                  className="rb-pixel-btn bg-[#C82323] text-white px-3 py-1 text-[9px]"
                 >
                   X
                 </button>
@@ -537,11 +545,11 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
                           ? 'IQ'
                           : attr.toUpperCase();
                     return (
-                      <div key={attr} className="bg-[#041D48] border-2 border-white/50 p-2.5 flex items-center gap-3">
+                      <div key={attr} className="bg-[#05326E] border-2 border-white/50 p-2.5 flex items-center gap-3">
                         <div className="flex-1 space-y-1">
                           <div className="flex justify-between text-[8px] text-white">
                             <span>{lbl}</span>
-                            <span className="text-[#E8C14B]">
+                            <span className="text-[#D2D20A]">
                               {val}/{maxVal}
                             </span>
                           </div>
@@ -551,7 +559,7 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
                           type="button"
                           disabled={save.player.skillPoints <= 0 || val >= maxVal}
                           onClick={() => handleUpgradeAttr(attr)}
-                          className="rb-pixel-btn bg-[#16A34A] text-white px-3 py-2 text-[9px] disabled:opacity-35"
+                          className="rb-pixel-btn bg-[#39B44A] text-white px-3 py-2 text-[9px] disabled:opacity-35"
                         >
                           +1
                         </button>
@@ -603,7 +611,7 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
                 fieldPalette={{ uniform: awayKit, skin: save.player.skinTone }}
                 className="drop-shadow-[0_6px_0_rgba(0,0,0,0.65)]"
               />
-              <div className="w-24 h-4 bg-[#041D48] border-2 border-black -mt-1" />
+              <div className="w-24 h-4 bg-[#05326E] border-2 border-black -mt-1" />
             </div>
           </div>
 
@@ -622,7 +630,7 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
               OVR {awayRecord.wins}-{awayRecord.losses}
             </span>
             {(save.era !== 'HIGH_SCHOOL' || showHsSpreads) && (
-              <span className="text-[#E8C14B]">{awaySpread}</span>
+              <span className="text-[#D2D20A]">{awaySpread}</span>
             )}
           </div>
           <div className="mt-2.5 space-y-1.5 text-center">
@@ -654,8 +662,8 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
                     }}
                     className={`py-2 px-1 border-2 flex flex-col items-center gap-1.5 cursor-pointer ${
                       selected
-                        ? 'bg-[#062B66] border-[#E8C14B]'
-                        : 'bg-[#041D48] border-white/60 hover:border-white'
+                        ? 'bg-[#05326E] border-[#D2D20A]'
+                        : 'bg-[#05326E] border-white/60 hover:border-white'
                     }`}
                   >
                     <span className="text-[8px] text-white uppercase">{kit}</span>
@@ -678,17 +686,17 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
                   retroAudio.play('click');
                   setBallIndex((b) => (b % 8) + 1);
                 }}
-                className="rb-pixel-btn bg-[#062B66] py-2 flex flex-col items-center justify-center gap-1"
+                className="rb-pixel-btn bg-[#05326E] py-2 flex flex-col items-center justify-center gap-1"
               >
-                <span className="w-7 h-4 bg-[#92400E] border border-[#E8C14B]" />
-                <span className="text-[8px] text-[#E8C14B]">BALL #{ballIndex}</span>
+                <span className="w-7 h-4 bg-[#92400E] border border-[#D2D20A]" />
+                <span className="text-[8px] text-[#D2D20A]">BALL #{ballIndex}</span>
               </button>
               <button
                 type="button"
                 onClick={() => setShowFieldDesigner(true)}
-                className="rb-pixel-btn bg-[#041D48] py-2 flex flex-col items-center justify-center gap-1"
+                className="rb-pixel-btn bg-[#05326E] py-2 flex flex-col items-center justify-center gap-1"
               >
-                <span className="text-[8px] text-[#E8C14B]">FIELD</span>
+                <span className="text-[8px] text-[#D2D20A]">FIELD</span>
                 <span className="text-[7px] text-white truncate max-w-[100px]">
                   {customField.atmosphere}
                 </span>
@@ -698,7 +706,7 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
 
           <div className="flex flex-wrap items-center justify-center gap-2">
             <DifficultyFlag difficulty={save.difficulty.toUpperCase()} />
-            <div className="border-2 border-white bg-[#062B66] px-2.5 py-1 text-[8px] text-[#E8C14B]">
+            <div className="border-2 border-white bg-[#05326E] px-2.5 py-1 text-[8px] text-[#D2D20A]">
               {save.player.position} #{save.player.jersey}
             </div>
           </div>
@@ -727,7 +735,7 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
                 fieldPalette={{ uniform: homeKit, skin: save.player.skinTone }}
                 className="drop-shadow-[0_6px_0_rgba(0,0,0,0.65)]"
               />
-              <div className="w-24 h-4 bg-[#041D48] border-2 border-black -mt-1" />
+              <div className="w-24 h-4 bg-[#05326E] border-2 border-black -mt-1" />
             </div>
           </div>
 
@@ -746,7 +754,7 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
               OVR {homeRecord.wins}-{homeRecord.losses}
             </span>
             {(save.era !== 'HIGH_SCHOOL' || showHsSpreads) && (
-              <span className="text-[#E8C14B]">{homeSpread}</span>
+              <span className="text-[#D2D20A]">{homeSpread}</span>
             )}
           </div>
           <div className="mt-2.5 space-y-1.5 text-center">
@@ -767,7 +775,7 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
         <button
           type="button"
           onClick={onAbortMatch}
-          className="rb-pixel-btn bg-[#062B66] text-white px-4 py-3 text-xs"
+          className="rb-pixel-btn bg-[#05326E] text-white px-4 py-3 text-xs"
           aria-label="Back"
         >
           ◀
@@ -777,7 +785,7 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
           <select
             value={preferredNetwork}
             onChange={(e) => setPreferredNetwork(e.target.value as BroadcastNetwork)}
-            className="w-full sm:w-auto max-w-full min-w-0 truncate px-3 py-3 bg-[#062B66] border-2 border-white text-[9px] text-[#E8C14B] cursor-pointer"
+            className="w-full sm:w-auto max-w-full min-w-0 truncate px-3 py-3 bg-[#05326E] border-2 border-white text-[9px] text-[#D2D20A] cursor-pointer"
           >
             {networks.map((n) => (
               <option key={n.id} value={n.id}>
@@ -790,7 +798,7 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
             <button
               type="button"
               onClick={() => setShowHsSpreads((v) => !v)}
-              className="rb-pixel-btn bg-[#062B66] text-white px-3 py-3 text-[8px]"
+              className="rb-pixel-btn bg-[#05326E] text-white px-3 py-3 text-[8px]"
             >
               SPREADS: {showHsSpreads ? 'ON' : 'OFF'}
             </button>
@@ -799,7 +807,7 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
           <button
             type="button"
             onClick={() => setShowFieldDesigner(true)}
-            className="rb-pixel-btn bg-[#062B66] text-white px-3 py-3 text-[9px]"
+            className="rb-pixel-btn bg-[#05326E] text-white px-3 py-3 text-[9px]"
           >
             {weatherMeta.label}
           </button>
@@ -807,7 +815,7 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
           <button
             type="button"
             onClick={handleQuickSim}
-            className="rb-pixel-btn bg-[#062B66] text-white px-4 py-3 text-[10px]"
+            className="rb-pixel-btn bg-[#05326E] text-white px-4 py-3 text-[10px]"
           >
             QUICK SIM ▶
           </button>
@@ -815,7 +823,7 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
           <button
             type="button"
             onClick={handleLaunchPlay}
-            className="rb-pixel-btn bg-[#16A34A] text-[#E8C14B] px-7 py-3 text-xs"
+            className="rb-pixel-btn bg-[#39B44A] text-[#D2D20A] px-7 py-3 text-xs"
           >
             PLAY ▶
           </button>
@@ -839,9 +847,9 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
 
 function StatTile({ label, value }: { label: string; value: string }) {
   return (
-    <div className="bg-[#041D48] border-2 border-white/50 p-2.5 text-center">
+    <div className="bg-[#05326E] border-2 border-white/50 p-2.5 text-center">
       <div className="text-[7px] text-white/75">{label}</div>
-      <div className="text-[11px] text-[#E8C14B] mt-1 tabular-nums">{value}</div>
+      <div className="text-[11px] text-[#D2D20A] mt-1 tabular-nums">{value}</div>
     </div>
   );
 }

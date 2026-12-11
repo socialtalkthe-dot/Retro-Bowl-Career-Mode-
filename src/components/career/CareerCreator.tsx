@@ -22,9 +22,8 @@ import {
 import { PixelPortrait } from '../shared/PixelPortrait';
 import { PixelJerseyPreview } from '../shared/PixelJerseyPreview';
 import { TeamLogo } from '../shared/TeamLogo';
-import { PixelStars, TrackBar, WireBox } from '../shared/RetroUi';
+import { PixelStars, PixelTrashIcon, TrackBar, WireBox } from '../shared/RetroUi';
 import { retroAudio } from '../../audio/retroAudio';
-import { RefreshCw, Trash2 } from 'lucide-react';
 
 interface CareerCreatorProps {
   saves: CareerSave[];
@@ -224,8 +223,8 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
   if (showCreator && showTeamPicker) {
     return (
       <div
-        className="w-full min-h-[calc(100vh-3.5rem)] bg-[#2855FF] text-white p-4 sm:p-6 flex flex-col justify-between"
-        style={{ ['--rb-stage-bg' as string]: '#2855FF' }}
+        className="w-full min-h-[calc(100vh-3.5rem)] bg-[#2C68FF] text-white p-4 sm:p-6 flex flex-col justify-between"
+        style={{ ['--rb-stage-bg' as string]: '#2C68FF' }}
       >
         <div className="max-w-[1160px] w-full mx-auto space-y-4">
           <div className="text-center space-y-2">
@@ -251,7 +250,7 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
                       setCollegeConf('ALL');
                     }}
                     className={`rb-pixel-btn px-5 py-2 text-[10px] ${
-                      collegeSub === sub ? 'bg-[#E8C14B] text-black' : 'bg-[#062B66] text-white'
+                      collegeSub === sub ? 'bg-[#D2D20A] text-black' : 'bg-[#05326E] text-white'
                     }`}
                   >
                     {sub}
@@ -265,7 +264,7 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
                 <select
                   value={selectedState}
                   onChange={(e) => handleStateChange(e.target.value)}
-                  className="bg-[#062B66] border-2 border-white px-3 py-2 text-[9px] text-[#E8C14B]"
+                  className="bg-[#05326E] border-2 border-white px-3 py-2 text-[9px] text-[#D2D20A]"
                 >
                   {US_STATES.map((st) => (
                     <option key={st} value={st}>
@@ -276,7 +275,7 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
                 <select
                   value={hsDivision}
                   onChange={(e) => setHsDivision(e.target.value)}
-                  className="bg-[#062B66] border-2 border-white px-3 py-2 text-[9px] text-white"
+                  className="bg-[#05326E] border-2 border-white px-3 py-2 text-[9px] text-white"
                 >
                   {stateDivisions.map((d) => (
                     <option key={d} value={d}>
@@ -289,7 +288,7 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
                   value={hsQuery}
                   onChange={(e) => setHsQuery(e.target.value)}
                   placeholder="SEARCH SCHOOL..."
-                  className="bg-[#062B66] border-2 border-white px-3 py-2 text-[9px] text-white placeholder:text-white/50"
+                  className="bg-[#05326E] border-2 border-white px-3 py-2 text-[9px] text-white placeholder:text-white/50"
                 />
               </div>
             )}
@@ -307,8 +306,8 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
                   }}
                   className={`px-2.5 py-1 border-2 text-[8px] cursor-pointer ${
                     collegeConf === cf
-                      ? 'bg-[#E8C14B] text-black border-white'
-                      : 'bg-[#062B66] text-white border-white/60'
+                      ? 'bg-[#D2D20A] text-black border-white'
+                      : 'bg-[#05326E] text-white border-white/60'
                   }`}
                 >
                   {cf.toUpperCase()}
@@ -341,7 +340,7 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
                     setShowTeamPicker(false);
                   }}
                   className={`rb-pixel-btn px-3 py-2.5 flex items-center justify-between gap-2 text-left ${
-                    selected ? 'bg-[#E8C14B] text-black' : 'bg-[#062B66] text-white'
+                    selected ? 'bg-[#D2D20A] text-black' : 'bg-[#05326E] text-white'
                   }`}
                   style={{
                     borderColor: selected ? '#FFFFFF' : team.uniforms.home.stripe || '#FFFFFF',
@@ -351,7 +350,7 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
                     <TeamLogo team={team} size="xs" />
                     <div className="min-w-0">
                       <div className="text-[9px] truncate">{team.name.toUpperCase()}</div>
-                      <div className={`text-[7px] truncate mt-0.5 ${selected ? 'text-black/75' : 'text-[#E8C14B]'}`}>
+                      <div className={`text-[7px] truncate mt-0.5 ${selected ? 'text-black/75' : 'text-[#D2D20A]'}`}>
                         {team.era === 'NFL'
                           ? formatDivisionTitle(team.conference, team.division)
                           : `${team.conference.toUpperCase()} · ${team.division.toUpperCase()}`}
@@ -371,7 +370,7 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
           <button
             type="button"
             onClick={() => setShowTeamPicker(false)}
-            className="rb-pixel-btn bg-[#062B66] text-white px-5 py-2.5 text-xs"
+            className="rb-pixel-btn bg-[#05326E] text-white px-5 py-2.5 text-xs"
           >
             &lt;- BACK
           </button>
@@ -385,8 +384,8 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
 
   return (
     <div
-      className="w-full min-h-[calc(100vh-3.5rem)] bg-[#2855FF] text-white p-4 sm:p-6 flex flex-col gap-5"
-      style={{ ['--rb-stage-bg' as string]: '#2855FF' }}
+      className="w-full min-h-[calc(100vh-3.5rem)] bg-[#2C68FF] text-white p-4 sm:p-6 flex flex-col gap-5"
+      style={{ ['--rb-stage-bg' as string]: '#2C68FF' }}
     >
       {/* 5-Slot Save Select matching Retro Bowl Slots */}
       <div className="max-w-[1140px] w-full mx-auto space-y-3">
@@ -414,26 +413,26 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
               }
               setShowCreator((v) => !v);
             }}
-            className="rb-pixel-btn bg-[#16A34A] text-[#E8C14B] px-4 py-2 text-[9px]"
+            className="rb-pixel-btn bg-[#39B44A] text-white px-4 py-2 text-[9px]"
           >
             {showCreator ? 'HIDE NEW CAREER' : '+ NEW CAREER'}
           </button>
         </div>
 
         {slotFullNotice && (
-          <div className="bg-[#7F1D1D] border-2 border-[#E8C14B] px-4 py-2.5 flex items-center justify-between gap-3 text-[8px] text-white">
+          <div className="bg-[#C82323] border-2 border-[#D2D20A] px-4 py-2.5 flex items-center justify-between gap-3 text-[8px] text-white">
             <span>ALL 5 SAVE SLOTS FULL — DELETE AN EXISTING SAVE TO CREATE A NEW CAREER.</span>
             <button
               type="button"
               onClick={() => setSlotFullNotice(false)}
-              className="text-[#E8C14B] cursor-pointer shrink-0"
+              className="text-[#D2D20A] cursor-pointer shrink-0"
             >
               OK
             </button>
           </div>
         )}
 
-        <div className="space-y-2">
+        <div className="space-y-2.5">
           {[0, 1, 2, 3, 4].map((slotIdx) => {
             const s = saves[slotIdx];
             if (!s) {
@@ -447,15 +446,13 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
                     setTargetSlotIndex(slotIdx);
                     setShowCreator(true);
                   }}
-                  className="w-full bg-[#062B66]/70 hover:bg-[#062B66] border-2 border-dashed border-white/60 px-4 py-3 flex items-center justify-between text-left cursor-pointer"
+                  className="rb-pixel-btn w-full bg-[#2C68FF] px-4 py-3 flex items-center justify-between text-left"
                 >
                   <div className="flex items-center gap-3">
-                    <span className="text-[9px] text-[#E8C14B]">SLOT {slotIdx + 1}</span>
-                    <span className="text-[9px] text-white/75">EMPTY — NEW CAREER</span>
+                    <span className="text-[9px] text-[#D2D20A]">SLOT {slotIdx + 1}</span>
+                    <span className="text-[9px] text-white">NEW GAME</span>
                   </div>
-                  <span className="px-2.5 py-1 bg-[#2855FF] border border-white text-[8px] text-[#E8C14B]">
-                    CREATE &gt;
-                  </span>
+                  <span className="text-[9px] text-[#D2D20A]">CREATE ▶</span>
                 </button>
               );
             }
@@ -468,11 +465,11 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
             return (
               <div
                 key={s.id}
-                className="bg-[#062B66] border-2 border-white px-4 py-2.5 shadow-[3px_3px_0_#000] flex flex-wrap items-center justify-between gap-3"
+                className="bg-[#05326E] border-2 border-white px-4 py-2.5 shadow-[-3px_3px_0_#000] flex flex-wrap items-center justify-between gap-3"
               >
                 <div className="flex items-center gap-3 min-w-0">
                   <div className="flex flex-col items-center gap-1 shrink-0">
-                    <span className="text-[7px] text-[#E8C14B]">SLOT {slotIdx + 1}</span>
+                    <span className="text-[7px] text-[#D2D20A]">SLOT {slotIdx + 1}</span>
                     <TeamLogo team={t} size="sm" />
                   </div>
                   <PixelPortrait
@@ -489,14 +486,14 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
                       <span className="text-[10px] sm:text-xs text-white truncate">
                         {s.player.firstName.toUpperCase()} {s.player.lastName.toUpperCase()}
                       </span>
-                      <span className="px-2 py-0.5 bg-[#E8C14B] text-black border border-black text-[8px]">
+                      <span className="px-2 py-0.5 bg-[#D2D20A] text-black border border-black text-[8px]">
                         {s.player.position} #{s.player.jersey}
                       </span>
-                      <span className="px-2 py-0.5 bg-[#2855FF] text-white border border-white text-[7px]">
+                      <span className="px-2 py-0.5 bg-[#2C68FF] text-white border border-white text-[7px]">
                         {s.era === 'HIGH_SCHOOL' ? 'HS' : s.era === 'COLLEGE' ? (t.subdivision ?? 'CFB') : 'PRO'}
                       </span>
                     </div>
-                    <div className="text-[8px] text-white/85 mt-1 truncate">
+                    <div className="text-[8px] text-white/90 mt-1 truncate">
                       {t.name.toUpperCase()} · Y{s.seasonNumber} WK {s.week} · {recWins}-{recLosses}
                     </div>
                   </div>
@@ -504,8 +501,8 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
 
                 <div className="flex items-center gap-2 shrink-0">
                   {confirmingDelete ? (
-                    <div className="flex items-center gap-1.5 bg-[#041D48] border border-[#F87171] px-2 py-1">
-                      <span className="text-[7px] text-[#F87171]">DELETE?</span>
+                    <div className="flex items-center gap-1.5 bg-[#05326E] border-2 border-[#FF4040] px-2 py-1">
+                      <span className="text-[7px] text-[#FF4040]">DELETE?</span>
                       <button
                         type="button"
                         onClick={() => {
@@ -513,7 +510,7 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
                           setSlotFullNotice(false);
                           onDeleteSave(s.id);
                         }}
-                        className="rb-pixel-btn bg-[#7F1D1D] text-white px-2 py-1 text-[8px]"
+                        className="rb-pixel-btn bg-[#C82323] text-white px-2 py-1 text-[8px]"
                       >
                         YES
                       </button>
@@ -523,7 +520,7 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
                           retroAudio.play('click');
                           setConfirmDeleteId(null);
                         }}
-                        className="rb-pixel-btn bg-[#062B66] text-white px-2 py-1 text-[8px]"
+                        className="rb-pixel-btn bg-[#2C68FF] text-white px-2 py-1 text-[8px]"
                       >
                         NO
                       </button>
@@ -537,9 +534,9 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
                           setConfirmDeleteId(null);
                           onSelectSave(s.id);
                         }}
-                        className="rb-pixel-btn bg-[#16A34A] text-[#E8C14B] px-4 py-2 text-[9px]"
+                        className="rb-pixel-btn bg-[#39B44A] text-white px-4 py-2 text-[9px]"
                       >
-                        PLAY &gt;
+                        PLAY ▶
                       </button>
                       <button
                         type="button"
@@ -547,10 +544,10 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
                           retroAudio.play('click');
                           setConfirmDeleteId(s.id);
                         }}
-                        className="rb-pixel-btn bg-[#7F1D1D] text-white p-2"
+                        className="rb-pixel-btn bg-[#C82323] text-white p-2"
                         aria-label="Delete career save"
                       >
-                        <Trash2 className="w-4 h-4" />
+                        <PixelTrashIcon size={14} />
                       </button>
                     </>
                   )}
@@ -579,7 +576,7 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
             {/* Left Column: YOUR NAME, FACE, PATH, DIFFICULTY, TEAM */}
             <div className="lg:col-span-5 space-y-4 min-w-0">
-              <WireBox title="YOUR NAME" stageBg="#2855FF" className="bg-[#062B66]/70 space-y-3">
+              <WireBox title="YOUR NAME" stageBg="#2C68FF" className="space-y-3">
                 <div className="grid grid-cols-5 gap-2">
                   <input
                     type="text"
@@ -588,7 +585,7 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
                     value={firstName}
                     onChange={(e) => setFirstName(e.target.value)}
                     placeholder="FIRST"
-                    className="col-span-2 bg-[#041D48] border-2 border-white px-2.5 py-2 text-[9px] text-white"
+                    className="col-span-2 bg-[#05326E] border-2 border-white px-2.5 py-2 text-[9px] text-white"
                   />
                   <input
                     type="text"
@@ -597,7 +594,7 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
                     value={lastName}
                     onChange={(e) => setLastName(e.target.value)}
                     placeholder="LAST"
-                    className="col-span-2 bg-[#041D48] border-2 border-white px-2.5 py-2 text-[9px] text-white"
+                    className="col-span-2 bg-[#05326E] border-2 border-white px-2.5 py-2 text-[9px] text-white"
                   />
                   <input
                     type="number"
@@ -605,13 +602,13 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
                     max={99}
                     value={jersey}
                     onChange={(e) => setJersey(Number(e.target.value))}
-                    className="bg-[#041D48] border-2 border-white px-2 py-2 text-[9px] text-[#E8C14B] text-center"
+                    className="bg-[#05326E] border-2 border-white px-2 py-2 text-[9px] text-[#D2D20A] text-center"
                     title="Jersey #"
                   />
                 </div>
               </WireBox>
 
-              <WireBox title="FACE" stageBg="#2855FF" className="bg-[#062B66]/70 space-y-3">
+              <WireBox title="FACE" stageBg="#2C68FF" className="space-y-3">
                 <div className="flex items-center gap-4">
                   <button
                     type="button"
@@ -641,7 +638,7 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
                           key={c}
                           type="button"
                           onClick={() => setSkinTone(c)}
-                          className={`w-5 h-5 border-2 ${skinTone === c ? 'border-[#E8C14B]' : 'border-white/40'}`}
+                          className={`w-5 h-5 border-2 ${skinTone === c ? 'border-[#D2D20A]' : 'border-white/40'}`}
                           style={{ backgroundColor: c }}
                           aria-label="Skin color"
                         />
@@ -654,7 +651,7 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
                           key={c}
                           type="button"
                           onClick={() => setHairColor(c)}
-                          className={`w-5 h-5 border-2 ${hairColor === c ? 'border-[#E8C14B]' : 'border-white/40'}`}
+                          className={`w-5 h-5 border-2 ${hairColor === c ? 'border-[#D2D20A]' : 'border-white/40'}`}
                           style={{ backgroundColor: c }}
                           aria-label="Hair color"
                         />
@@ -668,7 +665,7 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
                           retroAudio.play('click');
                           setShowFaceModal(true);
                         }}
-                        className="rb-pixel-btn bg-[#16A34A] text-[#E8C14B] px-3 py-1.5 text-[8px]"
+                        className="rb-pixel-btn bg-[#39B44A] text-white px-3 py-1.5 text-[8px]"
                       >
                         CHOOSE FACE &gt;
                       </button>
@@ -677,7 +674,7 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
                 </div>
               </WireBox>
 
-              <WireBox title="PATH & TEAM" stageBg="#2855FF" className="bg-[#062B66]/70 space-y-3">
+              <WireBox title="PATH & TEAM" stageBg="#2C68FF" className="space-y-3">
                 <div className="grid grid-cols-3 gap-1.5">
                   {(
                     [
@@ -695,7 +692,7 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
                         rollBuildPreset(position, archetype, buildTier, era.id);
                       }}
                       className={`rb-pixel-btn py-2 text-[9px] ${
-                        startEra === era.id ? 'bg-[#E8C14B] text-black' : 'bg-[#041D48] text-white'
+                        startEra === era.id ? 'bg-[#D2D20A] text-black' : 'bg-[#05326E] text-white'
                       }`}
                     >
                       {era.label}
@@ -710,20 +707,20 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
                     retroAudio.play('click');
                     setShowTeamPicker(true);
                   }}
-                  className="rb-pixel-btn w-full bg-[#041D48] p-2.5 flex items-center justify-between gap-2 text-left"
+                  className="rb-pixel-btn w-full bg-[#05326E] p-2.5 flex items-center justify-between gap-2 text-left"
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
                     <TeamLogo team={activeTeam} size="sm" />
                     <div className="min-w-0">
                       <div className="text-[9px] text-white truncate">{activeTeam.name.toUpperCase()}</div>
-                      <div className="text-[7px] text-[#E8C14B] truncate mt-0.5">
+                      <div className="text-[7px] text-[#D2D20A] truncate mt-0.5">
                         {activeTeam.era === 'NFL'
                           ? formatDivisionTitle(activeTeam.conference, activeTeam.division)
                           : `${activeTeam.conference.toUpperCase()} · ${activeTeam.division.toUpperCase()}`}
                       </div>
                     </div>
                   </div>
-                  <span className="px-2 py-1 bg-[#2855FF] border border-white text-[8px] text-[#E8C14B] shrink-0">
+                  <span className="px-2 py-1 bg-[#2C68FF] border border-white text-[8px] text-[#D2D20A] shrink-0">
                     SELECT TEAM
                   </span>
                 </button>
@@ -741,8 +738,8 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
                         }}
                         className={`py-1.5 border text-[7px] cursor-pointer ${
                           difficulty === d.id
-                            ? 'bg-[#E8C14B] text-black border-white'
-                            : 'bg-[#041D48] text-white border-white/40'
+                            ? 'bg-[#D2D20A] text-black border-white'
+                            : 'bg-[#05326E] text-white border-white/40'
                         }`}
                       >
                         {d.label}
@@ -755,7 +752,7 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
 
             {/* Right Column: POSITION (12), ARCHETYPE, BUILD & PREVIEW */}
             <div className="lg:col-span-7 space-y-4 min-w-0">
-              <WireBox title="12 POSITION LOCKS" stageBg="#2855FF" className="bg-[#062B66]/70 space-y-3">
+              <WireBox title="12 POSITION LOCKS" stageBg="#2C68FF" className="space-y-3">
                 <div className="grid grid-cols-4 sm:grid-cols-6 gap-1.5">
                   {POSITIONS.map((p) => (
                     <button
@@ -764,8 +761,8 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
                       onClick={() => handlePositionChange(p.id)}
                       className={`py-2 border-2 text-center cursor-pointer ${
                         position === p.id
-                          ? 'bg-[#E8C14B] text-black border-white'
-                          : 'bg-[#041D48] text-white border-white/40 hover:border-white'
+                          ? 'bg-[#D2D20A] text-black border-white'
+                          : 'bg-[#05326E] text-white border-white/40 hover:border-white'
                       }`}
                     >
                       <div className="text-[10px]">{p.id}</div>
@@ -788,7 +785,7 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
                       className={`px-2.5 py-1.5 border-2 text-[8px] cursor-pointer ${
                         archetype === arch
                           ? 'bg-white text-black border-black'
-                          : 'bg-[#041D48] text-white border-white/40'
+                          : 'bg-[#05326E] text-white border-white/40'
                       }`}
                     >
                       {arch.toUpperCase()}
@@ -800,8 +797,8 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
               <WireBox
                 title="ATTRIBUTES & POTENTIAL"
                 rightLabel={`${bonusPointsLeft} PTS LEFT`}
-                stageBg="#2855FF"
-                className="bg-[#062B66]/70 space-y-3"
+                stageBg="#2C68FF"
+                className="space-y-3"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-3 text-[8px]">
@@ -830,8 +827,8 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
                         }}
                         className={`px-2 py-1 border text-[7px] cursor-pointer ${
                           buildTier === preset.id
-                            ? 'bg-[#E8C14B] text-black border-white'
-                            : 'bg-[#041D48] text-white border-white/40'
+                            ? 'bg-[#D2D20A] text-black border-white'
+                            : 'bg-[#05326E] text-white border-white/40'
                         }`}
                       >
                         {preset.title}
@@ -840,9 +837,8 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
                     <button
                       type="button"
                       onClick={() => rollBuildPreset(position, archetype, buildTier, startEra)}
-                      className="px-2 py-1 bg-[#041D48] border border-white text-[7px] inline-flex items-center gap-1 cursor-pointer"
+                      className="rb-pixel-btn px-2 py-1 bg-[#2C68FF] text-white text-[7px] inline-flex items-center gap-1"
                     >
-                      <RefreshCw className="w-3 h-3" />
                       ROLL
                     </button>
                   </div>
@@ -869,7 +865,7 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
                           type="button"
                           onClick={() => adjustBuildAttr(row.key, -1)}
                           disabled={cur <= baseVal}
-                          className="w-6 h-6 bg-[#041D48] border border-white text-[9px] disabled:opacity-35 cursor-pointer"
+                          className="w-6 h-6 bg-[#05326E] border border-white text-[9px] disabled:opacity-35 cursor-pointer"
                         >
                           -
                         </button>
@@ -880,11 +876,11 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
                           type="button"
                           onClick={() => adjustBuildAttr(row.key, 1)}
                           disabled={bonusPointsLeft <= 0 || cur >= cap}
-                          className="w-6 h-6 bg-[#16A34A] border border-white text-[9px] disabled:opacity-35 cursor-pointer"
+                          className="w-6 h-6 bg-[#39B44A] border border-white text-[9px] disabled:opacity-35 cursor-pointer"
                         >
                           +
                         </button>
-                        <span className="w-10 text-right text-[8px] text-[#E8C14B] shrink-0">
+                        <span className="w-10 text-right text-[8px] text-[#D2D20A] shrink-0">
                           {cur}/{cap}
                         </span>
                       </div>
@@ -894,7 +890,7 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
               </WireBox>
 
               {/* Preview + Start */}
-              <div className="bg-[#062B66] border-2 border-white p-3.5 shadow-[4px_4px_0_#000] flex flex-wrap items-center justify-between gap-4">
+              <div className="bg-[#05326E] border-2 border-white p-3.5 shadow-[-3px_3px_0_#000] flex flex-wrap items-center justify-between gap-4">
                 <div className="flex items-center gap-3 min-w-0">
                   <PixelJerseyPreview
                     uniform={activeTeam.uniforms.home}
@@ -905,7 +901,7 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
                     animate
                   />
                   <div className="min-w-0">
-                    <div className="text-[9px] text-[#E8C14B] truncate">{activeTeam.name.toUpperCase()}</div>
+                    <div className="text-[9px] text-[#D2D20A] truncate">{activeTeam.name.toUpperCase()}</div>
                     <div className="text-[8px] text-white/80 truncate mt-1">
                       {position} #{jersey} · {difficulty.toUpperCase()} · {activeTeam.stadium ?? 'HOME STADIUM'}
                     </div>
@@ -913,7 +909,7 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
                 </div>
                 <button
                   type="submit"
-                  className="rb-pixel-btn bg-[#16A34A] text-[#E8C14B] px-6 py-3 text-[10px]"
+                  className="rb-pixel-btn bg-[#39B44A] text-white px-6 py-3 text-[10px]"
                 >
                   START CAREER &gt;
                 </button>
@@ -926,19 +922,19 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
       {/* 1:1 Retro Bowl Green-Card CHOOSE FACE Grid Modal */}
       {showFaceModal && (
         <div className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-4">
-          <div className="w-full max-w-2xl bg-[#115E32] border-2 border-white shadow-[6px_6px_0_#000] p-5 space-y-4">
+          <div className="w-full max-w-2xl bg-[#115E32] border-2 border-white shadow-[-3px_3px_0_#000] p-5 space-y-4">
             <div className="flex items-center justify-between border-b-2 border-white/30 pb-2.5">
               <div className="text-xs sm:text-sm text-white rb-shadow">
                 <span className="text-[#EF4444]">*</span>
                 <span className="text-white">*</span>
-                <span className="mx-2 text-[#E8C14B]">CHOOSE FACE</span>
+                <span className="mx-2 text-[#D2D20A]">CHOOSE FACE</span>
                 <span className="text-white">*</span>
                 <span className="text-[#EF4444]">*</span>
               </div>
               <button
                 type="button"
                 onClick={() => setShowFaceModal(false)}
-                className="rb-pixel-btn bg-[#062B66] text-white px-3 py-1.5 text-[9px]"
+                className="rb-pixel-btn bg-[#05326E] text-white px-3 py-1.5 text-[9px]"
               >
                 DONE
               </button>
@@ -955,7 +951,7 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
                       retroAudio.play('click');
                       setSkinTone(c);
                     }}
-                    className={`w-6 h-6 border-2 cursor-pointer ${skinTone === c ? 'border-[#E8C14B] scale-110' : 'border-white/50'}`}
+                    className={`w-6 h-6 border-2 cursor-pointer ${skinTone === c ? 'border-[#D2D20A] scale-110' : 'border-white/50'}`}
                     style={{ backgroundColor: c }}
                     aria-label="Skin color"
                   />
@@ -971,7 +967,7 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
                       retroAudio.play('click');
                       setHairColor(c);
                     }}
-                    className={`w-6 h-6 border-2 cursor-pointer ${hairColor === c ? 'border-[#E8C14B] scale-110' : 'border-white/50'}`}
+                    className={`w-6 h-6 border-2 cursor-pointer ${hairColor === c ? 'border-[#D2D20A] scale-110' : 'border-white/50'}`}
                     style={{ backgroundColor: c }}
                     aria-label="Hair color"
                   />
@@ -991,9 +987,9 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
                       setFaceStyle(st);
                       setShowFaceModal(false);
                     }}
-                    className={`p-3 border-2 flex flex-col items-center gap-2 cursor-pointer shadow-[3px_3px_0_#000] ${
+                    className={`p-3 border-2 flex flex-col items-center gap-2 cursor-pointer shadow-[-3px_3px_0_#000] ${
                       selected
-                        ? 'bg-[#16A34A] border-[#E8C14B]'
+                        ? 'bg-[#39B44A] border-[#D2D20A]'
                         : 'bg-[#0D4A27] border-white/75 hover:border-white'
                     }`}
                   >
@@ -1007,7 +1003,7 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
                       jerseyNumber={jersey}
                       size={68}
                     />
-                    <span className={`text-[8px] ${selected ? 'text-[#E8C14B]' : 'text-white'}`}>
+                    <span className={`text-[8px] ${selected ? 'text-[#D2D20A]' : 'text-white'}`}>
                       FACE #{st + 1}
                     </span>
                   </button>

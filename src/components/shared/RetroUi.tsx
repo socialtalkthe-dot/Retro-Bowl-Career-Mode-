@@ -6,7 +6,7 @@ import { getTeamById } from '../../data/teams';
  * Ensures any school primary color has high contrast under crisp white wireframe borders.
  * Very light colors (white/yellow/cream) darken safely so white borders & white pixel text stay legible.
  */
-function ensureLegibleStageHex(hex: string | undefined, fallback = '#2855FF'): string {
+function ensureLegibleStageHex(hex: string | undefined, fallback = '#2C68FF'): string {
   if (!hex || !/^#[0-9a-fA-F]{6}$/.test(hex.trim())) return fallback;
   const clean = hex.trim().slice(1);
   const r = parseInt(clean.slice(0, 2), 16);
@@ -22,10 +22,10 @@ function ensureLegibleStageHex(hex: string | undefined, fallback = '#2855FF'): s
 }
 
 export function getStageBgColor(save: CareerSave | null, viewMode: string): string {
-  if (!save) return '#2855FF';
+  if (!save) return '#2C68FF';
   const royalTabs = ['EXHIBITION', 'ONLINE', 'LEAGUES', 'RANKINGS', 'OPTIONS', 'CUSTOM'];
-  if (royalTabs.includes(viewMode)) return '#2855FF';
-  if (save.era === 'NFL') return '#2855FF';
+  if (royalTabs.includes(viewMode)) return '#2C68FF';
+  if (save.era === 'NFL') return '#2C68FF';
   const team = getTeamById(save.teamId);
   return ensureLegibleStageHex(team.uniforms?.home?.shirt || team.uniforms?.endzone, '#7A0019');
 }
@@ -45,7 +45,7 @@ export const WireBox: React.FC<WireBoxProps> = ({
   className = '',
   children,
 }) => {
-  const bg = stageBg || 'var(--rb-stage-bg, #2855FF)';
+  const bg = stageBg || 'var(--rb-stage-bg, #2C68FF)';
   return (
     <div className={`rb-wire-box pt-4 pb-3 px-3 sm:px-4 ${className}`}>
       {(title || rightLabel) && (
@@ -76,6 +76,59 @@ export const WireBox: React.FC<WireBoxProps> = ({
     </div>
   );
 };
+
+/** Exact Retro Bowl header line with pixel stars flanking centered uppercase title */
+export const RetroSectionTitle: React.FC<{ title: React.ReactNode; className?: string }> = ({
+  title,
+  className = '',
+}) => (
+  <div className={`text-center text-xs sm:text-base text-white tracking-wider rb-shadow ${className}`}>
+    <span className="text-[#FF4040]">*</span>
+    <span className="text-white">*</span>
+    <span className="text-[#94A3B8]">*</span>
+    <span className="mx-3">{title}</span>
+    <span className="text-[#94A3B8]">*</span>
+    <span className="text-white">*</span>
+    <span className="text-[#FF4040]">*</span>
+  </div>
+);
+
+/** Crisp pixel continue arrow sprite matching spr_continue_icon */
+export const PixelPlayArrow: React.FC<{ color?: string; size?: number }> = ({
+  color = '#D2D20A',
+  size = 12,
+}) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 8 10"
+    shapeRendering="crispEdges"
+    className="inline-block shrink-0"
+    aria-hidden="true"
+  >
+    <rect x="0" y="0" width="2" height="10" fill={color} />
+    <rect x="2" y="1" width="2" height="8" fill={color} />
+    <rect x="4" y="2" width="2" height="6" fill={color} />
+    <rect x="6" y="4" width="2" height="2" fill={color} />
+  </svg>
+);
+
+export const PixelTrashIcon: React.FC<{ size?: number }> = ({ size = 14 }) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 12 14"
+    shapeRendering="crispEdges"
+    className="inline-block shrink-0"
+    aria-hidden="true"
+  >
+    <rect x="4" y="0" width="4" height="2" fill="#FFFFFF" />
+    <rect x="1" y="2" width="10" height="2" fill="#FFFFFF" />
+    <rect x="2" y="4" width="8" height="9" fill="#FFFFFF" />
+    <rect x="4" y="5" width="1" height="6" fill="#000000" />
+    <rect x="7" y="5" width="1" height="6" fill="#000000" />
+  </svg>
+);
 
 export const PixelStars: React.FC<{ rating: number; max?: number; color?: string }> = ({
   rating,
@@ -204,8 +257,8 @@ export const MoraleFace: React.FC<{ morale: number; size?: number }> = ({ morale
 
 export const DifficultyFlag: React.FC<{ difficulty?: string }> = ({ difficulty = 'MEDIUM' }) => {
   return (
-    <div className="inline-flex items-center gap-1.5 border-2 border-white bg-[#062B66] px-2 py-1 text-[8px] text-white">
-      <span className="inline-block w-2.5 h-2.5 bg-[#E8C14B] border border-black" />
+    <div className="inline-flex items-center gap-1.5 border-2 border-white bg-[#2C68FF] px-2 py-1 text-[8px] text-white shadow-[-2px_2px_0_#000]">
+      <span className="inline-block w-2.5 h-2.5 bg-[#D2D20A] border border-black" />
       <span>{difficulty}</span>
     </div>
   );

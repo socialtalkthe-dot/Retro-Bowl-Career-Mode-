@@ -1,6 +1,6 @@
-import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
+import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
 import { doc, getDoc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
-import { auth, db, googleProvider, handleFirestoreError, hasFirebaseConfig, OperationType } from '../firebase';
+import { auth, db, handleFirestoreError, OperationType } from '../firebase';
 import { CareerSave, Position } from '../types/career';
 import {
   calculateLegacyScore,
@@ -22,6 +22,7 @@ const TOKEN_STORAGE_KEY = 'rb_account_session_token_v1';
 const ACCOUNTS_DB_KEY = 'rb_local_accounts_db_v2';
 const FB_ACCOUNT_CACHE_PREFIX = 'rb_fb_account_cache_v1_';
 const SYNC_CHANNEL_NAME = 'rb_career_sync_v1';
+const GUEST_TOKEN_KEY = 'guest_local';
 
 interface SafeJsonResult<T> {
   isJson: boolean;
@@ -289,14 +290,79 @@ async function hydrateFirebaseAccount(user: User): Promise<PlayerAccount> {
   return account;
 }
 
-export async function signInWithGoogleAccount(): Promise<PlayerAccount> {
-  if (!hasFirebaseConfig || !auth) {
-    throw new Error('Firebase authentication is not configured in this environment.');
+export function createOrLoadGuestAccount(customHandle?: string): PlayerAccount {
+  const localDb = readAccountsDb();
+  const existing = localDb[GUEST_TOKEN_KEY];
+  const cleanHandle = customHandle?.trim().slice(0, 22);
+
+  if (existing) {
+    const updatedAcc: PlayerAccount = cleanHandle
+      ? {
+          ...existing.account,
+          username: cleanHandle,
+          displayName: cleanHandle,
+        }
+      : existing.account;
+
+    if (cleanHandle) {
+      localDb[GUEST_TOKEN_KEY] = {
+        ...existing,
+        account: updatedAcc,
+        updatedAt: Date.now(),
+      };
+      writeAccountsDb(localDb);
+    }
+    setStoredAccountToken(GUEST_TOKEN_KEY);
+    syncAccountToLeaderboard(updatedAcc);
+    return updatedAcc;
   }
-  const cred = await signInWithPopup(auth, googleProvider);
-  const safeUid = sanitizeFirestoreId(cred.user.uid);
-  setStoredAccountToken(`fb:${safeUid}`);
-  return hydrateFirebaseAccount(cred.user);
+
+  let stableGuestId = 'guest_player_1';
+  try {
+    const existingGuestId = localStorage.getItem('rb_guest_uid_v1');
+    if (existingGuestId) {
+      stableGuestId = existingGuestId;
+    } else {
+      stableGuestId = `guest_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+      localStorage.setItem('rb_guest_uid_v1', stableGuestId);
+    }
+  } catch {
+    // Ignore storage restriction
+  }
+
+  const handle = cleanHandle || 'GUEST';
+  const account: PlayerAccount = {
+    id: stableGuestId,
+    username: handle,
+    displayName: handle,
+    region: 'US',
+    countryCode: 'US',
+    favoriteTeamId: 'nfl_kc',
+    onlineElo: 1000,
+    onlineWins: 0,
+    onlineLosses: 0,
+    onlineLeague: getEloLeague(1000),
+    legacyScore: 0,
+    careerLeague: 'Bronze',
+    careerTitles: 0,
+    careerYards: 0,
+    careerTDs: 0,
+    careerGames: 0,
+    position: 'QB',
+    starRating: 2.5,
+    saves: [],
+    authProvider: 'LOCAL',
+  };
+
+  localDb[GUEST_TOKEN_KEY] = {
+    account,
+    passwordHash: 'guest',
+    updatedAt: Date.now(),
+  };
+  writeAccountsDb(localDb);
+  setStoredAccountToken(GUEST_TOKEN_KEY);
+  syncAccountToLeaderboard(account);
+  return account;
 }
 
 export async function registerAccount(params: {
