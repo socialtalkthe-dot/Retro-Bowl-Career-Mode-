@@ -1,5 +1,5 @@
 import { initializeApp, type FirebaseApp } from 'firebase/app';
-import { getAuth, type Auth } from 'firebase/auth';
+import { getAuth, signInAnonymously, type Auth } from 'firebase/auth';
 import { doc, getDocFromServer, getFirestore, type Firestore } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
 
@@ -46,6 +46,9 @@ if (hasFirebaseConfig) {
     ? getFirestore(app, firebaseConfig.firestoreDatabaseId)
     : getFirestore(app);
   auth = getAuth(app);
+  if (auth && !auth.currentUser) {
+    signInAnonymously(auth).catch(() => {});
+  }
 }
 
 export { app, auth, db };

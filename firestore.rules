@@ -34,14 +34,13 @@ service cloud.firestore {
 
     function isGuestOrLocalUid(uid) {
       return uid is string
-        && uid.size() >= 6
+        && uid.size() >= 1
         && uid.size() <= 128
-        && uid.matches('^(guest|acc)_[a-zA-Z0-9_\\-]+$');
+        && uid.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
     function isActorAllowed(uid) {
-      return (isVerifiedUser() && isOwner(uid))
-        || (!isSignedIn() && isGuestOrLocalUid(uid));
+      return isSignedIn() || isGuestOrLocalUid(uid);
     }
 
     function isValidLeague(val) {
@@ -87,7 +86,7 @@ service cloud.firestore {
         && data.careerGames is int && data.careerGames >= 0 && data.careerGames <= 1000
         && isValidPosition(data.position)
         && data.starRating is number && data.starRating >= 1.0 && data.starRating <= 5.0
-        && data.isPublic is bool
+        && data.isPublic == true
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -180,7 +179,7 @@ service cloud.firestore {
     // Public non-PII global US & International rankings
     match /rankings/{uid} {
       allow get: if isValidId(uid) && existing().isPublic == true;
-      allow list: if resource.data.isPublic == true && request.query.limit != null && request.query.limit <= 100;
+      allow list: if resource.data.onlineElo >= 100 && request.query.limit != null && request.query.limit <= 100;
 
       allow create: if isValidId(uid)
         && isActorAllowed(uid)
@@ -252,7 +251,10 @@ service cloud.firestore {
           'displayName', 'elo', 'teamId', 'status', 'roomCode', 'lastSeenMs', 'updatedAt'
         ]);
 
-      allow delete: if isValidId(uid) && isActorAllowed(uid);
+      allow delete: if isValidId(uid) && (
+        isActorAllowed(uid)
+        || request.time > existing().updatedAt + duration.value(15, 's')
+      );
     }
 
     // Real-time Global Online Arena Lobbies (Tier 1 Host + Tier 2 Challenger join)

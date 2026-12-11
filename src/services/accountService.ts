@@ -28,7 +28,8 @@ const GUEST_HANDLE_STORAGE_KEY = 'rb_guest_handle_v1';
 export function getOrCreateDefaultGuestHandle(): string {
   try {
     const existing = localStorage.getItem(GUEST_HANDLE_STORAGE_KEY)?.trim();
-    if (existing && existing.toUpperCase() !== 'GUEST') {
+    const upper = existing?.toUpperCase() || '';
+    if (existing && upper !== 'GUEST' && upper !== 'PLAYER') {
       return existing.slice(0, 22);
     }
     const generated = `Guest${1000 + Math.floor(Math.random() * 9000)}`;
@@ -272,7 +273,7 @@ async function hydrateFirebaseAccount(user: User): Promise<PlayerAccount> {
     remoteRanking?.displayName ||
     user.displayName?.trim() ||
     user.email?.split('@')[0] ||
-    'Player';
+    getOrCreateDefaultGuestHandle();
 
   const account: PlayerAccount = {
     id: safeUid,
@@ -305,8 +306,8 @@ async function hydrateFirebaseAccount(user: User): Promise<PlayerAccount> {
   return account;
 }
 
-function ensureGuestUid(): string {
-  let stableGuestId = `guest_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+export function ensureGuestUid(): string {
+  const stableGuestId = `guest_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
   try {
     const existingGuestId = localStorage.getItem('rb_guest_uid_v1');
     if (existingGuestId && existingGuestId.startsWith('guest_')) {
@@ -323,8 +324,9 @@ export function createOrLoadGuestAccount(customHandle?: string): PlayerAccount {
   const localDb = readAccountsDb();
   const existing = localDb[GUEST_TOKEN_KEY];
   const rawCustom = customHandle?.trim().slice(0, 22) || '';
+  const upperCustom = rawCustom.toUpperCase();
   const resolvedCustom =
-    rawCustom && rawCustom.toUpperCase() !== 'GUEST' ? rawCustom : '';
+    rawCustom && upperCustom !== 'GUEST' && upperCustom !== 'PLAYER' ? rawCustom : '';
 
   if (resolvedCustom) {
     try {
@@ -335,9 +337,9 @@ export function createOrLoadGuestAccount(customHandle?: string): PlayerAccount {
   }
 
   if (existing) {
+    const upperExisting = (existing.account.username || '').trim().toUpperCase();
     const existingIsLegacyGuest =
-      !existing.account.username ||
-      existing.account.username.trim().toUpperCase() === 'GUEST';
+      !upperExisting || upperExisting === 'GUEST' || upperExisting === 'PLAYER';
     const nextHandle =
       resolvedCustom ||
       (existingIsLegacyGuest
@@ -592,9 +594,10 @@ export async function fetchCurrentAccount(): Promise<PlayerAccount | null> {
   const record = localDb[token];
   if (!record) return null;
   let loadedAccount = record.account;
+  const upperLoaded = (loadedAccount.username || '').trim().toUpperCase();
   if (
     token === GUEST_TOKEN_KEY &&
-    (!loadedAccount.username || loadedAccount.username.trim().toUpperCase() === 'GUEST')
+    (!upperLoaded || upperLoaded === 'GUEST' || upperLoaded === 'PLAYER')
   ) {
     const upgradedHandle = getOrCreateDefaultGuestHandle();
     loadedAccount = {
@@ -843,14 +846,11 @@ export async function recordOnlineEloToServer(params: {
 }
 
 export async function fetchServerRankings(
-  region: 'ALL' | GlobalRegion = 'ALL'
+  region: 'ALL' | GlobalRegion = 'ALL',
+  myUidHint?: string | null
 ): Promise<RankingProfile[]> {
-  const byId = new Map<string, RankingProfile>();
-  const local = getAllSeededAndLocalRankings(region);
-  for (const p of local) byId.set(p.uid, p);
-
   const [fbRes, apiRes] = await Promise.allSettled([
-    fetchFirestoreRankings(region),
+    fetchFirestoreRankings(region, myUidHint),
     (async () => {
       const res = await fetch(`/api/rankings?region=${encodeURIComponent(region)}`);
       const parsed = await safeReadApiJson<{ profiles?: RankingProfile[] }>(res);
@@ -860,18 +860,29 @@ export async function fetchServerRankings(
     })(),
   ]);
 
-  if (apiRes.status === 'fulfilled') {
-    for (const p of apiRes.value) {
+  const byId = new Map<string, RankingProfile>();
+  const fbOk = fbRes.status === 'fulfilled' && Array.isArray(fbRes.value);
+  if (fbOk) {
+    for (const p of fbRes.value) {
       byId.set(p.uid, p);
     }
-  }
-  if (fbRes.status === 'fulfilled') {
-    for (const p of fbRes.value) {
+  } else {
+    for (const p of getAllSeededAndLocalRankings(region)) {
       byId.set(p.uid, p);
     }
   }
 
-  const list = Array.from(byId.values());
+  if (apiRes.status === 'fulfilled') {
+    for (const p of apiRes.value) {
+      if (!byId.has(p.uid)) {
+        byId.set(p.uid, p);
+      }
+    }
+  }
+
+  const list = Array.from(byId.values()).sort(
+    (a, b) => (Number(b.onlineElo) || 0) - (Number(a.onlineElo) || 0)
+  );
   return region === 'ALL' ? list : list.filter((p) => p.region === region);
 }
 

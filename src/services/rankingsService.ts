@@ -83,6 +83,21 @@ export function toFirestoreActorUid(rawUid: string): string {
   return `acc_${clean}`;
 }
 
+export function resolveFirestoreActorUid(rawUid: string): string {
+  const user = auth?.currentUser;
+  if (user && user.uid) {
+    return sanitizeFirestoreId(user.uid);
+  }
+  const clean = String(rawUid || '')
+    .replace(/[^a-zA-Z0-9_-]/g, '_')
+    .slice(0, 128);
+  if (!clean) return '';
+  if (clean.startsWith('guest_') || clean.startsWith('acc_') || clean.length > 20) {
+    return clean;
+  }
+  return `guest_${clean}`;
+}
+
 function clampInt(val: unknown, min: number, max: number, fallback = min): number {
   const n = Math.round(Number(val));
   if (!Number.isFinite(n)) return fallback;
@@ -125,7 +140,7 @@ function sanitizeRankingPayload(profile: RankingProfile, uid: string) {
     careerGames: clampInt(profile.careerGames, 0, 1000, 0),
     position,
     starRating,
-    isPublic: profile.isPublic !== false,
+    isPublic: true,
   };
 }
 
@@ -268,12 +283,9 @@ export function getAllSeededAndLocalRankings(
 export async function upsertRankingToFirestore(profile: RankingProfile): Promise<void> {
   if (!db) return;
   const user = auth?.currentUser;
-  let safeUid = '';
-  if (user && user.emailVerified) {
-    safeUid = sanitizeFirestoreId(user.uid);
-    if (profile.uid !== user.uid && profile.uid !== safeUid) return;
-  } else if (!user) {
-    safeUid = toFirestoreActorUid(profile.uid);
+  const safeUid = resolveFirestoreActorUid(profile.uid);
+  if (user && user.emailVerified && profile.uid !== user.uid && profile.uid !== safeUid) {
+    return;
   }
   if (!safeUid) return;
 
@@ -306,7 +318,8 @@ export async function upsertRankingToFirestore(profile: RankingProfile): Promise
 
 export async function fetchMyRankingFromFirestore(uid: string): Promise<RankingProfile | null> {
   if (!db) return null;
-  const safeUid = sanitizeFirestoreId(uid);
+  const safeUid = resolveFirestoreActorUid(uid);
+  if (!safeUid) return null;
   try {
     const snap = await getDoc(doc(db, 'rankings', safeUid));
     if (!snap.exists()) return null;
@@ -319,7 +332,8 @@ export async function fetchMyRankingFromFirestore(uid: string): Promise<RankingP
 }
 
 export async function fetchFirestoreRankings(
-  region: 'ALL' | GlobalRegion = 'ALL'
+  region: 'ALL' | GlobalRegion = 'ALL',
+  myUidHint?: string | null
 ): Promise<RankingProfile[]> {
   if (!db) return getAllSeededAndLocalRankings(region);
   try {
@@ -327,7 +341,7 @@ export async function fetchFirestoreRankings(
     try {
       const orderedQ = query(
         collection(db, 'rankings'),
-        where('isPublic', '==', true),
+        where('onlineElo', '>=', 100),
         orderBy('onlineElo', 'desc'),
         limit(100)
       );
@@ -335,7 +349,7 @@ export async function fetchFirestoreRankings(
     } catch {
       const fallbackQ = query(
         collection(db, 'rankings'),
-        where('isPublic', '==', true),
+        where('onlineElo', '>=', 100),
         limit(100)
       );
       snap = await getDocs(fallbackQ);
@@ -345,14 +359,28 @@ export async function fetchFirestoreRankings(
       const data = docSnap.data() as RankingProfile;
       if (data && data.uid) {
         remote.push(data);
-        upsertLocalRankingRecord(data);
       }
     });
-    const mergedByUid = new Map<string, RankingProfile>();
-    for (const local of readLocalRankings()) mergedByUid.set(local.uid, local);
-    for (const r of remote) mergedByUid.set(r.uid, r);
-    const all = Array.from(mergedByUid.values());
-    return region === 'ALL' ? all : all.filter((p) => p.region === region);
+    remote.sort((a, b) => (Number(b.onlineElo) || 0) - (Number(a.onlineElo) || 0));
+
+    // Cache remote global top 100 locally as offline fallback only
+    if (region === 'ALL') {
+      const myActorUid = myUidHint ? resolveFirestoreActorUid(myUidHint) : '';
+      const myLocal = myActorUid
+        ? readLocalRankings().find((p) => p.uid === myActorUid || p.uid === myUidHint)
+        : undefined;
+      const merged =
+        myLocal && !remote.some((r) => r.uid === myLocal.uid)
+          ? [...remote, myLocal].sort((a, b) => (Number(b.onlineElo) || 0) - (Number(a.onlineElo) || 0))
+          : remote;
+      writeLocalRankings(merged);
+      return merged;
+    }
+
+    for (const r of remote) {
+      upsertLocalRankingRecord(r);
+    }
+    return remote.filter((p) => p.region === region);
   } catch (err) {
     try {
       handleFirestoreError(err, OperationType.LIST, 'rankings');
@@ -416,14 +444,27 @@ export async function upsertMyRankingProfile(params: {
   displayName: string;
   region: GlobalRegion;
   countryCode: string;
+  favoriteTeamId?: string;
+  position?: Position;
   save?: CareerSave | null;
+  exhibitionStats?: {
+    yards: number;
+    tds: number;
+    games?: number;
+  };
   onlineEloDelta?: {
     won: boolean;
     oppElo: number;
     margin: number;
   };
 }): Promise<RankingProfile> {
-  const existing = readLocalRankings().find((p) => p.uid === params.uid);
+  const safeUid = resolveFirestoreActorUid(params.uid) || params.uid;
+  const localExisting = readLocalRankings().find(
+    (p) => p.uid === safeUid || p.uid === params.uid
+  );
+  const remoteExisting = await fetchMyRankingFromFirestore(safeUid);
+  const existing = remoteExisting ?? localExisting;
+
   const prevElo = existing?.onlineElo ?? 1000;
   const nextElo = params.onlineEloDelta
     ? calculateNewElo(
@@ -433,7 +474,17 @@ export async function upsertMyRankingProfile(params: {
         params.onlineEloDelta.margin
       )
     : prevElo;
-  const legacy = Math.max(existing?.legacyScore ?? 0, calculateLegacyScore(params.save));
+  const exhLegacy = params.exhibitionStats
+    ? Math.round(
+        Math.max(0, params.exhibitionStats.yards) * 0.45 +
+          Math.max(0, params.exhibitionStats.tds) * 95
+      )
+    : 0;
+  const legacy = Math.max(
+    existing?.legacyScore ?? 0,
+    calculateLegacyScore(params.save),
+    (existing?.legacyScore ?? 0) + (params.exhibitionStats ? Math.round(exhLegacy * 0.5) : 0)
+  );
   const saveYds = params.save
     ? params.save.careerStats.passYards +
       params.save.careerStats.rushYards +
@@ -446,11 +497,12 @@ export async function upsertMyRankingProfile(params: {
     : 0;
 
   const profile: RankingProfile = {
-    uid: params.uid,
+    uid: safeUid,
     displayName: params.displayName,
     region: params.region,
     countryCode: params.countryCode,
-    favoriteTeamId: params.save?.teamId ?? existing?.favoriteTeamId ?? 'nfl_kc',
+    favoriteTeamId:
+      params.save?.teamId ?? params.favoriteTeamId ?? existing?.favoriteTeamId ?? 'nfl_kc',
     onlineElo: nextElo,
     onlineWins:
       (existing?.onlineWins ?? 0) + (params.onlineEloDelta?.won ? 1 : 0),
@@ -464,17 +516,27 @@ export async function upsertMyRankingProfile(params: {
       existing?.careerTitles ?? 0,
       params.save?.trophies.length ?? 0
     ),
-    careerYards: Math.max(existing?.careerYards ?? 0, saveYds),
-    careerTDs: Math.max(existing?.careerTDs ?? 0, saveTds),
+    careerYards: Math.max(
+      existing?.careerYards ?? 0,
+      saveYds,
+      (existing?.careerYards ?? 0) + Math.max(0, Math.round(params.exhibitionStats?.yards ?? 0))
+    ),
+    careerTDs: Math.max(
+      existing?.careerTDs ?? 0,
+      saveTds,
+      (existing?.careerTDs ?? 0) + Math.max(0, Math.round(params.exhibitionStats?.tds ?? 0))
+    ),
     careerGames: Math.max(
       existing?.careerGames ?? 0,
-      params.save?.careerStats.games ?? 0
+      params.save?.careerStats.games ?? 0,
+      (existing?.careerGames ?? 0) + Math.max(0, Math.round(params.exhibitionStats?.games ?? 0))
     ),
-    position: params.save?.player.position ?? existing?.position ?? 'QB',
+    position:
+      params.save?.player.position ?? params.position ?? existing?.position ?? 'QB',
     starRating: params.save?.player.starRating ?? existing?.starRating ?? 3.0,
     isPublic: true,
   };
   upsertLocalRankingRecord(profile);
-  void upsertRankingToFirestore(profile);
+  await upsertRankingToFirestore(profile);
   return profile;
 }

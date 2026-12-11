@@ -60,6 +60,7 @@ interface RetroBowlEngineFrameProps {
     directStats?: StatLine,
     rawTelemetry?: LiveMatchTelemetry
   ) => void;
+  onLiveScoreChange?: (myScore: number, oppScore: number) => void;
   onAbort: () => void;
   onOpenOptions?: () => void;
 }
@@ -168,6 +169,7 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
   timeslot,
   initialSnapshot,
   onSyncCompletedMatch,
+  onLiveScoreChange,
   onAbort,
   onOpenOptions,
 }) => {
@@ -175,6 +177,9 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
   const hasAutoRecordedRef = useRef(false);
   const onRecordRef = useRef(onSyncCompletedMatch);
   onRecordRef.current = onSyncCompletedMatch;
+  const onLiveScoreChangeRef = useRef(onLiveScoreChange);
+  onLiveScoreChangeRef.current = onLiveScoreChange;
+  const lastReportedScoreRef = useRef<string>('0-0');
 
   const [gameLoaded, setGameLoaded] = useState(false);
   const [reloadNonce, setReloadNonce] = useState(1);
@@ -628,6 +633,13 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
       } else if (data.type === 'RB_LIVE_STATE') {
         const nextAway = typeof data.awayScore === 'number' ? Math.round(data.awayScore) : 0;
         const nextHome = typeof data.homeScore === 'number' ? Math.round(data.homeScore) : 0;
+        const myLiveScore = isHome ? nextHome : nextAway;
+        const oppLiveScore = isHome ? nextAway : nextHome;
+        const scoreKey = `${myLiveScore}-${oppLiveScore}`;
+        if (scoreKey !== lastReportedScoreRef.current) {
+          lastReportedScoreRef.current = scoreKey;
+          onLiveScoreChangeRef.current?.(myLiveScore, oppLiveScore);
+        }
         const rawStats = data.playerStats;
         const liveDown = typeof data.down === 'number' ? Math.round(data.down) : 1;
         const liveKicking = typeof data.kicking === 'number' ? data.kicking : 0;

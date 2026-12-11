@@ -38,8 +38,16 @@ import { DifficultyFlag, PixelStars, WireBox } from '../shared/RetroUi';
 import { RetroBowlEngineFrame } from './RetroBowlEngineFrame';
 import { FieldDesignerModal } from './FieldDesignerModal';
 import { retroAudio } from '../../audio/retroAudio';
+import {
+  ensureGuestUid,
+  getOrCreateDefaultGuestHandle,
+  PlayerAccount,
+} from '../../services/accountService';
+import { upsertMyRankingProfile } from '../../services/rankingsService';
 
 interface ExhibitionSetupViewProps {
+  account?: PlayerAccount | null;
+  onAccountUpdated?: (account: PlayerAccount) => void;
   replaysMode?: 'OFF' | 'BIG_PLAYS' | 'ALL';
   onBack: () => void;
 }
@@ -81,6 +89,8 @@ function filterTeamPool(params: {
 }
 
 export const ExhibitionSetupView: React.FC<ExhibitionSetupViewProps> = ({
+  account,
+  onAccountUpdated,
   replaysMode = 'BIG_PLAYS',
   onBack,
 }) => {
@@ -251,6 +261,45 @@ export const ExhibitionSetupView: React.FC<ExhibitionSetupViewProps> = ({
           setPlaying(false);
           if (directStats) {
             setLastBoxScore({ myScore, oppScore, stats: directStats });
+          }
+          if (controlMode !== 'CPU_VS_CPU') {
+            const totalYards =
+              (directStats?.passYards ?? 0) +
+              (directStats?.rushYards ?? 0) +
+              (directStats?.recYards ?? 0);
+            const totalTds =
+              (directStats?.passTD ?? 0) +
+              (directStats?.rushTD ?? 0) +
+              (directStats?.recTD ?? 0);
+            const actorUid = account?.id || ensureGuestUid();
+            const actorName =
+              account?.displayName || account?.username || getOrCreateDefaultGuestHandle();
+            void upsertMyRankingProfile({
+              uid: actorUid,
+              displayName: actorName,
+              region: account?.region ?? 'US',
+              countryCode: account?.countryCode ?? 'US',
+              favoriteTeamId: awayTeam.id,
+              position,
+              exhibitionStats: {
+                yards: totalYards,
+                tds: totalTds,
+                games: 1,
+              },
+            }).then((updatedProfile) => {
+              if (account && onAccountUpdated) {
+                onAccountUpdated({
+                  ...account,
+                  favoriteTeamId: updatedProfile.favoriteTeamId,
+                  legacyScore: Math.max(account.legacyScore, updatedProfile.legacyScore),
+                  careerLeague: updatedProfile.careerLeague,
+                  careerYards: Math.max(account.careerYards, updatedProfile.careerYards),
+                  careerTDs: Math.max(account.careerTDs, updatedProfile.careerTDs),
+                  careerGames: Math.max(account.careerGames, updatedProfile.careerGames),
+                  position: updatedProfile.position,
+                });
+              }
+            });
           }
         }}
         onAbort={() => setPlaying(false)}

@@ -9,9 +9,11 @@ import {
   GlobalRegion,
   RankLeague,
   RankingProfile,
+  resolveFirestoreActorUid,
 } from '../../services/rankingsService';
 import {
   fetchServerRankings,
+  getOrCreateDefaultGuestHandle,
   PlayerAccount,
   updateServerAccountProfile,
 } from '../../services/accountService';
@@ -61,7 +63,9 @@ export const RankingsView: React.FC<RankingsViewProps> = ({
 
   const [displayName, setDisplayName] = useState(
     account?.displayName ||
-      (activeSave ? `${activeSave.player.firstName} ${activeSave.player.lastName}` : 'Player')
+      (activeSave
+        ? `${activeSave.player.firstName} ${activeSave.player.lastName}`
+        : getOrCreateDefaultGuestHandle())
   );
   const [region, setRegion] = useState<GlobalRegion>(account?.region ?? 'US');
   const [countryCode, setCountryCode] = useState(account?.countryCode ?? 'US');
@@ -79,7 +83,7 @@ export const RankingsView: React.FC<RankingsViewProps> = ({
   const loadRankings = async (reg: 'ALL' | GlobalRegion) => {
     setLoading(true);
     try {
-      const list = await fetchServerRankings(reg);
+      const list = await fetchServerRankings(reg, account?.id);
       setProfiles(list);
     } finally {
       setLoading(false);
@@ -88,7 +92,7 @@ export const RankingsView: React.FC<RankingsViewProps> = ({
 
   useEffect(() => {
     void loadRankings(regionFilter);
-  }, [regionFilter]);
+  }, [regionFilter, account?.id]);
 
   const handleSyncProfile = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -120,11 +124,11 @@ export const RankingsView: React.FC<RankingsViewProps> = ({
     );
   }, [profiles, board]);
 
-  const myUid = account?.id ?? null;
+  const myUid = account?.id ? resolveFirestoreActorUid(account.id) || account.id : null;
   const myRankIndex = useMemo(() => {
     if (!myUid) return -1;
-    return sortedProfiles.findIndex((p) => p.uid === myUid);
-  }, [sortedProfiles, myUid]);
+    return sortedProfiles.findIndex((p) => p.uid === myUid || p.uid === account?.id);
+  }, [sortedProfiles, myUid, account?.id]);
 
   const displayedElo = Number(account?.onlineElo) || 1000;
   const displayedLegacy = Math.max(Number(account?.legacyScore) || 0, localLegacy);

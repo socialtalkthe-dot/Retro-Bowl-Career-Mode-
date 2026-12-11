@@ -29,6 +29,7 @@ import {
   PlayerAccount,
   syncSavesToServer,
 } from './services/accountService';
+import { upsertMyRankingProfile } from './services/rankingsService';
 import { retroAudio } from './audio/retroAudio';
 
 import {
@@ -407,7 +408,21 @@ export default function App() {
   ) => {
     if (!activeSave) return;
     const updated = applyMatchOutcome(activeSave, myScore, oppScore, matchStats, gameRating);
-    updateActiveSave(updated);
+    const nextSaves = saves.map((s) => (s.id === updated.id ? updated : s));
+    setSaves(nextSaves);
+    persistSaves(nextSaves);
+    if (account) {
+      void syncSavesToServer(nextSaves).then((updatedAcc) => {
+        if (updatedAcc) setAccount(updatedAcc);
+      });
+      void upsertMyRankingProfile({
+        uid: account.id,
+        displayName: account.displayName || account.username,
+        region: account.region,
+        countryCode: account.countryCode,
+        save: updated,
+      });
+    }
   };
 
   const handleFinishMatch = (
@@ -418,8 +433,7 @@ export default function App() {
     alreadySaved = false
   ) => {
     if (activeSave && !alreadySaved) {
-      const updated = applyMatchOutcome(activeSave, myScore, oppScore, matchStats, gameRating);
-      updateActiveSave(updated);
+      handleSaveMatchResult(myScore, oppScore, matchStats, gameRating);
     }
     setInMatch(false);
     setActiveMatchGame(null);
@@ -796,6 +810,8 @@ export default function App() {
             />
           ) : appMode === 'EXHIBITION' ? (
             <ExhibitionSetupView
+              account={account}
+              onAccountUpdated={setAccount}
               replaysMode={effectiveSettings.replaysMode}
               onBack={() => {
                 setAppMode('CAREER');
