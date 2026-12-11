@@ -28,6 +28,7 @@
     aiSnapCadenceMs: 1200,
     aiHandoffDone: false,
     aiQbMode: 'DROP',
+    qbScramble: false,
     aiThrowAwayDone: false,
     lastCommAutoAt: 0,
     lastLivePush: 0,
@@ -3748,6 +3749,7 @@
               bridgeState.playBallWasThrown = false;
               bridgeState.playTargetReceiverId = -4;
               bridgeState.aiQbMode = 'DROP';
+              bridgeState.qbScramble = false;
               bridgeState.aiPlayInitAt = now;
               bridgeState.snapOccurredAt = 0;
               bridgeState.aiSnapCadenceMs = 950 + Math.random() * 550;
@@ -3932,20 +3934,29 @@
                   var passAggr = !humanOffense && cfg && cfg.opponentTendencies && typeof cfg.opponentTendencies.passAggression === 'number'
                     ? cfg.opponentTendencies.passAggression
                     : 0.55;
-                  var heavyPressure = minDefDist < (effDiffQ >= 3 ? 30 : 25) && elapsedSinceSnap > 1400;
+                  var curDown = Number(_inst.gmldown) || 1;
+                  var rusherDist = minDefDist;
+                  var heavyPressure = (rusherDist < (effDiffQ >= 3 ? 28 : 24) && elapsedSinceSnap > 1250) || (rusherDist < 20 && elapsedSinceSnap > 750);
                   var pocketExpired = now >= bridgeState.aiPocketDeadlineAt;
                   var skillDelayBonus = Math.round((8 - qbSkill) * 55);
-                  var readyToScan = now >= (bridgeState.aiMinReadAt + skillDelayBonus) || bridgeState.callForBall || heavyPressure;
+                  var readyToScan = now >= (bridgeState.aiMinReadAt + skillDelayBonus) || bridgeState.callForBall || heavyPressure || rusherDist < 24;
 
                   if (readyToScan && targets.length > 0) {
                     var ordered = targets.slice().sort(function (a, b) {
+                      if (bridgeState.callForBall && lockedInst) {
+                        if (a.id === lockedInst.id && b.id !== lockedInst.id) return -1;
+                        if (b.id === lockedInst.id && a.id !== lockedInst.id) return 1;
+                      }
                       var pa = Number(a.gmlposition) === 4 ? 1 : Number(a.gmlposition) === 3 ? 2 : 3;
                       var pb = Number(b.gmlposition) === 4 ? 1 : Number(b.gmlposition) === 3 ? 2 : 3;
                       return pa - pb;
                     });
-                    var readStepMs = qbSkill >= 8 ? 380 : qbSkill >= 5 ? 500 : 660;
-                    var maxReads = Math.min(ordered.length, 1 + Math.floor(Math.max(0, elapsedSinceSnap - 700) / readStepMs));
-                    if (heavyPressure || pocketExpired || bridgeState.callForBall) maxReads = ordered.length;
+                    var readStepMs = qbSkill >= 8 ? 360 : qbSkill >= 5 ? 460 : 600;
+                    var minInitialReads = (pos === 'WR' || pos === 'TE' || pos === 'RB') ? 2 : 1;
+                    var maxReads = Math.min(ordered.length, minInitialReads + Math.floor(Math.max(0, elapsedSinceSnap - 650) / readStepMs));
+                    if (heavyPressure || pocketExpired || bridgeState.callForBall || rusherDist < 24 || elapsedSinceSnap >= 1200) {
+                      maxReads = ordered.length;
+                    }
 
                     var predictReceiverAlongRoute = function (recv, frames, fallVx, fallVy) {
                       var linX = recv.x + fallVx * frames;
@@ -4069,6 +4080,7 @@
                       var d1 = 999;
                       var d2 = 999;
                       var d1Def = null;
+                      var d1ArrPos = null;
                       var crowd45 = 0;
                       var crowd75 = 0;
                       var crowd105 = 0;
@@ -4083,6 +4095,7 @@
                           d2 = d1;
                           d1 = effD;
                           d1Def = defObj;
+                          d1ArrPos = pArr;
                         } else if (effD < d2) {
                           d2 = effD;
                         }
@@ -4091,7 +4104,14 @@
                         if (effD <= 105) crowd105++;
                       }
 
-                      // Check ball flight path frame-by-frame against every defender trajectory
+                      // Determine if primary defender is trailing or merely running alongside (not undercutting in front!)
+                      var defAheadOfRec = d1ArrPos ? (d1ArrPos.x - predAtArrive.x) * driveDir : -99;
+                      var defLatOffset = d1ArrPos ? Math.abs(d1ArrPos.y - aimY) : 99;
+                      var isBehindDef = d1Def ? (defAheadOfRec <= 2 || (d1Def.x - cand.x) * driveDir <= 2) : true;
+                      var isAlongsideDef = !isBehindDef && d1Def !== null && defAheadOfRec <= 10 && (defLatOffset >= 9 || Math.abs(d1Def.y - cand.y) >= 10);
+                      var trailingOrAlongside = isBehindDef || isAlongsideDef;
+
+                      // Check ball flight path frame-by-frame against intervening defender trajectories
                       var laneMinDist = 999;
                       var jumpRiskDist = 999;
                       for (var pi = 0; pi < traj.points.length; pi++) {
@@ -4099,7 +4119,10 @@
                         var qbDist = Math.hypot(bPt.x - qb.x, bPt.y - qb.y);
                         if (qbDist < 96) continue; // GML ignores defense collision < 100px from QB
                         if (bPt.h > 58) continue;
+                        var distToAim = Math.hypot(bPt.x - aimX, bPt.y - aimY);
                         for (var dj2 = 0; dj2 < dfList.length; dj2++) {
+                          // Do not double-penalize a trailing/alongside DB right at the catch point as a passing-lane block
+                          if (dfList[dj2] === d1Def && trailingOrAlongside && distToAim < 26) continue;
                           var dPosT = projectDefenderAtTick(dfList[dj2], bPt.t, aimX, aimY);
                           var bDefDist = Math.hypot(dPosT.x - bPt.x, dPosT.y - bPt.y);
                           if (bPt.h <= 34 && bDefDist < laneMinDist) laneMinDist = bDefDist;
@@ -4108,38 +4131,44 @@
                       }
 
                       // 1. Receiver arrival probability
-                      var pRec = recDist <= 14 ? 1.0 : Math.max(0.08, 1.0 - (recDist - 14) / 26);
+                      var pRec = recDist <= 14 ? 1.0 : Math.max(0.14, 1.0 - (recDist - 14) / 28);
 
                       // 2. Primary 1-on-1 coverage contest probability (20px = 1 yard)
+                      // Reduced penalty when defender is merely running alongside or slightly behind
                       var pPrimary;
-                      if (d1 <= 14) pPrimary = 0.08;
-                      else if (d1 < 22) pPrimary = 0.20 + (d1 - 14) * 0.055;
-                      else if (d1 < 30) pPrimary = 0.64 + (d1 - 22) * 0.028;
-                      else pPrimary = Math.min(0.99, 0.864 + (d1 - 30) * 0.006);
-
-                      var trailingDef = d1Def ? (d1Def.x - cand.x) * driveDir < 6 : true;
-                      if (trailingDef && d1 >= 21) {
-                        pPrimary = Math.min(0.99, pPrimary + 0.10);
+                      if (trailingOrAlongside) {
+                        if (d1 <= 10) pPrimary = 0.26;
+                        else if (d1 < 16) pPrimary = 0.38 + (d1 - 10) * 0.045;
+                        else if (d1 < 24) pPrimary = 0.65 + (d1 - 16) * 0.025;
+                        else pPrimary = Math.min(0.99, 0.85 + (d1 - 24) * 0.008);
+                        if (isBehindDef && d1 >= 14) {
+                          pPrimary = Math.min(0.99, pPrimary + 0.08);
+                        }
+                      } else {
+                        if (d1 <= 10) pPrimary = 0.10;
+                        else if (d1 < 16) pPrimary = 0.18 + (d1 - 10) * 0.035;
+                        else if (d1 < 24) pPrimary = 0.39 + (d1 - 16) * 0.042;
+                        else pPrimary = Math.min(0.98, 0.726 + (d1 - 24) * 0.01);
                       }
 
-                      // 3. Multi-defender crowding penalty (keeps double / triple / quadruple coverage blocked!)
+                      // 3. Multi-defender crowding penalty (keeps triple / quadruple coverage blocked without ruining 1-on-1!)
                       var crowdMult = 1.0;
-                      if (crowd45 >= 2) crowdMult *= 0.24;
-                      if (crowd75 === 2) crowdMult *= 0.68;
-                      else if (crowd75 === 3) crowdMult *= 0.15;
+                      if (crowd45 >= 2) crowdMult *= 0.30;
+                      if (crowd75 === 2) crowdMult *= 0.85;
+                      else if (crowd75 === 3) crowdMult *= 0.14;
                       else if (crowd75 >= 4) crowdMult *= 0.02;
-                      if (crowd105 === 3) crowdMult *= 0.64;
-                      else if (crowd105 >= 4) crowdMult *= 0.10;
-                      if (d2 < 28) crowdMult *= 0.68;
+                      if (crowd105 === 3) crowdMult *= 0.72;
+                      else if (crowd105 >= 4) crowdMult *= 0.08;
+                      if (d2 < 26) crowdMult *= 0.72;
 
                       // 4. Trajectory path occlusion penalty
                       var laneMult = 1.0;
-                      if (laneMinDist < 15) laneMult = 0.04;
-                      else if (laneMinDist < 24) laneMult = 0.38 + (laneMinDist - 15) * 0.062;
-                      if (jumpRiskDist < 16) laneMult *= 0.56;
+                      if (laneMinDist < 12) laneMult = 0.06;
+                      else if (laneMinDist < 22) laneMult = 0.48 + (laneMinDist - 12) * 0.05;
+                      if (jumpRiskDist < 14) laneMult *= 0.68;
 
                       // 5. Sideline safety factor
-                      var boundMult = aimY < 162 || aimY > 438 ? 0.86 : 1.0;
+                      var boundMult = aimY < 162 || aimY > 438 ? 0.90 : 1.0;
 
                       var catchProb = Math.max(
                         0,
@@ -4149,9 +4178,9 @@
                       var hardUnsafe =
                         crowd75 >= 3 ||
                         crowd105 >= 4 ||
-                        (crowd45 >= 2 && d1 < 28) ||
-                        laneMinDist < 15 ||
-                        d1 < 16;
+                        (crowd45 >= 2 && d1 < 22) ||
+                        laneMinDist < 12 ||
+                        (!trailingOrAlongside && d1 < 12);
 
                       return {
                         cand: cand,
@@ -4160,11 +4189,13 @@
                         traj: traj,
                         d1: d1,
                         d2: d2,
+                        d1Def: d1Def,
                         crowd45: crowd45,
                         crowd75: crowd75,
                         crowd105: crowd105,
                         laneMinDist: laneMinDist,
-                        trailingDef: trailingDef,
+                        trailingDef: isBehindDef,
+                        trailingOrAlongside: trailingOrAlongside,
                         catchProb: catchProb,
                         hardUnsafe: hardUnsafe,
                       };
@@ -4174,25 +4205,27 @@
                     var bestOpenScore = -99999;
                     var checkdown = null;
                     var bestCheckScore = -99999;
+                    var bestAnyEval = null;
+                    var bestAnyScore = -99999;
+                    var maxCatchProb = 0;
 
-                    var minProbReq = heavyPressure || pocketExpired ? 0.36 : 0.44;
-                    if (effDiffQ >= 3 && !heavyPressure && !pocketExpired) minProbReq = 0.46;
+                    var minProbReq = 0.22;
 
                     for (var ti = 0; ti < maxReads; ti++) {
                       var cand = ordered[ti];
                       if (cand.y < 152 || cand.y > 448 || cand.x < 185 || cand.x > 2415) continue;
                       var forwardDelta = (cand.x - qb.x) * driveDir;
                       var isRbOrTeCheck = Number(cand.gmlposition) === 2 || Number(cand.gmlposition) === 3;
-                      if (forwardDelta < (isRbOrTeCheck ? 4 : 12)) continue;
+                      if (forwardDelta < (isRbOrTeCheck ? 2 : 10)) continue;
 
                       var rvx = typeof cand.__rbVx === 'number' && Math.abs(cand.__rbVx) > 0.01 ? cand.__rbVx : (Number(cand.hspeed) || 0);
                       var rvy = typeof cand.__rbVy === 'number' && Math.abs(cand.__rbVy) > 0.01 ? cand.__rbVy : (Number(cand.vspeed) || 0);
 
                       var minForwardX = Math.max(
-                        driveDir === 1 ? qb.x + 12 : 240,
-                        driveDir === 1 ? (Number(_inst.gmlx_scrim) || qb.x) + 4 : 240
+                        driveDir === 1 ? qb.x + 10 : 240,
+                        driveDir === 1 ? (Number(_inst.gmlx_scrim) || qb.x) + 2 : 240
                       );
-                      var maxForwardX = driveDir === 1 ? 2365 : Math.min(qb.x - 12, (Number(_inst.gmlx_scrim) || qb.x) - 4);
+                      var maxForwardX = driveDir === 1 ? 2365 : Math.min(qb.x - 10, (Number(_inst.gmlx_scrim) || qb.x) - 2);
 
                       // Fixed-point convergence between ball flight time & receiver route position
                       var baseAimX = cand.x;
@@ -4211,11 +4244,13 @@
                       predMeta = predictReceiverAlongRoute(cand, baseTraj.flightFrames, rvx, rvy);
 
                       var throwDistBase = Math.hypot(baseAimX - qb.x, baseAimY - qb.y);
-                      if (throwDistBase > 440 || throwDistBase < 20) continue;
+                      if (throwDistBase > 440 || throwDistBase < 18) continue;
 
-                      // Find nearest defender near predicted catch point to evaluate leverage away from coverage
+                      // Find nearest defender to receiver right now and near predicted catch spot
                       var nearDefY = null;
                       var nearDefDist = 999;
+                      var nearDefNow = null;
+                      var nearDefNowDist = 999;
                       var safetyAhead = false;
                       for (var nd = 0; nd < dfList.length; nd++) {
                         var ndObj = dfList[nd];
@@ -4224,21 +4259,29 @@
                           nearDefDist = ndDist;
                           nearDefY = ndObj.y;
                         }
+                        var ndNow = Math.hypot(ndObj.x - cand.x, ndObj.y - cand.y);
+                        if (ndNow < nearDefNowDist) {
+                          nearDefNowDist = ndNow;
+                          nearDefNow = ndObj;
+                        }
                         if ((ndObj.x - baseAimX) * driveDir > 4 && (ndObj.x - baseAimX) * driveDir < 82 && Math.abs(ndObj.y - baseAimY) < 38) {
                           safetyAhead = true;
                         }
                       }
 
-                      // Evaluate candidate aim offsets around the route spot (exact lead, leverage cushion, back-shoulder)
+                      // Evaluate candidate aim offsets around the route spot (exact lead, leverage cushion, underneath curl/comeback, in-stride)
                       var aimOffsets = [{ ox: 0, oy: 0 }];
                       if (nearDefY !== null && nearDefDist < 90) {
                         var awaySign = baseAimY >= nearDefY ? 1 : -1;
                         aimOffsets.push({ ox: 0, oy: awaySign * 12 });
                       }
-                      if (safetyAhead && qbSkill >= 5) {
-                        aimOffsets.push({ ox: -11 * driveDir, oy: 0 });
-                      } else if (predMeta.endDirX * driveDir > 0.55 && qbSkill >= 6) {
-                        aimOffsets.push({ ox: 9 * driveDir, oy: 0 });
+                      if (safetyAhead || predMeta.endDirX * driveDir < 0.2) {
+                        aimOffsets.push({ ox: -9 * driveDir, oy: 0 });
+                      } else if (predMeta.endDirX * driveDir > 0.5 && qbSkill >= 5) {
+                        aimOffsets.push({ ox: 8 * driveDir, oy: 0 });
+                      }
+                      if (Math.abs(predMeta.endDirY) > 0.35) {
+                        aimOffsets.push({ ox: Math.round(predMeta.endDirX * 7), oy: Math.round(predMeta.endDirY * 10) });
                       }
 
                       var bestEvalForCand = null;
@@ -4248,29 +4291,40 @@
                           : Math.min(maxForwardX, Math.max(235, baseAimX + aimOffsets[oi].ox));
                         var candAimY = Math.max(158, Math.min(442, baseAimY + aimOffsets[oi].oy));
                         var candDist = Math.hypot(candAimX - qb.x, candAimY - qb.y);
-                        if (candDist > 440 || candDist < 20) continue;
+                        if (candDist > 440 || candDist < 18) continue;
                         var candTraj = oi === 0 ? baseTraj : simulateThrowTrajectory(qb.x, qb.y, candAimX, candAimY);
                         var candPred = oi === 0 ? predMeta : predictReceiverAlongRoute(cand, candTraj.flightFrames, rvx, rvy);
                         var ev = evaluateThrowCandidate(cand, candAimX, candAimY, candPred, candTraj);
-                        if (!bestEvalForCand || ev.catchProb > bestEvalForCand.catchProb) {
+                        var evQuality = ev.catchProb - (ev.hardUnsafe ? 0.35 : 0);
+                        var bestQuality = bestEvalForCand ? (bestEvalForCand.catchProb - (bestEvalForCand.hardUnsafe ? 0.35 : 0)) : -99;
+                        if (!bestEvalForCand || evQuality > bestQuality) {
                           bestEvalForCand = ev;
                         }
                       }
                       if (!bestEvalForCand) continue;
 
-                      var isUserTarget = lockedInst && cand.id === lockedInst.id;
-                      var userReqFloor = isUserTarget && bridgeState.callForBall ? Math.max(0.36, minProbReq - 0.10) : minProbReq;
-                      var canThrowHere = !bestEvalForCand.hardUnsafe && bestEvalForCand.catchProb >= userReqFloor;
+                      if (bestEvalForCand.catchProb > maxCatchProb) {
+                        maxCatchProb = bestEvalForCand.catchProb;
+                      }
 
-                      // Primary ranking = highest catch probability, with mild yardage / user tiebreakers only among safe throws
+                      var isUserTarget = lockedInst && cand.id === lockedInst.id;
+                      var userHasSep = Math.max(nearDefNowDist, bestEvalForCand.d1) >= 16; // >= 0.8 yards (20px = 1 yd)
+                      var userHasUnderneathLev = nearDefNow ? (nearDefNow.x - cand.x) * driveDir >= 4 : false;
+                      var userHasInsideLev = nearDefNow ? Math.abs(cand.y - 300) + 4 < Math.abs(nearDefNow.y - 300) : false;
+                      var userHasRouteBreakLev = nearDefNow ? (Math.abs(predMeta.endDirY) > 0.35 && predMeta.endDirY * (cand.y - nearDefNow.y) >= 0) : false;
+                      var userHasLeverage = userHasSep || userHasUnderneathLev || userHasInsideLev || userHasRouteBreakLev;
+
+                      var canThrowHere = !bestEvalForCand.hardUnsafe && bestEvalForCand.catchProb >= minProbReq;
+
+                      // Primary ranking = highest catch probability, with yardage + user 1-on-1 leverage priority
                       var gainedYdsEst = ((bestEvalForCand.aimX - (Number(_inst.gmlx_scrim) || qb.x)) * driveDir) / 20;
                       var sc =
                         bestEvalForCand.catchProb * 100 +
-                        (bestEvalForCand.catchProb >= 0.66 ? Math.min(10, Math.max(-4, gainedYdsEst * 0.45)) : 0) +
-                        (bestEvalForCand.trailingDef && bestEvalForCand.d1 >= 22 ? 4 : 0) +
-                        (passAggr > 0.65 && bestEvalForCand.catchProb >= 0.65 && gainedYdsEst >= 8 ? 4 : 0);
-                      if (isUserTarget && bestEvalForCand.catchProb >= 0.42) {
-                        sc += bridgeState.callForBall ? 22 : 6;
+                        (bestEvalForCand.catchProb >= 0.48 ? Math.min(10, Math.max(-4, gainedYdsEst * 0.45)) : 0) +
+                        (bestEvalForCand.trailingOrAlongside && bestEvalForCand.d1 >= 16 ? 5 : 0) +
+                        (passAggr > 0.65 && bestEvalForCand.catchProb >= 0.45 && gainedYdsEst >= 8 ? 4 : 0);
+                      if (isUserTarget && canThrowHere && (userHasLeverage || bridgeState.callForBall)) {
+                        sc += bridgeState.callForBall ? 28 : 16;
                       }
 
                       if (canThrowHere && sc > bestOpenScore) {
@@ -4278,14 +4332,25 @@
                         bestOpen = bestEvalForCand;
                       }
 
-                      // RB/TE Checkdown & underneath safety valve (blocks triple/quadruple coverage & clogged lanes)
+                      // Track best available contested receiver for 4th-down must-make situations
+                      var anySc =
+                        bestEvalForCand.catchProb * 100 +
+                        (isUserTarget && userHasLeverage ? 12 : 0) -
+                        (bestEvalForCand.crowd75 >= 4 ? 30 : bestEvalForCand.crowd75 >= 3 ? 12 : 0);
+                      if (anySc > bestAnyScore) {
+                        bestAnyScore = anySc;
+                        bestAnyEval = bestEvalForCand;
+                      }
+
+                      // RB/TE Checkdown & underneath safety valve
                       if (
+                        (isRbOrTeCheck || gainedYdsEst <= 7) &&
                         bestEvalForCand.crowd75 <= 2 &&
                         bestEvalForCand.crowd105 <= 3 &&
-                        bestEvalForCand.laneMinDist >= 14 &&
-                        bestEvalForCand.catchProb >= 0.34
+                        bestEvalForCand.laneMinDist >= 12 &&
+                        bestEvalForCand.catchProb >= 0.16
                       ) {
-                        var checkSc = bestEvalForCand.catchProb * 100 + (isRbOrTeCheck ? 14 : 0);
+                        var checkSc = bestEvalForCand.catchProb * 100 + (isRbOrTeCheck ? 16 : 4) + (isUserTarget && userHasLeverage ? 12 : 0);
                         if (checkSc > bestCheckScore) {
                           bestCheckScore = checkSc;
                           checkdown = bestEvalForCand;
@@ -4295,17 +4360,17 @@
 
                     var chosenEval = bestOpen;
 
-                    if (!chosenEval && checkdown && (elapsedSinceSnap > 1350 || heavyPressure || pocketExpired)) {
+                    if (!chosenEval && checkdown && (elapsedSinceSnap > 1050 || heavyPressure || pocketExpired || rusherDist < 24)) {
                       chosenEval = checkdown;
                     }
 
-                    // If user WR/TE/RB calls for ball in 1-on-1 (NEVER into triple/quadruple coverage!), honor reasonable calls
+                    // If user WR/TE/RB calls for ball in 1-on-1 (NEVER into triple/quadruple coverage!), honor >= 0.22 throws
                     if (
                       !chosenEval &&
                       lockedInst &&
                       (pos === 'WR' || pos === 'TE' || pos === 'RB') &&
                       bridgeState.callForBall &&
-                      (lockedInst.x - qb.x) * driveDir >= 8 &&
+                      (lockedInst.x - qb.x) * driveDir >= 6 &&
                       lockedInst.y >= 152 &&
                       lockedInst.y <= 448
                     ) {
@@ -4314,17 +4379,51 @@
                       var uTraj0 = simulateThrowTrajectory(qb.x, qb.y, lockedInst.x, lockedInst.y);
                       var uPred = predictReceiverAlongRoute(lockedInst, uTraj0.flightFrames, uVx, uVy);
                       var uAimX = driveDir === 1
-                        ? Math.max(qb.x + 14, Math.min(2365, uPred.x))
-                        : Math.min(qb.x - 14, Math.max(235, uPred.x));
+                        ? Math.max(qb.x + 12, Math.min(2365, uPred.x))
+                        : Math.min(qb.x - 12, Math.max(235, uPred.x));
                       var uAimY = Math.max(158, Math.min(442, uPred.y));
                       var uTraj = simulateThrowTrajectory(qb.x, qb.y, uAimX, uAimY);
                       var uEval = evaluateThrowCandidate(lockedInst, uAimX, uAimY, uPred, uTraj);
-                      if (uEval.crowd75 < 3 && uEval.crowd105 < 4 && uEval.laneMinDist >= 15 && uEval.catchProb >= 0.34) {
+                      if (uEval.crowd75 < 3 && uEval.crowd105 < 4 && uEval.laneMinDist >= 12 && uEval.catchProb >= 0.22) {
                         chosenEval = uEval;
                       }
                     }
 
-                    if (chosenEval) {
+                    // Multi-lane scramble check whenever downfield reads are covered
+                    var scrambleLaneOffsets = [0, -40, 40, -76, 76];
+                    var bestScrambleLaneY = null;
+                    var bestLaneScore = -999;
+                    for (var sli = 0; sli < scrambleLaneOffsets.length; sli++) {
+                      var laneY = Math.max(175, Math.min(425, qb.y + scrambleLaneOffsets[sli]));
+                      var laneBlocked = false;
+                      var laneMinOpp = 999;
+                      for (var lj = 0; lj < dfList.length; lj++) {
+                        var ld = dfList[lj];
+                        var ahead = (ld.x - qb.x) * driveDir;
+                        if (ahead > -4 && ahead < 54 && Math.abs(ld.y - laneY) < 18) {
+                          laneBlocked = true;
+                          break;
+                        }
+                        var midLaneY = (qb.y + laneY) * 0.5;
+                        if (ahead > -4 && ahead < 30 && Math.abs(ld.y - midLaneY) < 16) {
+                          laneBlocked = true;
+                          break;
+                        }
+                        if (ahead > -6 && ahead < 90) {
+                          laneMinOpp = Math.min(laneMinOpp, Math.hypot(ld.x - (qb.x + 40 * driveDir), ld.y - laneY));
+                        }
+                      }
+                      if (!laneBlocked) {
+                        var laneScore = laneMinOpp - Math.abs(scrambleLaneOffsets[sli]) * 0.15;
+                        if (laneScore > bestLaneScore) {
+                          bestLaneScore = laneScore;
+                          bestScrambleLaneY = laneY;
+                        }
+                      }
+                    }
+                    var laneClear = bestScrambleLaneY !== null;
+
+                    var firePassToEval = function (targetEval) {
                       var diffProfileQ = cfg && cfg.difficultyProfile ? cfg.difficultyProfile : null;
                       var profScatter = diffProfileQ && typeof diffProfileQ.qbAccuracyErrorPx === 'number'
                         ? diffProfileQ.qbAccuracyErrorPx
@@ -4334,10 +4433,10 @@
                       if (heavyPressure) scatterAmp += qbSkill >= 8 ? 2.0 : 4.2;
                       if (humanOffense && (pos === 'WR' || pos === 'TE' || pos === 'RB')) scatterAmp = Math.min(scatterAmp, 3.0 + Math.max(0, (7 - qbSkill) * 0.7));
 
-                      var tgtX = chosenEval.aimX + (Math.random() * 2 - 1) * scatterAmp;
+                      var tgtX = targetEval.aimX + (Math.random() * 2 - 1) * scatterAmp;
                       if (driveDir === 1) tgtX = Math.max(qb.x + 12, Math.min(2368, tgtX));
                       else tgtX = Math.min(qb.x - 12, Math.max(232, tgtX));
-                      var tgtY = Math.max(156, Math.min(444, chosenEval.aimY + (Math.random() * 2 - 1) * (scatterAmp * 0.65)));
+                      var tgtY = Math.max(156, Math.min(444, targetEval.aimY + (Math.random() * 2 - 1) * (scatterAmp * 0.65)));
                       var finalTraj = simulateThrowTrajectory(qb.x, qb.y, tgtX, tgtY);
 
                       // NOTE: RetroBowl s_update_ball_movement uses +dsin(gmldirec), so screen angle uses atan2(+dy, dx)!
@@ -4351,31 +4450,53 @@
                       if (typeof gml_Script_s_throw_ball === 'function') {
                         gml_Script_s_throw_ball(bInst, _inst);
                       }
-                    } else if (pocketExpired || heavyPressure || minDefDist <= 30) {
-                      var laneClear = true;
-                      for (var lj = 0; lj < dfList.length; lj++) {
-                        var ld = dfList[lj];
-                        var ahead = (ld.x - qb.x) * driveDir;
-                        if (ahead > -4 && ahead < (qbSpeed >= 7 ? 52 : 66) && Math.abs(ld.y - qb.y) < 22) {
-                          laneClear = false;
-                          break;
+                    };
+
+                    var triggerQbScramble = function (laneTargetY) {
+                      bridgeState.qbScramble = true;
+                      qb.qbScramble = true;
+                      bridgeState.aiQbMode = 'SCRAMBLE';
+                      if (typeof gml_Script_s_qb_run === 'function') {
+                        gml_Script_s_qb_run(bInst, _inst, true);
+                      }
+                      var steerY = typeof laneTargetY === 'number' ? laneTargetY : qb.y;
+                      qb.gmljdir = ((Math.atan2(-(steerY - qb.y), 60 * driveDir) * 180) / Math.PI + 360) % 360;
+                      qb.gmljforce = 1;
+                      emitBadgeTrigger(cfg, 'ESCAPE_ARTIST', 'ESCAPE ARTIST', 'POCKET SCRAMBLE');
+                    };
+
+                    if (chosenEval) {
+                      firePassToEval(chosenEval);
+                    } else if (curDown === 4) {
+                      // 4th Down Hard Rule: NEVER throw OOB! Must scramble for the 1st down or fire a contested pass.
+                      var ydsToGo4th = Math.max(1, Number(_inst.gmlyards) || 10);
+                      if (pocketExpired || heavyPressure || rusherDist < 24 || elapsedSinceSnap > 1800) {
+                        var preferScramble4th =
+                          laneClear &&
+                          ((ydsToGo4th <= 5 && (qbSpeed >= 4 || !bestAnyEval || bestAnyEval.catchProb < 0.20)) ||
+                            (qbSpeed >= 6 && (!bestAnyEval || bestAnyEval.catchProb < 0.14)) ||
+                            !bestAnyEval);
+                        if (preferScramble4th && typeof gml_Script_s_qb_run === 'function') {
+                          triggerQbScramble(bestScrambleLaneY);
+                        } else if (bestAnyEval && typeof gml_Script_s_throw_ball === 'function') {
+                          firePassToEval(bestAnyEval);
+                        } else if (typeof gml_Script_s_qb_run === 'function') {
+                          triggerQbScramble(bestScrambleLaneY);
                         }
                       }
-
+                    } else if (pocketExpired || heavyPressure || rusherDist < 20) {
+                      // 1st-3rd Down: prioritize RB/TE checkdown or QB scramble upfield; ONLY throw OOB when ALL 4 conditions hold
                       if (checkdown && typeof gml_Script_s_throw_ball === 'function') {
-                        var cTraj = simulateThrowTrajectory(qb.x, qb.y, checkdown.aimX, checkdown.aimY);
-                        bInst.gmldirec = cTraj.ang;
-                        bInst.gmlvelocity = cTraj.v;
-                        bInst.gmlzvel = cTraj.v * 0.35;
-                        gml_Script_s_throw_ball(bInst, _inst);
+                        firePassToEval(checkdown);
                       } else if (laneClear && typeof gml_Script_s_qb_run === 'function') {
-                        bridgeState.aiQbMode = 'SCRAMBLE';
-                        gml_Script_s_qb_run(bInst, _inst, true);
-                        qb.gmljdir = driveDir === 1 ? 0 : 180;
-                        qb.gmljforce = 1;
-                        emitBadgeTrigger(cfg, 'ESCAPE_ARTIST', 'ESCAPE ARTIST', 'POCKET SCRAMBLE');
-                      } else if (minDefDist <= 30 && typeof gml_Script_s_throw_ball === 'function') {
-                        // ONLY throw safely OOB when a pass rusher is within <=30px (1.5 yds) AND all reads + checkdowns + scramble lanes are covered
+                        triggerQbScramble(bestScrambleLaneY);
+                      } else if (
+                        curDown < 4 &&
+                        rusherDist < 20 &&
+                        maxCatchProb < 0.12 &&
+                        !laneClear &&
+                        typeof gml_Script_s_throw_ball === 'function'
+                      ) {
                         var oobX = Math.max(200, Math.min(2400, qb.x + 125 * driveDir));
                         var oobY = qb.y < 300 ? 88 : 512;
                         var oobTraj = simulateThrowTrajectory(qb.x, qb.y, oobX, oobY);
@@ -4383,6 +4504,9 @@
                         bInst.gmlvelocity = oobTraj.v;
                         bInst.gmlzvel = oobTraj.v * 0.35;
                         gml_Script_s_throw_ball(bInst, _inst);
+                      } else if (rusherDist < 20 && bestAnyEval && typeof gml_Script_s_throw_ball === 'function') {
+                        // Rusher in face (< 1 yd) & someone has >= 0.12 catch probability -> fire contested pass rather than throw away
+                        firePassToEval(bestAnyEval);
                       }
                     }
                   }
