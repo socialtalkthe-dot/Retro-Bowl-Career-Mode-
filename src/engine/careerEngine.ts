@@ -1272,6 +1272,7 @@ export interface NewCareerConfig {
   collegeTeamId?: string;
   nflTeamId?: string;
   difficulty?: CareerSave['difficulty'];
+  quarterLength?: 2 | 2.5 | 3;
   customBuild?: {
     attrs: PlayerAttributes;
     max: PlayerAttributes;
@@ -1420,7 +1421,7 @@ export function createNewCareer(config: NewCareerConfig): CareerSave {
     weeklyMeetingDone: false,
     uniformChoice: 'home',
     difficulty: config.difficulty ?? 'Dynamic',
-    quarterLength: 2.5,
+    quarterLength: config.quarterLength ?? 2.5,
     driveDirection: 'BOTH',
     preferredNetwork: 'AUTO',
     useMaxPrepsSpreads: era !== 'HIGH_SCHOOL',

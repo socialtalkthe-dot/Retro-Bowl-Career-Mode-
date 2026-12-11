@@ -1093,8 +1093,8 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
 
   const noOpponentDialog = noOpponentModal && (
     <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
-      <div className="rb-wire-box bg-[#2C68FF] max-w-md w-full p-5 space-y-4">
-        <div className="text-[11px] text-[#D2D20A] leading-relaxed text-center">
+      <div className="rb-wire-box bg-[#2855FF] max-w-md w-full p-5 space-y-4">
+        <div className="text-[11px] text-[#E8C14B] leading-relaxed text-center">
           WAITING FOR ANOTHER GLOBAL PLAYER
         </div>
         <p className="text-[8px] text-white leading-relaxed text-center">
@@ -1104,14 +1104,14 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
           <button
             type="button"
             onClick={handleQuickMatchmake}
-            className="rb-pixel-btn bg-[#D2D20A] text-black py-2.5 text-[9px]"
+            className="rb-pixel-btn bg-[#E8C14B] text-black py-2.5 text-[9px]"
           >
             SCAN AGAIN
           </button>
           <button
             type="button"
             onClick={() => createHostedRoom(false, `${selectedFormat} OPEN LOBBY`)}
-            className="rb-pixel-btn bg-[#2C68FF] text-white py-2.5 text-[9px]"
+            className="rb-pixel-btn bg-[#2855FF] text-white py-2.5 text-[9px]"
           >
             HOST OPEN LOBBY
           </button>
@@ -1151,11 +1151,11 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
       (fbVerifiedUid !== null && activeRoom.hostClientId === `fb_${fbVerifiedUid}`);
 
     return (
-      <div className="max-w-[1160px] mx-auto px-4 py-6 space-y-5" style={{ ['--rb-stage-bg' as string]: '#2C68FF' }}>
+      <div className="max-w-[1160px] mx-auto px-4 py-6 space-y-5" style={{ ['--rb-stage-bg' as string]: '#2855FF' }}>
         {noOpponentDialog}
 
         {eloBanner && (
-          <div className="rb-wire-box p-3 text-[9px] text-[#D2D20A]">
+          <div className="rb-wire-box p-3 text-[9px] text-[#E8C14B]">
             {eloBanner}
           </div>
         )}
@@ -1165,7 +1165,7 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
             <TeamLogo team={teamA} size="sm" />
             <TeamLogo team={teamB} size="sm" />
             <div>
-              <div className="text-[9px] text-[#D2D20A]">
+              <div className="text-[9px] text-[#E8C14B]">
                 GLOBAL ONLINE LOBBY · {activeRoom.mode} · {teamA.shortName} VS {teamB.shortName}
                 {activeRoom.evenTeams ? ' · EVEN TEAMS (7/7)' : ''}
               </div>
@@ -1181,9 +1181,9 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
                 setCopied(true);
                 setTimeout(() => setCopied(false), 1500);
               }}
-              className="rb-pixel-btn bg-[#2C68FF] text-white px-3 py-2 text-[8px] flex items-center gap-1.5"
+              className="rb-pixel-btn bg-[#2855FF] text-white px-3 py-2 text-[8px] flex items-center gap-1.5"
             >
-              <span className={copied ? 'text-[#39B44A]' : 'text-[#D2D20A]'}>{copied ? 'OK' : '#'}</span>
+              <span className={copied ? 'text-[#39B44A]' : 'text-[#E8C14B]'}>{copied ? 'OK' : '#'}</span>
               CODE: {activeRoom.code}
             </button>
             <button
@@ -1199,7 +1199,7 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
           <div className="lg:col-span-7 rb-wire-box p-4 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-white pb-2">
-              <span className="text-[9px] text-[#D2D20A]">
+              <span className="text-[9px] text-[#E8C14B]">
                 SQUAD LINEUPS ({mergedOnlinePlayers.length} GLOBAL PLAYERS ONLINE)
               </span>
               <div className="flex items-center gap-2">
@@ -1225,7 +1225,7 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
                       });
                     }
                   }}
-                  className="bg-[#05326E] border-2 border-white px-2 py-1 text-[9px] text-[#D2D20A]"
+                  className="bg-[#062B66] border-2 border-white px-2 py-1 text-[9px] text-[#E8C14B]"
                 >
                   {ALL_ARENA_POSITIONS.map((p) => (
                     <option key={p} value={p}>
@@ -1237,8 +1237,8 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="bg-[#05326E] border-2 border-white p-3 space-y-2">
-                <div className="text-[8px] text-[#D2D20A] flex items-center gap-2">
+              <div className="bg-[#062B66] border-2 border-white p-3 space-y-2">
+                <div className="text-[8px] text-[#E8C14B] flex items-center gap-2">
                   <TeamLogo team={teamA} size="xs" />
                   <span>HOME ({mySideMembers.length})</span>
                 </div>
@@ -1257,7 +1257,7 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
                 ))}
               </div>
 
-              <div className="bg-[#05326E] border-2 border-white p-3 space-y-2">
+              <div className="bg-[#062B66] border-2 border-white p-3 space-y-2">
                 <div className="text-[8px] text-[#FF4040] flex items-center gap-2">
                   <TeamLogo team={teamB} size="xs" />
                   <span>AWAY ({oppSideMembers.length})</span>
@@ -1265,7 +1265,7 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
                 {oppSideMembers.length === 0 ? (
                   <div className="text-[8px] text-white/80 leading-relaxed py-2">
                     WAITING FOR LIVE OPPONENT... SHARE CODE{' '}
-                    <span className="text-[#D2D20A]">{activeRoom.code}</span>
+                    <span className="text-[#E8C14B]">{activeRoom.code}</span>
                   </div>
                 ) : (
                   oppSideMembers.map((m) => (
@@ -1276,7 +1276,7 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
                       <span className="text-white truncate">
                         {m.name} {!isDistinctMember(m) ? '(YOU)' : ''}
                       </span>
-                      <span className="text-[#D2D20A]">
+                      <span className="text-[#E8C14B]">
                         {m.position || 'QB'} · {m.elo}
                       </span>
                     </div>
@@ -1296,7 +1296,7 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
                     : 'bg-[#404040] text-white/60 cursor-not-allowed'
                 }`}
               >
-                <PixelPlayArrow color={hasLiveOpponent && isHost ? '#D2D20A' : '#94A3B8'} />
+                <PixelPlayArrow color={hasLiveOpponent && isHost ? '#E8C14B' : '#94A3B8'} />
                 {!hasLiveOpponent
                   ? 'WAITING FOR LIVE OPPONENT TO JOIN'
                   : isHost
@@ -1307,12 +1307,12 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
           </div>
 
           <div className="lg:col-span-5 rb-wire-box p-4 flex flex-col justify-between gap-3">
-            <div className="text-[9px] text-[#D2D20A] border-b-2 border-white pb-2">
+            <div className="text-[9px] text-[#E8C14B] border-b-2 border-white pb-2">
               LOBBY COMMS
             </div>
-            <div className="bg-[#05326E] border-2 border-white p-3 h-52 overflow-y-auto space-y-2 text-[8px] leading-relaxed">
+            <div className="bg-[#062B66] border-2 border-white p-3 h-52 overflow-y-auto space-y-2 text-[8px] leading-relaxed">
               {activeRoom.chat.map((c) => (
-                <div key={c.id} className={c.isSystem ? 'text-[#D2D20A]' : 'text-white'}>
+                <div key={c.id} className={c.isSystem ? 'text-[#E8C14B]' : 'text-white'}>
                   <span>{c.senderName}: </span>
                   <span>{c.text}</span>
                 </div>
@@ -1324,9 +1324,9 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
                 value={chatInput}
                 onChange={(e) => setChatInput(e.target.value)}
                 placeholder="SEND HUDDLE MSG..."
-                className="flex-1 bg-[#05326E] border-2 border-white px-3 py-2 text-[8px] text-white focus:outline-none"
+                className="flex-1 bg-[#062B66] border-2 border-white px-3 py-2 text-[8px] text-white focus:outline-none"
               />
-              <button type="submit" className="rb-pixel-btn bg-[#D2D20A] text-black px-3 py-2 text-[8px]">
+              <button type="submit" className="rb-pixel-btn bg-[#E8C14B] text-black px-3 py-2 text-[8px]">
                 SEND
               </button>
             </form>
@@ -1337,11 +1337,11 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
   }
 
   return (
-    <div className="max-w-[1160px] mx-auto px-4 py-6 space-y-6" style={{ ['--rb-stage-bg' as string]: '#2C68FF' }}>
+    <div className="max-w-[1160px] mx-auto px-4 py-6 space-y-6" style={{ ['--rb-stage-bg' as string]: '#2855FF' }}>
       {noOpponentDialog}
 
       {eloBanner && (
-        <div className="rb-wire-box p-3 text-[9px] text-[#D2D20A]">
+        <div className="rb-wire-box p-3 text-[9px] text-[#E8C14B]">
           {eloBanner}
         </div>
       )}
@@ -1358,7 +1358,7 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
           <span
             className={`px-3 py-1.5 border-2 text-[8px] ${
               isServerConnected
-                ? 'bg-[#05326E] border-[#39B44A] text-[#39B44A]'
+                ? 'bg-[#062B66] border-[#39B44A] text-[#39B44A]'
                 : 'bg-[#C82323] border-white text-white'
             }`}
           >
@@ -1372,7 +1372,7 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
           <button
             type="button"
             onClick={onOpenRankings}
-            className="rb-pixel-btn bg-[#D2D20A] text-black px-3.5 py-2 text-[8px]"
+            className="rb-pixel-btn bg-[#E8C14B] text-black px-3.5 py-2 text-[8px]"
           >
             LEADERBOARDS
           </button>
@@ -1381,7 +1381,7 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         <div className="lg:col-span-5 rb-wire-box p-4 space-y-4">
-          <div className="text-[9px] text-[#D2D20A] border-b-2 border-white pb-2">
+          <div className="text-[9px] text-[#E8C14B] border-b-2 border-white pb-2">
             MATCHMAKING &amp; HOST
           </div>
 
@@ -1392,7 +1392,7 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
               maxLength={22}
               value={playerName}
               onChange={(e) => setPlayerName(e.target.value)}
-              className="w-full bg-[#05326E] border-2 border-white px-3 py-2 text-[9px] text-white"
+              className="w-full bg-[#062B66] border-2 border-white px-3 py-2 text-[9px] text-white"
             />
           </div>
 
@@ -1406,8 +1406,8 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
                   onClick={() => setSelectedFormat(fmt)}
                   className={`py-2 text-[8px] border-2 border-white ${
                     selectedFormat === fmt
-                      ? 'bg-[#D2D20A] text-black'
-                      : 'bg-[#05326E] text-white'
+                      ? 'bg-[#E8C14B] text-black'
+                      : 'bg-[#062B66] text-white'
                   }`}
                 >
                   {fmt}
@@ -1422,7 +1422,7 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
               <select
                 value={lockedPos}
                 onChange={(e) => setLockedPos(e.target.value as Position)}
-                className="w-full bg-[#05326E] border-2 border-white px-2 py-2 text-[9px] text-[#D2D20A]"
+                className="w-full bg-[#062B66] border-2 border-white px-2 py-2 text-[9px] text-[#E8C14B]"
               >
                 {ALL_ARENA_POSITIONS.map((p) => (
                   <option key={p} value={p}>
@@ -1437,7 +1437,7 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
               <select
                 value={quarterLength}
                 onChange={(e) => setQuarterLength(Number(e.target.value) as 2 | 2.5 | 3)}
-                className="w-full bg-[#05326E] border-2 border-white px-2 py-2 text-[9px] text-white"
+                className="w-full bg-[#062B66] border-2 border-white px-2 py-2 text-[9px] text-white"
               >
                 <option value={2}>2:00</option>
                 <option value={2.5}>2:30</option>
@@ -1457,8 +1457,8 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
                     onClick={() => setTeamAEraTab(tab)}
                     className={`px-1.5 py-0.5 border text-[6px] cursor-pointer ${
                       teamAEraTab === tab
-                        ? 'bg-[#D2D20A] text-black border-white'
-                        : 'bg-[#05326E] text-white border-white/50'
+                        ? 'bg-[#E8C14B] text-black border-white'
+                        : 'bg-[#062B66] text-white border-white/50'
                     }`}
                   >
                     {tab}
@@ -1468,7 +1468,7 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
               <select
                 value={teamAId}
                 onChange={(e) => setTeamAId(e.target.value)}
-                className="w-full bg-[#05326E] border-2 border-white px-2 py-2 text-[8px] text-white"
+                className="w-full bg-[#062B66] border-2 border-white px-2 py-2 text-[8px] text-white"
               >
                 {(() => {
                   const selA = getTeamById(teamAId);
@@ -1510,8 +1510,8 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
                     onClick={() => setTeamBEraTab(tab)}
                     className={`px-1.5 py-0.5 border text-[6px] cursor-pointer ${
                       teamBEraTab === tab
-                        ? 'bg-[#D2D20A] text-black border-white'
-                        : 'bg-[#05326E] text-white border-white/50'
+                        ? 'bg-[#E8C14B] text-black border-white'
+                        : 'bg-[#062B66] text-white border-white/50'
                     }`}
                   >
                     {tab}
@@ -1521,7 +1521,7 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
               <select
                 value={teamBId}
                 onChange={(e) => setTeamBId(e.target.value)}
-                className="w-full bg-[#05326E] border-2 border-white px-2 py-2 text-[8px] text-white"
+                className="w-full bg-[#062B66] border-2 border-white px-2 py-2 text-[8px] text-white"
               >
                 {(() => {
                   const selB = getTeamById(teamBId);
@@ -1554,7 +1554,7 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
             </div>
           </div>
 
-          <label className="flex items-center gap-2 text-[8px] text-[#D2D20A] cursor-pointer">
+          <label className="flex items-center gap-2 text-[8px] text-[#E8C14B] cursor-pointer">
             <input
               type="checkbox"
               checked={evenTeams}
@@ -1570,7 +1570,7 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
               onClick={handleQuickMatchmake}
               className="rb-pixel-btn bg-[#39B44A] text-white w-full py-3 text-[9px] flex items-center justify-center gap-2 disabled:opacity-50"
             >
-              <PixelPlayArrow color="#D2D20A" />
+              <PixelPlayArrow color="#E8C14B" />
               QUICK MATCH ({selectedFormat})
             </button>
           ) : (
@@ -1584,13 +1584,13 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
           )}
 
           <form onSubmit={handleCreateRoom} className="border-t-2 border-white pt-4 space-y-3">
-            <div className="text-[8px] text-[#D2D20A]">HOST CUSTOM ROOM</div>
+            <div className="text-[8px] text-[#E8C14B]">HOST CUSTOM ROOM</div>
             <input
               type="text"
               value={roomNameInput}
               onChange={(e) => setRoomNameInput(e.target.value)}
               placeholder="ROOM TITLE..."
-              className="w-full bg-[#05326E] border-2 border-white px-3 py-2 text-[8px] text-white"
+              className="w-full bg-[#062B66] border-2 border-white px-3 py-2 text-[8px] text-white"
             />
             <label className="flex items-center gap-2 text-[8px] text-white cursor-pointer">
               <input
@@ -1603,7 +1603,7 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
             <button
               type="submit"
               disabled={!isServerConnected}
-              className="rb-pixel-btn bg-[#D2D20A] text-black w-full py-2.5 text-[9px] disabled:opacity-50"
+              className="rb-pixel-btn bg-[#E8C14B] text-black w-full py-2.5 text-[9px] disabled:opacity-50"
             >
               + CREATE {selectedFormat} ROOM
             </button>
@@ -1614,7 +1614,7 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
           {/* Global Online Players Real-Time Directory */}
           <div className="rb-wire-box p-4 space-y-3">
             <div className="flex items-center justify-between border-b-2 border-white pb-2">
-              <span className="text-[9px] text-[#D2D20A]">
+              <span className="text-[9px] text-[#E8C14B]">
                 GLOBAL ONLINE PLAYERS ({mergedOnlinePlayers.length})
               </span>
               <button
@@ -1624,14 +1624,14 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
                     void refreshHttpOnlineState();
                   }
                 }}
-                className="rb-pixel-btn px-2.5 py-1 bg-[#2C68FF] text-[7px] text-white"
+                className="rb-pixel-btn px-2.5 py-1 bg-[#2855FF] text-[7px] text-white"
               >
                 REFRESH
               </button>
             </div>
             <div className="max-h-48 overflow-y-auto space-y-2">
               {mergedOnlinePlayers.length === 0 ? (
-                <div className="bg-[#05326E] border-2 border-white p-4 text-center text-[8px] text-white/80">
+                <div className="bg-[#062B66] border-2 border-white p-4 text-center text-[8px] text-white/80">
                   CONNECTING TO GLOBAL PRESENCE SERVER...
                 </div>
               ) : (
@@ -1641,8 +1641,8 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
                   return (
                     <div
                       key={p.clientId}
-                      className={`bg-[#05326E] border-2 p-2.5 flex items-center justify-between gap-2 ${
-                        isMe ? 'border-[#D2D20A]' : 'border-white'
+                      className={`bg-[#062B66] border-2 p-2.5 flex items-center justify-between gap-2 ${
+                        isMe ? 'border-[#E8C14B]' : 'border-white'
                       }`}
                     >
                       <div className="flex items-center gap-2 min-w-0">
@@ -1651,7 +1651,7 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
                           <div className="text-[8px] text-white truncate">
                             {p.name.toUpperCase()} {isMe ? '(YOU)' : ''}
                           </div>
-                          <div className="text-[7px] text-[#D2D20A]">
+                          <div className="text-[7px] text-[#E8C14B]">
                             {p.elo} ELO · {p.status.replace('_', ' ')}
                           </div>
                         </div>
@@ -1675,7 +1675,7 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
           {/* Public Global Rooms */}
           <div className="rb-wire-box p-4 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b-2 border-white pb-2">
-              <span className="text-[9px] text-[#D2D20A]">
+              <span className="text-[9px] text-[#E8C14B]">
                 OPEN GLOBAL ROOMS ({mergedPublicRooms.length})
               </span>
               <div className="flex items-center gap-2">
@@ -1685,12 +1685,12 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
                   value={joinCodeInput}
                   onChange={(e) => setJoinCodeInput(e.target.value.toUpperCase())}
                   placeholder="CODE"
-                  className="w-28 bg-[#05326E] border-2 border-white px-2.5 py-1.5 text-[8px] text-white uppercase"
+                  className="w-28 bg-[#062B66] border-2 border-white px-2.5 py-1.5 text-[8px] text-white uppercase"
                 />
                 <button
                   type="button"
                   onClick={() => handleJoinRoom(joinCodeInput)}
-                  className="rb-pixel-btn bg-[#2C68FF] text-white px-3 py-1.5 text-[8px]"
+                  className="rb-pixel-btn bg-[#2855FF] text-white px-3 py-1.5 text-[8px]"
                 >
                   JOIN
                 </button>
@@ -1699,7 +1699,7 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
 
             <div className="space-y-3">
               {mergedPublicRooms.length === 0 ? (
-                <div className="bg-[#05326E] border-2 border-white p-6 text-center text-[9px] text-white/85 leading-relaxed">
+                <div className="bg-[#062B66] border-2 border-white p-6 text-center text-[9px] text-white/85 leading-relaxed">
                   NO OPEN GLOBAL ROOMS RIGHT NOW — HIT QUICK MATCH OR CREATE A ROOM.
                 </div>
               ) : (
@@ -1710,11 +1710,11 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
                   return (
                     <div
                       key={r.code}
-                      className="bg-[#05326E] border-2 border-white p-3.5 flex flex-wrap items-center justify-between gap-3"
+                      className="bg-[#062B66] border-2 border-white p-3.5 flex flex-wrap items-center justify-between gap-3"
                     >
                       <div>
                         <div className="flex items-center gap-2">
-                          <span className="bg-[#D2D20A] text-black px-2 py-0.5 text-[8px] border border-white">
+                          <span className="bg-[#E8C14B] text-black px-2 py-0.5 text-[8px] border border-white">
                             {r.mode}
                           </span>
                           <span className="text-[9px] text-white">{r.name}</span>
@@ -1726,7 +1726,7 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
                           </span>
                           <TeamLogo team={tB} size="xs" />
                           <span>
-                            · CODE: <span className="text-[#D2D20A]">{r.code}</span> · {liveCount} LIVE · {r.status}
+                            · CODE: <span className="text-[#E8C14B]">{r.code}</span> · {liveCount} LIVE · {r.status}
                           </span>
                         </div>
                       </div>
@@ -1736,7 +1736,7 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
                         onClick={() => handleJoinRoom(r.code)}
                         className="rb-pixel-btn bg-[#39B44A] text-white px-3.5 py-2 text-[8px] flex items-center gap-1.5"
                       >
-                        <PixelPlayArrow color="#D2D20A" />
+                        <PixelPlayArrow color="#E8C14B" />
                         ENTER LOBBY
                       </button>
                     </div>

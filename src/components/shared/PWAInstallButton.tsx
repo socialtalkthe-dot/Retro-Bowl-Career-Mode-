@@ -30,9 +30,9 @@ export const PWAInstallButton: React.FC<{ compact?: boolean }> = ({ compact = fa
 
       {showIOSGuide && (
         <div className="fixed inset-0 z-[80] bg-black/80 flex items-center justify-center p-4">
-          <div className="bg-[#2C68FF] border-2 border-white shadow-[-4px_4px_0_#000] max-w-sm w-full p-5 space-y-4">
+          <div className="bg-[#2855FF] border-2 border-white shadow-[-4px_4px_0_#000] max-w-sm w-full p-5 space-y-4">
             <div className="flex items-center justify-between border-b-2 border-white pb-2">
-              <span className="text-[10px] text-[#D2D20A]">INSTALL ON IOS</span>
+              <span className="text-[10px] text-[#E8C14B]">INSTALL ON IOS</span>
               <button
                 type="button"
                 onClick={() => setShowIOSGuide(false)}
@@ -49,7 +49,7 @@ export const PWAInstallButton: React.FC<{ compact?: boolean }> = ({ compact = fa
             <button
               type="button"
               onClick={() => setShowIOSGuide(false)}
-              className="rb-pixel-btn bg-[#D2D20A] text-black w-full py-2 text-[9px]"
+              className="rb-pixel-btn bg-[#E8C14B] text-black w-full py-2 text-[9px]"
               style={{ textShadow: 'none' }}
             >
               GOT IT
@@ -66,7 +66,7 @@ export const OfflineIndicator: React.FC = () => {
   if (isOnline) return null;
 
   return (
-    <div className="fixed bottom-3 left-1/2 -translate-x-1/2 z-[75] px-4 py-2 bg-[#C82323] border-2 border-white shadow-[-3px_3px_0_#000] text-[8px] text-white">
+    <div className="fixed bottom-3 left-1/2 -translate-x-1/2 z-[75] px-4 py-2 bg-[#C82323] border-2 border-white shadow-[3px_3px_0_#000] text-[8px] text-white">
       OFFLINE MODE · CAREER SAVES CACHED LOCALLY
     </div>
   );

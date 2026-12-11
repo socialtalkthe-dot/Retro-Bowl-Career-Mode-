@@ -231,7 +231,7 @@ export const FrontOfficeView: React.FC<FrontOfficeViewProps> = ({
       <div className="flex items-center justify-between gap-3">
         <div className="border-2 border-white bg-black/45 px-3 py-1.5 flex items-center gap-2 text-[10px]">
           <span className="text-white tabular-nums">{fo.cc}</span>
-          <span className="inline-block w-4 h-4 bg-[#D2D20A] border border-black text-black text-[6px] flex items-center justify-center">
+          <span className="inline-block w-4 h-4 bg-[#E8C14B] border border-black text-black text-[6px] flex items-center justify-center">
             CC
           </span>
         </div>
@@ -249,7 +249,7 @@ export const FrontOfficeView: React.FC<FrontOfficeViewProps> = ({
         <button
           type="button"
           onClick={() => setShowInfo((v) => !v)}
-          className="rb-pixel-btn bg-[#05326E] text-white w-8 h-8 text-[10px] flex items-center justify-center"
+          className="rb-pixel-btn bg-[#062B66] text-white w-8 h-8 text-[10px] flex items-center justify-center"
           title="Front Office Guide"
         >
           i
@@ -257,13 +257,13 @@ export const FrontOfficeView: React.FC<FrontOfficeViewProps> = ({
       </div>
 
       {showInfo && (
-        <div className="my-2 border-2 border-[#D2D20A] bg-[#05326E] p-3 text-[8px] text-white leading-relaxed">
+        <div className="my-2 border-2 border-[#E8C14B] bg-[#062B66] p-3 text-[8px] text-white leading-relaxed">
           STADIUM BOOSTS FAN SUPPORT · TRAINING BOOSTS XP GAIN · REHAB SPEEDS CONDITION RECOVERY · EARN CC EVERY GAME!
         </div>
       )}
 
       {notice && (
-        <div className="my-2 border-2 border-[#4ADE80] bg-[#05326E] px-3 py-1.5 text-center text-[8px] text-[#4ADE80]">
+        <div className="my-2 border-2 border-[#4ADE80] bg-[#062B66] px-3 py-1.5 text-center text-[8px] text-[#4ADE80]">
           {notice}
         </div>
       )}
@@ -281,7 +281,7 @@ export const FrontOfficeView: React.FC<FrontOfficeViewProps> = ({
             </WireBox>
             <WireBox title="MORALE" className="sm:col-span-3">
               <div className="flex items-center justify-between pt-0.5">
-                <span className="text-[10px] text-[#D2D20A]">{Math.round(save.player.morale)}%</span>
+                <span className="text-[10px] text-[#E8C14B]">{Math.round(save.player.morale)}%</span>
                 <MoraleFace morale={save.player.morale} size={20} />
               </div>
             </WireBox>
@@ -294,7 +294,7 @@ export const FrontOfficeView: React.FC<FrontOfficeViewProps> = ({
                 value={fo.stadiumLevel}
                 max={10}
                 cap={10}
-                fillHex={fo.stadiumLevel <= 1 ? '#EF4444' : '#D2D20A'}
+                fillHex={fo.stadiumLevel <= 1 ? '#EF4444' : '#E8C14B'}
                 heightClass="h-5"
               />
             </WireBox>
@@ -302,11 +302,11 @@ export const FrontOfficeView: React.FC<FrontOfficeViewProps> = ({
               type="button"
               onClick={() => handleUpgradeFacility('stadiumLevel', stadiumCost, 'STADIUM')}
               disabled={fo.stadiumLevel >= 10}
-              className="sm:col-span-3 rb-pixel-btn bg-[#2C68FF] text-white flex items-center justify-center gap-2 py-3 text-[10px] disabled:opacity-45"
+              className="sm:col-span-3 rb-pixel-btn bg-[#2855FF] text-white flex items-center justify-center gap-2 py-3 text-[10px] disabled:opacity-45"
             >
               <span>{fo.stadiumLevel >= 10 ? 'MAX' : stadiumCost}</span>
               {fo.stadiumLevel < 10 && (
-                <span className="w-4 h-4 bg-[#D2D20A] border border-black text-black text-[6px] flex items-center justify-center">
+                <span className="w-4 h-4 bg-[#E8C14B] border border-black text-black text-[6px] flex items-center justify-center">
                   CC
                 </span>
               )}
@@ -320,7 +320,7 @@ export const FrontOfficeView: React.FC<FrontOfficeViewProps> = ({
                 value={fo.trainingLevel}
                 max={10}
                 cap={10}
-                fillHex={fo.trainingLevel <= 1 ? '#EF4444' : '#D2D20A'}
+                fillHex={fo.trainingLevel <= 1 ? '#EF4444' : '#E8C14B'}
                 heightClass="h-5"
               />
             </WireBox>
@@ -328,11 +328,11 @@ export const FrontOfficeView: React.FC<FrontOfficeViewProps> = ({
               type="button"
               onClick={() => handleUpgradeFacility('trainingLevel', trainingCost, 'TRAINING')}
               disabled={fo.trainingLevel >= 10}
-              className="sm:col-span-3 rb-pixel-btn bg-[#2C68FF] text-white flex items-center justify-center gap-2 py-3 text-[10px] disabled:opacity-45"
+              className="sm:col-span-3 rb-pixel-btn bg-[#2855FF] text-white flex items-center justify-center gap-2 py-3 text-[10px] disabled:opacity-45"
             >
               <span>{fo.trainingLevel >= 10 ? 'MAX' : trainingCost}</span>
               {fo.trainingLevel < 10 && (
-                <span className="w-4 h-4 bg-[#D2D20A] border border-black text-black text-[6px] flex items-center justify-center">
+                <span className="w-4 h-4 bg-[#E8C14B] border border-black text-black text-[6px] flex items-center justify-center">
                   CC
                 </span>
               )}
@@ -346,7 +346,7 @@ export const FrontOfficeView: React.FC<FrontOfficeViewProps> = ({
                 value={fo.rehabLevel}
                 max={10}
                 cap={10}
-                fillHex={fo.rehabLevel <= 1 ? '#EF4444' : '#D2D20A'}
+                fillHex={fo.rehabLevel <= 1 ? '#EF4444' : '#E8C14B'}
                 heightClass="h-5"
               />
             </WireBox>
@@ -354,11 +354,11 @@ export const FrontOfficeView: React.FC<FrontOfficeViewProps> = ({
               type="button"
               onClick={() => handleUpgradeFacility('rehabLevel', rehabCost, 'REHAB')}
               disabled={fo.rehabLevel >= 10}
-              className="sm:col-span-3 rb-pixel-btn bg-[#2C68FF] text-white flex items-center justify-center gap-2 py-3 text-[10px] disabled:opacity-45"
+              className="sm:col-span-3 rb-pixel-btn bg-[#2855FF] text-white flex items-center justify-center gap-2 py-3 text-[10px] disabled:opacity-45"
             >
               <span>{fo.rehabLevel >= 10 ? 'MAX' : rehabCost}</span>
               {fo.rehabLevel < 10 && (
-                <span className="w-4 h-4 bg-[#D2D20A] border border-black text-black text-[6px] flex items-center justify-center">
+                <span className="w-4 h-4 bg-[#E8C14B] border border-black text-black text-[6px] flex items-center justify-center">
                   CC
                 </span>
               )}
@@ -372,7 +372,7 @@ export const FrontOfficeView: React.FC<FrontOfficeViewProps> = ({
             <div className="grid grid-cols-2 gap-3">
               {/* OF Card */}
               <div className="flex flex-col gap-2">
-                <div className="border-2 border-white bg-[#52525B] overflow-hidden shadow-[-3px_3px_0_#000]">
+                <div className="border-2 border-white bg-[#52525B] overflow-hidden shadow-[3px_3px_0_#000]">
                   <div className="bg-[#5BC0EB] p-2 flex flex-col items-center relative">
                     <div className="w-full flex items-center justify-between">
                       <span className="text-[8px] text-white rb-shadow">OF</span>
@@ -407,7 +407,7 @@ export const FrontOfficeView: React.FC<FrontOfficeViewProps> = ({
 
               {/* DF Card */}
               <div className="flex flex-col gap-2">
-                <div className="border-2 border-white bg-[#52525B] overflow-hidden shadow-[-3px_3px_0_#000]">
+                <div className="border-2 border-white bg-[#52525B] overflow-hidden shadow-[3px_3px_0_#000]">
                   <div className="bg-[#EF4444] p-2 flex flex-col items-center relative">
                     <div className="w-full flex items-center justify-between">
                       <span className="text-[8px] text-white rb-shadow">DF</span>
@@ -443,7 +443,7 @@ export const FrontOfficeView: React.FC<FrontOfficeViewProps> = ({
           </WireBox>
 
           <WireBox title="DRAFT PICKS" rightLabel="RD 1-2-3">
-            <div className="text-center text-xs text-[#D2D20A] py-1">
+            <div className="text-center text-xs text-[#E8C14B] py-1">
               {fo.draftPicks[0]} - {fo.draftPicks[1]} - {fo.draftPicks[2]}
             </div>
           </WireBox>
@@ -456,7 +456,7 @@ export const FrontOfficeView: React.FC<FrontOfficeViewProps> = ({
           <button
             type="button"
             onClick={onGoHome}
-            className="rb-pixel-btn bg-white text-[#05326E] px-4 py-3 text-xs"
+            className="rb-pixel-btn bg-white text-[#062B66] px-4 py-3 text-xs"
             title="Home"
           >
             HOME
@@ -464,7 +464,7 @@ export const FrontOfficeView: React.FC<FrontOfficeViewProps> = ({
           <button
             type="button"
             onClick={handleIncreaseCap}
-            className="rb-pixel-btn bg-[#2C68FF] text-white px-4 py-3 text-[9px] leading-tight"
+            className="rb-pixel-btn bg-[#2855FF] text-white px-4 py-3 text-[9px] leading-tight"
           >
             INCREASE SALARY CAP ({capCost} CC)
           </button>
@@ -474,14 +474,14 @@ export const FrontOfficeView: React.FC<FrontOfficeViewProps> = ({
           <button
             type="button"
             onClick={() => setShowFreeAgents(true)}
-            className="rb-pixel-btn bg-[#2C68FF] text-white px-4 py-3 text-[9px]"
+            className="rb-pixel-btn bg-[#2855FF] text-white px-4 py-3 text-[9px]"
           >
             FREE AGENTS
           </button>
           <button
             type="button"
             onClick={() => setShowStaffHires(true)}
-            className="rb-pixel-btn bg-[#2C68FF] text-white px-4 py-3 text-[9px]"
+            className="rb-pixel-btn bg-[#2855FF] text-white px-4 py-3 text-[9px]"
           >
             STAFF HIRES
           </button>
@@ -491,9 +491,9 @@ export const FrontOfficeView: React.FC<FrontOfficeViewProps> = ({
       {/* FREE AGENTS MODAL */}
       {showFreeAgents && (
         <div className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-4">
-          <div className="w-full max-w-lg bg-[#05326E] border-2 border-white shadow-[-3px_3px_0_#000] p-5 space-y-3">
+          <div className="w-full max-w-lg bg-[#062B66] border-2 border-white shadow-[3px_3px_0_#000] p-5 space-y-3">
             <div className="flex items-center justify-between border-b-2 border-white/30 pb-2">
-              <span className="text-xs text-[#D2D20A]">FREE AGENTS · {fo.cc} CC</span>
+              <span className="text-xs text-[#E8C14B]">FREE AGENTS · {fo.cc} CC</span>
               <button
                 type="button"
                 onClick={() => setShowFreeAgents(false)}
@@ -506,13 +506,13 @@ export const FrontOfficeView: React.FC<FrontOfficeViewProps> = ({
               {FREE_AGENT_POOL.map((fa) => (
                 <div
                   key={fa.id}
-                  className="bg-[#05326E] border-2 border-white/50 p-2.5 flex items-center justify-between gap-2"
+                  className="bg-[#062B66] border-2 border-white/50 p-2.5 flex items-center justify-between gap-2"
                 >
                   <div>
                     <div className="text-[9px] text-white">
                       {fa.position} #{fa.jersey} {fa.name.toUpperCase()}
                     </div>
-                    <div className="text-[7px] text-[#D2D20A] mt-1">
+                    <div className="text-[7px] text-[#E8C14B] mt-1">
                       {fa.rating.toFixed(1)}★ · AGE {fa.age} · ${fa.salaryM}M CAP
                     </div>
                   </div>
@@ -533,9 +533,9 @@ export const FrontOfficeView: React.FC<FrontOfficeViewProps> = ({
       {/* STAFF HIRES MODAL */}
       {showStaffHires && (
         <div className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-4">
-          <div className="w-full max-w-lg bg-[#05326E] border-2 border-white shadow-[-3px_3px_0_#000] p-5 space-y-3">
+          <div className="w-full max-w-lg bg-[#062B66] border-2 border-white shadow-[3px_3px_0_#000] p-5 space-y-3">
             <div className="flex items-center justify-between border-b-2 border-white/30 pb-2">
-              <span className="text-xs text-[#D2D20A]">STAFF HIRES · {fo.cc} CC</span>
+              <span className="text-xs text-[#E8C14B]">STAFF HIRES · {fo.cc} CC</span>
               <button
                 type="button"
                 onClick={() => setShowStaffHires(false)}
@@ -548,20 +548,20 @@ export const FrontOfficeView: React.FC<FrontOfficeViewProps> = ({
               {STAFF_CANDIDATES.map((cand) => (
                 <div
                   key={`${cand.role}_${cand.name}`}
-                  className="bg-[#05326E] border-2 border-white/50 p-2.5 flex items-center justify-between gap-2"
+                  className="bg-[#062B66] border-2 border-white/50 p-2.5 flex items-center justify-between gap-2"
                 >
                   <div>
                     <div className="text-[9px] text-white">
                       {cand.role} · {cand.name.toUpperCase()} ({cand.rating.toFixed(1)}★)
                     </div>
-                    <div className="text-[7px] text-[#D2D20A] mt-1">
+                    <div className="text-[7px] text-[#E8C14B] mt-1">
                       TRAIT: {cand.trait.toUpperCase()} · AGE {cand.age}
                     </div>
                   </div>
                   <button
                     type="button"
                     onClick={() => handleHireStaff(cand)}
-                    className="rb-pixel-btn bg-[#2C68FF] text-white px-3 py-2 text-[8px]"
+                    className="rb-pixel-btn bg-[#2855FF] text-white px-3 py-2 text-[8px]"
                   >
                     HIRE ({cand.costCc} CC)
                   </button>

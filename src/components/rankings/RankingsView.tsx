@@ -132,12 +132,12 @@ export const RankingsView: React.FC<RankingsViewProps> = ({
 
   return (
     <div
-      className="min-h-screen bg-[#2C68FF] text-white p-4 sm:p-6 select-none"
-      style={{ ['--rb-stage-bg' as string]: '#2C68FF' }}
+      className="min-h-screen bg-[#2855FF] text-white p-4 sm:p-6 select-none"
+      style={{ ['--rb-stage-bg' as string]: '#2855FF' }}
     >
       <div className="max-w-[1200px] mx-auto space-y-5">
         {statusMsg && (
-          <div className="bg-[#05326E] p-3 border-2 border-[#39B44A] text-[9px] text-[#4ADE80]">
+          <div className="bg-[#062B66] p-3 border-2 border-[#39B44A] text-[9px] text-[#4ADE80]">
             {statusMsg}
           </div>
         )}
@@ -152,7 +152,7 @@ export const RankingsView: React.FC<RankingsViewProps> = ({
           </div>
 
           {account && (
-            <span className="px-3 py-1.5 bg-[#D2D20A] border-2 border-white text-[9px] text-black">
+            <span className="px-3 py-1.5 bg-[#E8C14B] border-2 border-white text-[9px] text-black">
               {account.username.toUpperCase()}
             </span>
           )}
@@ -163,11 +163,11 @@ export const RankingsView: React.FC<RankingsViewProps> = ({
           <WireBox
             title="COMPETITOR CARD"
             rightLabel={myRankIndex >= 0 ? `RANK #${myRankIndex + 1}` : undefined}
-            stageBg="#2C68FF"
+            stageBg="#2855FF"
             className="lg:col-span-5 space-y-3"
           >
             <div className="grid grid-cols-2 gap-3 pt-1">
-              <div className="bg-[#05326E] border-2 border-white p-3 space-y-1.5">
+              <div className="bg-[#062B66] border-2 border-white p-3 space-y-1.5">
                 <div className="text-[7px] text-white/80">ONLINE ELO</div>
                 <div className="text-base text-white tabular-nums">{displayedElo}</div>
                 <span
@@ -179,7 +179,7 @@ export const RankingsView: React.FC<RankingsViewProps> = ({
                 </span>
               </div>
 
-              <div className="bg-[#05326E] border-2 border-white p-3 space-y-1.5">
+              <div className="bg-[#062B66] border-2 border-white p-3 space-y-1.5">
                 <div className="text-[7px] text-white/80">CAREER LEGACY</div>
                 <div className="text-base text-white tabular-nums">
                   {displayedLegacy.toLocaleString()}
@@ -203,7 +203,7 @@ export const RankingsView: React.FC<RankingsViewProps> = ({
                       type="text"
                       value={displayName}
                       onChange={(e) => setDisplayName(e.target.value.slice(0, 40))}
-                      className="w-full bg-[#05326E] border-2 border-white px-2.5 py-1.5 text-[9px] text-white"
+                      className="w-full bg-[#062B66] border-2 border-white px-2.5 py-1.5 text-[9px] text-white"
                     />
                   </label>
 
@@ -216,7 +216,7 @@ export const RankingsView: React.FC<RankingsViewProps> = ({
                         setCountryCode(code);
                         setRegion(code === 'US' ? 'US' : 'INTL');
                       }}
-                      className="w-full max-w-full min-w-0 truncate bg-[#05326E] border-2 border-white px-2 py-1.5 text-[9px] text-white"
+                      className="w-full max-w-full min-w-0 truncate bg-[#062B66] border-2 border-white px-2 py-1.5 text-[9px] text-white"
                     >
                       {COUNTRY_PRESETS.map((c) => (
                         <option key={c} value={c}>
@@ -241,7 +241,7 @@ export const RankingsView: React.FC<RankingsViewProps> = ({
           <WireBox
             title={board === 'ELO' ? 'ELO DIVISIONS' : 'LEGACY DIVISIONS'}
             rightLabel="7 TIERS"
-            stageBg="#2C68FF"
+            stageBg="#2855FF"
             className="lg:col-span-7 flex flex-col justify-between gap-3"
           >
             <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2 pt-1">
@@ -264,15 +264,15 @@ export const RankingsView: React.FC<RankingsViewProps> = ({
         </div>
 
         {/* Board & Filter Table */}
-        <WireBox title="GLOBAL STANDINGS" stageBg="#2C68FF">
-          <div className="bg-[#05326E] border-2 border-white p-4 space-y-4">
+        <WireBox title="GLOBAL STANDINGS" stageBg="#2855FF">
+          <div className="bg-[#062B66] border-2 border-white p-4 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b-2 border-white pb-3">
               <div className="flex items-center gap-2">
                 <button
                   type="button"
                   onClick={() => setBoard('ELO')}
                   className={`rb-pixel-btn px-3.5 py-2 text-[9px] ${
-                    board === 'ELO' ? 'bg-[#D2D20A] text-black' : 'bg-[#2C68FF] text-white'
+                    board === 'ELO' ? 'bg-[#E8C14B] text-black' : 'bg-[#2855FF] text-white'
                   }`}
                   style={board === 'ELO' ? { textShadow: 'none' } : undefined}
                 >
@@ -282,7 +282,7 @@ export const RankingsView: React.FC<RankingsViewProps> = ({
                   type="button"
                   onClick={() => setBoard('LEGACY')}
                   className={`rb-pixel-btn px-3.5 py-2 text-[9px] ${
-                    board === 'LEGACY' ? 'bg-[#D2D20A] text-black' : 'bg-[#2C68FF] text-white'
+                    board === 'LEGACY' ? 'bg-[#E8C14B] text-black' : 'bg-[#2855FF] text-white'
                   }`}
                   style={board === 'LEGACY' ? { textShadow: 'none' } : undefined}
                 >
@@ -297,7 +297,7 @@ export const RankingsView: React.FC<RankingsViewProps> = ({
                     type="button"
                     onClick={() => setRegionFilter(reg)}
                     className={`rb-pixel-btn px-3 py-1.5 text-[8px] ${
-                      regionFilter === reg ? 'bg-[#D2D20A] text-black' : 'bg-[#2C68FF] text-white'
+                      regionFilter === reg ? 'bg-[#E8C14B] text-black' : 'bg-[#2855FF] text-white'
                     }`}
                     style={regionFilter === reg ? { textShadow: 'none' } : undefined}
                   >
@@ -307,7 +307,7 @@ export const RankingsView: React.FC<RankingsViewProps> = ({
                 <button
                   type="button"
                   onClick={() => void loadRankings(regionFilter)}
-                  className="rb-pixel-btn bg-[#2C68FF] text-white px-2.5 py-1.5 text-[8px]"
+                  className="rb-pixel-btn bg-[#2855FF] text-white px-2.5 py-1.5 text-[8px]"
                 >
                   {loading ? '...' : 'SYNC'}
                 </button>
@@ -317,7 +317,7 @@ export const RankingsView: React.FC<RankingsViewProps> = ({
             <div className="overflow-x-auto">
               <table className="w-full text-left text-[8px] border-collapse">
                 <thead>
-                  <tr className="border-b-2 border-white text-[#D2D20A] bg-[#05326E]">
+                  <tr className="border-b-2 border-white text-[#E8C14B] bg-[#062B66]">
                     <th className="py-2.5 px-2">RNK</th>
                     <th className="py-2.5 px-2">PLAYER</th>
                     <th className="py-2.5 px-2">REG</th>
@@ -355,15 +355,15 @@ export const RankingsView: React.FC<RankingsViewProps> = ({
                         <tr
                           key={p.uid}
                           className={`border-b border-white/20 ${
-                            isMe ? 'bg-[#39B44A]/35' : 'hover:bg-[#05326E]'
+                            isMe ? 'bg-[#39B44A]/35' : 'hover:bg-[#062B66]'
                           }`}
                         >
-                          <td className="py-2.5 px-2 text-[#D2D20A] tabular-nums">#{idx + 1}</td>
+                          <td className="py-2.5 px-2 text-[#E8C14B] tabular-nums">#{idx + 1}</td>
                           <td className="py-2.5 px-2">
                             <div className="text-white flex items-center gap-2">
                               <span>{(p.displayName || 'PLAYER').toUpperCase()}</span>
                               {isMe && (
-                                <span className="px-1.5 py-0.5 bg-[#D2D20A] text-black border border-white text-[7px]">
+                                <span className="px-1.5 py-0.5 bg-[#E8C14B] text-black border border-white text-[7px]">
                                   YOU
                                 </span>
                               )}
@@ -387,7 +387,7 @@ export const RankingsView: React.FC<RankingsViewProps> = ({
                               <td className="py-2.5 px-2 text-right text-white tabular-nums">
                                 {p.onlineWins}-{p.onlineLosses}
                               </td>
-                              <td className="py-2.5 px-2 text-right text-[#D2D20A] tabular-nums">
+                              <td className="py-2.5 px-2 text-right text-[#E8C14B] tabular-nums">
                                 {p.onlineElo}
                               </td>
                             </>
@@ -399,7 +399,7 @@ export const RankingsView: React.FC<RankingsViewProps> = ({
                               <td className="py-2.5 px-2 text-right text-white/80 tabular-nums">
                                 {(p.careerYards || 0).toLocaleString()} / {p.careerTDs || 0}
                               </td>
-                              <td className="py-2.5 px-2 text-right text-[#D2D20A] tabular-nums">
+                              <td className="py-2.5 px-2 text-right text-[#E8C14B] tabular-nums">
                                 {(p.legacyScore || 0).toLocaleString()}
                               </td>
                             </>

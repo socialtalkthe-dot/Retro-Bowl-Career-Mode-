@@ -60,16 +60,16 @@ export const AccountGateView: React.FC<AccountGateViewProps> = ({ onAuthenticate
 
   return (
     <div
-      className="min-h-screen bg-[#2C68FF] text-white flex items-center justify-center px-4 py-10 select-none"
-      style={{ ['--rb-stage-bg' as string]: '#2C68FF' }}
+      className="min-h-[540px] flex-1 bg-[#2855FF] text-white flex items-center justify-center px-4 py-6 select-none"
+      style={{ ['--rb-stage-bg' as string]: '#2855FF' }}
     >
-      <div className="w-full max-w-md space-y-6">
+      <div className="w-full max-w-md space-y-5">
         <div className="text-center space-y-2">
           <RetroSectionTitle title="RETRO BOWL" />
-          <h1 className="text-lg sm:text-xl text-[#D2D20A] rb-shadow">PLAYER PROFILE</h1>
+          <h1 className="text-lg sm:text-xl text-[#E8C14B] rb-shadow">PLAYER PROFILE</h1>
         </div>
 
-        <WireBox title="SELECT PROFILE" stageBg="#2C68FF" className="p-5 space-y-4">
+        <WireBox title="SELECT PROFILE" stageBg="#2855FF" className="p-5 space-y-4">
           <div className="grid grid-cols-3 gap-2">
             <button
               type="button"
@@ -79,7 +79,7 @@ export const AccountGateView: React.FC<AccountGateViewProps> = ({ onAuthenticate
                 setErrorMsg(null);
               }}
               className={`rb-pixel-btn py-2.5 text-[9px] ${
-                authTab === 'GUEST' ? 'bg-[#D2D20A] text-black' : 'bg-[#05326E] text-white'
+                authTab === 'GUEST' ? 'bg-[#E8C14B] text-black' : 'bg-[#062B66] text-white'
               }`}
               style={authTab === 'GUEST' ? { textShadow: 'none' } : undefined}
             >
@@ -93,7 +93,7 @@ export const AccountGateView: React.FC<AccountGateViewProps> = ({ onAuthenticate
                 setErrorMsg(null);
               }}
               className={`rb-pixel-btn py-2.5 text-[9px] ${
-                authTab === 'SIGNUP' ? 'bg-[#D2D20A] text-black' : 'bg-[#05326E] text-white'
+                authTab === 'SIGNUP' ? 'bg-[#E8C14B] text-black' : 'bg-[#062B66] text-white'
               }`}
               style={authTab === 'SIGNUP' ? { textShadow: 'none' } : undefined}
             >
@@ -107,7 +107,7 @@ export const AccountGateView: React.FC<AccountGateViewProps> = ({ onAuthenticate
                 setErrorMsg(null);
               }}
               className={`rb-pixel-btn py-2.5 text-[9px] ${
-                authTab === 'LOGIN' ? 'bg-[#D2D20A] text-black' : 'bg-[#05326E] text-white'
+                authTab === 'LOGIN' ? 'bg-[#E8C14B] text-black' : 'bg-[#062B66] text-white'
               }`}
               style={authTab === 'LOGIN' ? { textShadow: 'none' } : undefined}
             >
@@ -124,14 +124,14 @@ export const AccountGateView: React.FC<AccountGateViewProps> = ({ onAuthenticate
           {authTab === 'GUEST' ? (
             <form onSubmit={handleGuestPlay} className="space-y-3.5">
               <label className="block space-y-1">
-                <span className="text-[8px] text-[#D2D20A] block">GUEST NAME</span>
+                <span className="text-[8px] text-[#E8C14B] block">GUEST NAME</span>
                 <input
                   type="text"
                   maxLength={22}
                   value={guestHandle}
                   onChange={(e) => setGuestHandle(e.target.value)}
                   placeholder="GUEST"
-                  className="w-full bg-[#05326E] border-2 border-white px-3 py-2.5 text-[10px] text-white focus:outline-none focus:border-[#D2D20A]"
+                  className="w-full bg-[#062B66] border-2 border-white px-3 py-2.5 text-[10px] text-white focus:outline-none focus:border-[#E8C14B]"
                 />
               </label>
 
@@ -140,13 +140,13 @@ export const AccountGateView: React.FC<AccountGateViewProps> = ({ onAuthenticate
                 className="rb-pixel-btn w-full py-3.5 px-4 bg-[#39B44A] text-[10px] text-white flex items-center justify-between"
               >
                 <span>PLAY AS GUEST</span>
-                <PixelPlayArrow color="#D2D20A" size={11} />
+                <PixelPlayArrow color="#E8C14B" size={11} />
               </button>
             </form>
           ) : (
             <form onSubmit={handleSubmit} className="space-y-3.5">
               <label className="block space-y-1">
-                <span className="text-[8px] text-[#D2D20A] block">USERNAME</span>
+                <span className="text-[8px] text-[#E8C14B] block">USERNAME</span>
                 <input
                   type="text"
                   required
@@ -155,12 +155,12 @@ export const AccountGateView: React.FC<AccountGateViewProps> = ({ onAuthenticate
                   onChange={(e) => setUsername(e.target.value)}
                   placeholder="PLAYER NAME"
                   autoComplete="username"
-                  className="w-full bg-[#05326E] border-2 border-white px-3 py-2.5 text-[10px] text-white focus:outline-none focus:border-[#D2D20A]"
+                  className="w-full bg-[#062B66] border-2 border-white px-3 py-2.5 text-[10px] text-white focus:outline-none focus:border-[#E8C14B]"
                 />
               </label>
 
               <label className="block space-y-1">
-                <span className="text-[8px] text-[#D2D20A] block">PASSWORD</span>
+                <span className="text-[8px] text-[#E8C14B] block">PASSWORD</span>
                 <input
                   type="password"
                   required
@@ -169,7 +169,7 @@ export const AccountGateView: React.FC<AccountGateViewProps> = ({ onAuthenticate
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="MIN 4 CHARS"
                   autoComplete={authTab === 'SIGNUP' ? 'new-password' : 'current-password'}
-                  className="w-full bg-[#05326E] border-2 border-white px-3 py-2.5 text-[10px] text-white focus:outline-none focus:border-[#D2D20A]"
+                  className="w-full bg-[#062B66] border-2 border-white px-3 py-2.5 text-[10px] text-white focus:outline-none focus:border-[#E8C14B]"
                 />
               </label>
 
@@ -181,13 +181,13 @@ export const AccountGateView: React.FC<AccountGateViewProps> = ({ onAuthenticate
                 <span>
                   {busy ? 'LOADING...' : authTab === 'SIGNUP' ? 'CREATE & PLAY' : 'SIGN IN'}
                 </span>
-                <PixelPlayArrow color="#D2D20A" size={11} />
+                <PixelPlayArrow color="#E8C14B" size={11} />
               </button>
 
               <button
                 type="button"
                 onClick={() => handleGuestPlay()}
-                className="rb-pixel-btn w-full py-2.5 px-4 bg-[#2C68FF] text-[9px] text-white flex items-center justify-between"
+                className="rb-pixel-btn w-full py-2.5 px-4 bg-[#2855FF] text-[9px] text-white flex items-center justify-between"
               >
                 <span>SKIP LOGIN (GUEST)</span>
                 <PixelPlayArrow color="#FFFFFF" size={10} />
@@ -231,16 +231,16 @@ export const ModeSelectView: React.FC<ModeSelectViewProps> = ({
 }) => {
   return (
     <div
-      className="min-h-screen w-full bg-[#2C68FF] text-white flex flex-col justify-between p-4 sm:p-6 select-none"
-      style={{ ['--rb-stage-bg' as string]: '#2C68FF' }}
+      className="min-h-[540px] flex-1 w-full bg-[#2855FF] text-white flex flex-col justify-between p-4 sm:p-5 select-none"
+      style={{ ['--rb-stage-bg' as string]: '#2855FF' }}
     >
       {/* Classic Retro Bowl Top Strip */}
-      <div className="max-w-[960px] w-full mx-auto flex flex-wrap items-center justify-between gap-2 pb-3 border-b-2 border-white">
+      <div className="w-full flex flex-wrap items-center justify-between gap-2 pb-3 border-b-2 border-white">
         <div className="flex items-center gap-2">
-          <span className="bg-[#D2D20A] text-black px-2.5 py-1.5 border-2 border-white text-[9px]">
+          <span className="bg-[#E8C14B] text-black px-2.5 py-1.5 border-2 border-white text-[9px]">
             {account.username.toUpperCase()}
           </span>
-          <span className="bg-[#05326E] text-white px-2.5 py-1.5 border-2 border-white text-[9px]">
+          <span className="bg-[#062B66] text-white px-2.5 py-1.5 border-2 border-white text-[9px]">
             {account.onlineElo} ELO
           </span>
         </div>
@@ -251,7 +251,7 @@ export const ModeSelectView: React.FC<ModeSelectViewProps> = ({
             <button
               type="button"
               onClick={onExportBackup}
-              className="rb-pixel-btn bg-[#2C68FF] text-white px-3 py-1.5"
+              className="rb-pixel-btn bg-[#2855FF] text-white px-3 py-1.5"
             >
               BACKUP
             </button>
@@ -260,7 +260,7 @@ export const ModeSelectView: React.FC<ModeSelectViewProps> = ({
             <button
               type="button"
               onClick={onImportBackup}
-              className="rb-pixel-btn bg-[#2C68FF] text-white px-3 py-1.5"
+              className="rb-pixel-btn bg-[#2855FF] text-white px-3 py-1.5"
             >
               RESTORE
             </button>
@@ -276,7 +276,7 @@ export const ModeSelectView: React.FC<ModeSelectViewProps> = ({
       </div>
 
       {backupNotice && (
-        <div className="max-w-[960px] w-full mx-auto mt-3">
+        <div className="w-full mt-3">
           <div
             className={`px-4 py-2 border-2 border-white text-[9px] ${
               backupNotice.kind === 'ok'
@@ -290,22 +290,22 @@ export const ModeSelectView: React.FC<ModeSelectViewProps> = ({
       )}
 
       {/* Authentic Retro Bowl Stacked Menu Buttons */}
-      <div className="max-w-[560px] w-full mx-auto my-auto py-6 space-y-5">
-        <div className="text-center space-y-2.5">
-          <div className="text-lg sm:text-2xl text-[#D2D20A] rb-shadow tracking-wider">
+      <div className="max-w-[560px] w-full mx-auto my-auto py-4 space-y-4">
+        <div className="text-center space-y-2">
+          <div className="text-lg sm:text-2xl text-[#E8C14B] rb-shadow tracking-wider">
             RETRO BOWL CAREER
           </div>
           <RetroSectionTitle title="MAIN MENU" />
         </div>
 
-        <WireBox title="SELECT GAME MODE" stageBg="#2C68FF" className="p-4 sm:p-5 space-y-3">
+        <WireBox title="SELECT GAME MODE" stageBg="#2855FF" className="p-4 sm:p-5 space-y-2.5">
           <button
             type="button"
             onClick={() => {
               retroAudio.play('click');
               onPickCareer();
             }}
-            className="rb-pixel-btn w-full bg-[#39B44A] text-white px-4 py-4 flex items-center justify-between gap-3 text-left"
+            className="rb-pixel-btn w-full bg-[#39B44A] text-white px-4 py-3.5 flex items-center justify-between gap-3 text-left"
           >
             <div>
               <div className="text-xs sm:text-sm text-white">CAREER MODE</div>
@@ -313,7 +313,7 @@ export const ModeSelectView: React.FC<ModeSelectViewProps> = ({
                 HS / COLLEGE / PRO · {saveCount}/5 SLOTS
               </div>
             </div>
-            <PixelPlayArrow color="#D2D20A" size={14} />
+            <PixelPlayArrow color="#E8C14B" size={14} />
           </button>
 
           <button
@@ -322,10 +322,10 @@ export const ModeSelectView: React.FC<ModeSelectViewProps> = ({
               retroAudio.play('click');
               onPickExhibition();
             }}
-            className="rb-pixel-btn w-full bg-[#2C68FF] text-white px-4 py-3.5 flex items-center justify-between gap-3 text-left"
+            className="rb-pixel-btn w-full bg-[#2855FF] text-white px-4 py-3 flex items-center justify-between gap-3 text-left"
           >
             <span className="text-[10px] sm:text-xs">EXHIBITION MATCH</span>
-            <PixelPlayArrow color="#D2D20A" size={12} />
+            <PixelPlayArrow color="#E8C14B" size={12} />
           </button>
 
           <button
@@ -334,10 +334,10 @@ export const ModeSelectView: React.FC<ModeSelectViewProps> = ({
               retroAudio.play('click');
               onPickOnline();
             }}
-            className="rb-pixel-btn w-full bg-[#2C68FF] text-white px-4 py-3.5 flex items-center justify-between gap-3 text-left"
+            className="rb-pixel-btn w-full bg-[#2855FF] text-white px-4 py-3 flex items-center justify-between gap-3 text-left"
           >
             <span className="text-[10px] sm:text-xs">ONLINE ARENA (1V1 - 5V5)</span>
-            <PixelPlayArrow color="#D2D20A" size={12} />
+            <PixelPlayArrow color="#E8C14B" size={12} />
           </button>
 
           <button
@@ -346,10 +346,10 @@ export const ModeSelectView: React.FC<ModeSelectViewProps> = ({
               retroAudio.play('click');
               onPickLeagues();
             }}
-            className="rb-pixel-btn w-full bg-[#2C68FF] text-white px-4 py-3.5 flex items-center justify-between gap-3 text-left"
+            className="rb-pixel-btn w-full bg-[#2855FF] text-white px-4 py-3 flex items-center justify-between gap-3 text-left"
           >
             <span className="text-[10px] sm:text-xs">LEAGUES &amp; TOURNEYS</span>
-            <PixelPlayArrow color="#D2D20A" size={12} />
+            <PixelPlayArrow color="#E8C14B" size={12} />
           </button>
 
           <button
@@ -358,10 +358,10 @@ export const ModeSelectView: React.FC<ModeSelectViewProps> = ({
               retroAudio.play('click');
               onPickCustom();
             }}
-            className="rb-pixel-btn w-full bg-[#2C68FF] text-white px-4 py-3.5 flex items-center justify-between gap-3 text-left"
+            className="rb-pixel-btn w-full bg-[#2855FF] text-white px-4 py-3 flex items-center justify-between gap-3 text-left"
           >
             <span className="text-[10px] sm:text-xs">CUSTOM TEAMS &amp; LEAGUES</span>
-            <PixelPlayArrow color="#D2D20A" size={12} />
+            <PixelPlayArrow color="#E8C14B" size={12} />
           </button>
 
           <button
@@ -370,15 +370,15 @@ export const ModeSelectView: React.FC<ModeSelectViewProps> = ({
               retroAudio.play('click');
               onPickRankings();
             }}
-            className="rb-pixel-btn w-full bg-[#05326E] text-[#D2D20A] px-4 py-3.5 flex items-center justify-between gap-3 text-left"
+            className="rb-pixel-btn w-full bg-[#062B66] text-[#E8C14B] px-4 py-3 flex items-center justify-between gap-3 text-left"
           >
             <span className="text-[10px] sm:text-xs">GLOBAL RANKINGS</span>
-            <PixelPlayArrow color="#D2D20A" size={12} />
+            <PixelPlayArrow color="#E8C14B" size={12} />
           </button>
         </WireBox>
       </div>
 
-      <div className="max-w-[960px] w-full mx-auto text-center text-[8px] text-white/80 pt-2">
+      <div className="w-full text-center text-[8px] text-white/80 pt-1">
         RETRO BOWL CAREER EDITION
       </div>
     </div>

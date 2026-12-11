@@ -424,7 +424,7 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
         {/* Top Banner: POS - FULL NAME + Pencil */}
         <div className="flex items-center justify-between gap-3">
           {selectedCard.kind === 'USER' ? (
-            <span className="px-2.5 py-1 bg-[#D2D20A] text-black border-2 border-black text-[8px]">
+            <span className="px-2.5 py-1 bg-[#E8C14B] text-black border-2 border-black text-[8px]">
               YOU
             </span>
           ) : (
@@ -439,7 +439,7 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
                   maxLength={24}
                   value={renameDraft}
                   onChange={(e) => setRenameDraft(e.target.value)}
-                  className="bg-[#05326E] border-2 border-white px-2.5 py-1 text-xs text-white"
+                  className="bg-[#062B66] border-2 border-white px-2.5 py-1 text-xs text-white"
                 />
                 <button
                   type="button"
@@ -461,7 +461,7 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
                       setRenameDraft(selectedCard.fullName);
                       setShowRenameInput(true);
                     }}
-                    className="text-xs text-[#D2D20A] cursor-pointer"
+                    className="text-xs text-[#E8C14B] cursor-pointer"
                     title="Edit Name"
                   >
                     ✎
@@ -475,7 +475,7 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
         </div>
 
         {detailNotice && (
-          <div className="my-2 border-2 border-[#4ADE80] bg-[#05326E] px-3 py-1.5 text-center text-[8px] text-[#4ADE80]">
+          <div className="my-2 border-2 border-[#4ADE80] bg-[#062B66] px-3 py-1.5 text-center text-[8px] text-[#4ADE80]">
             {detailNotice}
           </div>
         )}
@@ -490,7 +490,7 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
               const prevIdx = (selectedIndex - 1 + allCards.length) % allCards.length;
               setSelectedCardId(allCards[prevIdx].id);
             }}
-            className="rb-pixel-btn bg-[#05326E] text-white px-2.5 py-6 text-sm shrink-0"
+            className="rb-pixel-btn bg-[#062B66] text-white px-2.5 py-6 text-sm shrink-0"
           >
             ◀
           </button>
@@ -554,7 +554,7 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
                       }
                       className={`w-full py-1.5 border-2 text-[8px] cursor-pointer ${
                         selectedCard.redshirt
-                          ? 'bg-[#D2D20A] text-black border-white'
+                          ? 'bg-[#E8C14B] text-black border-white'
                           : 'bg-transparent text-white/75 border-white/60'
                       }`}
                     >
@@ -570,7 +570,7 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
                       }
                       className={`w-full py-1.5 border-2 text-[8px] cursor-pointer ${
                         selectedCard.reserve
-                          ? 'bg-[#D2D20A] text-black border-white'
+                          ? 'bg-[#E8C14B] text-black border-white'
                           : 'bg-transparent text-white border-white'
                       }`}
                     >
@@ -597,7 +597,7 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
                   <div key={row.key} className="space-y-1.5">
                     <div className="flex justify-between text-[9px]">
                       <span>{row.label}</span>
-                      <span className="text-[#D2D20A]">
+                      <span className="text-[#E8C14B]">
                         {selectedCard.attrs[row.key]}/{selectedCard.maxAttrs[row.key]}
                       </span>
                     </div>
@@ -621,7 +621,7 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
               const nextIdx = (selectedIndex + 1) % allCards.length;
               setSelectedCardId(allCards[nextIdx].id);
             }}
-            className="rb-pixel-btn bg-[#05326E] text-white px-2.5 py-6 text-sm shrink-0"
+            className="rb-pixel-btn bg-[#062B66] text-white px-2.5 py-6 text-sm shrink-0"
           >
             ▶
           </button>
@@ -640,7 +640,7 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
                 badge.tier === 'HOF'
                   ? 'border-[#C084FC] text-[#C084FC]'
                   : badge.tier === 'GOLD'
-                    ? 'border-[#D2D20A] text-[#D2D20A]'
+                    ? 'border-[#E8C14B] text-[#E8C14B]'
                     : 'border-[#CBD5E1] text-[#CBD5E1]';
               return (
                 <div
@@ -649,8 +649,8 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
                     equipped
                       ? 'bg-[#0C3E8F] border-[#4ADE80]'
                       : unlocked
-                        ? 'bg-[#05326E] border-white/75'
-                        : 'bg-[#05326E]/60 border-white/25 opacity-60'
+                        ? 'bg-[#062B66] border-white/75'
+                        : 'bg-[#062B66]/60 border-white/25 opacity-60'
                   }`}
                 >
                   <div className="flex items-start justify-between gap-2">
@@ -665,7 +665,7 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
                     </span>
                   </div>
                   <div className="flex items-center justify-between gap-2 pt-1 border-t border-white/15">
-                    <span className="text-[6px] text-[#D2D20A]">
+                    <span className="text-[6px] text-[#E8C14B]">
                       {unlocked ? 'UNLOCKED' : `LOCKED · ${badge.unlockHint}`}
                     </span>
                     {unlocked && onUpdateSave && (
@@ -675,7 +675,7 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
                         className={`px-2 py-1 border text-[7px] cursor-pointer ${
                           equipped
                             ? 'bg-[#39B44A] border-white text-white'
-                            : 'bg-[#05326E] border-[#D2D20A] text-[#D2D20A]'
+                            : 'bg-[#062B66] border-[#E8C14B] text-[#E8C14B]'
                         }`}
                       >
                         {equipped ? 'EQUIPPED ✓' : 'EQUIP'}
@@ -696,7 +696,7 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
               setSelectedCardId(null);
               setDetailNotice(null);
             }}
-            className="rb-pixel-btn bg-[#05326E] text-white px-5 py-3 text-xs"
+            className="rb-pixel-btn bg-[#062B66] text-white px-5 py-3 text-xs"
           >
             &lt;-
           </button>
@@ -713,7 +713,7 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
                   setDetailNotice(selectedCard.benched ? 'RETURNED TO STARTER' : 'MOVED TO BENCH');
                 }}
                 className={`rb-pixel-btn px-5 py-3 text-[10px] ${
-                  selectedCard.benched ? 'bg-[#D2D20A] text-black' : 'bg-[#05326E] text-white'
+                  selectedCard.benched ? 'bg-[#E8C14B] text-black' : 'bg-[#062B66] text-white'
                 }`}
               >
                 {selectedCard.benched ? 'UNBENCH' : 'BENCH'}
@@ -722,14 +722,14 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
             <button
               type="button"
               onClick={() => setShowStatsModal(true)}
-              className="rb-pixel-btn bg-[#05326E] text-white px-5 py-3 text-[10px]"
+              className="rb-pixel-btn bg-[#062B66] text-white px-5 py-3 text-[10px]"
             >
               STATS
             </button>
             <button
               type="button"
               onClick={handleMeetingSelected}
-              className="rb-pixel-btn bg-[#05326E] text-white px-5 py-3 text-[10px]"
+              className="rb-pixel-btn bg-[#062B66] text-white px-5 py-3 text-[10px]"
             >
               MEETING
             </button>
@@ -922,9 +922,9 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
 
           return (
             <div className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-4">
-              <div className="w-full max-w-3xl bg-[#042A3A] border-2 border-white shadow-[-3px_3px_0_#000] p-4 sm:p-6 space-y-4">
+              <div className="w-full max-w-3xl bg-[#042A3A] border-2 border-white shadow-[3px_3px_0_#000] p-4 sm:p-6 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-white/30 pb-2.5">
-                  <div className="text-xs sm:text-sm text-[#D2D20A] rb-shadow">
+                  <div className="text-xs sm:text-sm text-[#E8C14B] rb-shadow">
                     {selectedCard.position} - {selectedCard.fullName.toUpperCase()} · #{selectedCard.jersey}
                   </div>
                   <button
@@ -950,7 +950,7 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
                         {rows.map((r) => (
                           <div key={`${col.key}_${r.label}`} className="flex items-center justify-between text-[8px]">
                             <span className="text-white/75 truncate pr-2">{r.label}</span>
-                            <span className="text-[#D2D20A] tabular-nums shrink-0">{r[col.key]}</span>
+                            <span className="text-[#E8C14B] tabular-nums shrink-0">{r[col.key]}</span>
                           </div>
                         ))}
                       </div>
@@ -962,7 +962,7 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
                 <WireBox title="AWARDS & RINGS" stageBg="#042A3A" className="bg-[#031F2C]">
                   <div className="grid grid-cols-3 sm:grid-cols-6 gap-2 pt-1 text-center">
                     {[
-                      { label: 'RINGS', val: ringsCount, color: '#D2D20A' },
+                      { label: 'RINGS', val: ringsCount, color: '#E8C14B' },
                       { label: 'MVP', val: mvpCount, color: '#FACC15' },
                       { label: 'OPOY', val: opoyCount, color: '#38BDF8' },
                       { label: 'DPOY', val: dpoyCount, color: '#EF4444' },
@@ -971,7 +971,7 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
                     ].map((award) => (
                       <div
                         key={award.label}
-                        className="border border-white/40 bg-[#05326E] py-2 px-1 flex flex-col items-center gap-1"
+                        className="border border-white/40 bg-[#062B66] py-2 px-1 flex flex-col items-center gap-1"
                       >
                         <span className="text-[7px] text-white/80">{award.label}</span>
                         <span
@@ -988,7 +988,7 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setShowStatsModal(false)}
-                  className="rb-pixel-btn bg-[#2C68FF] text-white w-full py-2.5 text-[10px]"
+                  className="rb-pixel-btn bg-[#2855FF] text-white w-full py-2.5 text-[10px]"
                 >
                   BACK TO PLAYER
                 </button>
@@ -1096,11 +1096,11 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
                     <div
                       key={row.teamId}
                       className={`flex items-center justify-between text-[9px] border-b border-white/15 pb-1 ${
-                        isMine ? 'text-[#D2D20A]' : 'text-white'
+                        isMine ? 'text-[#E8C14B]' : 'text-white'
                       }`}
                     >
                       <div className="flex items-center gap-2 min-w-0 pr-2">
-                        <span className="w-6 text-[#D2D20A] tabular-nums shrink-0">#{idx + 1}</span>
+                        <span className="w-6 text-[#E8C14B] tabular-nums shrink-0">#{idx + 1}</span>
                         <TeamLogo team={t} size="xs" />
                         <span className="truncate">{t.name.toUpperCase()}</span>
                         <span className="text-[7px] text-white/55 shrink-0">{t.conference}</span>
@@ -1125,7 +1125,7 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
                     retroAudio.play('click');
                     setStandingsStatView((v) => (v === 'WLT' ? 'PFPA' : 'WLT'));
                   }}
-                  className="rb-pixel-btn bg-[#05326E] text-[#D2D20A] px-3 py-1.5 text-[8px]"
+                  className="rb-pixel-btn bg-[#062B66] text-[#E8C14B] px-3 py-1.5 text-[8px]"
                 >
                   {standingsStatView === 'WLT' ? 'W - L - T (TAP FOR PF/PA)' : 'PF - PA - DIFF (TAP FOR W-L-T)'}
                 </button>
@@ -1148,7 +1148,7 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
                           <div
                             key={row.teamId}
                             className={`flex items-center justify-between text-[9px] sm:text-[10px] ${
-                              isMine ? 'text-[#D2D20A]' : 'text-white'
+                              isMine ? 'text-[#E8C14B]' : 'text-white'
                             }`}
                           >
                             <div className="flex items-center gap-1.5 min-w-0 pr-2">
@@ -1187,11 +1187,11 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
                   <div
                     key={`${g.week}_${g.opponentId}`}
                     className={`p-3 border-2 flex items-center justify-between gap-2 ${
-                      isCurrent ? 'bg-[#05326E] border-[#D2D20A]' : 'bg-[#05326E]/80 border-white'
+                      isCurrent ? 'bg-[#062B66] border-[#E8C14B]' : 'bg-[#062B66]/80 border-white'
                     }`}
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
-                      <span className="text-[8px] text-[#D2D20A] w-10 shrink-0">
+                      <span className="text-[8px] text-[#E8C14B] w-10 shrink-0">
                         {g.isPlayoff ? 'PO' : `W${g.week}`}
                       </span>
                       <TeamLogo team={opp} size="xs" />
@@ -1210,7 +1210,7 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
                           {(g.playerTeamScore ?? 0) > (g.opponentScore ?? 0) ? 'W' : 'L'} {g.playerTeamScore}-{g.opponentScore}
                         </span>
                       ) : isCurrent ? (
-                        <span className="text-[#D2D20A]">NEXT</span>
+                        <span className="text-[#E8C14B]">NEXT</span>
                       ) : (
                         <span className="text-white/50">-</span>
                       )}
@@ -1227,7 +1227,7 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
                 <WireBox key={confData.conf} title={`${confData.conf} PLAYOFF PICTURE (SEEDS 1–7)`}>
                   <div className="space-y-3 text-[8px]">
                     <div className="space-y-1">
-                      <div className="text-[7px] text-[#D2D20A] pb-0.5 border-b border-white/25">
+                      <div className="text-[7px] text-[#E8C14B] pb-0.5 border-b border-white/25">
                         PLAYOFF SEEDS (1–4 · DIVISION LEADERS)
                       </div>
                       {confData.divLeaders.map((entry) => {
@@ -1236,7 +1236,7 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
                           <div
                             key={entry.team.id}
                             className={`flex items-center justify-between py-0.5 ${
-                              isMine ? 'text-[#D2D20A]' : 'text-white'
+                              isMine ? 'text-[#E8C14B]' : 'text-white'
                             }`}
                           >
                             <div className="flex items-center gap-1.5 min-w-0">
@@ -1246,7 +1246,7 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
                               <TeamLogo team={entry.team} size="xs" />
                               <span className="truncate">{entry.team.name.toUpperCase()}</span>
                               {entry.seed === 1 && (
-                                <span className="px-1 bg-[#D2D20A] text-black text-[6px] shrink-0">
+                                <span className="px-1 bg-[#E8C14B] text-black text-[6px] shrink-0">
                                   1ST RD BYE
                                 </span>
                               )}
@@ -1269,11 +1269,11 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
                           <div
                             key={entry.team.id}
                             className={`flex items-center justify-between py-0.5 ${
-                              isMine ? 'text-[#D2D20A]' : 'text-white'
+                              isMine ? 'text-[#E8C14B]' : 'text-white'
                             }`}
                           >
                             <div className="flex items-center gap-1.5 min-w-0">
-                              <span className="px-1 bg-[#2C68FF] text-white text-[7px] shrink-0">
+                              <span className="px-1 bg-[#2855FF] text-white text-[7px] shrink-0">
                                 #{entry.seed}
                               </span>
                               <TeamLogo team={entry.team} size="xs" />
@@ -1298,7 +1298,7 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
                             <div
                               key={entry.team.id}
                               className={`flex items-center justify-between py-0.5 ${
-                                isMine ? 'text-[#D2D20A]' : 'text-white/75'
+                                isMine ? 'text-[#E8C14B]' : 'text-white/75'
                               }`}
                             >
                               <div className="flex items-center gap-1.5 min-w-0">
@@ -1331,14 +1331,14 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
               }
             >
               <div className="space-y-3 text-[9px] text-white">
-                <div className="text-[#D2D20A]">
+                <div className="text-[#E8C14B]">
                   {save.era === 'COLLEGE'
                     ? 'TOP 12 FBS CFP · TOP 16 FCS · TOP 8 D2 PLAYOFFS'
                     : 'TOP 8 STATE TEAMS ADVANCE TO PLAYOFF BRACKET'}
                 </div>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
                   <div className="border border-white/40 p-2.5 space-y-1">
-                    <div className="text-[#D2D20A] text-[8px]">PROJECTED SEEDED FIELD</div>
+                    <div className="text-[#E8C14B] text-[8px]">PROJECTED SEEDED FIELD</div>
                     {top25Rows.slice(0, 12).map((r, i) => {
                       const t = getTeamById(r.teamId);
                       const isMine = t.id === save.teamId;
@@ -1346,7 +1346,7 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
                         <div
                           key={r.teamId}
                           className={`flex justify-between text-[8px] ${
-                            isMine ? 'text-[#D2D20A]' : 'text-white'
+                            isMine ? 'text-[#E8C14B]' : 'text-white'
                           }`}
                         >
                           <span className="truncate pr-2">
@@ -1368,7 +1368,7 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
                         <div
                           key={r.teamId}
                           className={`flex justify-between text-[8px] ${
-                            isMine ? 'text-[#D2D20A]' : 'text-white/85'
+                            isMine ? 'text-[#E8C14B]' : 'text-white/85'
                           }`}
                         >
                           <span className="truncate pr-2">
@@ -1395,7 +1395,7 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
               if (onBack) onBack();
               else setViewMode('ROSTER');
             }}
-            className="rb-pixel-btn bg-[#05326E] text-white px-4 py-2.5 text-[9px]"
+            className="rb-pixel-btn bg-[#062B66] text-white px-4 py-2.5 text-[9px]"
           >
             HOME
           </button>
@@ -1412,8 +1412,8 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
                 }}
                 className={`rb-pixel-btn px-4 py-2.5 text-[9px] ${
                   viewMode === 'LEAGUE' && leagueTab === t
-                    ? 'bg-[#D2D20A] text-black'
-                    : 'bg-[#05326E] text-white'
+                    ? 'bg-[#E8C14B] text-black'
+                    : 'bg-[#062B66] text-white'
                 }`}
               >
                 {t}
@@ -1422,7 +1422,7 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
             <button
               type="button"
               onClick={() => setViewMode('ROSTER')}
-              className="rb-pixel-btn bg-[#05326E] text-white px-4 py-2.5 text-[9px]"
+              className="rb-pixel-btn bg-[#062B66] text-white px-4 py-2.5 text-[9px]"
             >
               ROSTER
             </button>
@@ -1430,7 +1430,7 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
               type="button"
               onClick={() => setViewMode('SCHEDULE')}
               className={`rb-pixel-btn px-4 py-2.5 text-[9px] ${
-                viewMode === 'SCHEDULE' ? 'bg-[#D2D20A] text-black' : 'bg-[#05326E] text-white'
+                viewMode === 'SCHEDULE' ? 'bg-[#E8C14B] text-black' : 'bg-[#062B66] text-white'
               }`}
             >
               SCHEDULE
@@ -1439,7 +1439,7 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
               type="button"
               onClick={() => setViewMode('PLAYOFFS')}
               className={`rb-pixel-btn px-4 py-2.5 text-[9px] ${
-                viewMode === 'PLAYOFFS' ? 'bg-[#D2D20A] text-black' : 'bg-[#05326E] text-white'
+                viewMode === 'PLAYOFFS' ? 'bg-[#E8C14B] text-black' : 'bg-[#062B66] text-white'
               }`}
             >
               PLAYOFFS
@@ -1455,7 +1455,7 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
     <div className="flex-1 w-full p-4 sm:p-5 flex flex-col justify-between max-w-[1160px] mx-auto select-none">
       {/* Top Row: [CC Pill] | ROSTER (PLAYERS X / CAP) | < 1 / 3 > */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="border-2 border-white bg-black/45 px-3 py-1.5 text-[9px] text-[#D2D20A]">
+        <div className="border-2 border-white bg-black/45 px-3 py-1.5 text-[9px] text-[#E8C14B]">
           ${(Number(save.player.cash) || 0).toLocaleString()}
         </div>
 
@@ -1470,7 +1470,7 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
           <button
             type="button"
             onClick={() => setPageIdx((p) => (p - 1 + totalPages) % totalPages)}
-            className="rb-pixel-btn bg-[#05326E] text-white px-2.5 py-1"
+            className="rb-pixel-btn bg-[#062B66] text-white px-2.5 py-1"
           >
             &lt;
           </button>
@@ -1480,7 +1480,7 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
           <button
             type="button"
             onClick={() => setPageIdx((p) => (p + 1) % totalPages)}
-            className="rb-pixel-btn bg-[#05326E] text-white px-2.5 py-1"
+            className="rb-pixel-btn bg-[#062B66] text-white px-2.5 py-1"
           >
             &gt;
           </button>
@@ -1493,7 +1493,7 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
         <div className="lg:col-span-2 flex lg:flex-col items-center justify-between lg:justify-center gap-4">
           <div className="text-center text-[8px] space-y-1">
             <div className="text-white/80">ACTIVE</div>
-            <div className="text-[#D2D20A]">
+            <div className="text-[#E8C14B]">
               {activeCount} / {rosterCap}
             </div>
           </div>
@@ -1502,7 +1502,7 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
             <button
               type="button"
               onClick={() => setViewMode('SCHEDULE')}
-              className="rb-pixel-btn bg-[#05326E] text-white px-3 py-2 text-[8px]"
+              className="rb-pixel-btn bg-[#062B66] text-white px-3 py-2 text-[8px]"
             >
               SCHEDULE
             </button>
@@ -1511,7 +1511,7 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
               onClick={() => {
                 if (onBack) onBack();
               }}
-              className="rb-pixel-btn bg-[#05326E] text-white px-3 py-2 text-[8px]"
+              className="rb-pixel-btn bg-[#062B66] text-white px-3 py-2 text-[8px]"
             >
               HOME
             </button>
@@ -1523,7 +1523,7 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
           {pageCards.map((card) => {
             const hdrBg = getHeaderUnitColor(card.position);
             const condColor =
-              card.condition >= 75 ? '#39B44A' : card.condition >= 45 ? '#D2D20A' : '#EF4444';
+              card.condition >= 75 ? '#39B44A' : card.condition >= 45 ? '#E8C14B' : '#EF4444';
             return (
               <button
                 key={card.id}
@@ -1533,8 +1533,8 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
                   setSelectedCardId(card.id);
                 }}
                 className={`border-2 ${
-                  card.kind === 'USER' ? 'border-[#D2D20A]' : 'border-white'
-                } shadow-[-3px_3px_0_#000] overflow-hidden flex flex-col text-left cursor-pointer hover:-translate-y-0.5 transition-transform bg-[#52525B]`}
+                  card.kind === 'USER' ? 'border-[#E8C14B]' : 'border-white'
+                } shadow-[3px_3px_0_#000] overflow-hidden flex flex-col text-left cursor-pointer hover:-translate-y-0.5 transition-transform bg-[#52525B]`}
               >
                 {/* Top Colored Unit Header */}
                 <div
@@ -1546,7 +1546,7 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
                       <span className="text-[9px] text-white rb-shadow leading-none">
                         {card.position}
                       </span>
-                      <span className="bg-black/80 border border-white px-1 py-0.5 text-[7px] text-[#D2D20A] leading-none">
+                      <span className="bg-black/80 border border-white px-1 py-0.5 text-[7px] text-[#E8C14B] leading-none">
                         {card.classLabel}
                       </span>
                     </div>
@@ -1597,7 +1597,7 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
 
         <WireBox title="MORALE" className="md:col-span-2">
           <div className="flex items-center justify-between">
-            <span className="text-[10px] text-[#D2D20A]">{Math.round(save.player.morale)}%</span>
+            <span className="text-[10px] text-[#E8C14B]">{Math.round(save.player.morale)}%</span>
             <MoraleFace morale={save.player.morale} size={18} />
           </div>
         </WireBox>

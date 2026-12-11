@@ -259,10 +259,10 @@ export const ExhibitionSetupView: React.FC<ExhibitionSetupViewProps> = ({
   }
 
   return (
-    <div className="min-h-screen bg-[#2C68FF] text-white p-4 sm:p-6 flex flex-col justify-between select-none">
+    <div className="min-h-screen bg-[#2855FF] text-white p-4 sm:p-6 flex flex-col justify-between select-none">
       <div className="max-w-5xl w-full mx-auto flex items-center justify-between border-b-2 border-white pb-3">
         <div>
-          <div className="text-[9px] text-[#D2D20A]">
+          <div className="text-[9px] text-[#E8C14B]">
             EXHIBITION QUICK PLAY · CROSS-MODE READY
           </div>
           <h1 className="text-base sm:text-xl text-white rb-shadow mt-1">
@@ -272,7 +272,7 @@ export const ExhibitionSetupView: React.FC<ExhibitionSetupViewProps> = ({
         <button
           type="button"
           onClick={onBack}
-          className="rb-pixel-btn bg-[#05326E] text-white px-4 py-2 text-[10px]"
+          className="rb-pixel-btn bg-[#062B66] text-white px-4 py-2 text-[10px]"
         >
           ◀ MODES
         </button>
@@ -282,30 +282,30 @@ export const ExhibitionSetupView: React.FC<ExhibitionSetupViewProps> = ({
         {lastBoxScore && (
           <WireBox
             title={`FINAL: ${awayTeam.shortName} ${lastBoxScore.myScore} - ${lastBoxScore.oppScore} ${homeTeam.shortName}`}
-            stageBg="#2C68FF"
+            stageBg="#2855FF"
           >
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1 text-center">
-              <div className="bg-[#05326E] border border-white/60 p-2">
+              <div className="bg-[#062B66] border border-white/60 p-2">
                 <div className="text-[7px] text-white/75">PASSING</div>
-                <div className="text-[10px] text-[#D2D20A] mt-1 tabular-nums">
+                <div className="text-[10px] text-[#E8C14B] mt-1 tabular-nums">
                   {lastBoxScore.stats.passComp}/{lastBoxScore.stats.passAtt} · {lastBoxScore.stats.passYards}Y · {lastBoxScore.stats.passTD}TD
                 </div>
               </div>
-              <div className="bg-[#05326E] border border-white/60 p-2">
+              <div className="bg-[#062B66] border border-white/60 p-2">
                 <div className="text-[7px] text-white/75">RUSHING</div>
-                <div className="text-[10px] text-[#D2D20A] mt-1 tabular-nums">
+                <div className="text-[10px] text-[#E8C14B] mt-1 tabular-nums">
                   {lastBoxScore.stats.rushAtt} CAR · {lastBoxScore.stats.rushYards}Y · {lastBoxScore.stats.rushTD}TD
                 </div>
               </div>
-              <div className="bg-[#05326E] border border-white/60 p-2">
+              <div className="bg-[#062B66] border border-white/60 p-2">
                 <div className="text-[7px] text-white/75">RECEIVING</div>
-                <div className="text-[10px] text-[#D2D20A] mt-1 tabular-nums">
+                <div className="text-[10px] text-[#E8C14B] mt-1 tabular-nums">
                   {lastBoxScore.stats.receptions}/{lastBoxScore.stats.targets} REC · {lastBoxScore.stats.recYards}Y · {lastBoxScore.stats.recTD}TD
                 </div>
               </div>
-              <div className="bg-[#05326E] border border-white/60 p-2">
+              <div className="bg-[#062B66] border border-white/60 p-2">
                 <div className="text-[7px] text-white/75">DEF / ST</div>
-                <div className="text-[10px] text-[#D2D20A] mt-1 tabular-nums">
+                <div className="text-[10px] text-[#E8C14B] mt-1 tabular-nums">
                   {lastBoxScore.stats.tackles} TCK · {lastBoxScore.stats.sacks} SCK · FG {lastBoxScore.stats.fgMade}/{lastBoxScore.stats.fgAtt}
                 </div>
               </div>
@@ -320,12 +320,12 @@ export const ExhibitionSetupView: React.FC<ExhibitionSetupViewProps> = ({
               ? `CROSS-MODE MATCHUP: ${awayTeam.era} AT ${homeTeam.era}`
               : 'MATCHUP PREVIEW'
           }
-          stageBg="#2C68FF"
+          stageBg="#2855FF"
         >
           <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-start p-2">
             {/* AWAY SIDE */}
             <div className="md:col-span-5 flex flex-col items-center gap-2.5 min-w-0">
-              <span className="text-[9px] text-[#D2D20A]">YOUR TEAM (AWAY)</span>
+              <span className="text-[9px] text-[#E8C14B]">YOUR TEAM (AWAY)</span>
 
               {/* Independent Away League Filter Tabs (never reset awayId!) */}
               <div className="grid grid-cols-3 gap-1 w-full">
@@ -345,8 +345,8 @@ export const ExhibitionSetupView: React.FC<ExhibitionSetupViewProps> = ({
                     }}
                     className={`py-1.5 border text-[7px] cursor-pointer ${
                       awayEra === tab.id
-                        ? 'bg-[#D2D20A] text-black border-white'
-                        : 'bg-[#05326E] text-white border-white/60'
+                        ? 'bg-[#E8C14B] text-black border-white'
+                        : 'bg-[#062B66] text-white border-white/60'
                     }`}
                   >
                     {tab.label}
@@ -362,7 +362,7 @@ export const ExhibitionSetupView: React.FC<ExhibitionSetupViewProps> = ({
                       retroAudio.play('click');
                       setAwayHsState(e.target.value);
                     }}
-                    className="flex-1 min-w-0 bg-[#05326E] border border-white px-2 py-1 text-[7px] text-white"
+                    className="flex-1 min-w-0 bg-[#062B66] border border-white px-2 py-1 text-[7px] text-white"
                   >
                     <option value="ALL">ALL 50 STATES</option>
                     {US_STATES.map((st) => (
@@ -376,7 +376,7 @@ export const ExhibitionSetupView: React.FC<ExhibitionSetupViewProps> = ({
                       type="button"
                       onClick={() => setAwayCustomOnly((v) => !v)}
                       className={`px-2 py-1 border text-[7px] ${
-                        awayCustomOnly ? 'bg-[#D2D20A] text-black border-white' : 'bg-[#05326E] text-white border-white/60'
+                        awayCustomOnly ? 'bg-[#E8C14B] text-black border-white' : 'bg-[#062B66] text-white border-white/60'
                       }`}
                     >
                       CUSTOM
@@ -399,7 +399,7 @@ export const ExhibitionSetupView: React.FC<ExhibitionSetupViewProps> = ({
                       className={`px-2 py-1 border text-[7px] cursor-pointer ${
                         awayCollegeSub === sub
                           ? 'bg-[#39B44A] text-white border-white'
-                          : 'bg-[#05326E] text-white border-white/60'
+                          : 'bg-[#062B66] text-white border-white/60'
                       }`}
                     >
                       {sub}
@@ -411,7 +411,7 @@ export const ExhibitionSetupView: React.FC<ExhibitionSetupViewProps> = ({
                       retroAudio.play('click');
                       setAwayCollegeConf(e.target.value);
                     }}
-                    className="flex-1 min-w-0 bg-[#05326E] border border-white px-2 py-1 text-[7px] text-[#D2D20A]"
+                    className="flex-1 min-w-0 bg-[#062B66] border border-white px-2 py-1 text-[7px] text-[#E8C14B]"
                   >
                     {awayCollegeConferences.map((cf) => (
                       <option key={cf} value={cf}>
@@ -455,7 +455,7 @@ export const ExhibitionSetupView: React.FC<ExhibitionSetupViewProps> = ({
                   retroAudio.play('click');
                   setAwayId(e.target.value);
                 }}
-                className="w-full max-w-full min-w-0 truncate bg-[#05326E] border-2 border-white px-3 py-2 text-[9px] text-white"
+                className="w-full max-w-full min-w-0 truncate bg-[#062B66] border-2 border-white px-3 py-2 text-[9px] text-white"
               >
                 {!awayInPool && (
                   <option value={awayTeam.id}>
@@ -473,7 +473,7 @@ export const ExhibitionSetupView: React.FC<ExhibitionSetupViewProps> = ({
 
             {/* CENTER VS / UNIFORM / PARITY */}
             <div className="md:col-span-2 flex flex-col items-center justify-center gap-2.5 min-w-0 md:pt-8">
-              <span className="text-base text-[#D2D20A] rb-shadow">AT</span>
+              <span className="text-base text-[#E8C14B] rb-shadow">AT</span>
               <div className="grid grid-cols-3 gap-1 w-full">
                 {(['home', 'away', 'alt'] as const).map((k) => (
                   <button
@@ -482,8 +482,8 @@ export const ExhibitionSetupView: React.FC<ExhibitionSetupViewProps> = ({
                     onClick={() => setUniformChoice(k)}
                     className={`py-1.5 border-2 text-[7px] uppercase cursor-pointer ${
                       uniformChoice === k
-                        ? 'bg-[#D2D20A] text-black border-white'
-                        : 'bg-[#05326E] text-white border-white/60'
+                        ? 'bg-[#E8C14B] text-black border-white'
+                        : 'bg-[#062B66] text-white border-white/60'
                     }`}
                   >
                     {k}
@@ -499,8 +499,8 @@ export const ExhibitionSetupView: React.FC<ExhibitionSetupViewProps> = ({
                 }}
                 className={`w-full py-1.5 px-2 border-2 text-[7px] cursor-pointer ${
                   evenTeams
-                    ? 'bg-[#39B44A] text-white border-[#D2D20A]'
-                    : 'bg-[#05326E] text-white border-white/60'
+                    ? 'bg-[#39B44A] text-white border-[#E8C14B]'
+                    : 'bg-[#062B66] text-white border-white/60'
                 }`}
               >
                 EVEN TEAMS: {evenTeams ? 'ON' : 'OFF'}
@@ -529,8 +529,8 @@ export const ExhibitionSetupView: React.FC<ExhibitionSetupViewProps> = ({
                     }}
                     className={`py-1.5 border text-[7px] cursor-pointer ${
                       homeEra === tab.id
-                        ? 'bg-[#D2D20A] text-black border-white'
-                        : 'bg-[#05326E] text-white border-white/60'
+                        ? 'bg-[#E8C14B] text-black border-white'
+                        : 'bg-[#062B66] text-white border-white/60'
                     }`}
                   >
                     {tab.label}
@@ -546,7 +546,7 @@ export const ExhibitionSetupView: React.FC<ExhibitionSetupViewProps> = ({
                       retroAudio.play('click');
                       setHomeHsState(e.target.value);
                     }}
-                    className="flex-1 min-w-0 bg-[#05326E] border border-white px-2 py-1 text-[7px] text-white"
+                    className="flex-1 min-w-0 bg-[#062B66] border border-white px-2 py-1 text-[7px] text-white"
                   >
                     <option value="ALL">ALL 50 STATES</option>
                     {US_STATES.map((st) => (
@@ -560,7 +560,7 @@ export const ExhibitionSetupView: React.FC<ExhibitionSetupViewProps> = ({
                       type="button"
                       onClick={() => setHomeCustomOnly((v) => !v)}
                       className={`px-2 py-1 border text-[7px] ${
-                        homeCustomOnly ? 'bg-[#D2D20A] text-black border-white' : 'bg-[#05326E] text-white border-white/60'
+                        homeCustomOnly ? 'bg-[#E8C14B] text-black border-white' : 'bg-[#062B66] text-white border-white/60'
                       }`}
                     >
                       CUSTOM
@@ -583,7 +583,7 @@ export const ExhibitionSetupView: React.FC<ExhibitionSetupViewProps> = ({
                       className={`px-2 py-1 border text-[7px] cursor-pointer ${
                         homeCollegeSub === sub
                           ? 'bg-[#39B44A] text-white border-white'
-                          : 'bg-[#05326E] text-white border-white/60'
+                          : 'bg-[#062B66] text-white border-white/60'
                       }`}
                     >
                       {sub}
@@ -595,7 +595,7 @@ export const ExhibitionSetupView: React.FC<ExhibitionSetupViewProps> = ({
                       retroAudio.play('click');
                       setHomeCollegeConf(e.target.value);
                     }}
-                    className="flex-1 min-w-0 bg-[#05326E] border border-white px-2 py-1 text-[7px] text-[#D2D20A]"
+                    className="flex-1 min-w-0 bg-[#062B66] border border-white px-2 py-1 text-[7px] text-[#E8C14B]"
                   >
                     {homeCollegeConferences.map((cf) => (
                       <option key={cf} value={cf}>
@@ -642,7 +642,7 @@ export const ExhibitionSetupView: React.FC<ExhibitionSetupViewProps> = ({
                   setHomeId(nt.id);
                   setCustomField(buildDefaultFieldConfig(nt, 'SUN'));
                 }}
-                className="w-full max-w-full min-w-0 truncate bg-[#05326E] border-2 border-white px-3 py-2 text-[9px] text-white"
+                className="w-full max-w-full min-w-0 truncate bg-[#062B66] border-2 border-white px-3 py-2 text-[9px] text-white"
               >
                 {!homeInPool && (
                   <option value={homeTeam.id}>
@@ -662,7 +662,7 @@ export const ExhibitionSetupView: React.FC<ExhibitionSetupViewProps> = ({
 
         {/* Control Mode + Difficulty Selector */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          <WireBox title="CONTROL MODE" stageBg="#2C68FF">
+          <WireBox title="CONTROL MODE" stageBg="#2855FF">
             <div className="grid grid-cols-3 gap-2 pt-1">
               {(
                 [
@@ -679,7 +679,7 @@ export const ExhibitionSetupView: React.FC<ExhibitionSetupViewProps> = ({
                     setControlMode(cm.id);
                   }}
                   className={`rb-pixel-btn py-2.5 text-[7px] sm:text-[8px] ${
-                    controlMode === cm.id ? 'bg-[#D2D20A] text-black' : 'bg-[#05326E] text-white'
+                    controlMode === cm.id ? 'bg-[#E8C14B] text-black' : 'bg-[#062B66] text-white'
                   }`}
                 >
                   {cm.label}
@@ -688,7 +688,7 @@ export const ExhibitionSetupView: React.FC<ExhibitionSetupViewProps> = ({
             </div>
           </WireBox>
 
-          <WireBox title="DIFFICULTY (GLOBAL SYNC)" stageBg="#2C68FF">
+          <WireBox title="DIFFICULTY (GLOBAL SYNC)" stageBg="#2855FF">
             <div className="grid grid-cols-5 gap-1.5 pt-1">
               {DIFFICULTIES.map((diff) => (
                 <button
@@ -696,7 +696,7 @@ export const ExhibitionSetupView: React.FC<ExhibitionSetupViewProps> = ({
                   type="button"
                   onClick={() => handleSelectDifficulty(diff)}
                   className={`rb-pixel-btn py-2.5 text-[8px] uppercase ${
-                    difficulty === diff ? 'bg-[#D2D20A] text-black' : 'bg-[#05326E] text-white'
+                    difficulty === diff ? 'bg-[#E8C14B] text-black' : 'bg-[#062B66] text-white'
                   }`}
                 >
                   {diff}
@@ -707,7 +707,7 @@ export const ExhibitionSetupView: React.FC<ExhibitionSetupViewProps> = ({
         </div>
 
         {/* 12 Position Lock Selector */}
-        <WireBox title="POSITION LOCK (12)" stageBg="#2C68FF">
+        <WireBox title="POSITION LOCK (12)" stageBg="#2855FF">
           <div className="grid grid-cols-4 sm:grid-cols-6 md:grid-cols-12 gap-1.5 pt-1">
             {POSITIONS.map((p) => (
               <button
@@ -718,7 +718,7 @@ export const ExhibitionSetupView: React.FC<ExhibitionSetupViewProps> = ({
                   setPosition(p.id);
                 }}
                 className={`rb-pixel-btn py-2 text-[9px] ${
-                  position === p.id ? 'bg-[#D2D20A] text-black' : 'bg-[#05326E] text-white'
+                  position === p.id ? 'bg-[#E8C14B] text-black' : 'bg-[#062B66] text-white'
                 }`}
               >
                 {p.id}
@@ -737,7 +737,7 @@ export const ExhibitionSetupView: React.FC<ExhibitionSetupViewProps> = ({
                 setQuarterMinutes(q);
                 saveGlobalRetroSettings({ quarterMinutes: q });
               }}
-              className="w-full sm:w-auto max-w-full min-w-0 truncate bg-[#05326E] border-2 border-white px-3 py-2.5 text-[9px] text-white"
+              className="w-full sm:w-auto max-w-full min-w-0 truncate bg-[#062B66] border-2 border-white px-3 py-2.5 text-[9px] text-white"
             >
               <option value={2}>2:00 QTRS</option>
               <option value={2.5}>2:30 QTRS</option>
@@ -750,7 +750,7 @@ export const ExhibitionSetupView: React.FC<ExhibitionSetupViewProps> = ({
                 setPreferredNetwork(net);
                 saveGlobalRetroSettings({ broadcastNetwork: net });
               }}
-              className="w-full sm:w-auto max-w-full min-w-0 truncate bg-[#05326E] border-2 border-white px-3 py-2.5 text-[9px] text-[#D2D20A]"
+              className="w-full sm:w-auto max-w-full min-w-0 truncate bg-[#062B66] border-2 border-white px-3 py-2.5 text-[9px] text-[#E8C14B]"
             >
               {getNetworksForEra(homeTeam.era).map((n) => (
                 <option key={n.id} value={n.id}>
@@ -761,7 +761,7 @@ export const ExhibitionSetupView: React.FC<ExhibitionSetupViewProps> = ({
             <button
               type="button"
               onClick={() => setShowDesigner(true)}
-              className="rb-pixel-btn bg-[#05326E] text-[#D2D20A] px-4 py-2.5 text-[9px]"
+              className="rb-pixel-btn bg-[#062B66] text-[#E8C14B] px-4 py-2.5 text-[9px]"
             >
               CUSTOMIZE FIELD
             </button>
@@ -770,7 +770,7 @@ export const ExhibitionSetupView: React.FC<ExhibitionSetupViewProps> = ({
           <button
             type="button"
             onClick={handleStart}
-            className="rb-pixel-btn bg-[#39B44A] text-[#D2D20A] px-7 py-3 text-xs"
+            className="rb-pixel-btn bg-[#39B44A] text-[#E8C14B] px-7 py-3 text-xs"
           >
             KICKOFF ▶
           </button>

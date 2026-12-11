@@ -1117,8 +1117,8 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
       {/* 3RD / 4TH DOWN DECISION MODAL (Frozen Engine until user selects PLAY, PUNT, or FIELD GOAL) */}
       {fourthDownPrompt && (
         <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
-          <div className="bg-[#05326E] border-2 border-white shadow-[-3px_3px_0_#000] max-w-lg w-full p-5 space-y-4 text-center">
-            <div className="text-xs text-[#D2D20A]">
+          <div className="bg-[#062B66] border-2 border-white shadow-[3px_3px_0_#000] max-w-lg w-full p-5 space-y-4 text-center">
+            <div className="text-xs text-[#E8C14B]">
               {fourthDownPrompt.down === 1
                 ? '1ST'
                 : fourthDownPrompt.down === 2
@@ -1153,7 +1153,7 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
                 <button
                   type="button"
                   onClick={() => handleChooseFourthDown('PUNT')}
-                  className="rb-pixel-btn bg-[#2C68FF] text-white py-3.5 px-3 text-[9px]"
+                  className="rb-pixel-btn bg-[#2855FF] text-white py-3.5 px-3 text-[9px]"
                 >
                   PUNT
                   <div className="text-[7px] text-white/80 mt-1">
@@ -1164,7 +1164,7 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
               <button
                 type="button"
                 onClick={() => handleChooseFourthDown('FG')}
-                className="rb-pixel-btn bg-[#D2D20A] text-black py-3.5 px-3 text-[9px]"
+                className="rb-pixel-btn bg-[#E8C14B] text-black py-3.5 px-3 text-[9px]"
                 style={{ textShadow: 'none' }}
               >
                 FIELD GOAL ({fourthDownPrompt.fgDist}Y)
@@ -1184,8 +1184,8 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
       {/* 1-PT vs 2-PT CONVERSION MODAL */}
       {conversionPrompt && (
         <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
-          <div className="bg-[#05326E] border-2 border-white shadow-[-3px_3px_0_#000] max-w-md w-full p-5 space-y-4 text-center">
-            <div className="text-xs text-[#D2D20A]">TOUCHDOWN! CHOOSE CONVERSION</div>
+          <div className="bg-[#062B66] border-2 border-white shadow-[3px_3px_0_#000] max-w-md w-full p-5 space-y-4 text-center">
+            <div className="text-xs text-[#E8C14B]">TOUCHDOWN! CHOOSE CONVERSION</div>
             <div className="text-[9px] text-white">
               {awayTeam.shortName} {conversionPrompt.awayScore} - {conversionPrompt.homeScore} {homeTeam.shortName}
             </div>
@@ -1203,7 +1203,7 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
               <button
                 type="button"
                 onClick={() => handleChooseConversion(2)}
-                className="rb-pixel-btn bg-[#D2D20A] text-black py-3.5 px-3 text-[9px]"
+                className="rb-pixel-btn bg-[#E8C14B] text-black py-3.5 px-3 text-[9px]"
                 style={{ textShadow: 'none' }}
               >
                 2 PT CONV
@@ -1217,8 +1217,8 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
       {/* PRACTICE COMPLETE REWARD MODAL */}
       {practiceCompleteInfo && (
         <div className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-4">
-          <div className="bg-[#05326E] border-2 border-[#D2D20A] shadow-[-3px_3px_0_#000] max-w-md w-full p-6 space-y-4 text-center">
-            <div className="text-sm text-[#D2D20A] rb-shadow">
+          <div className="bg-[#062B66] border-2 border-[#E8C14B] shadow-[3px_3px_0_#000] max-w-md w-full p-6 space-y-4 text-center">
+            <div className="text-sm text-[#E8C14B] rb-shadow">
               TRAINING COMPLETE!
             </div>
             <div className="text-[10px] text-[#4ADE80]">
@@ -1263,9 +1263,9 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
       {/* Pause Modal */}
       {isPaused && (
         <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
-          <div className="bg-[#05326E] border-2 border-white shadow-[-3px_3px_0_#000] max-w-sm w-full p-5 space-y-4">
+          <div className="bg-[#062B66] border-2 border-white shadow-[3px_3px_0_#000] max-w-sm w-full p-5 space-y-4">
             <div className="flex items-center justify-between border-b-2 border-white/30 pb-2">
-              <span className="text-xs text-[#D2D20A]">PAUSED</span>
+              <span className="text-xs text-[#E8C14B]">PAUSED</span>
               <span className="text-[8px] text-white">
                 {practiceMode > 0
                   ? 'PRACTICE DRILL'
@@ -1289,7 +1289,7 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
                     setIsPaused(false);
                     onOpenOptions();
                   }}
-                  className="rb-pixel-btn w-full py-3 bg-[#2C68FF] text-[9px] text-white"
+                  className="rb-pixel-btn w-full py-3 bg-[#2855FF] text-[9px] text-white"
                 >
                   OPTIONS
                 </button>
@@ -1299,7 +1299,7 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
                 <button
                   type="button"
                   onClick={handleSimRemaining}
-                  className="rb-pixel-btn w-full py-3 bg-[#05326E] text-[9px] text-[#D2D20A]"
+                  className="rb-pixel-btn w-full py-3 bg-[#062B66] text-[9px] text-[#E8C14B]"
                 >
                   SIM REST OF GAME
                 </button>

@@ -372,12 +372,12 @@ export const CustomLeagueBuilderView: React.FC<CustomLeagueBuilderViewProps> = (
 
   return (
     <div
-      className="min-h-screen bg-[#2C68FF] text-white p-4 sm:p-6 flex flex-col gap-5 select-none"
-      style={{ ['--rb-stage-bg' as string]: '#2C68FF' }}
+      className="min-h-screen bg-[#2855FF] text-white p-4 sm:p-6 flex flex-col gap-5 select-none"
+      style={{ ['--rb-stage-bg' as string]: '#2855FF' }}
     >
       <div className="max-w-[1160px] w-full mx-auto flex flex-wrap items-center justify-between gap-3 border-b-2 border-white pb-3">
         <div>
-          <div className="text-[9px] text-[#D2D20A]">FRANCHISE &amp; LEAGUE STUDIO</div>
+          <div className="text-[9px] text-[#E8C14B]">FRANCHISE &amp; LEAGUE STUDIO</div>
           <h1 className="text-sm sm:text-xl text-white rb-shadow mt-1">
             CUSTOM TEAMS &amp; LEAGUES
           </h1>
@@ -390,7 +390,7 @@ export const CustomLeagueBuilderView: React.FC<CustomLeagueBuilderViewProps> = (
               setSubTab('TEAMS');
             }}
             className={`rb-pixel-btn px-4 py-2 text-[9px] ${
-              subTab === 'TEAMS' ? 'bg-[#D2D20A] text-black' : 'bg-[#05326E] text-white'
+              subTab === 'TEAMS' ? 'bg-[#E8C14B] text-black' : 'bg-[#062B66] text-white'
             }`}
           >
             TEAM BUILDER ({teamRecords.length})
@@ -402,7 +402,7 @@ export const CustomLeagueBuilderView: React.FC<CustomLeagueBuilderViewProps> = (
               setSubTab('LEAGUES');
             }}
             className={`rb-pixel-btn px-4 py-2 text-[9px] ${
-              subTab === 'LEAGUES' ? 'bg-[#D2D20A] text-black' : 'bg-[#05326E] text-white'
+              subTab === 'LEAGUES' ? 'bg-[#E8C14B] text-black' : 'bg-[#062B66] text-white'
             }`}
           >
             LEAGUE BUILDER ({leagues.length})
@@ -410,7 +410,7 @@ export const CustomLeagueBuilderView: React.FC<CustomLeagueBuilderViewProps> = (
           <button
             type="button"
             onClick={onBack}
-            className="rb-pixel-btn bg-[#05326E] text-white px-4 py-2 text-[9px]"
+            className="rb-pixel-btn bg-[#062B66] text-white px-4 py-2 text-[9px]"
           >
             ◀ MODES
           </button>
@@ -423,34 +423,34 @@ export const CustomLeagueBuilderView: React.FC<CustomLeagueBuilderViewProps> = (
           <div className="lg:col-span-7 space-y-4">
             <WireBox
               title={editingTeamId ? 'EDIT CUSTOM TEAM' : 'CREATE CUSTOM TEAM'}
-              stageBg="#2C68FF"
-              className="bg-[#05326E]/85 space-y-3"
+              stageBg="#2855FF"
+              className="bg-[#062B66]/85 space-y-3"
             >
               {teamNotice && (
-                <div className="border-2 border-[#4ADE80] bg-[#05326E] px-3 py-1.5 text-[8px] text-[#4ADE80]">
+                <div className="border-2 border-[#4ADE80] bg-[#062B66] px-3 py-1.5 text-[8px] text-[#4ADE80]">
                   {teamNotice}
                 </div>
               )}
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 <label className="space-y-1 sm:col-span-2">
-                  <span className="text-[8px] text-[#D2D20A] block">TEAM NAME</span>
+                  <span className="text-[8px] text-[#E8C14B] block">TEAM NAME</span>
                   <input
                     type="text"
                     maxLength={24}
                     value={teamName}
                     onChange={(e) => setTeamName(e.target.value)}
-                    className="w-full bg-[#05326E] border-2 border-white px-2.5 py-2 text-[9px] text-white"
+                    className="w-full bg-[#062B66] border-2 border-white px-2.5 py-2 text-[9px] text-white"
                   />
                 </label>
                 <label className="space-y-1">
-                  <span className="text-[8px] text-[#D2D20A] block">TAG (3-4)</span>
+                  <span className="text-[8px] text-[#E8C14B] block">TAG (3-4)</span>
                   <input
                     type="text"
                     maxLength={4}
                     value={shortName}
                     onChange={(e) => setShortName(e.target.value.toUpperCase())}
-                    className="w-full bg-[#05326E] border-2 border-white px-2.5 py-2 text-[9px] text-white"
+                    className="w-full bg-[#062B66] border-2 border-white px-2.5 py-2 text-[9px] text-white"
                   />
                 </label>
               </div>
@@ -463,7 +463,7 @@ export const CustomLeagueBuilderView: React.FC<CustomLeagueBuilderViewProps> = (
                     maxLength={20}
                     value={city}
                     onChange={(e) => setCity(e.target.value)}
-                    className="w-full bg-[#05326E] border-2 border-white px-2 py-1.5 text-[8px] text-white"
+                    className="w-full bg-[#062B66] border-2 border-white px-2 py-1.5 text-[8px] text-white"
                   />
                 </label>
                 <label className="space-y-1">
@@ -473,7 +473,7 @@ export const CustomLeagueBuilderView: React.FC<CustomLeagueBuilderViewProps> = (
                     maxLength={18}
                     value={mascot}
                     onChange={(e) => setMascot(e.target.value)}
-                    className="w-full bg-[#05326E] border-2 border-white px-2 py-1.5 text-[8px] text-white"
+                    className="w-full bg-[#062B66] border-2 border-white px-2 py-1.5 text-[8px] text-white"
                   />
                 </label>
                 <label className="space-y-1">
@@ -483,7 +483,7 @@ export const CustomLeagueBuilderView: React.FC<CustomLeagueBuilderViewProps> = (
                     maxLength={16}
                     value={conference}
                     onChange={(e) => setConference(e.target.value)}
-                    className="w-full bg-[#05326E] border-2 border-white px-2 py-1.5 text-[8px] text-white"
+                    className="w-full bg-[#062B66] border-2 border-white px-2 py-1.5 text-[8px] text-white"
                   />
                 </label>
                 <label className="space-y-1">
@@ -493,7 +493,7 @@ export const CustomLeagueBuilderView: React.FC<CustomLeagueBuilderViewProps> = (
                     maxLength={16}
                     value={division}
                     onChange={(e) => setDivision(e.target.value)}
-                    className="w-full bg-[#05326E] border-2 border-white px-2 py-1.5 text-[8px] text-white"
+                    className="w-full bg-[#062B66] border-2 border-white px-2 py-1.5 text-[8px] text-white"
                   />
                 </label>
               </div>
@@ -504,7 +504,7 @@ export const CustomLeagueBuilderView: React.FC<CustomLeagueBuilderViewProps> = (
                   <select
                     value={teamEra}
                     onChange={(e) => setTeamEra(e.target.value as 'HIGH_SCHOOL' | 'COLLEGE' | 'NFL')}
-                    className="w-full bg-[#05326E] border-2 border-white px-2 py-2 text-[8px] text-white"
+                    className="w-full bg-[#062B66] border-2 border-white px-2 py-2 text-[8px] text-white"
                   >
                     <option value="NFL">PRO FOOTBALL</option>
                     <option value="COLLEGE">COLLEGE</option>
@@ -518,7 +518,7 @@ export const CustomLeagueBuilderView: React.FC<CustomLeagueBuilderViewProps> = (
                     maxLength={24}
                     value={stadium}
                     onChange={(e) => setStadium(e.target.value)}
-                    className="w-full bg-[#05326E] border-2 border-white px-2 py-2 text-[8px] text-white"
+                    className="w-full bg-[#062B66] border-2 border-white px-2 py-2 text-[8px] text-white"
                   />
                 </div>
                 <div className="space-y-1">
@@ -526,7 +526,7 @@ export const CustomLeagueBuilderView: React.FC<CustomLeagueBuilderViewProps> = (
                   <button
                     type="button"
                     onClick={() => setRoof((r) => (r === 1 ? 0 : 1))}
-                    className="rb-pixel-btn w-full py-2 text-[8px] bg-[#05326E] text-[#D2D20A]"
+                    className="rb-pixel-btn w-full py-2 text-[8px] bg-[#062B66] text-[#E8C14B]"
                   >
                     {roof === 1 ? 'DOME / INDOOR' : 'OUTDOOR TURF'}
                   </button>
@@ -608,17 +608,17 @@ export const CustomLeagueBuilderView: React.FC<CustomLeagueBuilderViewProps> = (
                 </div>
                 <div className="text-right">
                   <div className="text-[10px] text-white rb-shadow">{previewTeam.name.toUpperCase()}</div>
-                  <div className="text-[8px] text-[#D2D20A] mt-1">HOME &amp; AWAY PREVIEW</div>
+                  <div className="text-[8px] text-[#E8C14B] mt-1">HOME &amp; AWAY PREVIEW</div>
                 </div>
               </div>
 
               {/* Quick Roster Editor (Editable Starters) */}
-              <div className="border-2 border-white/60 bg-[#05326E] p-2.5 space-y-2">
-                <div className="text-[8px] text-[#D2D20A]">CUSTOM ROSTER STARS</div>
+              <div className="border-2 border-white/60 bg-[#062B66] p-2.5 space-y-2">
+                <div className="text-[8px] text-[#E8C14B]">CUSTOM ROSTER STARS</div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-40 overflow-y-auto pr-1">
                   {roster.map((rp, idx) => (
                     <div key={rp.id} className="flex items-center gap-1.5 text-[8px]">
-                      <span className="w-7 text-[#D2D20A] shrink-0">{rp.position}</span>
+                      <span className="w-7 text-[#E8C14B] shrink-0">{rp.position}</span>
                       <input
                         type="text"
                         maxLength={18}
@@ -628,7 +628,7 @@ export const CustomLeagueBuilderView: React.FC<CustomLeagueBuilderViewProps> = (
                             prev.map((item, i) => (i === idx ? { ...item, name: e.target.value } : item))
                           )
                         }
-                        className="flex-1 min-w-0 bg-[#05326E] border border-white/50 px-1.5 py-1 text-[8px] text-white"
+                        className="flex-1 min-w-0 bg-[#062B66] border border-white/50 px-1.5 py-1 text-[8px] text-white"
                       />
                       <input
                         type="number"
@@ -642,7 +642,7 @@ export const CustomLeagueBuilderView: React.FC<CustomLeagueBuilderViewProps> = (
                             )
                           )
                         }
-                        className="w-10 bg-[#05326E] border border-white/50 px-1 py-1 text-[8px] text-[#D2D20A] text-center"
+                        className="w-10 bg-[#062B66] border border-white/50 px-1 py-1 text-[8px] text-[#E8C14B] text-center"
                       />
                     </div>
                   ))}
@@ -654,7 +654,7 @@ export const CustomLeagueBuilderView: React.FC<CustomLeagueBuilderViewProps> = (
                   <button
                     type="button"
                     onClick={handleResetEditor}
-                    className="rb-pixel-btn bg-[#05326E] text-white px-4 py-2 text-[8px]"
+                    className="rb-pixel-btn bg-[#062B66] text-white px-4 py-2 text-[8px]"
                   >
                     + NEW TEAM
                   </button>
@@ -662,7 +662,7 @@ export const CustomLeagueBuilderView: React.FC<CustomLeagueBuilderViewProps> = (
                 <button
                   type="button"
                   onClick={handleSaveTeam}
-                  className="rb-pixel-btn bg-[#39B44A] text-[#D2D20A] px-6 py-2.5 text-[9px] ml-auto"
+                  className="rb-pixel-btn bg-[#39B44A] text-[#E8C14B] px-6 py-2.5 text-[9px] ml-auto"
                 >
                   {editingTeamId ? 'UPDATE TEAM' : 'SAVE CUSTOM TEAM'}
                 </button>
@@ -672,7 +672,7 @@ export const CustomLeagueBuilderView: React.FC<CustomLeagueBuilderViewProps> = (
 
           {/* Right: Saved Custom Teams Library */}
           <div className="lg:col-span-5 space-y-3">
-            <WireBox title="SAVED CUSTOM TEAMS" stageBg="#2C68FF" className="bg-[#05326E]/85 space-y-2.5">
+            <WireBox title="SAVED CUSTOM TEAMS" stageBg="#2855FF" className="bg-[#062B66]/85 space-y-2.5">
               {teamRecords.length === 0 ? (
                 <div className="text-[8px] text-white/75 leading-relaxed py-6 text-center">
                   NO CUSTOM TEAMS YET. DESIGN YOUR TEAM ON THE LEFT AND CLICK SAVE!
@@ -684,8 +684,8 @@ export const CustomLeagueBuilderView: React.FC<CustomLeagueBuilderViewProps> = (
                       key={rec.team.id}
                       className={`border-2 p-2.5 flex items-center justify-between gap-2 ${
                         editingTeamId === rec.team.id
-                          ? 'bg-[#05326E] border-[#D2D20A]'
-                          : 'bg-[#05326E]/75 border-white'
+                          ? 'bg-[#062B66] border-[#E8C14B]'
+                          : 'bg-[#062B66]/75 border-white'
                       }`}
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
@@ -694,7 +694,7 @@ export const CustomLeagueBuilderView: React.FC<CustomLeagueBuilderViewProps> = (
                           <div className="text-[9px] text-white truncate">
                             {rec.team.name.toUpperCase()}
                           </div>
-                          <div className="text-[7px] text-[#D2D20A] mt-0.5">
+                          <div className="text-[7px] text-[#E8C14B] mt-0.5">
                             {rec.team.era} · OFF {rec.team.offense} / DEF {rec.team.defense}
                           </div>
                         </div>
@@ -703,7 +703,7 @@ export const CustomLeagueBuilderView: React.FC<CustomLeagueBuilderViewProps> = (
                         <button
                           type="button"
                           onClick={() => handleLoadRecordIntoEditor(rec)}
-                          className="rb-pixel-btn bg-[#2C68FF] text-white px-2.5 py-1.5 text-[8px]"
+                          className="rb-pixel-btn bg-[#2855FF] text-white px-2.5 py-1.5 text-[8px]"
                         >
                           EDIT
                         </button>
@@ -726,15 +726,15 @@ export const CustomLeagueBuilderView: React.FC<CustomLeagueBuilderViewProps> = (
         <div className="max-w-[1160px] w-full mx-auto grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
           {/* Left: Create Custom League */}
           <div className="lg:col-span-5 space-y-4">
-            <WireBox title="NEW CUSTOM LEAGUE" stageBg="#2C68FF" className="bg-[#05326E]/85 space-y-3">
+            <WireBox title="NEW CUSTOM LEAGUE" stageBg="#2855FF" className="bg-[#062B66]/85 space-y-3">
               <label className="space-y-1 block">
-                <span className="text-[8px] text-[#D2D20A] block">LEAGUE NAME</span>
+                <span className="text-[8px] text-[#E8C14B] block">LEAGUE NAME</span>
                 <input
                   type="text"
                   maxLength={28}
                   value={leagueName}
                   onChange={(e) => setLeagueName(e.target.value)}
-                  className="w-full bg-[#05326E] border-2 border-white px-2.5 py-2 text-[9px] text-white"
+                  className="w-full bg-[#062B66] border-2 border-white px-2.5 py-2 text-[9px] text-white"
                 />
               </label>
 
@@ -744,7 +744,7 @@ export const CustomLeagueBuilderView: React.FC<CustomLeagueBuilderViewProps> = (
                   <select
                     value={leagueEra}
                     onChange={(e) => setLeagueEra(e.target.value as 'HIGH_SCHOOL' | 'COLLEGE' | 'NFL')}
-                    className="w-full bg-[#05326E] border-2 border-white px-2 py-2 text-[8px] text-white"
+                    className="w-full bg-[#062B66] border-2 border-white px-2 py-2 text-[8px] text-white"
                   >
                     <option value="NFL">PRO FOOTBALL</option>
                     <option value="COLLEGE">COLLEGE</option>
@@ -756,7 +756,7 @@ export const CustomLeagueBuilderView: React.FC<CustomLeagueBuilderViewProps> = (
                   <select
                     value={leaguePosition}
                     onChange={(e) => setLeaguePosition(e.target.value as Position)}
-                    className="w-full bg-[#05326E] border-2 border-white px-2 py-2 text-[8px] text-[#D2D20A]"
+                    className="w-full bg-[#062B66] border-2 border-white px-2 py-2 text-[8px] text-[#E8C14B]"
                   >
                     {POSITIONS.map((p) => (
                       <option key={p.id} value={p.id}>
@@ -773,7 +773,7 @@ export const CustomLeagueBuilderView: React.FC<CustomLeagueBuilderViewProps> = (
                   <select
                     value={leagueQuarterMins}
                     onChange={(e) => setLeagueQuarterMins(Number(e.target.value) as 2 | 2.5 | 3)}
-                    className="w-full bg-[#05326E] border-2 border-white px-2 py-2 text-[8px] text-white"
+                    className="w-full bg-[#062B66] border-2 border-white px-2 py-2 text-[8px] text-white"
                   >
                     <option value={2}>2:00 QTRS</option>
                     <option value={2.5}>2:30 QTRS</option>
@@ -785,7 +785,7 @@ export const CustomLeagueBuilderView: React.FC<CustomLeagueBuilderViewProps> = (
                   <select
                     value={leagueDifficulty}
                     onChange={(e) => setLeagueDifficulty(e.target.value as typeof leagueDifficulty)}
-                    className="w-full bg-[#05326E] border-2 border-white px-2 py-2 text-[8px] text-white"
+                    className="w-full bg-[#062B66] border-2 border-white px-2 py-2 text-[8px] text-white"
                   >
                     {DIFFICULTIES.map((d) => (
                       <option key={d} value={d}>
@@ -799,7 +799,7 @@ export const CustomLeagueBuilderView: React.FC<CustomLeagueBuilderViewProps> = (
               {/* Team Picker Pool */}
               <div className="space-y-2">
                 <div className="flex items-center justify-between text-[8px]">
-                  <span className="text-[#D2D20A]">TEAMS ({selectedLeagueTeamIds.length}/16, MIN 4)</span>
+                  <span className="text-[#E8C14B]">TEAMS ({selectedLeagueTeamIds.length}/16, MIN 4)</span>
                   <div className="flex gap-1">
                     {(['CUSTOM', 'NFL', 'COLLEGE', 'HS'] as const).map((pf) => (
                       <button
@@ -808,8 +808,8 @@ export const CustomLeagueBuilderView: React.FC<CustomLeagueBuilderViewProps> = (
                         onClick={() => setLeaguePoolFilter(pf)}
                         className={`px-2 py-0.5 border text-[7px] cursor-pointer ${
                           leaguePoolFilter === pf
-                            ? 'bg-[#D2D20A] text-black border-white'
-                            : 'bg-[#05326E] text-white border-white/50'
+                            ? 'bg-[#E8C14B] text-black border-white'
+                            : 'bg-[#062B66] text-white border-white/50'
                         }`}
                       >
                         {pf}
@@ -834,7 +834,7 @@ export const CustomLeagueBuilderView: React.FC<CustomLeagueBuilderViewProps> = (
                           className={`px-2 py-1.5 border text-left text-[8px] flex items-center gap-1.5 cursor-pointer ${
                             picked
                               ? 'bg-[#39B44A] text-white border-white'
-                              : 'bg-[#05326E] text-white/85 border-white/40'
+                              : 'bg-[#062B66] text-white/85 border-white/40'
                           }`}
                         >
                           <TeamLogo team={t} size="xs" />
@@ -848,7 +848,7 @@ export const CustomLeagueBuilderView: React.FC<CustomLeagueBuilderViewProps> = (
 
               {selectedLeagueTeamIds.length > 0 && (
                 <label className="space-y-1 block">
-                  <span className="text-[8px] text-[#D2D20A] block">YOUR FRANCHISE</span>
+                  <span className="text-[8px] text-[#E8C14B] block">YOUR FRANCHISE</span>
                   <select
                     value={
                       selectedLeagueTeamIds.includes(leagueMyTeamId)
@@ -856,7 +856,7 @@ export const CustomLeagueBuilderView: React.FC<CustomLeagueBuilderViewProps> = (
                         : selectedLeagueTeamIds[0]
                     }
                     onChange={(e) => setLeagueMyTeamId(e.target.value)}
-                    className="w-full bg-[#05326E] border-2 border-white px-2.5 py-2 text-[8px] text-white"
+                    className="w-full bg-[#062B66] border-2 border-white px-2.5 py-2 text-[8px] text-white"
                   >
                     {selectedLeagueTeamIds.map((tid) => {
                       const t = getTeamById(tid);
@@ -874,7 +874,7 @@ export const CustomLeagueBuilderView: React.FC<CustomLeagueBuilderViewProps> = (
                 type="button"
                 disabled={selectedLeagueTeamIds.length < 4}
                 onClick={handleCreateCustomLeague}
-                className="rb-pixel-btn bg-[#39B44A] text-[#D2D20A] w-full py-2.5 text-[9px] disabled:opacity-40"
+                className="rb-pixel-btn bg-[#39B44A] text-[#E8C14B] w-full py-2.5 text-[9px] disabled:opacity-40"
               >
                 CREATE &amp; START SEASON ▶
               </button>
@@ -891,7 +891,7 @@ export const CustomLeagueBuilderView: React.FC<CustomLeagueBuilderViewProps> = (
                     type="button"
                     onClick={() => setSelectedLeagueId(l.id)}
                     className={`rb-pixel-btn px-3 py-1.5 text-[8px] ${
-                      activeLeague?.id === l.id ? 'bg-[#D2D20A] text-black' : 'bg-[#05326E] text-white'
+                      activeLeague?.id === l.id ? 'bg-[#E8C14B] text-black' : 'bg-[#062B66] text-white'
                     }`}
                   >
                     {l.name}
@@ -903,11 +903,11 @@ export const CustomLeagueBuilderView: React.FC<CustomLeagueBuilderViewProps> = (
             {activeLeague ? (
               <WireBox
                 title={`${activeLeague.name} · WK ${Math.min(activeLeague.week, activeLeague.totalWeeks)}/${activeLeague.totalWeeks}`}
-                stageBg="#2C68FF"
-                className="bg-[#05326E]/85 space-y-4"
+                stageBg="#2855FF"
+                className="bg-[#062B66]/85 space-y-4"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-white/30">
-                  <div className="text-[8px] text-[#D2D20A]">
+                  <div className="text-[8px] text-[#E8C14B]">
                     PLAYING AS: {getTeamById(activeLeague.myTeamId).name.toUpperCase()} ({activeLeague.position})
                   </div>
                   <button
@@ -936,7 +936,7 @@ export const CustomLeagueBuilderView: React.FC<CustomLeagueBuilderViewProps> = (
                       <div
                         key={row.teamId}
                         className={`flex items-center justify-between text-[8px] py-0.5 ${
-                          isMine ? 'text-[#D2D20A]' : 'text-white'
+                          isMine ? 'text-[#E8C14B]' : 'text-white'
                         }`}
                       >
                         <div className="flex items-center gap-2 min-w-0">
@@ -954,9 +954,9 @@ export const CustomLeagueBuilderView: React.FC<CustomLeagueBuilderViewProps> = (
 
                 {/* Next Matchup / Play Button */}
                 {nextLeagueMatch ? (
-                  <div className="border-2 border-[#D2D20A] bg-[#05326E] p-3 flex flex-wrap items-center justify-between gap-3">
+                  <div className="border-2 border-[#E8C14B] bg-[#062B66] p-3 flex flex-wrap items-center justify-between gap-3">
                     <div className="text-[8px] space-y-1">
-                      <div className="text-[#D2D20A]">WEEK {nextLeagueMatch.week} MATCHUP</div>
+                      <div className="text-[#E8C14B]">WEEK {nextLeagueMatch.week} MATCHUP</div>
                       <div className="text-white">
                         {getTeamById(nextLeagueMatch.awayTeamId).name.toUpperCase()} @{' '}
                         {getTeamById(nextLeagueMatch.homeTeamId).name.toUpperCase()}
@@ -965,19 +965,19 @@ export const CustomLeagueBuilderView: React.FC<CustomLeagueBuilderViewProps> = (
                     <button
                       type="button"
                       onClick={handleLaunchLeagueMatch}
-                      className="rb-pixel-btn bg-[#39B44A] text-[#D2D20A] px-5 py-2.5 text-[9px]"
+                      className="rb-pixel-btn bg-[#39B44A] text-[#E8C14B] px-5 py-2.5 text-[9px]"
                     >
                       PLAY WEEK {nextLeagueMatch.week} ▶
                     </button>
                   </div>
                 ) : (
-                  <div className="border-2 border-[#4ADE80] bg-[#05326E] p-3 text-center text-[9px] text-[#4ADE80]">
+                  <div className="border-2 border-[#4ADE80] bg-[#062B66] p-3 text-center text-[9px] text-[#4ADE80]">
                     SEASON COMPLETE! CHAMPION: {getTeamById(activeStandings[0]?.teamId || activeLeague.myTeamId).name.toUpperCase()}
                   </div>
                 )}
               </WireBox>
             ) : (
-              <WireBox title="CUSTOM LEAGUE HUB" stageBg="#2C68FF" className="bg-[#05326E]/85 py-8 text-center">
+              <WireBox title="CUSTOM LEAGUE HUB" stageBg="#2855FF" className="bg-[#062B66]/85 py-8 text-center">
                 <p className="text-[8px] text-white/80 leading-relaxed">
                   SELECT 4 TO 16 TEAMS ON THE LEFT TO GENERATE A CUSTOM SEASON SCHEDULE AND PLAY LIVE GAMES!
                 </p>

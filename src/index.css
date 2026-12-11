@@ -3,12 +3,13 @@
 
 @layer base {
   :root {
-    --font-pixel: 'Press Start 2P', monospace;
-    --rb-stage-bg: #2C68FF;
-    --rb-bg: #2C68FF;
-    --rb-primary: #D2D20A;
-    --rb-highlight: #E6E682;
-    --rb-shadow: #606060;
+    --font-pixel: '8-bit Operator+ 8', monospace;
+    --rb-stage-bg: #2855FF;
+    --rb-bg: #2855FF;
+    --rb-navy: #062B66;
+    --rb-primary: #E8C14B;
+    --rb-highlight: #F5DC7A;
+    --rb-shadow: #000000;
     --rb-green: #39B44A;
     --rb-offense: #5CC8FF;
     --rb-defense: #FF4040;
@@ -17,14 +18,19 @@
   *:not(.rb-broadcast-bug):not(.rb-broadcast-bug *),
   *::before,
   *::after {
-    font-family: var(--font-pixel) !important;
+    font-family: '8-bit Operator+ 8', monospace !important;
+    font-weight: 700;
+    -webkit-font-smoothing: none;
+    image-rendering: pixelated;
     border-radius: 0 !important;
   }
 
   html,
   body {
-    font-family: var(--font-pixel) !important;
-    background-color: var(--rb-stage-bg, #2C68FF);
+    font-family: '8-bit Operator+ 8', monospace !important;
+    font-weight: 700;
+    -webkit-font-smoothing: none;
+    background-color: #041638;
     color: #ffffff;
     font-variant-numeric: tabular-nums;
     letter-spacing: 0.03em;
@@ -34,7 +40,9 @@
   input:not(.rb-broadcast-bug):not(.rb-broadcast-bug *),
   select:not(.rb-broadcast-bug):not(.rb-broadcast-bug *),
   textarea:not(.rb-broadcast-bug):not(.rb-broadcast-bug *) {
-    font-family: var(--font-pixel) !important;
+    font-family: '8-bit Operator+ 8', monospace !important;
+    font-weight: 700;
+    -webkit-font-smoothing: none;
     border-radius: 0 !important;
   }
 }
@@ -43,7 +51,9 @@
 .font-display,
 .font-retro,
 .font-mono-num {
-  font-family: var(--font-pixel) !important;
+  font-family: '8-bit Operator+ 8', monospace !important;
+  font-weight: 700;
+  -webkit-font-smoothing: none;
   font-variant-numeric: tabular-nums;
 }
 
@@ -57,12 +67,22 @@
 }
 
 .rb-shadow {
-  text-shadow: -1px 2px 0 #000000;
+  text-shadow: 2px 2px 0 #000000;
 }
 
 .rb-stage-screen {
-  background-color: var(--rb-stage-bg, #2C68FF);
+  background-color: #041638;
   min-height: 100vh;
+}
+
+/* Centered Retro Bowl 16:9 Landscape Viewport Shell */
+.rb-viewport-frame {
+  width: 100%;
+  max-width: 960px;
+  min-height: 540px;
+  background-color: var(--rb-stage-bg, #2855FF);
+  border: 2px solid #ffffff;
+  box-shadow: 4px 4px 0 #000000;
   transition: background-color 140ms ease;
 }
 
@@ -74,16 +94,15 @@
 }
 
 .rb-wire-legend {
-  background-color: var(--rb-stage-bg, #2C68FF);
+  background-color: var(--rb-stage-bg, #2855FF);
   padding: 0 8px;
 }
 
-/* Authentic Retro Bowl obj_button_9s / obj_button_med pixel button:
-   2px solid white outer border, solid bottom-left step shadow, down-left press into shadow */
+/* Authentic Retro Bowl pixel button: 2px white border, hard 3px 3px 0 #000 drop shadow */
 .rb-pixel-btn {
   border: 2px solid #ffffff;
-  box-shadow: -3px 3px 0 #000000;
-  text-shadow: -1px 1px 0 #000000;
+  box-shadow: 3px 3px 0 #000000;
+  text-shadow: 1px 1px 0 #000000;
   transition: transform 40ms linear, filter 80ms linear;
   cursor: pointer;
 }
@@ -93,7 +112,7 @@
 }
 
 .rb-pixel-btn:active:not(:disabled) {
-  transform: translate(-2px, 2px);
+  transform: translate(2px, 2px);
   box-shadow: 0 0 0 #000000;
 }
 
@@ -106,35 +125,35 @@
 }
 
 .rb-btn-gold {
-  background-color: #D2D20A;
+  background-color: #E8C14B;
   color: #000000;
   text-shadow: none;
   border: 2px solid #ffffff;
-  box-shadow: -3px 3px 0 #000000;
+  box-shadow: 3px 3px 0 #000000;
 }
 
 .rb-btn-green {
   background-color: #39B44A;
   color: #ffffff;
   border: 2px solid #ffffff;
-  box-shadow: -3px 3px 0 #000000;
+  box-shadow: 3px 3px 0 #000000;
 }
 
 .rb-btn-slate {
-  background-color: #2C68FF;
+  background-color: #2855FF;
   color: #ffffff;
   border: 2px solid #ffffff;
-  box-shadow: -3px 3px 0 #000000;
+  box-shadow: 3px 3px 0 #000000;
 }
 
 .rb-panel {
-  background-color: #2C68FF;
+  background-color: #2855FF;
   border: 2px solid #ffffff;
-  box-shadow: -3px 3px 0 #000000;
+  box-shadow: 3px 3px 0 #000000;
 }
 
 .rb-panel-inset {
-  background-color: #05326E;
+  background-color: #062B66;
   border: 2px solid #ffffff;
 }
 

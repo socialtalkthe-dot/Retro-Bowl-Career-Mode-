@@ -85,7 +85,7 @@ export const HallOfFameRecordsView: React.FC<HallOfFameRecordsViewProps> = ({
             type="button"
             onClick={() => setTab('RECORDS')}
             className={`rb-pixel-btn px-2.5 py-1.5 text-[8px] ${
-              tab === 'RECORDS' ? 'bg-[#D2D20A] text-black' : 'bg-[#05326E] text-white'
+              tab === 'RECORDS' ? 'bg-[#E8C14B] text-black' : 'bg-[#062B66] text-white'
             }`}
           >
             RECORDS
@@ -94,7 +94,7 @@ export const HallOfFameRecordsView: React.FC<HallOfFameRecordsViewProps> = ({
             type="button"
             onClick={() => setTab('HOF')}
             className={`rb-pixel-btn px-2.5 py-1.5 text-[8px] ${
-              tab === 'HOF' ? 'bg-[#D2D20A] text-black' : 'bg-[#05326E] text-white'
+              tab === 'HOF' ? 'bg-[#E8C14B] text-black' : 'bg-[#062B66] text-white'
             }`}
           >
             HOF
@@ -104,7 +104,7 @@ export const HallOfFameRecordsView: React.FC<HallOfFameRecordsViewProps> = ({
 
       {/* Main White-Bordered Wireframe Box matching image.png */}
       {tab === 'RECORDS' ? (
-        <div className="flex-1 border-2 border-white bg-[#2C68FF]/35 shadow-[-3px_3px_0_#000] p-4 overflow-y-auto max-h-[65vh]">
+        <div className="flex-1 border-2 border-white bg-[#2855FF]/35 shadow-[3px_3px_0_#000] p-4 overflow-y-auto max-h-[65vh]">
           <div className="space-y-2.5 max-w-[780px]">
             {recordRows.map((row) => (
               <div
@@ -112,7 +112,7 @@ export const HallOfFameRecordsView: React.FC<HallOfFameRecordsViewProps> = ({
                 className="flex items-center justify-between gap-4 text-[10px] sm:text-xs text-white"
               >
                 <span className="truncate">{row.label}</span>
-                <span className="text-[#D2D20A] tabular-nums shrink-0 w-24 text-left">
+                <span className="text-[#E8C14B] tabular-nums shrink-0 w-24 text-left">
                   {row.value}
                 </span>
               </div>
@@ -120,10 +120,10 @@ export const HallOfFameRecordsView: React.FC<HallOfFameRecordsViewProps> = ({
           </div>
         </div>
       ) : (
-        <div className="flex-1 border-2 border-white bg-[#05326E]/70 shadow-[-3px_3px_0_#000] p-4 overflow-y-auto max-h-[65vh] space-y-4">
+        <div className="flex-1 border-2 border-white bg-[#062B66]/70 shadow-[3px_3px_0_#000] p-4 overflow-y-auto max-h-[65vh] space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <WireBox title="LEGACY SCORE">
-              <div className="text-base text-[#D2D20A] pt-1 tabular-nums">{legacyScore}</div>
+              <div className="text-base text-[#E8C14B] pt-1 tabular-nums">{legacyScore}</div>
             </WireBox>
             <WireBox title="MVP AWARDS">
               <div className="text-base text-white pt-1 tabular-nums">
@@ -141,7 +141,7 @@ export const HallOfFameRecordsView: React.FC<HallOfFameRecordsViewProps> = ({
                 value={Math.max(0, Math.round(legacyBreakdown.hofPct / 10))}
                 max={10}
                 cap={10}
-                fillHex={legacyBreakdown.hofPct >= 60 ? '#4ADE80' : '#D2D20A'}
+                fillHex={legacyBreakdown.hofPct >= 60 ? '#4ADE80' : '#E8C14B'}
                 heightClass="h-5"
               />
             </div>
@@ -155,10 +155,10 @@ export const HallOfFameRecordsView: React.FC<HallOfFameRecordsViewProps> = ({
                   className={`border-2 p-2.5 text-center ${
                     slot.earned
                       ? 'bg-[#14532D] border-[#4ADE80] text-white'
-                      : 'bg-[#05326E] border-white/30 text-white/55'
+                      : 'bg-[#062B66] border-white/30 text-white/55'
                   }`}
                 >
-                  <div className={`text-[7px] ${slot.earned ? 'text-[#D2D20A]' : 'text-white/60'}`}>
+                  <div className={`text-[7px] ${slot.earned ? 'text-[#E8C14B]' : 'text-white/60'}`}>
                     {slot.eraTag}
                   </div>
                   <div className="text-[8px] mt-1 leading-tight">{slot.label}</div>
@@ -177,12 +177,12 @@ export const HallOfFameRecordsView: React.FC<HallOfFameRecordsViewProps> = ({
                   key={eraNode.era}
                   className={`border p-2.5 space-y-1.5 ${
                     eraNode.isCurrent
-                      ? 'border-[#D2D20A] bg-[#05326E]'
-                      : 'border-white/30 bg-[#05326E]/70'
+                      ? 'border-[#E8C14B] bg-[#062B66]'
+                      : 'border-white/30 bg-[#062B66]/70'
                   }`}
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2 text-[8px]">
-                    <span className={eraNode.isCurrent ? 'text-[#D2D20A]' : 'text-white'}>
+                    <span className={eraNode.isCurrent ? 'text-[#E8C14B]' : 'text-white'}>
                       {eraNode.label} {eraNode.isCurrent ? '(ACTIVE)' : ''}
                     </span>
                     <span className="text-[#38BDF8] tabular-nums">
@@ -192,12 +192,12 @@ export const HallOfFameRecordsView: React.FC<HallOfFameRecordsViewProps> = ({
                     </span>
                   </div>
                   {eraNode.currentTeam && (
-                    <div className="flex items-center justify-between gap-2 text-[8px] text-white bg-[#05326E] px-2 py-1">
+                    <div className="flex items-center justify-between gap-2 text-[8px] text-white bg-[#062B66] px-2 py-1">
                       <div className="flex items-center gap-2">
                         <TeamLogo team={eraNode.currentTeam} size="xs" />
                         <span>{eraNode.currentTeam.name.toUpperCase()}</span>
                       </div>
-                      <span className="text-[#D2D20A]">WK {save.week}</span>
+                      <span className="text-[#E8C14B]">WK {save.week}</span>
                     </div>
                   )}
                   {eraNode.entries.map(({ entry, team }, idx) => (
@@ -211,7 +211,7 @@ export const HallOfFameRecordsView: React.FC<HallOfFameRecordsViewProps> = ({
                           S{entry.season ?? entry.seasonNumber ?? idx + 1} · {entry.teamName.toUpperCase()} ({entry.record})
                         </span>
                       </div>
-                      <span className="text-[#D2D20A]">{entry.finish.toUpperCase()}</span>
+                      <span className="text-[#E8C14B]">{entry.finish.toUpperCase()}</span>
                     </div>
                   ))}
                 </div>
@@ -226,7 +226,7 @@ export const HallOfFameRecordsView: React.FC<HallOfFameRecordsViewProps> = ({
         <button
           type="button"
           onClick={onBack}
-          className="rb-pixel-btn bg-white text-[#05326E] px-4 py-2.5 text-xs"
+          className="rb-pixel-btn bg-white text-[#062B66] px-4 py-2.5 text-xs"
         >
           &lt;-
         </button>
@@ -235,7 +235,7 @@ export const HallOfFameRecordsView: React.FC<HallOfFameRecordsViewProps> = ({
           <button
             type="button"
             onClick={() => setConfirmReset(true)}
-            className="rb-pixel-btn bg-[#2C68FF] text-white px-6 py-2.5 text-[10px]"
+            className="rb-pixel-btn bg-[#2855FF] text-white px-6 py-2.5 text-[10px]"
           >
             RESET
           </button>
@@ -246,8 +246,8 @@ export const HallOfFameRecordsView: React.FC<HallOfFameRecordsViewProps> = ({
 
       {confirmReset && (
         <div className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-4">
-          <div className="w-full max-w-sm bg-[#05326E] border-2 border-white shadow-[-3px_3px_0_#000] p-5 space-y-4 text-center">
-            <div className="text-xs text-[#D2D20A]">RESET PLAYER RECORDS?</div>
+          <div className="w-full max-w-sm bg-[#062B66] border-2 border-white shadow-[3px_3px_0_#000] p-5 space-y-4 text-center">
+            <div className="text-xs text-[#E8C14B]">RESET PLAYER RECORDS?</div>
             <div className="text-[8px] text-white leading-relaxed">
               THIS CLEARS YOUR RECORD BOARD MILESTONES TO 0. SEASON STATS REMAIN INTACT.
             </div>
@@ -255,7 +255,7 @@ export const HallOfFameRecordsView: React.FC<HallOfFameRecordsViewProps> = ({
               <button
                 type="button"
                 onClick={() => setConfirmReset(false)}
-                className="rb-pixel-btn bg-[#05326E] text-white py-2.5 text-[9px]"
+                className="rb-pixel-btn bg-[#062B66] text-white py-2.5 text-[9px]"
               >
                 CANCEL
               </button>

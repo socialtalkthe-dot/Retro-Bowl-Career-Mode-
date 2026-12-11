@@ -6,7 +6,7 @@ import { getTeamById } from '../../data/teams';
  * Ensures any school primary color has high contrast under crisp white wireframe borders.
  * Very light colors (white/yellow/cream) darken safely so white borders & white pixel text stay legible.
  */
-function ensureLegibleStageHex(hex: string | undefined, fallback = '#2C68FF'): string {
+function ensureLegibleStageHex(hex: string | undefined, fallback = '#2855FF'): string {
   if (!hex || !/^#[0-9a-fA-F]{6}$/.test(hex.trim())) return fallback;
   const clean = hex.trim().slice(1);
   const r = parseInt(clean.slice(0, 2), 16);
@@ -22,10 +22,10 @@ function ensureLegibleStageHex(hex: string | undefined, fallback = '#2C68FF'): s
 }
 
 export function getStageBgColor(save: CareerSave | null, viewMode: string): string {
-  if (!save) return '#2C68FF';
+  if (!save) return '#2855FF';
   const royalTabs = ['EXHIBITION', 'ONLINE', 'LEAGUES', 'RANKINGS', 'OPTIONS', 'CUSTOM'];
-  if (royalTabs.includes(viewMode)) return '#2C68FF';
-  if (save.era === 'NFL') return '#2C68FF';
+  if (royalTabs.includes(viewMode)) return '#2855FF';
+  if (save.era === 'NFL') return '#2855FF';
   const team = getTeamById(save.teamId);
   return ensureLegibleStageHex(team.uniforms?.home?.shirt || team.uniforms?.endzone, '#7A0019');
 }
@@ -45,7 +45,7 @@ export const WireBox: React.FC<WireBoxProps> = ({
   className = '',
   children,
 }) => {
-  const bg = stageBg || 'var(--rb-stage-bg, #2C68FF)';
+  const bg = stageBg || 'var(--rb-stage-bg, #2855FF)';
   return (
     <div className={`rb-wire-box pt-4 pb-3 px-3 sm:px-4 ${className}`}>
       {(title || rightLabel) && (
@@ -95,7 +95,7 @@ export const RetroSectionTitle: React.FC<{ title: React.ReactNode; className?: s
 
 /** Crisp pixel continue arrow sprite matching spr_continue_icon */
 export const PixelPlayArrow: React.FC<{ color?: string; size?: number }> = ({
-  color = '#D2D20A',
+  color = '#E8C14B',
   size = 12,
 }) => (
   <svg
@@ -185,6 +185,7 @@ export const PixelStars: React.FC<{ rating: number; max?: number; color?: string
   );
 };
 
+/** 10-block segmented Retro Bowl pip track with crisp 2px black dividers */
 export const TrackBar: React.FC<{
   value: number;
   max?: number;
@@ -192,30 +193,36 @@ export const TrackBar: React.FC<{
   fillHex?: string;
   heightClass?: string;
 }> = ({ value, max = 10, cap = 10, fillHex = '#E8C14B', heightClass = 'h-5' }) => {
-  const safeVal = Math.max(0, Math.min(max, Math.round(value || 0)));
-  const safeCap = Math.max(safeVal, Math.min(max, Math.round(cap || max)));
-  const fillPct = (safeVal / max) * 100;
-  const capPct = (safeCap / max) * 100;
+  const segments = Math.max(1, Math.min(10, max));
+  const safeVal = Math.max(0, Math.min(segments, Math.round(value || 0)));
+  const safeCap = Math.max(safeVal, Math.min(segments, Math.round(cap ?? segments)));
 
   return (
-    <div className={`relative w-full ${heightClass} bg-black border-2 border-black overflow-hidden`}>
-      {/* Potential / Cap outline marker */}
-      {safeCap < max && (
-        <div
-          className="absolute inset-y-0 left-0 border-r-2 border-[#E8C14B]/70 pointer-events-none"
-          style={{ width: `${capPct}%` }}
-        />
-      )}
-      <div
-        className="h-full transition-all duration-150"
-        style={{ width: `${fillPct}%`, backgroundColor: fillHex }}
-      />
-      {/* Step notches */}
-      <div className="absolute inset-0 grid grid-cols-10 pointer-events-none">
-        {Array.from({ length: 10 }).map((_, i) => (
-          <div key={i} className="border-r border-black/25 last:border-r-0" />
-        ))}
-      </div>
+    <div
+      className={`w-full ${heightClass} bg-black border-2 border-black p-[2px] grid grid-cols-10 gap-[2px]`}
+    >
+      {Array.from({ length: segments }).map((_, idx) => {
+        const filled = idx < safeVal;
+        const underCap = idx < safeCap;
+        return (
+          <div
+            key={idx}
+            className="h-full w-full"
+            style={{
+              backgroundColor: filled
+                ? fillHex
+                : underCap
+                  ? '#062B66'
+                  : '#141B29',
+              boxShadow: filled
+                ? 'inset 0 1px 0 rgba(255,255,255,0.35)'
+                : underCap
+                  ? 'inset 0 0 0 1px rgba(232,193,75,0.45)'
+                  : 'none',
+            }}
+          />
+        );
+      })}
     </div>
   );
 };
@@ -257,8 +264,8 @@ export const MoraleFace: React.FC<{ morale: number; size?: number }> = ({ morale
 
 export const DifficultyFlag: React.FC<{ difficulty?: string }> = ({ difficulty = 'MEDIUM' }) => {
   return (
-    <div className="inline-flex items-center gap-1.5 border-2 border-white bg-[#2C68FF] px-2 py-1 text-[8px] text-white shadow-[-2px_2px_0_#000]">
-      <span className="inline-block w-2.5 h-2.5 bg-[#D2D20A] border border-black" />
+    <div className="inline-flex items-center gap-1.5 border-2 border-white bg-[#2855FF] px-2 py-1 text-[8px] text-white shadow-[3px_3px_0_#000]">
+      <span className="inline-block w-2.5 h-2.5 bg-[#E8C14B] border border-black" />
       <span>{difficulty}</span>
     </div>
   );
