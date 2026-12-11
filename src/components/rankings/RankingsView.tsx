@@ -132,7 +132,7 @@ export const RankingsView: React.FC<RankingsViewProps> = ({
 
   return (
     <div
-      className="min-h-screen bg-[#2855FF] text-white p-4 sm:p-6 select-none"
+      className="min-h-full w-full bg-[#2855FF] text-white p-4 sm:p-6 select-none"
       style={{ ['--rb-stage-bg' as string]: '#2855FF' }}
     >
       <div className="max-w-[1200px] mx-auto space-y-5">

@@ -73,8 +73,17 @@ export interface BridgeConfigPayload {
   homeKit?: LeagueTeam['uniforms']['home'];
   awayEndzoneHex?: string;
   homeEndzoneHex?: string;
+  awayEndzoneSecondaryHex?: string;
+  homeEndzoneSecondaryHex?: string;
   awayEndzoneText?: string;
   homeEndzoneText?: string;
+  homeConference?: string;
+  awayConference?: string;
+  homeSubdivision?: string;
+  homeMascot?: string;
+  awayMascot?: string;
+  homeTurfPrimary?: string;
+  homeTurfSecondary?: string;
   endzonePattern?: FieldEndzonePattern;
   isNeutralSite?: boolean;
   eventLogoUrl?: string;
@@ -867,8 +876,25 @@ export function prepareRetroBowlCareerMatch(
     homeKit,
     awayEndzoneHex: awayTeamObj.uniforms.endzone || awayKit.shirt,
     homeEndzoneHex: mergedCustomField?.endzoneBg || homeTeamObj.uniforms.endzone || homeKit.shirt,
+    awayEndzoneSecondaryHex:
+      awayKit.stripe && awayKit.stripe !== (awayTeamObj.uniforms.endzone || awayKit.shirt)
+        ? awayKit.stripe
+        : awayKit.helmet,
+    homeEndzoneSecondaryHex:
+      mergedCustomField?.endzoneBorderColor ||
+      collegeTheme.endzoneBorderColor ||
+      (homeKit.stripe && homeKit.stripe !== (homeTeamObj.uniforms.endzone || homeKit.shirt)
+        ? homeKit.stripe
+        : homeKit.helmet),
     awayEndzoneText: awayEzWord,
     homeEndzoneText: homeEzWord,
+    homeConference: homeTeamObj.conference,
+    awayConference: awayTeamObj.conference,
+    homeSubdivision: homeTeamObj.subdivision,
+    homeMascot: homeTeamObj.mascot,
+    awayMascot: awayTeamObj.mascot,
+    homeTurfPrimary: mergedCustomField?.turfPrimary || collegeTheme.turfPrimary || '#2f8236',
+    homeTurfSecondary: mergedCustomField?.turfSecondary || collegeTheme.turfSecondary || '#29722f',
     endzonePattern: collegeTheme.endzonePattern || 'SOLID',
     isNeutralSite,
     eventLogoUrl: collegeTheme.eventLogoUrl,
@@ -1042,12 +1068,30 @@ export function prepareRetroBowlExhibitionMatch(params: {
     homeKit,
     awayEndzoneHex: awayTeamObj.uniforms.endzone || awayKit.shirt,
     homeEndzoneHex: exCustomField?.endzoneBg || homeTeamObj.uniforms.endzone || homeKit.shirt,
+    awayEndzoneSecondaryHex:
+      awayKit.stripe && awayKit.stripe !== (awayTeamObj.uniforms.endzone || awayKit.shirt)
+        ? awayKit.stripe
+        : awayKit.helmet,
+    homeEndzoneSecondaryHex:
+      exCustomField?.endzoneBorderColor ||
+      exCollegeTheme.endzoneBorderColor ||
+      (homeKit.stripe && homeKit.stripe !== (homeTeamObj.uniforms.endzone || homeKit.shirt)
+        ? homeKit.stripe
+        : homeKit.helmet),
     awayEndzoneText: (awayTeamObj.endzoneText || awayTeamObj.mascot || awayTeamObj.name).toUpperCase().slice(0, 14),
     homeEndzoneText: (exCustomField?.endzoneText || homeTeamObj.endzoneText || homeTeamObj.mascot || homeTeamObj.name)
       .toUpperCase()
       .slice(0, 14),
+    homeConference: homeTeamObj.conference,
+    awayConference: awayTeamObj.conference,
+    homeSubdivision: homeTeamObj.subdivision,
+    homeMascot: homeTeamObj.mascot,
+    awayMascot: awayTeamObj.mascot,
+    homeTurfPrimary: exCustomField?.turfPrimary || exCollegeTheme.turfPrimary || '#2f8236',
+    homeTurfSecondary: exCustomField?.turfSecondary || exCollegeTheme.turfSecondary || '#29722f',
     endzonePattern: exCollegeTheme.endzonePattern || 'SOLID',
     isNeutralSite: false,
+    eventLogoUrl: exCollegeTheme.eventLogoUrl,
     awayShortName: toGmTla(awayTeamObj.shortName),
     homeShortName: toGmTla(homeTeamObj.shortName),
     homeLogoUrl: buildPixelCrestDataUrl(homeTeamObj),
@@ -1174,6 +1218,15 @@ export function prepareRetroBowlPracticeDrill(params: {
     homeKit: myKit,
     awayEndzoneHex: oppTeam.uniforms.endzone || oppKit.shirt,
     homeEndzoneHex: params.customField?.endzoneBg || myTeam.uniforms.endzone || myKit.shirt,
+    awayEndzoneSecondaryHex: oppKit.stripe || oppKit.helmet,
+    homeEndzoneSecondaryHex: params.customField?.endzoneBorderColor || myKit.stripe || myKit.helmet,
+    awayEndzoneText: (oppTeam.endzoneText || oppTeam.mascot || oppTeam.name).toUpperCase().slice(0, 14),
+    homeEndzoneText: (params.customField?.endzoneText || myTeam.endzoneText || myTeam.mascot || myTeam.name).toUpperCase().slice(0, 14),
+    homeConference: myTeam.conference,
+    awayConference: oppTeam.conference,
+    homeSubdivision: myTeam.subdivision,
+    homeTurfPrimary: params.customField?.turfPrimary || '#2f8236',
+    homeTurfSecondary: params.customField?.turfSecondary || '#29722f',
     awayShortName: toGmTla(oppTeam.shortName),
     homeShortName: toGmTla(myTeam.shortName),
     homeLogoUrl: buildPixelCrestDataUrl(myTeam),

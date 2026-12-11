@@ -540,6 +540,11 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
 
       if (data.type === 'RB_ENGINE_READY') {
         setGameLoaded(true);
+      } else if (data.type === 'RB_CLEAR_ST_BANNER') {
+        setBufferState((prev) => (prev && prev.label === 'SPECIAL TEAMS' ? null : prev));
+        setPhaseSummary((prev) =>
+          prev && /KICKOFF|PUNT|FIELD GOAL|FG /i.test(prev) ? null : prev
+        );
       } else if (data.type === 'RB_PHASE_SUMMARY' && typeof data.summary === 'string') {
         setPhaseSummary(data.summary);
       } else if (data.type === 'RB_PHASE_BUFFER' && typeof data.until === 'number') {
@@ -624,6 +629,14 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
         const nextAway = typeof data.awayScore === 'number' ? Math.round(data.awayScore) : 0;
         const nextHome = typeof data.homeScore === 'number' ? Math.round(data.homeScore) : 0;
         const rawStats = data.playerStats;
+        const liveDown = typeof data.down === 'number' ? Math.round(data.down) : 1;
+        const liveKicking = typeof data.kicking === 'number' ? data.kicking : 0;
+        if (liveKicking === 0 && liveDown >= 1 && liveDown <= 4 && data.isLivePlay) {
+          setBufferState((prev) => (prev && prev.label === 'SPECIAL TEAMS' ? null : prev));
+          setPhaseSummary((prev) =>
+            prev && /KICKOFF|PUNT|FIELD GOAL|FG /i.test(prev) ? null : prev
+          );
+        }
         setLiveState((prev) => ({
           awayScore: nextAway,
           homeScore: nextHome,

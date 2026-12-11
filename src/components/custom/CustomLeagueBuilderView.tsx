@@ -372,7 +372,7 @@ export const CustomLeagueBuilderView: React.FC<CustomLeagueBuilderViewProps> = (
 
   return (
     <div
-      className="min-h-screen bg-[#2855FF] text-white p-4 sm:p-6 flex flex-col gap-5 select-none"
+      className="min-h-full w-full bg-[#2855FF] text-white p-4 sm:p-6 flex flex-col gap-5 select-none"
       style={{ ['--rb-stage-bg' as string]: '#2855FF' }}
     >
       <div className="max-w-[1160px] w-full mx-auto flex flex-wrap items-center justify-between gap-3 border-b-2 border-white pb-3">

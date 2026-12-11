@@ -422,7 +422,7 @@ export const CareerHub: React.FC<CareerHubProps> = ({
   return (
     <div className="flex-1 w-full flex flex-col justify-between select-none pb-2">
       {/* Top Header Strip */}
-      <div className="max-w-[960px] w-full mx-auto px-4 pt-2.5 pb-2 flex flex-wrap items-center justify-between gap-2">
+      <div className="w-full mx-auto px-4 sm:px-6 pt-2.5 pb-2 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <div className="border-2 border-white bg-[#062B66] px-2.5 py-1 flex items-center gap-2 text-[9px] shadow-[3px_3px_0_#000]">
             <span className="text-white tabular-nums">{fo.cc}</span>
@@ -497,8 +497,8 @@ export const CareerHub: React.FC<CareerHubProps> = ({
       </div>
 
       {/* Full-Width Gold Horizontal Week Timeline Strip */}
-      <div className="w-full bg-[#E8C14B] border-y-2 border-black py-2 px-4">
-        <div className="max-w-[920px] mx-auto relative">
+      <div className="w-full bg-[#E8C14B] border-y-2 border-black py-2 px-4 sm:px-6">
+        <div className="w-full mx-auto relative">
           <div className="absolute left-12 right-12 top-[58%] -translate-y-1/2 h-1 bg-[#71717A] z-0" />
           <div className="grid grid-cols-3 gap-2 sm:gap-4 relative z-10 items-center">
             {timelineWeeks.map((wk) => {
@@ -567,7 +567,7 @@ export const CareerHub: React.FC<CareerHubProps> = ({
       </div>
 
       {/* Main 2-Column Wireframe Body */}
-      <div className="max-w-[960px] w-full mx-auto px-4 pt-3 space-y-2.5 flex-1">
+      <div className="w-full mx-auto px-4 sm:px-6 pt-3 space-y-2.5 flex-1">
         {save.pendingDilemma && (() => {
           const cat = save.pendingDilemma.category;
           const isCoachDilemma = cat === 'DISCIPLINE' || cat === 'TEAM_CULTURE';
@@ -783,7 +783,7 @@ export const CareerHub: React.FC<CareerHubProps> = ({
       </div>
 
       {/* Bottom Retro Bowl Action Bar */}
-      <div className="max-w-[960px] w-full mx-auto px-4 pt-2 flex flex-wrap items-center justify-between gap-2">
+      <div className="w-full mx-auto px-4 sm:px-6 pt-2 flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
           {onOpenOptions && (
             <button

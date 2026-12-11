@@ -23,6 +23,21 @@ const ACCOUNTS_DB_KEY = 'rb_local_accounts_db_v2';
 const FB_ACCOUNT_CACHE_PREFIX = 'rb_fb_account_cache_v1_';
 const SYNC_CHANNEL_NAME = 'rb_career_sync_v1';
 const GUEST_TOKEN_KEY = 'guest_local';
+const GUEST_HANDLE_STORAGE_KEY = 'rb_guest_handle_v1';
+
+export function getOrCreateDefaultGuestHandle(): string {
+  try {
+    const existing = localStorage.getItem(GUEST_HANDLE_STORAGE_KEY)?.trim();
+    if (existing && existing.toUpperCase() !== 'GUEST') {
+      return existing.slice(0, 22);
+    }
+    const generated = `Guest${1000 + Math.floor(Math.random() * 9000)}`;
+    localStorage.setItem(GUEST_HANDLE_STORAGE_KEY, generated);
+    return generated;
+  } catch {
+    return `Guest${1000 + Math.floor(Math.random() * 9000)}`;
+  }
+}
 
 interface SafeJsonResult<T> {
   isJson: boolean;
@@ -290,21 +305,61 @@ async function hydrateFirebaseAccount(user: User): Promise<PlayerAccount> {
   return account;
 }
 
+function ensureGuestUid(): string {
+  let stableGuestId = `guest_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+  try {
+    const existingGuestId = localStorage.getItem('rb_guest_uid_v1');
+    if (existingGuestId && existingGuestId.startsWith('guest_')) {
+      return existingGuestId;
+    }
+    localStorage.setItem('rb_guest_uid_v1', stableGuestId);
+  } catch {
+    // Ignore storage restriction
+  }
+  return stableGuestId;
+}
+
 export function createOrLoadGuestAccount(customHandle?: string): PlayerAccount {
   const localDb = readAccountsDb();
   const existing = localDb[GUEST_TOKEN_KEY];
-  const cleanHandle = customHandle?.trim().slice(0, 22);
+  const rawCustom = customHandle?.trim().slice(0, 22) || '';
+  const resolvedCustom =
+    rawCustom && rawCustom.toUpperCase() !== 'GUEST' ? rawCustom : '';
+
+  if (resolvedCustom) {
+    try {
+      localStorage.setItem(GUEST_HANDLE_STORAGE_KEY, resolvedCustom);
+    } catch {
+      // Ignore storage quota issues
+    }
+  }
 
   if (existing) {
-    const updatedAcc: PlayerAccount = cleanHandle
+    const existingIsLegacyGuest =
+      !existing.account.username ||
+      existing.account.username.trim().toUpperCase() === 'GUEST';
+    const nextHandle =
+      resolvedCustom ||
+      (existingIsLegacyGuest
+        ? getOrCreateDefaultGuestHandle()
+        : existing.account.username);
+    const nextId = existing.account.id.startsWith('guest_')
+      ? existing.account.id
+      : ensureGuestUid();
+    const changed =
+      nextHandle !== existing.account.username ||
+      nextHandle !== existing.account.displayName ||
+      nextId !== existing.account.id;
+    const updatedAcc: PlayerAccount = changed
       ? {
           ...existing.account,
-          username: cleanHandle,
-          displayName: cleanHandle,
+          id: nextId,
+          username: nextHandle,
+          displayName: nextHandle,
         }
       : existing.account;
 
-    if (cleanHandle) {
+    if (changed) {
       localDb[GUEST_TOKEN_KEY] = {
         ...existing,
         account: updatedAcc,
@@ -313,24 +368,12 @@ export function createOrLoadGuestAccount(customHandle?: string): PlayerAccount {
       writeAccountsDb(localDb);
     }
     setStoredAccountToken(GUEST_TOKEN_KEY);
-    syncAccountToLeaderboard(updatedAcc);
+    syncAccountToLeaderboard(updatedAcc, true);
     return updatedAcc;
   }
 
-  let stableGuestId = 'guest_player_1';
-  try {
-    const existingGuestId = localStorage.getItem('rb_guest_uid_v1');
-    if (existingGuestId) {
-      stableGuestId = existingGuestId;
-    } else {
-      stableGuestId = `guest_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
-      localStorage.setItem('rb_guest_uid_v1', stableGuestId);
-    }
-  } catch {
-    // Ignore storage restriction
-  }
-
-  const handle = cleanHandle || 'GUEST';
+  const stableGuestId = ensureGuestUid();
+  const handle = resolvedCustom || getOrCreateDefaultGuestHandle();
   const account: PlayerAccount = {
     id: stableGuestId,
     username: handle,
@@ -361,7 +404,7 @@ export function createOrLoadGuestAccount(customHandle?: string): PlayerAccount {
   };
   writeAccountsDb(localDb);
   setStoredAccountToken(GUEST_TOKEN_KEY);
-  syncAccountToLeaderboard(account);
+  syncAccountToLeaderboard(account, true);
   return account;
 }
 
@@ -386,7 +429,7 @@ export async function registerAccount(params: {
       }
       if (parsed.data.token && parsed.data.account) {
         setStoredAccountToken(parsed.data.token);
-        syncAccountToLeaderboard(parsed.data.account);
+        syncAccountToLeaderboard(parsed.data.account, true);
         return parsed.data.account;
       }
     }
@@ -448,7 +491,7 @@ export async function registerAccount(params: {
   };
   writeAccountsDb(localDb);
   setStoredAccountToken(key);
-  syncAccountToLeaderboard(account);
+  syncAccountToLeaderboard(account, true);
   return account;
 }
 
@@ -468,14 +511,14 @@ export async function loginAccount(params: {
         const localFallback = readAccountsDb()[normalizeUsernameKey(params.username)];
         if (localFallback && localFallback.passwordHash === hashPasswordSync(params.password, normalizeUsernameKey(params.username))) {
           setStoredAccountToken(normalizeUsernameKey(params.username));
-          syncAccountToLeaderboard(localFallback.account);
+          syncAccountToLeaderboard(localFallback.account, true);
           return localFallback.account;
         }
         throw new Error(parsed.data.error || 'Incorrect username or password.');
       }
       if (parsed.data.token && parsed.data.account) {
         setStoredAccountToken(parsed.data.token);
-        syncAccountToLeaderboard(parsed.data.account);
+        syncAccountToLeaderboard(parsed.data.account, true);
         return parsed.data.account;
       }
     }
@@ -502,7 +545,7 @@ export async function loginAccount(params: {
     throw new Error('Incorrect password.');
   }
   setStoredAccountToken(key);
-  syncAccountToLeaderboard(record.account);
+  syncAccountToLeaderboard(record.account, true);
   return record.account;
 }
 
@@ -533,7 +576,7 @@ export async function fetchCurrentAccount(): Promise<PlayerAccount | null> {
       });
       const parsed = await safeReadApiJson<{ account?: PlayerAccount }>(res);
       if (parsed.isJson && parsed.ok && parsed.data?.account) {
-        syncAccountToLeaderboard(parsed.data.account);
+        syncAccountToLeaderboard(parsed.data.account, true);
         return parsed.data.account;
       } else if (res.status === 401 && parsed.isJson) {
         clearStoredAccountToken();
@@ -548,7 +591,23 @@ export async function fetchCurrentAccount(): Promise<PlayerAccount | null> {
   const localDb = readAccountsDb();
   const record = localDb[token];
   if (!record) return null;
-  return record.account;
+  let loadedAccount = record.account;
+  if (
+    token === GUEST_TOKEN_KEY &&
+    (!loadedAccount.username || loadedAccount.username.trim().toUpperCase() === 'GUEST')
+  ) {
+    const upgradedHandle = getOrCreateDefaultGuestHandle();
+    loadedAccount = {
+      ...loadedAccount,
+      id: loadedAccount.id.startsWith('guest_') ? loadedAccount.id : ensureGuestUid(),
+      username: upgradedHandle,
+      displayName: upgradedHandle,
+    };
+    localDb[token] = { ...record, account: loadedAccount, updatedAt: Date.now() };
+    writeAccountsDb(localDb);
+  }
+  syncAccountToLeaderboard(loadedAccount, true);
+  return loadedAccount;
 }
 
 function mergeSavesIntoAccount(base: PlayerAccount, saves: CareerSave[]): PlayerAccount {
@@ -615,7 +674,7 @@ export async function syncSavesToServer(saves: CareerSave[]): Promise<PlayerAcco
       });
       const parsed = await safeReadApiJson<{ account?: PlayerAccount }>(res);
       if (parsed.isJson && parsed.ok && parsed.data?.account) {
-        syncAccountToLeaderboard(parsed.data.account);
+        syncAccountToLeaderboard(parsed.data.account, true);
         return parsed.data.account;
       }
     } catch {
@@ -635,7 +694,7 @@ export async function syncSavesToServer(saves: CareerSave[]): Promise<PlayerAcco
     updatedAt: Date.now(),
   };
   writeAccountsDb(localDb);
-  syncAccountToLeaderboard(updated);
+  syncAccountToLeaderboard(updated, true);
   return updated;
 }
 
@@ -682,7 +741,7 @@ export async function updateServerAccountProfile(params: {
       });
       const parsed = await safeReadApiJson<{ account?: PlayerAccount }>(res);
       if (parsed.isJson && parsed.ok && parsed.data?.account) {
-        syncAccountToLeaderboard(parsed.data.account);
+        syncAccountToLeaderboard(parsed.data.account, true);
         return parsed.data.account;
       }
     } catch {
@@ -709,7 +768,7 @@ export async function updateServerAccountProfile(params: {
   };
   localDb[token] = { ...record, account: updated, updatedAt: Date.now() };
   writeAccountsDb(localDb);
-  syncAccountToLeaderboard(updated);
+  syncAccountToLeaderboard(updated, true);
   return updated;
 }
 
@@ -753,7 +812,7 @@ export async function recordOnlineEloToServer(params: {
       });
       const parsed = await safeReadApiJson<{ account?: PlayerAccount; eloDelta?: number }>(res);
       if (parsed.isJson && parsed.ok && parsed.data?.account) {
-        syncAccountToLeaderboard(parsed.data.account);
+        syncAccountToLeaderboard(parsed.data.account, true);
         return { account: parsed.data.account, eloDelta: parsed.data.eloDelta ?? 0 };
       }
     } catch {
@@ -779,7 +838,7 @@ export async function recordOnlineEloToServer(params: {
 
   localDb[token] = { ...record, account: updated, updatedAt: Date.now() };
   writeAccountsDb(localDb);
-  syncAccountToLeaderboard(updated);
+  syncAccountToLeaderboard(updated, true);
   return { account: updated, eloDelta: nextElo - prevElo };
 }
 

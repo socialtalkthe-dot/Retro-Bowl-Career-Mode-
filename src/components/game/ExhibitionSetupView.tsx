@@ -259,7 +259,7 @@ export const ExhibitionSetupView: React.FC<ExhibitionSetupViewProps> = ({
   }
 
   return (
-    <div className="min-h-screen bg-[#2855FF] text-white p-4 sm:p-6 flex flex-col justify-between select-none">
+    <div className="min-h-full w-full bg-[#2855FF] text-white p-4 sm:p-6 flex flex-col justify-between select-none">
       <div className="max-w-5xl w-full mx-auto flex items-center justify-between border-b-2 border-white pb-3">
         <div>
           <div className="text-[9px] text-[#E8C14B]">

@@ -99,7 +99,7 @@ export const FieldDesignerModal: React.FC<FieldDesignerModalProps> = ({
 
     ctx.save();
     ctx.fillStyle = cfg.endzoneTextColor;
-    ctx.font = 'bold 9px monospace';
+    ctx.font = 'bold 9px "8-bit Operator+ 8", monospace';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.translate(ezW / 2, H / 2);
@@ -109,7 +109,7 @@ export const FieldDesignerModal: React.FC<FieldDesignerModalProps> = ({
 
     ctx.save();
     ctx.fillStyle = cfg.endzoneTextColor;
-    ctx.font = 'bold 9px monospace';
+    ctx.font = 'bold 9px "8-bit Operator+ 8", monospace';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.translate(W - ezW / 2, H / 2);
@@ -133,14 +133,14 @@ export const FieldDesignerModal: React.FC<FieldDesignerModalProps> = ({
       ctx.stroke();
     }
     ctx.fillStyle = '#ffffff';
-    ctx.font = 'bold 9px monospace';
+    ctx.font = 'bold 9px "8-bit Operator+ 8", monospace';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText((cfg.midfieldText || homeTeam.shortName).slice(0, 5), midX, midY);
 
     if (cfg.sponsorText) {
       ctx.fillStyle = 'rgba(255,255,255,0.75)';
-      ctx.font = 'bold 7px monospace';
+      ctx.font = 'bold 7px "8-bit Operator+ 8", monospace';
       ctx.fillText(cfg.sponsorText.slice(0, 22), midX, H - 14);
     }
 
@@ -175,7 +175,7 @@ export const FieldDesignerModal: React.FC<FieldDesignerModalProps> = ({
         ctx.fillRect(sx - 14, sy + 2, 28, 3);
         ctx.fillRect(sx - 14, sy + 6, 28, 2);
         ctx.fillStyle = '#ffffff';
-        ctx.font = 'bold 7px monospace';
+        ctx.font = 'bold 7px "8-bit Operator+ 8", monospace';
         ctx.fillText('250', sx, sy - 3);
       } else if (cfg.commemorativeStamp === 'STATE_FINALS') {
         ctx.fillStyle = '#0f172a';
@@ -194,7 +194,7 @@ export const FieldDesignerModal: React.FC<FieldDesignerModalProps> = ({
         ctx.lineWidth = 1.5;
         ctx.strokeRect(sx - 15, sy - 10, 30, 20);
         ctx.fillStyle = '#E8C14B';
-        ctx.font = 'bold 7px monospace';
+        ctx.font = 'bold 7px "8-bit Operator+ 8", monospace';
         ctx.fillText('CFP', sx, sy);
       } else {
         ctx.fillStyle = '#0f172a';

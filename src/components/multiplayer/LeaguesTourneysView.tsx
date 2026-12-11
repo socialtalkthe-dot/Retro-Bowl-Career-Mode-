@@ -370,7 +370,7 @@ export const LeaguesTourneysView: React.FC<LeaguesTourneysViewProps> = ({
   }
 
   return (
-    <div className="min-h-screen bg-[#2855FF] text-white p-4 sm:p-6 select-none">
+    <div className="min-h-full w-full bg-[#2855FF] text-white p-4 sm:p-6 select-none">
       <div className="max-w-6xl mx-auto space-y-5">
         <div className="bg-[#062B66] border-2 border-white shadow-[3px_3px_0_#000] p-4 flex flex-wrap items-center justify-between gap-3">
           <div>

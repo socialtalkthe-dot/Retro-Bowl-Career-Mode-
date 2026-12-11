@@ -182,7 +182,7 @@ export function getTeamPixelCrestDataUrl(
     ctx.fillStyle = primary;
     ctx.fillRect(12, 33, 40, 14);
     ctx.fillStyle = contrastText(primary);
-    ctx.font = 'bold 14px monospace';
+    ctx.font = 'bold 14px "8-bit Operator+ 8", monospace';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(abbr, 32, 41);
@@ -192,7 +192,7 @@ export function getTeamPixelCrestDataUrl(
     ctx.fillStyle = secondary;
     ctx.fillRect(22, 50, 20, 7);
     ctx.fillStyle = contrastText(secondary);
-    ctx.font = 'bold 7px monospace';
+    ctx.font = 'bold 7px "8-bit Operator+ 8", monospace';
     ctx.fillText(tag, 32, 54);
 
     const url = cvs.toDataURL('image/png');

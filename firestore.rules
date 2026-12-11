@@ -32,6 +32,18 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == uid;
     }
 
+    function isGuestOrLocalUid(uid) {
+      return uid is string
+        && uid.size() >= 6
+        && uid.size() <= 128
+        && uid.matches('^(guest|acc)_[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isActorAllowed(uid) {
+      return (isVerifiedUser() && isOwner(uid))
+        || (!isSignedIn() && isGuestOrLocalUid(uid));
+    }
+
     function isValidLeague(val) {
       return val is string && val in ['Bronze', 'Silver', 'Gold', 'Platinum', 'Diamond', 'All-Pro', 'Retro Legend'];
     }
@@ -58,7 +70,7 @@ service cloud.firestore {
         ])
         && isValidId(data.uid)
         && data.uid == uid
-        && data.uid == request.auth.uid
+        && isActorAllowed(data.uid)
         && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 40
         && data.region is string && data.region in ['US', 'INTL']
         && data.countryCode is string && data.countryCode.size() >= 2 && data.countryCode.size() <= 4 && data.countryCode.matches('^[A-Z]{2,4}$')
@@ -97,7 +109,7 @@ service cloud.firestore {
         && data.keys().hasOnly(['uid', 'displayName', 'elo', 'teamId', 'status', 'roomCode', 'lastSeenMs', 'updatedAt'])
         && isValidId(data.uid)
         && data.uid == uid
-        && data.uid == request.auth.uid
+        && isActorAllowed(data.uid)
         && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 40
         && data.elo is int && data.elo >= 100 && data.elo <= 4000
         && data.teamId is string && data.teamId.size() >= 1 && data.teamId.size() <= 64
@@ -152,7 +164,7 @@ service cloud.firestore {
         && isValidId(data.matchId)
         && data.matchId == matchId
         && isValidId(data.hostUid)
-        && data.hostUid == request.auth.uid
+        && isActorAllowed(data.hostUid)
         && data.mode is string && data.mode in ['COOP_VS_PVP', 'SOLO_PVP']
         && data.homeTeamName is string && data.homeTeamName.size() >= 1 && data.homeTeamName.size() <= 48
         && data.awayTeamName is string && data.awayTeamName.size() >= 1 && data.awayTeamName.size() <= 48
@@ -161,7 +173,7 @@ service cloud.firestore {
         && data.participantUids is list
         && data.participantUids.size() >= 1 && data.participantUids.size() <= 10
         && data.participantUids[0] is string
-        && request.auth.uid in data.participantUids
+        && data.hostUid in data.participantUids
         && data.createdAt is timestamp;
     }
 
@@ -170,16 +182,14 @@ service cloud.firestore {
       allow get: if isValidId(uid) && existing().isPublic == true;
       allow list: if resource.data.isPublic == true && request.query.limit != null && request.query.limit <= 100;
 
-      allow create: if isVerifiedUser()
-        && isValidId(uid)
-        && isOwner(uid)
+      allow create: if isValidId(uid)
+        && isActorAllowed(uid)
         && isValidRankingProfile(incoming(), uid)
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
 
-      allow update: if isVerifiedUser()
-        && isValidId(uid)
-        && isOwner(uid)
+      allow update: if isValidId(uid)
+        && isActorAllowed(uid)
         && isValidRankingProfile(incoming(), uid)
         && incoming().uid == existing().uid
         && incoming().createdAt == existing().createdAt
@@ -192,7 +202,7 @@ service cloud.firestore {
           'updatedAt'
         ]);
 
-      allow delete: if isVerifiedUser() && isValidId(uid) && isOwner(uid);
+      allow delete: if isValidId(uid) && isActorAllowed(uid);
     }
 
     // Owner-isolated private PII profile
@@ -223,20 +233,18 @@ service cloud.firestore {
       allow delete: if isVerifiedUser() && isValidId(uid) && isValidId(docId) && docId == 'profile' && isOwner(uid);
     }
 
-    // Real-time Global Online Arena Presence (non-PII, authenticated reads, owner-only writes)
+    // Real-time Global Online Arena Presence (non-PII, live lobby presence)
     match /onlinePresence/{uid} {
-      allow get: if isSignedIn() && isValidId(uid);
-      allow list: if isSignedIn() && request.query.limit != null && request.query.limit <= 100;
+      allow get: if isValidId(uid) && existing().lastSeenMs >= 0;
+      allow list: if resource.data.lastSeenMs >= 0 && request.query.limit != null && request.query.limit <= 100;
 
-      allow create: if isVerifiedUser()
-        && isValidId(uid)
-        && isOwner(uid)
+      allow create: if isValidId(uid)
+        && isActorAllowed(uid)
         && isValidOnlinePresence(incoming(), uid)
         && incoming().updatedAt == request.time;
 
-      allow update: if isVerifiedUser()
-        && isValidId(uid)
-        && isOwner(uid)
+      allow update: if isValidId(uid)
+        && isActorAllowed(uid)
         && isValidOnlinePresence(incoming(), uid)
         && incoming().uid == existing().uid
         && incoming().updatedAt == request.time
@@ -244,57 +252,65 @@ service cloud.firestore {
           'displayName', 'elo', 'teamId', 'status', 'roomCode', 'lastSeenMs', 'updatedAt'
         ]);
 
-      allow delete: if isVerifiedUser() && isValidId(uid) && isOwner(uid);
+      allow delete: if isValidId(uid) && isActorAllowed(uid);
     }
 
     // Real-time Global Online Arena Lobbies (Tier 1 Host + Tier 2 Challenger join)
     match /onlineRooms/{roomCode} {
-      allow get: if isSignedIn() && isValidId(roomCode);
-      allow list: if isSignedIn() && resource.data.isPublic == true && request.query.limit != null && request.query.limit <= 50;
+      allow get: if isValidId(roomCode) && existing().code == roomCode;
+      allow list: if resource.data.isPublic == true && request.query.limit != null && request.query.limit <= 50;
 
-      allow create: if isVerifiedUser()
-        && isValidId(roomCode)
+      allow create: if isValidId(roomCode)
         && isValidOnlineRoom(incoming(), roomCode)
-        && incoming().hostUid == request.auth.uid
+        && isActorAllowed(incoming().hostUid)
+        && incoming().guestUid == ''
+        && incoming().status == 'LOBBY'
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
 
-      allow update: if isVerifiedUser()
-        && isValidId(roomCode)
+      allow update: if isValidId(roomCode)
         && isValidOnlineRoom(incoming(), roomCode)
         && incoming().code == existing().code
         && incoming().hostUid == existing().hostUid
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
+        && existing().status != 'FINAL'
         && (
-          (isOwner(existing().hostUid)
+          (isActorAllowed(existing().hostUid)
+            && (
+              incoming().status == existing().status
+              || (existing().status == 'LOBBY' && incoming().status in ['LIVE', 'FINAL'])
+              || (existing().status == 'LIVE' && incoming().status == 'FINAL')
+            )
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'status', 'teamAId', 'teamBId', 'evenTeams', 'homeScore', 'awayScore', 'updatedAt'
             ]))
           ||
-          (existing().guestUid == ''
-            && incoming().guestUid == request.auth.uid
+          (existing().status == 'LOBBY'
+            && existing().guestUid == ''
+            && isActorAllowed(incoming().guestUid)
+            && incoming().guestUid != existing().hostUid
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'guestUid', 'guestName', 'guestElo', 'updatedAt'
             ]))
           ||
-          (existing().guestUid == request.auth.uid
+          (existing().guestUid != ''
+            && isActorAllowed(existing().guestUid)
             && incoming().guestUid == ''
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'guestUid', 'guestName', 'guestElo', 'updatedAt'
             ]))
         );
 
-      allow delete: if isVerifiedUser() && isValidId(roomCode) && isOwner(existing().hostUid);
+      allow delete: if isValidId(roomCode) && isActorAllowed(existing().hostUid);
     }
 
-    // Immutable completed online multiplayer match logs scoped to participants
+    // Immutable completed online multiplayer match logs
     match /onlineMatches/{matchId} {
-      allow get: if isSignedIn() && isValidId(matchId) && request.auth.uid in existing().participantUids;
+      allow get: if isValidId(matchId) && existing().participantUids.size() >= 1;
       allow list: if isSignedIn() && request.auth.uid in resource.data.participantUids && request.query.limit != null && request.query.limit <= 50;
 
-      allow create: if isVerifiedUser()
-        && isValidId(matchId)
+      allow create: if isValidId(matchId)
         && isValidOnlineMatchRecord(incoming(), matchId)
         && incoming().createdAt == request.time;
 

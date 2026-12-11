@@ -9,10 +9,15 @@ import {
 import { getTeamById } from '../../data/teams';
 import {
   calculateStarRating,
+  evaluateCollegeDraftStock,
+  evaluateHighSchoolRecruiting,
+  generateCollegeOffers,
+  generateTransferPortalOffers,
   getDefaultFrontOffice,
   POSITION_RATING_CAPS,
 } from '../../engine/careerEngine';
 import { MoraleFace, PixelStars, TrackBar, WireBox } from '../shared/RetroUi';
+import { TeamLogo } from '../shared/TeamLogo';
 import { PixelPortrait } from '../shared/PixelPortrait';
 import { retroAudio } from '../../audio/retroAudio';
 
@@ -74,7 +79,12 @@ export const FrontOfficeView: React.FC<FrontOfficeViewProps> = ({
   const [showInfo, setShowInfo] = useState(false);
   const [showFreeAgents, setShowFreeAgents] = useState(false);
   const [showStaffHires, setShowStaffHires] = useState(false);
+  const [showEraMarket, setShowEraMarket] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+
+  const isNfl = save.era === 'NFL';
+  const isHs = save.era === 'HIGH_SCHOOL';
+  const isCollege = save.era === 'COLLEGE';
 
   const usedCapM = useMemo(() => {
     const rosterSalary = save.roster.reduce(
@@ -82,16 +92,42 @@ export const FrontOfficeView: React.FC<FrontOfficeViewProps> = ({
       0
     );
     const playerM =
-      save.era === 'NFL'
+      isNfl
         ? Math.max(2, Math.round((Number(save.player.contract.salaryPerYear) || 1400000) / 1000000))
         : 5;
     return Math.min(fo.salaryCapM, rosterSalary + playerM);
-  }, [save.roster, save.player.contract.salaryPerYear, save.era, fo.salaryCapM]);
+  }, [save.roster, save.player.contract.salaryPerYear, isNfl, fo.salaryCapM]);
+
+  const hsRecruiting = useMemo(
+    () => (isHs ? evaluateHighSchoolRecruiting(save) : null),
+    [isHs, save]
+  );
+
+  const hsOffers = useMemo(() => {
+    if (!isHs) return [];
+    return generateCollegeOffers(save).slice(0, 5);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isHs, save.id, save.seasonNumber, save.week, save.player.starRating, save.player.relationships.gpa]);
+
+  const portalOffers = useMemo(() => {
+    if (!isCollege) return [];
+    return generateTransferPortalOffers(save).slice(0, 5);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isCollege, save.id, save.seasonNumber, save.week, save.player.starRating]);
+
+  const collegeDraftProj = useMemo(() => {
+    if (!isCollege || save.eraYear < 2) return null;
+    return evaluateCollegeDraftStock(save, 6);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isCollege, save.eraYear, save.id, save.seasonNumber, save.week, save.player.starRating]);
 
   const stadiumCost = Math.min(18, Math.max(2, fo.stadiumLevel + 1));
   const trainingCost = Math.min(18, Math.max(2, fo.trainingLevel + 1));
   const rehabCost = Math.min(18, Math.max(2, fo.rehabLevel + 1));
   const capCost = 25;
+  const hsGpaCost = 8;
+  const hsExposureCost = 10;
+  const nilBoostCost = 12;
 
   const commitFrontOffice = (updater: (next: CareerSave, nextFo: FrontOfficeState) => void) => {
     const next: CareerSave = JSON.parse(JSON.stringify(save));
@@ -137,6 +173,63 @@ export const FrontOfficeView: React.FC<FrontOfficeViewProps> = ({
       nextFo.salaryCapM += 25;
     });
     setNotice(`SALARY CAP RAISED TO $${fo.salaryCapM + 25}M!`);
+  };
+
+  const handleStudyHallGpa = () => {
+    const curGpa = save.player.relationships.gpa;
+    if (curGpa >= 4.0) {
+      retroAudio.play('error');
+      setNotice('GPA ALREADY AT 4.00!');
+      return;
+    }
+    if (fo.cc < hsGpaCost) {
+      retroAudio.play('error');
+      setNotice(`NEED ${hsGpaCost} CC FOR STUDY HALL`);
+      return;
+    }
+    retroAudio.play('starrating');
+    commitFrontOffice((next, nextFo) => {
+      nextFo.cc -= hsGpaCost;
+      next.player.relationships.gpa = Math.min(4.0, Math.round((next.player.relationships.gpa + 0.25) * 100) / 100);
+    });
+    setNotice(`ACADEMIC GPA BOOSTED TO ${Math.min(4.0, curGpa + 0.25).toFixed(2)}!`);
+  };
+
+  const handleRecruitingExposure = () => {
+    if (fo.cc < hsExposureCost) {
+      retroAudio.play('error');
+      setNotice(`NEED ${hsExposureCost} CC FOR FILM CAMP`);
+      return;
+    }
+    retroAudio.play('success');
+    commitFrontOffice((next, nextFo) => {
+      nextFo.cc -= hsExposureCost;
+      next.player.relationships.fans = Math.min(100, next.player.relationships.fans + 10);
+      next.player.relationships.coach = Math.min(100, next.player.relationships.coach + 6);
+      next.player.recruitingStars = Math.min(5, Math.max(next.player.recruitingStars, hsRecruiting?.stars ?? 3));
+    });
+    setNotice('CAMP FILM SENT TO TOP COLLEGE RECRUITERS (+10 EXPOSURE)!');
+  };
+
+  const handleNilCollectiveBoost = () => {
+    if (fo.cc < nilBoostCost) {
+      retroAudio.play('error');
+      setNotice(`NEED ${nilBoostCost} CC FOR NIL CAMPAIGN`);
+      return;
+    }
+    retroAudio.play('success');
+    const brandList = ['Local Auto Group', 'Varsity Apparel', 'Campus Energy Co', 'Pixel Sports Gear', 'State Credit Union'];
+    const existing = new Set(save.player.contract.nilDeals || []);
+    const nextDeal = brandList.find((b) => !existing.has(b)) || `NIL Collective Tier ${(save.player.contract.nilDeals?.length ?? 0) + 1}`;
+    commitFrontOffice((next, nextFo) => {
+      nextFo.cc -= nilBoostCost;
+      const curNil = Number(next.player.contract.salaryPerYear) || 45000;
+      next.player.contract.salaryPerYear = Math.round(curNil * 1.15 + 12000);
+      next.player.contract.nilDeals = [...(next.player.contract.nilDeals || []), nextDeal].slice(-4);
+      next.player.relationships.fans = Math.min(100, next.player.relationships.fans + 6);
+      next.player.cash += 8500;
+    });
+    setNotice(`SIGNED NIL DEAL: ${nextDeal.toUpperCase()}!`);
   };
 
   const handleHireStaff = (cand: (typeof STAFF_CANDIDATES)[number]) => {
@@ -268,17 +361,45 @@ export const FrontOfficeView: React.FC<FrontOfficeViewProps> = ({
         </div>
       )}
 
-      {/* Main 2-Column Layout matching image(2).png */}
+      {/* Main 2-Column Layout matching Retro Bowl Front Office */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 my-auto py-4 items-stretch">
-        {/* Left Side: Salary Cap + 3 Facilities with CC buttons */}
+        {/* Left Side: Era Top Bar (Cap / GPA / NIL) + 3 Facilities with CC buttons */}
         <div className="lg:col-span-7 flex flex-col gap-3.5 justify-between">
           <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-center">
-            <WireBox
-              title={`SALARY CAP ${usedCapM}M / ${fo.salaryCapM}M`}
-              className="sm:col-span-9"
-            >
-              <TrackBar value={capPctBars} max={10} cap={10} heightClass="h-5" />
-            </WireBox>
+            {isNfl ? (
+              <WireBox
+                title={`SALARY CAP ${usedCapM}M / ${fo.salaryCapM}M`}
+                className="sm:col-span-9"
+              >
+                <TrackBar value={capPctBars} max={10} cap={10} heightClass="h-5" />
+              </WireBox>
+            ) : isHs ? (
+              <WireBox
+                title={`GPA ${save.player.relationships.gpa.toFixed(2)} · ${hsRecruiting?.stars ?? 3}★ RECRUIT`}
+                className="sm:col-span-9"
+              >
+                <TrackBar
+                  value={Math.max(1, Math.min(10, Math.round((save.player.relationships.gpa / 4.0) * 10)))}
+                  max={10}
+                  cap={10}
+                  fillHex={save.player.relationships.gpa >= 2.2 ? '#4ADE80' : '#EF4444'}
+                  heightClass="h-5"
+                />
+              </WireBox>
+            ) : (
+              <WireBox
+                title={`NIL VALUE $${Math.round((save.player.contract.salaryPerYear || 35000) / 1000)}K/YR`}
+                className="sm:col-span-9"
+              >
+                <TrackBar
+                  value={Math.max(1, Math.min(10, Math.round(((save.player.contract.salaryPerYear || 35000) / 250000) * 10)))}
+                  max={10}
+                  cap={10}
+                  fillHex="#38BDF8"
+                  heightClass="h-5"
+                />
+              </WireBox>
+            )}
             <WireBox title="MORALE" className="sm:col-span-3">
               <div className="flex items-center justify-between pt-0.5">
                 <span className="text-[10px] text-[#E8C14B]">{Math.round(save.player.morale)}%</span>
@@ -442,11 +563,54 @@ export const FrontOfficeView: React.FC<FrontOfficeViewProps> = ({
             </div>
           </WireBox>
 
-          <WireBox title="DRAFT PICKS" rightLabel="RD 1-2-3">
-            <div className="text-center text-xs text-[#E8C14B] py-1">
-              {fo.draftPicks[0]} - {fo.draftPicks[1]} - {fo.draftPicks[2]}
-            </div>
-          </WireBox>
+          {isNfl ? (
+            <WireBox title="DRAFT PICKS" rightLabel="RD 1-2-3">
+              <div className="text-center text-xs text-[#E8C14B] py-1">
+                {fo.draftPicks[0]} - {fo.draftPicks[1]} - {fo.draftPicks[2]}
+              </div>
+            </WireBox>
+          ) : isHs ? (
+            <WireBox title="RECRUITING & OFFERS" rightLabel={`${hsRecruiting?.stars ?? 3}★`}>
+              <div className="space-y-1.5 py-0.5">
+                <div className="text-[7px] text-[#4ADE80] truncate">
+                  {hsRecruiting?.tierLabel.toUpperCase()}
+                </div>
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  {hsOffers.slice(0, 4).map((off) => {
+                    const t = getTeamById(off.teamId);
+                    return (
+                      <div
+                        key={off.id}
+                        className="flex items-center gap-1 bg-black/40 border border-white/40 px-1.5 py-0.5"
+                      >
+                        <TeamLogo team={t} size="xs" />
+                        <span className="text-[7px] text-white">{t.shortName}</span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </WireBox>
+          ) : (
+            <WireBox
+              title="NIL & PORTAL"
+              rightLabel={collegeDraftProj ? `RD ${collegeDraftProj.round} PROJ` : `TRUST ${Math.round(save.player.relationships.coach)}%`}
+            >
+              <div className="space-y-1 py-0.5">
+                <div className="text-[7px] text-[#E8C14B] truncate">
+                  {save.player.contract.nilDeals && save.player.contract.nilDeals.length > 0
+                    ? `DEALS: ${save.player.contract.nilDeals.join(', ').toUpperCase()}`
+                    : 'COLLECTIVE: BASE SCHOLARSHIP + NIL'}
+                </div>
+                <div className="flex items-center justify-between text-[7px] text-white/85">
+                  <span>PORTAL INTEREST: {portalOffers.length} SCHOOLS</span>
+                  {collegeDraftProj && (
+                    <span className="text-[#4ADE80]">PICK #{collegeDraftProj.overall}</span>
+                  )}
+                </div>
+              </div>
+            </WireBox>
+          )}
         </div>
       </div>
 
@@ -461,23 +625,51 @@ export const FrontOfficeView: React.FC<FrontOfficeViewProps> = ({
           >
             HOME
           </button>
-          <button
-            type="button"
-            onClick={handleIncreaseCap}
-            className="rb-pixel-btn bg-[#2855FF] text-white px-4 py-3 text-[9px] leading-tight"
-          >
-            INCREASE SALARY CAP ({capCost} CC)
-          </button>
+          {isNfl ? (
+            <button
+              type="button"
+              onClick={handleIncreaseCap}
+              className="rb-pixel-btn bg-[#2855FF] text-white px-4 py-3 text-[9px] leading-tight"
+            >
+              INCREASE SALARY CAP ({capCost} CC)
+            </button>
+          ) : isHs ? (
+            <button
+              type="button"
+              onClick={handleStudyHallGpa}
+              className="rb-pixel-btn bg-[#2855FF] text-white px-4 py-3 text-[9px] leading-tight"
+            >
+              STUDY HALL GPA+ ({hsGpaCost} CC)
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={handleNilCollectiveBoost}
+              className="rb-pixel-btn bg-[#2855FF] text-white px-4 py-3 text-[9px] leading-tight"
+            >
+              NIL COLLECTIVE BOOST ({nilBoostCost} CC)
+            </button>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          <button
-            type="button"
-            onClick={() => setShowFreeAgents(true)}
-            className="rb-pixel-btn bg-[#2855FF] text-white px-4 py-3 text-[9px]"
-          >
-            FREE AGENTS
-          </button>
+          {isNfl ? (
+            <button
+              type="button"
+              onClick={() => setShowFreeAgents(true)}
+              className="rb-pixel-btn bg-[#2855FF] text-white px-4 py-3 text-[9px]"
+            >
+              FREE AGENTS
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setShowEraMarket(true)}
+              className="rb-pixel-btn bg-[#2855FF] text-white px-4 py-3 text-[9px]"
+            >
+              {isHs ? 'COLLEGE OFFERS' : 'TRANSFER PORTAL'}
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setShowStaffHires(true)}
@@ -487,6 +679,89 @@ export const FrontOfficeView: React.FC<FrontOfficeViewProps> = ({
           </button>
         </div>
       </div>
+
+      {/* HS RECRUITING OFFERS / COLLEGE TRANSFER PORTAL MODAL */}
+      {showEraMarket && !isNfl && (
+        <div className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-4">
+          <div className="w-full max-w-lg bg-[#062B66] border-2 border-white shadow-[3px_3px_0_#000] p-5 space-y-3">
+            <div className="flex items-center justify-between border-b-2 border-white/30 pb-2">
+              <span className="text-xs text-[#E8C14B]">
+                {isHs
+                  ? `RECRUITING BOARD (${hsRecruiting?.stars ?? 3}★) · ${fo.cc} CC`
+                  : `NIL & TRANSFER PORTAL · ${fo.cc} CC`}
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowEraMarket(false)}
+                className="rb-pixel-btn bg-[#C82323] text-white px-3 py-1 text-[9px]"
+              >
+                X
+              </button>
+            </div>
+            {isHs && hsRecruiting && (
+              <div className="bg-black/40 border border-white/40 p-2.5 space-y-1">
+                <div className="text-[8px] text-[#4ADE80]">
+                  {hsRecruiting.tierLabel.toUpperCase()} · SCORE {hsRecruiting.score}/100
+                </div>
+                <div className="text-[7px] text-white/85 leading-relaxed">
+                  {hsRecruiting.productionNote.toUpperCase()}
+                </div>
+                <div className="pt-1">
+                  <button
+                    type="button"
+                    onClick={handleRecruitingExposure}
+                    className="rb-pixel-btn bg-[#39B44A] text-white px-3 py-1.5 text-[8px]"
+                  >
+                    SEND CAMP FILM ({hsExposureCost} CC)
+                  </button>
+                </div>
+              </div>
+            )}
+            {isCollege && (
+              <div className="bg-black/40 border border-white/40 p-2.5 space-y-1">
+                <div className="text-[8px] text-[#E8C14B]">
+                  NIL VALUATION: ${(save.player.contract.salaryPerYear || 35000).toLocaleString()}/YR · COACH TRUST {Math.round(save.player.relationships.coach)}%
+                </div>
+                {collegeDraftProj ? (
+                  <div className="text-[7px] text-[#4ADE80]">
+                    EARLY NFL SCOUTING: PROJ ROUND {collegeDraftProj.round} (PICK #{collegeDraftProj.overall})
+                  </div>
+                ) : (
+                  <div className="text-[7px] text-white/75">
+                    NFL DRAFT PROJECTION UNLOCKS IN SOPHOMORE+ SEASON
+                  </div>
+                )}
+              </div>
+            )}
+            <div className="space-y-2 max-h-[300px] overflow-y-auto">
+              {(isHs ? hsOffers : portalOffers).map((off) => {
+                const tm = getTeamById(off.teamId);
+                return (
+                  <div
+                    key={off.id}
+                    className="bg-[#062B66] border-2 border-white/50 p-2.5 flex items-center justify-between gap-2"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <TeamLogo team={tm} size="sm" />
+                      <div className="min-w-0">
+                        <div className="text-[9px] text-white truncate">
+                          {tm.name.toUpperCase()} ({tm.conference})
+                        </div>
+                        <div className="text-[7px] text-[#E8C14B] mt-1 truncate">
+                          {off.role.toUpperCase()} · NIL ${off.salaryOrNil.toLocaleString()}/YR
+                        </div>
+                      </div>
+                    </div>
+                    <span className="text-[7px] text-[#4ADE80] shrink-0">
+                      {isHs ? 'OFFERED' : 'INTERESTED'}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* FREE AGENTS MODAL */}
       {showFreeAgents && (

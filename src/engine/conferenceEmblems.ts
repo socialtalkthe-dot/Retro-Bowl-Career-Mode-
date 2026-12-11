@@ -91,7 +91,10 @@ export function getConferenceEmblemCanvas(
   ctx.strokeRect(2, 2, 28, 28);
 
   ctx.fillStyle = pal.fg;
-  ctx.font = pal.label.length >= 4 ? 'bold 8px monospace' : 'bold 10px monospace';
+  ctx.font =
+    pal.label.length >= 4
+      ? 'bold 8px "8-bit Operator+ 8", monospace'
+      : 'bold 10px "8-bit Operator+ 8", monospace';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText(pal.label, 16, 17);

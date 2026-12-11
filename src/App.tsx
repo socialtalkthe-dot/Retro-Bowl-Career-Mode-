@@ -457,7 +457,7 @@ export default function App() {
 
   if (authChecking) {
     return (
-      <div className="min-h-screen bg-[#041638] text-white flex items-center justify-center px-4">
+      <div className="w-screen h-screen bg-[#2855FF] text-white flex items-center justify-center px-4 overflow-hidden">
         <div className="rb-panel px-6 py-5 text-[10px] text-[#E8C14B] rb-shadow">
           LOADING RETRO BOWL...
         </div>
@@ -534,7 +534,7 @@ export default function App() {
   if (isCareerMatchView && activeSave && activeMatchGame) {
     return (
       <div
-        className="rb-stage-screen text-white flex flex-col"
+        className="rb-stage-screen w-screen h-screen text-white flex flex-col overflow-hidden"
         style={{ ['--rb-stage-bg' as string]: stageBg }}
       >
         <MatchDayView
@@ -581,7 +581,7 @@ export default function App() {
 
   return (
     <div
-      className="rb-stage-screen text-white flex flex-col items-center justify-center p-2 sm:p-4"
+      className="rb-stage-screen w-screen h-screen text-white flex flex-col overflow-hidden"
       style={{ ['--rb-stage-bg' as string]: stageBg }}
     >
       <input
@@ -592,9 +592,9 @@ export default function App() {
         className="hidden"
       />
 
-      {/* Centered 16:9 Retro Bowl Landscape Viewport (max-width: 960px) */}
+      {/* Edge-to-Edge Fullscreen Retro Bowl Viewport */}
       <div
-        className="rb-viewport-frame flex flex-col overflow-hidden"
+        className="rb-viewport-frame w-full h-full flex-1 min-h-0 flex flex-col overflow-hidden"
         style={{ ['--rb-stage-bg' as string]: stageBg }}
       >
         {/* Crisp Retro Bowl Top Header Strip */}

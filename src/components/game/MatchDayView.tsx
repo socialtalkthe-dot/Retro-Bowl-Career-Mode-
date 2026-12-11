@@ -366,11 +366,10 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
     const xpBarSegments = Math.max(1, Math.min(10, Math.round((projXp / Math.max(1, projToNext)) * 10)));
 
     return (
-      <div className="min-h-screen flex items-center justify-center p-2 sm:p-4 bg-[#041638]">
-        <div
-          className="rb-viewport-frame w-full max-w-[960px] p-4 sm:p-6 flex items-center justify-center"
-          style={{ backgroundColor: stageBg }}
-        >
+      <div
+        className="w-screen h-screen overflow-y-auto flex items-center justify-center p-4 sm:p-6"
+        style={{ backgroundColor: stageBg }}
+      >
         <div className="w-full max-w-2xl bg-[#062B66] border-2 border-white shadow-[3px_3px_0_#000] p-5 sm:p-6 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b-2 border-white/30 pb-3">
             <div className="flex items-center gap-3 min-w-0">
@@ -518,7 +517,6 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
             </button>
           </div>
         </div>
-        </div>
 
         {showLevelUpModal && (
           <div className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-4">
@@ -582,11 +580,10 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
   const networks = getNetworksForEra(save.era);
 
   return (
-    <div className="min-h-screen w-full bg-[#041638] flex items-center justify-center p-2 sm:p-4 select-none overflow-x-hidden">
-      <div
-        className="rb-viewport-frame w-full max-w-[960px] text-white flex flex-col justify-between p-4 sm:p-5"
-        style={{ backgroundColor: stageBg }}
-      >
+    <div
+      className="w-screen h-screen overflow-y-auto overflow-x-hidden text-white flex flex-col justify-between p-4 sm:p-6 select-none"
+      style={{ backgroundColor: stageBg }}
+    >
       {/* Top Header: WEEK X flanked by team logos */}
       <div className="w-full flex items-center justify-center gap-5 pt-1">
         <TeamLogo team={awayTeam} size="md" />
@@ -844,7 +841,6 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
           onClose={() => setShowFieldDesigner(false)}
         />
       )}
-      </div>
     </div>
   );
 };

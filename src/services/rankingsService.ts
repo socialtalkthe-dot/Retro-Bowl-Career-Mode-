@@ -4,6 +4,7 @@ import {
   getDoc,
   getDocs,
   limit,
+  orderBy,
   query,
   serverTimestamp,
   setDoc,
@@ -69,6 +70,17 @@ export function sanitizeFirestoreId(raw: string): string {
     .replace(/[^a-zA-Z0-9_-]/g, '_')
     .slice(0, 128);
   return clean || 'player_anon';
+}
+
+export function toFirestoreActorUid(rawUid: string): string {
+  const clean = String(rawUid || '')
+    .replace(/[^a-zA-Z0-9_-]/g, '_')
+    .slice(0, 124);
+  if (!clean) return '';
+  if (clean.startsWith('guest_') || clean.startsWith('acc_')) {
+    return clean.length >= 6 ? clean : `${clean}_user`;
+  }
+  return `acc_${clean}`;
 }
 
 function clampInt(val: unknown, min: number, max: number, fallback = min): number {
@@ -254,10 +266,16 @@ export function getAllSeededAndLocalRankings(
 }
 
 export async function upsertRankingToFirestore(profile: RankingProfile): Promise<void> {
+  if (!db) return;
   const user = auth?.currentUser;
-  if (!db || !user || !user.emailVerified) return;
-  const safeUid = sanitizeFirestoreId(user.uid);
-  if (profile.uid !== user.uid && profile.uid !== safeUid) return;
+  let safeUid = '';
+  if (user && user.emailVerified) {
+    safeUid = sanitizeFirestoreId(user.uid);
+    if (profile.uid !== user.uid && profile.uid !== safeUid) return;
+  } else if (!user) {
+    safeUid = toFirestoreActorUid(profile.uid);
+  }
+  if (!safeUid) return;
 
   const docRef = doc(db, 'rankings', safeUid);
   const payload = sanitizeRankingPayload(profile, safeUid);
@@ -305,12 +323,23 @@ export async function fetchFirestoreRankings(
 ): Promise<RankingProfile[]> {
   if (!db) return getAllSeededAndLocalRankings(region);
   try {
-    const q = query(
-      collection(db, 'rankings'),
-      where('isPublic', '==', true),
-      limit(100)
-    );
-    const snap = await getDocs(q);
+    let snap;
+    try {
+      const orderedQ = query(
+        collection(db, 'rankings'),
+        where('isPublic', '==', true),
+        orderBy('onlineElo', 'desc'),
+        limit(100)
+      );
+      snap = await getDocs(orderedQ);
+    } catch {
+      const fallbackQ = query(
+        collection(db, 'rankings'),
+        where('isPublic', '==', true),
+        limit(100)
+      );
+      snap = await getDocs(fallbackQ);
+    }
     const remote: RankingProfile[] = [];
     snap.forEach((docSnap) => {
       const data = docSnap.data() as RankingProfile;
@@ -341,13 +370,24 @@ export async function recordOnlineMatchToFirestore(params: {
   homeScore: number;
   awayScore: number;
   participantUids?: string[];
+  hostUid?: string;
 }): Promise<void> {
+  if (!db) return;
   const user = auth?.currentUser;
-  if (!db || !user || !user.emailVerified) return;
-  const safeUid = sanitizeFirestoreId(user.uid);
+  const safeUid =
+    user && user.emailVerified
+      ? sanitizeFirestoreId(user.uid)
+      : !user && params.hostUid
+        ? toFirestoreActorUid(params.hostUid)
+        : '';
+  if (!safeUid) return;
+
   const matchId = sanitizeFirestoreId(`m_${Date.now()}_${safeUid.slice(0, 12)}`);
+  const normalizedParticipants = (params.participantUids || []).map((u) =>
+    user && user.emailVerified ? sanitizeFirestoreId(u) : toFirestoreActorUid(u)
+  );
   const participants = Array.from(
-    new Set([safeUid, ...(params.participantUids || []).map(sanitizeFirestoreId)])
+    new Set([safeUid, ...normalizedParticipants.filter(Boolean)])
   ).slice(0, 10);
 
   try {

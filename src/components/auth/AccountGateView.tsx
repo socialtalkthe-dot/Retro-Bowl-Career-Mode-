@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import {
   createOrLoadGuestAccount,
+  getOrCreateDefaultGuestHandle,
   loginAccount,
   PlayerAccount,
   registerAccount,
@@ -15,7 +16,7 @@ interface AccountGateViewProps {
 
 export const AccountGateView: React.FC<AccountGateViewProps> = ({ onAuthenticated }) => {
   const [authTab, setAuthTab] = useState<'GUEST' | 'SIGNUP' | 'LOGIN'>('GUEST');
-  const [guestHandle, setGuestHandle] = useState('GUEST');
+  const [guestHandle, setGuestHandle] = useState(() => getOrCreateDefaultGuestHandle());
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
@@ -24,7 +25,9 @@ export const AccountGateView: React.FC<AccountGateViewProps> = ({ onAuthenticate
   const handleGuestPlay = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     retroAudio.play('success');
-    const account = createOrLoadGuestAccount(guestHandle.trim() || 'GUEST');
+    const account = createOrLoadGuestAccount(
+      guestHandle.trim() || getOrCreateDefaultGuestHandle()
+    );
     onAuthenticated(account);
   };
 
@@ -60,7 +63,7 @@ export const AccountGateView: React.FC<AccountGateViewProps> = ({ onAuthenticate
 
   return (
     <div
-      className="min-h-[540px] flex-1 bg-[#2855FF] text-white flex items-center justify-center px-4 py-6 select-none"
+      className="w-screen h-screen overflow-y-auto bg-[#2855FF] text-white flex items-center justify-center px-4 py-6 select-none"
       style={{ ['--rb-stage-bg' as string]: '#2855FF' }}
     >
       <div className="w-full max-w-md space-y-5">
@@ -130,7 +133,7 @@ export const AccountGateView: React.FC<AccountGateViewProps> = ({ onAuthenticate
                   maxLength={22}
                   value={guestHandle}
                   onChange={(e) => setGuestHandle(e.target.value)}
-                  placeholder="GUEST"
+                  placeholder="Guest1234"
                   className="w-full bg-[#062B66] border-2 border-white px-3 py-2.5 text-[10px] text-white focus:outline-none focus:border-[#E8C14B]"
                 />
               </label>
@@ -231,7 +234,7 @@ export const ModeSelectView: React.FC<ModeSelectViewProps> = ({
 }) => {
   return (
     <div
-      className="min-h-[540px] flex-1 w-full bg-[#2855FF] text-white flex flex-col justify-between p-4 sm:p-5 select-none"
+      className="w-screen h-screen overflow-y-auto bg-[#2855FF] text-white flex flex-col justify-between p-4 sm:p-6 select-none"
       style={{ ['--rb-stage-bg' as string]: '#2855FF' }}
     >
       {/* Classic Retro Bowl Top Strip */}
