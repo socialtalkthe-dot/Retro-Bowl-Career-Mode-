@@ -632,6 +632,78 @@ export function snapshotRetroBowlSavedata(): RetroBowlSaveSnapshot {
   return best ?? parseSnapshotFromRawIni('');
 }
 
+export type CrossTierBucket = 'NFL' | 'FBS' | 'FCS' | 'D2' | 'HS';
+
+export function getTeamPowerTier(team: LeagueTeam): CrossTierBucket {
+  if (team.era === 'NFL') return 'NFL';
+  if (team.era === 'HIGH_SCHOOL') return 'HS';
+  if (team.subdivision === 'D2') return 'D2';
+  if (team.subdivision === 'FCS') return 'FCS';
+  return 'FBS';
+}
+
+export function getTeamDisplayOvr(team: LeagueTeam): number {
+  const raw = team.ovr ?? Math.round(((team.offense + team.defense) / 2) * 10);
+  return Math.max(38, Math.min(99, Math.round(raw)));
+}
+
+export function getCrossTierEffectivePower(team: LeagueTeam): number {
+  const ovr = getTeamDisplayOvr(team);
+  const tier = getTeamPowerTier(team);
+  switch (tier) {
+    case 'NFL':
+      return Math.max(88, Math.min(99, 88 + ((ovr - 60) / 36) * 11));
+    case 'FBS':
+      return Math.max(72, Math.min(88, 72 + ((ovr - 55) / 40) * 16));
+    case 'FCS':
+      return Math.max(64, Math.min(76, 64 + ((ovr - 50) / 45) * 12));
+    case 'D2':
+      return Math.max(58, Math.min(70, 58 + ((ovr - 45) / 50) * 12));
+    case 'HS':
+    default:
+      return Math.max(40, Math.min(62, 40 + ((ovr - 38) / 58) * 22));
+  }
+}
+
+function applyCrossTierTeamScaling(
+  team: LeagueTeam,
+  opponent: LeagueTeam,
+  evenTeams: boolean
+): { team: LeagueTeam; attrScale: number; effectivePower: number } {
+  if (evenTeams) {
+    return {
+      team: { ...team, offense: 7, defense: 7 },
+      attrScale: 1,
+      effectivePower: 70,
+    };
+  }
+  const tierA = getTeamPowerTier(team);
+  const tierB = getTeamPowerTier(opponent);
+  const eff = getCrossTierEffectivePower(team);
+  if (tierA === tierB) {
+    return { team, attrScale: 1, effectivePower: eff };
+  }
+
+  // Cross-tier Exhibition scaling: map Effective Power (40..99) to Retro Bowl 1..10 engine ratings
+  const targetEngineRating = Math.max(1, Math.min(10, (eff - 35) / 6.4));
+  const rawAvg = Math.max(1, (team.offense + team.defense) / 2);
+  const offBias = Math.max(-1.2, Math.min(1.2, team.offense - rawAvg));
+  const defBias = Math.max(-1.2, Math.min(1.2, team.defense - rawAvg));
+  const scaledOff = Math.max(1, Math.min(10, Math.round(targetEngineRating + offBias * 0.5)));
+  const scaledDef = Math.max(1, Math.min(10, Math.round(targetEngineRating + defBias * 0.5)));
+  const attrScale = Math.max(0.22, Math.min(1.4, targetEngineRating / rawAvg));
+
+  return {
+    team: {
+      ...team,
+      offense: scaledOff,
+      defense: scaledDef,
+    },
+    attrScale,
+    effectivePower: eff,
+  };
+}
+
 function buildBridgeRosterSlots(params: {
   playerFirstName: string;
   playerLastName: string;
@@ -644,9 +716,12 @@ function buildBridgeRosterSlots(params: {
   teamDefense: number;
   teamId?: string;
   roster?: Teammate[];
+  attrScale?: number;
 }): BridgeRosterSlot[] {
-  const offBase = Math.max(4, Math.min(9, Math.round(params.teamOffense || 6)));
-  const defBase = Math.max(4, Math.min(9, Math.round(params.teamDefense || 6)));
+  const scale = params.attrScale ?? 1;
+  const minClamp = scale < 0.9 ? 1 : 4;
+  const offBase = Math.max(minClamp, Math.min(10, Math.round(params.teamOffense || 6)));
+  const defBase = Math.max(minClamp, Math.min(10, Math.round(params.teamDefense || 6)));
 
   const candidatePool: Array<{
     gmPos: number;
@@ -669,10 +744,10 @@ function buildBridgeRosterSlots(params: {
         gmPos: mapPositionToGm(tm.position),
         firstName,
         lastName,
-        speed: Math.max(1, Math.min(10, Math.round(tm.attributes?.speed ?? offBase))),
-        strength: Math.max(1, Math.min(10, Math.round(tm.attributes?.strength ?? offBase))),
-        skill: Math.max(1, Math.min(10, Math.round(tm.attributes?.skill ?? offBase))),
-        stamina: Math.max(1, Math.min(10, Math.round(tm.attributes?.stamina ?? 7))),
+        speed: Math.max(1, Math.min(10, Math.round((tm.attributes?.speed ?? offBase) * scale))),
+        strength: Math.max(1, Math.min(10, Math.round((tm.attributes?.strength ?? offBase) * scale))),
+        skill: Math.max(1, Math.min(10, Math.round((tm.attributes?.skill ?? offBase) * scale))),
+        stamina: Math.max(1, Math.min(10, Math.round((tm.attributes?.stamina ?? 7) * scale))),
         rating: Number(tm.rating) || 3,
       });
     }
@@ -683,10 +758,10 @@ function buildBridgeRosterSlots(params: {
         gmPos: mapPositionToGm(rp.p as Position),
         firstName: rp.f,
         lastName: rp.l,
-        speed: Math.max(1, Math.min(10, Math.round(rp.sp || offBase))),
-        strength: Math.max(1, Math.min(10, Math.round(rp.st || offBase))),
-        skill: Math.max(1, Math.min(10, Math.round(rp.s || offBase))),
-        stamina: Math.max(1, Math.min(10, Math.round(rp.stm || 7))),
+        speed: Math.max(1, Math.min(10, Math.round((rp.sp || offBase) * scale))),
+        strength: Math.max(1, Math.min(10, Math.round((rp.st || offBase) * scale))),
+        skill: Math.max(1, Math.min(10, Math.round((rp.s || offBase) * scale))),
+        stamina: Math.max(1, Math.min(10, Math.round((rp.stm || 7) * scale))),
         rating: Number(rp.r) || 3,
       });
     }
@@ -812,7 +887,8 @@ export function prepareRetroBowlCareerMatch(
   const collegeTheme = homeTeamObj.era === 'COLLEGE'
     ? resolveCollegeSpecialField(homeTeamObj, isNeutralSite, game.playoffRoundName)
     : {};
-  const mergedCustomField: CustomFieldConfig | undefined = save.customField
+  const useUserCustomField = Boolean(save.customField) && Boolean(game.isHome) && !isNeutralSite;
+  const mergedCustomField: CustomFieldConfig | undefined = useUserCustomField && save.customField
     ? {
         ...save.customField,
         turfPrimary:
@@ -824,19 +900,23 @@ export function prepareRetroBowlCareerMatch(
             ? collegeTheme.turfSecondary
             : save.customField.turfSecondary,
         endzoneBg:
-          isNeutralSite
-            ? (homeTeamObj.uniforms.endzone || homeKit.shirt)
-            : (save.customField.endzoneBg || collegeTheme.endzoneBg || homeTeamObj.uniforms.endzone || homeKit.shirt),
-        commemorativeStamp:
-          isNeutralSite && era === 'NFL'
-            ? 'SUPER_BOWL'
-            : isNeutralSite && era === 'COLLEGE'
-              ? 'CFP'
-              : isNeutralSite && era === 'HIGH_SCHOOL'
-                ? 'STATE_FINALS'
-                : save.customField.commemorativeStamp,
+          save.customField.endzoneBg || collegeTheme.endzoneBg || homeTeamObj.uniforms.endzone || homeKit.shirt,
       }
-    : undefined;
+    : isNeutralSite
+      ? {
+          ...(save.customField || ({} as CustomFieldConfig)),
+          turfPrimary: '#2f8236',
+          turfSecondary: '#29722f',
+          endzoneBg: homeTeamObj.uniforms.endzone || homeKit.shirt,
+          endzoneText: (homeTeamObj.endzoneText || homeTeamObj.mascot || homeTeamObj.name).toUpperCase().slice(0, 14),
+          commemorativeStamp:
+            era === 'NFL'
+              ? 'SUPER_BOWL'
+              : era === 'COLLEGE'
+                ? 'CFP'
+                : 'STATE_FINALS',
+        }
+      : undefined;
   const awayEzWord = (awayTeamObj.endzoneText || awayTeamObj.mascot || awayTeamObj.name).toUpperCase().slice(0, 14);
   const homeEzWord = (mergedCustomField?.endzoneText || homeTeamObj.endzoneText || homeTeamObj.mascot || homeTeamObj.name)
     .toUpperCase()
@@ -875,7 +955,7 @@ export function prepareRetroBowlCareerMatch(
     awayKit,
     homeKit,
     awayEndzoneHex: awayTeamObj.uniforms.endzone || awayKit.shirt,
-    homeEndzoneHex: mergedCustomField?.endzoneBg || homeTeamObj.uniforms.endzone || homeKit.shirt,
+    homeEndzoneHex: mergedCustomField?.endzoneBg || collegeTheme.endzoneBg || homeTeamObj.uniforms.endzone || homeKit.shirt,
     awayEndzoneSecondaryHex:
       awayKit.stripe && awayKit.stripe !== (awayTeamObj.uniforms.endzone || awayKit.shirt)
         ? awayKit.stripe
@@ -992,8 +1072,10 @@ export function prepareRetroBowlExhibitionMatch(params: {
   const rawTeamA = getTeamById(params.teamAId);
   const rawTeamB = getTeamById(params.teamBId);
   const evenTeams = Boolean(params.evenTeams);
-  const teamA = evenTeams ? { ...rawTeamA, offense: 7, defense: 7 } : rawTeamA;
-  const teamB = evenTeams ? { ...rawTeamB, offense: 7, defense: 7 } : rawTeamB;
+  const scaledA = applyCrossTierTeamScaling(rawTeamA, rawTeamB, evenTeams);
+  const scaledB = applyCrossTierTeamScaling(rawTeamB, rawTeamA, evenTeams);
+  const teamA = scaledA.team;
+  const teamB = scaledB.team;
   const era = teamA.era;
   const uni = params.uniformChoice ?? 'home';
   const isHome = params.isHome ?? true;
@@ -1010,14 +1092,19 @@ export function prepareRetroBowlExhibitionMatch(params: {
   const awayKit = isHome ? teamB.uniforms.away : teamA.uniforms[uni];
   const homeKit = isHome ? teamA.uniforms[uni] : teamB.uniforms.home;
 
-  const baseAttrVal = evenTeams ? 7 : Math.max(5, Math.min(9, Math.round(teamA.offense)));
+  const isCrossTier = !evenTeams && getTeamPowerTier(rawTeamA) !== getTeamPowerTier(rawTeamB);
+  const baseAttrVal = evenTeams
+    ? 7
+    : isCrossTier
+      ? Math.max(1, Math.min(10, Math.round((teamA.offense + teamA.defense) / 2)))
+      : Math.max(5, Math.min(9, Math.round(teamA.offense)));
   const playerAttrs = {
     speed: baseAttrVal,
     strength: baseAttrVal,
-    skill: Math.max(6, baseAttrVal),
-    stamina: 8,
-    footballIq: 7,
-    clutch: 7,
+    skill: isCrossTier ? baseAttrVal : Math.max(6, baseAttrVal),
+    stamina: isCrossTier ? Math.max(2, Math.min(10, Math.round(8 * scaledA.attrScale))) : 8,
+    footballIq: isCrossTier ? Math.max(2, Math.min(10, Math.round(7 * scaledA.attrScale))) : 7,
+    clutch: isCrossTier ? Math.max(2, Math.min(10, Math.round(7 * scaledA.attrScale))) : 7,
   };
   const activeBadges = getBadgeIdsForPlayer(params.position, 4, playerAttrs);
 
@@ -1110,11 +1197,12 @@ export function prepareRetroBowlExhibitionMatch(params: {
       teamOffense: teamA.offense,
       teamDefense: teamA.defense,
       teamId: teamA.id,
+      attrScale: scaledA.attrScale,
     }),
     opponentTendencies: params.opponentTendencies ?? {
       runRate: 0.38,
-      passAggression: Math.max(0.3, Math.min(0.85, teamB.offense / 10)),
-      defAggression: Math.max(0.3, Math.min(0.85, teamB.defense / 10)),
+      passAggression: Math.max(0.22, Math.min(0.95, teamB.offense / 10)),
+      defAggression: Math.max(0.22, Math.min(0.95, teamB.defense / 10)),
     },
     controlMode,
     playBothSides,

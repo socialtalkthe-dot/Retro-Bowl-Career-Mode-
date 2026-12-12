@@ -166,6 +166,8 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
   const [teamBId, setTeamBId] = useState<string>('nfl_phi');
   const [teamAEraTab, setTeamAEraTab] = useState<ArenaEraTab>('ALL');
   const [teamBEraTab, setTeamBEraTab] = useState<ArenaEraTab>('ALL');
+  const [teamASearch, setTeamASearch] = useState<string>('');
+  const [teamBSearch, setTeamBSearch] = useState<string>('');
   const [evenTeams, setEvenTeams] = useState<boolean>(false);
   const [quarterLength, setQuarterLength] = useState<2 | 2.5 | 3>(2.5);
   const [isPrivateRoom, setIsPrivateRoom] = useState(false);
@@ -1851,6 +1853,13 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
                   </button>
                 ))}
               </div>
+              <input
+                type="text"
+                value={teamASearch}
+                onChange={(e) => setTeamASearch(e.target.value)}
+                placeholder="SEARCH TEAM OR CITY..."
+                className="w-full bg-[#062B66] border border-white/70 px-2 py-1 text-[7px] text-white placeholder:text-white/50"
+              />
               <select
                 value={teamAId}
                 onChange={(e) => setTeamAId(e.target.value)}
@@ -1858,7 +1867,8 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
               >
                 {(() => {
                   const selA = getTeamById(teamAId);
-                  const listA =
+                  const qA = teamASearch.trim().toLowerCase();
+                  const baseA =
                     teamAEraTab === 'NFL'
                       ? NFL_TEAMS
                       : teamAEraTab === 'HS'
@@ -1866,6 +1876,13 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
                         : teamAEraTab === 'FBS' || teamAEraTab === 'FCS' || teamAEraTab === 'D2'
                           ? COLLEGE_TEAMS.filter((t) => (t.subdivision ?? 'FBS') === teamAEraTab)
                           : [...NFL_TEAMS, ...COLLEGE_TEAMS, ...HIGH_SCHOOL_TEAMS];
+                  const listA: typeof baseA = [];
+                  for (let i = 0; i < baseA.length; i++) {
+                    const t = baseA[i];
+                    if (qA && !t.name.toLowerCase().includes(qA) && !t.city.toLowerCase().includes(qA)) continue;
+                    listA.push(t);
+                    if (listA.length >= 120) break;
+                  }
                   const inListA = listA.some((t) => t.id === selA.id);
                   return (
                     <>
@@ -1904,6 +1921,13 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
                   </button>
                 ))}
               </div>
+              <input
+                type="text"
+                value={teamBSearch}
+                onChange={(e) => setTeamBSearch(e.target.value)}
+                placeholder="SEARCH TEAM OR CITY..."
+                className="w-full bg-[#062B66] border border-white/70 px-2 py-1 text-[7px] text-white placeholder:text-white/50"
+              />
               <select
                 value={teamBId}
                 onChange={(e) => setTeamBId(e.target.value)}
@@ -1911,7 +1935,8 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
               >
                 {(() => {
                   const selB = getTeamById(teamBId);
-                  const listB =
+                  const qB = teamBSearch.trim().toLowerCase();
+                  const baseB =
                     teamBEraTab === 'NFL'
                       ? NFL_TEAMS
                       : teamBEraTab === 'HS'
@@ -1919,6 +1944,13 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
                         : teamBEraTab === 'FBS' || teamBEraTab === 'FCS' || teamBEraTab === 'D2'
                           ? COLLEGE_TEAMS.filter((t) => (t.subdivision ?? 'FBS') === teamBEraTab)
                           : [...NFL_TEAMS, ...COLLEGE_TEAMS, ...HIGH_SCHOOL_TEAMS];
+                  const listB: typeof baseB = [];
+                  for (let i = 0; i < baseB.length; i++) {
+                    const t = baseB[i];
+                    if (qB && !t.name.toLowerCase().includes(qB) && !t.city.toLowerCase().includes(qB)) continue;
+                    listB.push(t);
+                    if (listB.length >= 120) break;
+                  }
                   const inListB = listB.some((t) => t.id === selB.id);
                   return (
                     <>

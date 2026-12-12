@@ -970,10 +970,11 @@
           cvs.height = size;
           var ctx = cvs.getContext('2d');
           if (ctx && img.width > 0 && img.height > 0) {
+            ctx.imageSmoothingEnabled = false;
             var scale = (size - 6) / Math.max(img.width, img.height);
-            var dw = img.width * scale;
-            var dh = img.height * scale;
-            ctx.drawImage(img, (size - dw) * 0.5, (size - dh) * 0.5, dw, dh);
+            var dw = Math.round(img.width * scale);
+            var dh = Math.round(img.height * scale);
+            ctx.drawImage(img, Math.round((size - dw) * 0.5), Math.round((size - dh) * 0.5), dw, dh);
             var pngUrl = cvs.toDataURL('image/png');
             if (typeof sprite_add === 'function') {
               var spr = sprite_add(pngUrl, 1, false, false, 0, 0);
@@ -1093,37 +1094,44 @@
     draw_sprite_ext(inst, entry.spr, 0, x, y, 1, 1, 0, 16777215, typeof alpha === 'number' ? alpha : 1);
   }
 
-  function buildYardNumberSprites() {
-    if (bridgeState.yardSpritesBuilt) return;
-    bridgeState.yardSpritesBuilt = true;
-    // Crisp 16-bit pixel 10-yard numerals: bottom upright (<10..50..10>), top 180-rotated (10>..50..<10)
-    var labels = [
-      { yd: 10, bot: '<10', top: '10>' },
-      { yd: 20, bot: '<20', top: '20>' },
-      { yd: 30, bot: '<30', top: '30>' },
-      { yd: 40, bot: '<40', top: '40>' },
-      { yd: 50, bot: '50', top: '50' },
-      { yd: 60, bot: '40>', top: '<40' },
-      { yd: 70, bot: '30>', top: '<30' },
-      { yd: 80, bot: '20>', top: '<20' },
-      { yd: 90, bot: '10>', top: '<10' },
+  function startTurfAtlasLoad(isCoMode) {
+    var key = isCoMode ? 'co' : 'pro';
+    if (!bridgeState.turfAtlasCache) bridgeState.turfAtlasCache = {};
+    if (!bridgeState.turfAtlasLoading) bridgeState.turfAtlasLoading = {};
+    if (bridgeState.turfAtlasCache[key] || bridgeState.turfAtlasLoading[key]) return;
+    bridgeState.turfAtlasLoading[key] = true;
+    try {
+      var img = new Image();
+      img.onload = function () {
+        try {
+          // Exact 1x field playing surface inside spr_field (tex1 at 2,787) & spr_field_co (tex2 at 2,243)
+          var srcX = 2 + 150;
+          var srcY = (isCoMode ? 243 : 787) + 33;
+          var w = 1000;
+          var h = 168;
+          var cvs = document.createElement('canvas');
+          cvs.width = w;
+          cvs.height = h;
+          var ctx = cvs.getContext('2d');
+          if (ctx) {
+            ctx.imageSmoothingEnabled = false;
+            ctx.drawImage(img, srcX, srcY, w, h, 0, 0, w, h);
+            bridgeState.turfAtlasCache[key] = ctx.getImageData(0, 0, w, h);
+          }
+        } catch (err) {}
+      };
+      img.src = isCoMode ? 'html5game/RetroBowl_texture_2.png' : 'html5game/RetroBowl_texture_1.png';
+    } catch (e) {}
+  }
+
+  function parseHexBytes(hex, fb) {
+    var clean = String(hex || fb || '#2f8236').trim().replace(/^#/, '').replace(/^\$/, '');
+    if (!/^[0-9a-fA-F]{6}$/.test(clean)) clean = '2f8236';
+    return [
+      parseInt(clean.slice(0, 2), 16),
+      parseInt(clean.slice(2, 4), 16),
+      parseInt(clean.slice(4, 6), 16),
     ];
-    for (var i = 0; i < labels.length; i++) {
-      (function (item) {
-        var bw = 48;
-        var bh = 20;
-        getOrCreatePixelFieldSprite('yd_b_' + item.yd, bw, bh, function (ctx, w, h) {
-          drawPixelGlyphText(ctx, item.bot, w * 0.5, h * 0.5, 2, 'rgba(255,255,255,0.94)', 'rgba(6,20,10,0.78)');
-        });
-        getOrCreatePixelFieldSprite('yd_t_' + item.yd, bw, bh, function (ctx, w, h) {
-          ctx.save();
-          ctx.translate(w * 0.5, h * 0.5);
-          ctx.rotate(Math.PI);
-          drawPixelGlyphText(ctx, item.top, 0, 0, 2, 'rgba(255,255,255,0.94)', 'rgba(6,20,10,0.78)');
-          ctx.restore();
-        });
-      })(labels[i]);
-    }
   }
 
   function isLightColorHex(hex) {
@@ -1138,17 +1146,15 @@
   function normalizeConfBadgeLabel(conf, era, subdiv) {
     var c = String(conf || '').toUpperCase().trim();
     if (c.indexOf('SEC') >= 0) return { tag: 'SEC', bg: '#0c2340', fg: '#ffd046', border: '#ffffff' };
-    if (c.indexOf('B1G') >= 0 || c.indexOf('BIG TEN') >= 0) return { tag: 'B1G', bg: '#0088ce', fg: '#ffffff', border: '#0b1e36' };
+    if (c.indexOf('B1G') >= 0 || c.indexOf('BIG TEN') >= 0 || c.indexOf('BIG10') >= 0) return { tag: 'B1G', bg: '#0088ce', fg: '#ffffff', border: '#0b1e36' };
     if (c.indexOf('ACC') >= 0) return { tag: 'ACC', bg: '#013ca6', fg: '#ffffff', border: '#9eb8e8' };
-    if (c.indexOf('XII') >= 0 || c.indexOf('BIG 12') >= 0) return { tag: 'XII', bg: '#c8102e', fg: '#ffffff', border: '#111827' };
+    if (c.indexOf('XII') >= 0 || c.indexOf('BIG 12') >= 0 || c.indexOf('BIG12') >= 0) return { tag: 'XII', bg: '#c8102e', fg: '#ffffff', border: '#111827' };
     if (c.indexOf('PAC') >= 0) return { tag: 'PAC', bg: '#002244', fg: '#38bdf8', border: '#ffffff' };
     if (c.indexOf('AAC') >= 0 || c.indexOf('AMERICAN') >= 0) return { tag: 'AAC', bg: '#0b2149', fg: '#ef4444', border: '#ffffff' };
-    if (c.indexOf('CUSA') >= 0 || c.indexOf('C-USA') >= 0) return { tag: 'CUSA', bg: '#0a2240', fg: '#facc15', border: '#ef4444' };
+    if (c.indexOf('CUSA') >= 0 || c.indexOf('C-USA') >= 0 || c.indexOf('CONFERENCE USA') >= 0) return { tag: 'CUSA', bg: '#0a2240', fg: '#facc15', border: '#ef4444' };
     if (c.indexOf('MAC') >= 0) return { tag: 'MAC', bg: '#046a38', fg: '#ffffff', border: '#facc15' };
-    if (c === 'MW' || c.indexOf('MOUNTAIN') >= 0) return { tag: 'MW', bg: '#311b6b', fg: '#d4d4d8', border: '#ffffff' };
+    if (c === 'MW' || c === 'MWC' || c.indexOf('MOUNTAIN') >= 0) return { tag: 'MW', bg: '#311b6b', fg: '#d4d4d8', border: '#ffffff' };
     if (c.indexOf('SBC') >= 0 || c.indexOf('SUN BELT') >= 0) return { tag: 'SBC', bg: '#002d62', fg: '#f5b800', border: '#ffffff' };
-    if (c.indexOf('AFC') >= 0) return { tag: 'AFC', bg: '#b91c1c', fg: '#ffffff', border: '#fef2f2' };
-    if (c.indexOf('NFC') >= 0) return { tag: 'NFC', bg: '#1d4ed8', fg: '#ffffff', border: '#eff6ff' };
     if (String(subdiv || '').toUpperCase() === 'D2' || c.indexOf('SIAC') >= 0 || c.indexOf('CIAA') >= 0 || c.indexOf('PSAC') >= 0 || c.indexOf('GSC') >= 0) {
       var d2Tag = c.replace(/[^A-Z0-9]/g, '').slice(0, 4) || 'D2';
       return { tag: d2Tag, bg: '#1e293b', fg: '#fbbf24', border: '#ffffff' };
@@ -1157,81 +1163,68 @@
       var fcsTag = c.replace(/[^A-Z0-9]/g, '').slice(0, 4) || 'FCS';
       return { tag: fcsTag, bg: '#14532d', fg: '#ffffff', border: '#fbbf24' };
     }
-    if (String(era || '').toUpperCase() === 'HIGH_SCHOOL') {
-      var st = c.replace(/[^A-Z]/g, '').slice(0, 2) || 'HS';
-      return { tag: st + 'HS', bg: '#0f172a', fg: '#facc15', border: '#ffffff' };
-    }
-    var fallbackTag = c.replace(/[^A-Z0-9]/g, '').slice(0, 4) || (String(era || '') === 'NFL' ? 'NFL' : 'NCAA');
+    var fallbackTag = c.replace(/[^A-Z0-9]/g, '').slice(0, 4) || 'NCAA';
     return { tag: fallbackTag, bg: '#0f172a', fg: '#ffffff', border: '#e8c14b' };
   }
 
-  function getCustomTurfSprite(cfg) {
+  function getCustomTurfSprite(cfg, isCoMode) {
     var cf = cfg.customField || {};
-    var isSnow = Number(cfg.weatherType) === 2;
-    var raw1 = cfg.homeTurfPrimary || cf.turfPrimary || '#2f8236';
-    var raw2 = cfg.homeTurfSecondary || cf.turfSecondary || '#29722f';
-    var isDefaultGreen = raw1.toLowerCase() === '#2f8236';
-    var turf1 = isSnow && isDefaultGreen ? '#729980' : raw1;
-    var turf2 = isSnow && isDefaultGreen ? '#638870' : raw2;
+    var raw1 = String(cfg.homeTurfPrimary || cf.turfPrimary || '#2f8236').trim();
+    var raw2 = String(cfg.homeTurfSecondary || cf.turfSecondary || '#29722f').trim();
     var mowed = cf.mowedStripes !== false;
-    var isNfl = String(cfg.era || '') === 'NFL';
-    var stamp = String(cf.commemorativeStamp || cf.stamp || 'NONE');
-    var key = 'turf_' + turf1 + '_' + turf2 + '_' + (mowed ? 1 : 0) + '_' + (isNfl ? 'N' : 'C') + '_' + (isSnow ? 'S' : 'D') + '_' + stamp;
+    var isDefaultGreen = raw1.toLowerCase() === '#2f8236' && raw2.toLowerCase() === '#29722f' && mowed;
+    if (isDefaultGreen) return null;
 
-    return getOrCreatePixelFieldSprite(key, 2000, 336, function (ctx, w, h) {
-      // 20 5-yard bands across 2000px (100px = 5 yds, 20px = 1 yd)
-      for (var i = 0; i < 20; i++) {
-        ctx.fillStyle = mowed && i % 2 === 1 ? turf2 : turf1;
-        ctx.fillRect(i * 100, 0, 100, h);
-      }
-      if (isSnow) {
-        ctx.fillStyle = 'rgba(241, 245, 249, 0.24)';
-        for (var sy = 14; sy < h - 14; sy += 28) {
-          for (var sx = (sy % 56 === 14 ? 22 : 68); sx < w - 20; sx += 92) {
-            ctx.fillRect(sx, sy, 10, 4);
-            ctx.fillRect(sx + 2, sy - 2, 6, 8);
+    var atlasKey = isCoMode ? 'co' : 'pro';
+    startTurfAtlasLoad(isCoMode);
+    var baseImgData = bridgeState.turfAtlasCache && bridgeState.turfAtlasCache[atlasKey];
+    if (!baseImgData) return null;
+
+    var key = 'turf_mask_' + atlasKey + '_' + raw1 + '_' + raw2 + '_' + (mowed ? 1 : 0);
+    return getOrCreatePixelFieldSprite(key, 1000, 168, function (ctx, w, h) {
+      var rgb1 = parseHexBytes(raw1, '#2f8236');
+      var rgb2 = parseHexBytes(raw2, '#29722f');
+      var out = ctx.createImageData(w, h);
+      var src = baseImgData.data;
+      var dst = out.data;
+
+      for (var py = 0; py < h; py++) {
+        for (var px = 0; px < w; px++) {
+          var idx = (py * w + px) * 4;
+          var r = src[idx];
+          var g = src[idx + 1];
+          var b = src[idx + 2];
+          var a = src[idx + 3];
+          // Recolor ONLY turf/grass pixels (leaving ALL white yard lines, hash marks, and yard numbers transparent!)
+          var isGrass = a > 128 && g > r + 20 && g > b + 24 && r < 140;
+          var isMud = a > 128 && r >= 70 && r <= 110 && g >= 60 && g <= 96 && b <= 52;
+          if (isGrass || isMud) {
+            var band = Math.floor(px / 50);
+            var col = mowed && band % 2 === 1 ? rgb2 : rgb1;
+            var shade = g < 134 ? 0.94 : g > 145 ? 1.06 : 1.0;
+            dst[idx] = Math.max(0, Math.min(255, Math.round(col[0] * shade)));
+            dst[idx + 1] = Math.max(0, Math.min(255, Math.round(col[1] * shade)));
+            dst[idx + 2] = Math.max(0, Math.min(255, Math.round(col[2] * shade)));
+            dst[idx + 3] = 255;
+          } else {
+            dst[idx + 3] = 0;
           }
         }
       }
-      // White sidelines & goal lines
-      ctx.fillStyle = 'rgba(255,255,255,0.92)';
-      ctx.fillRect(0, 0, w, 3);
-      ctx.fillRect(0, h - 3, w, 3);
-      ctx.fillRect(0, 0, 3, h);
-      ctx.fillRect(w - 3, 0, 3, h);
+      ctx.putImageData(out, 0, 0);
+    });
+  }
 
-      // 5-yard & 10-yard lines + midfield highlight
-      for (var yd = 5; yd <= 95; yd += 5) {
-        var lx = yd * 20;
-        var isMajor = yd % 10 === 0;
-        ctx.fillStyle = yd === 50 ? 'rgba(255,255,255,0.90)' : isMajor ? 'rgba(255,255,255,0.82)' : 'rgba(255,255,255,0.68)';
-        ctx.fillRect(lx - (yd === 50 ? 2 : 1), 3, yd === 50 ? 4 : 2, h - 6);
-      }
-
-      // 1-yard hash marks along sidelines + NFL/College inner hashes
-      var topInnerY = isNfl ? 136 : 114;
-      var botInnerY = isNfl ? 196 : 216;
-      ctx.fillStyle = 'rgba(255,255,255,0.78)';
-      for (var yTick = 1; yTick < 100; yTick++) {
-        if (yTick % 5 === 0) continue;
-        var hx = yTick * 20;
-        ctx.fillRect(hx - 1, 6, 2, 5);
-        ctx.fillRect(hx - 1, h - 11, 2, 5);
-        ctx.fillRect(hx - 1, topInnerY, 2, 6);
-        ctx.fillRect(hx - 1, botInnerY, 2, 6);
-      }
-
-      // 2-point conversion / try lines at the 2-yard lines
-      ctx.fillStyle = 'rgba(255,255,255,0.88)';
-      ctx.fillRect(39, 160, 2, 16);
-      ctx.fillRect(1959, 160, 2, 16);
-
-      // Optional commemorative field stamps on 20-yd lines
-      if (stamp && stamp !== 'NONE') {
-        var stampTxt = stamp === 'AMERICA_250' ? 'USA 250' : stamp === 'SUPER_BOWL' ? 'LX' : stamp === 'STATE_FINALS' ? 'FINALS' : 'CFP';
-        drawPixelGlyphText(ctx, stampTxt, 400, 168, 2, '#facc15', '#0b1220');
-        drawPixelGlyphText(ctx, stampTxt, 1600, 168, 2, '#facc15', '#0b1220');
-      }
+  function getCommemorativeStampSprite(stamp) {
+    if (!stamp || stamp === 'NONE') return null;
+    var txt = stamp === 'AMERICA_250' ? 'USA 250' : stamp === 'SUPER_BOWL' ? 'CHAMP' : stamp === 'STATE_FINALS' ? 'FINALS' : 'CFP';
+    return getOrCreatePixelFieldSprite('stamp_' + stamp, 76, 26, function (ctx, w, h) {
+      ctx.fillStyle = '#0b1220';
+      ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = '#facc15';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(2, 2, w - 4, h - 4);
+      drawPixelGlyphText(ctx, txt, w * 0.5, h * 0.5, 2, '#facc15', '#000000');
     });
   }
 
@@ -1249,9 +1242,11 @@
       : isLightColorHex(bgHex)
         ? '#0b1220'
         : '#ffffff';
+    var outlineHex = secHex.toLowerCase() === textHex.toLowerCase() ? '#090d16' : secHex;
 
     var key = 'ez_' + side + '_' + bgHex + '_' + secHex + '_' + textHex + '_' + pattern + '_' + label;
     return getOrCreatePixelFieldSprite(key, 200, 336, function (ctx, w, h) {
+      ctx.imageSmoothingEnabled = false;
       ctx.fillStyle = bgHex;
       ctx.fillRect(0, 0, w, h);
 
@@ -1294,7 +1289,7 @@
         ctx.fillRect(54, 24, w - 108, h - 48);
       }
 
-      // Inner secondary border & crisp chalk outer perimeter
+      // Secondary inner border trim & crisp chalk perimeter
       ctx.strokeStyle = secHex;
       ctx.lineWidth = 4;
       ctx.strokeRect(8, 8, w - 16, h - 16);
@@ -1304,52 +1299,94 @@
       ctx.fillRect(0, 0, 3, h);
       ctx.fillRect(w - 3, 0, 3, h);
 
-      // Crisp 16-bit rotated block lettering centered in endzone
-      var pxScale = label.length <= 10 ? 5 : label.length <= 13 ? 4 : 3;
+      // Bold uppercase rotated team lettering (strokeText + fillText)
+      var fontSize = label.length <= 7 ? 42 : label.length <= 10 ? 34 : label.length <= 12 ? 28 : 24;
       ctx.save();
       ctx.translate(w * 0.5, h * 0.5);
       ctx.rotate(side === 'L' ? -Math.PI * 0.5 : Math.PI * 0.5);
-      drawPixelGlyphText(ctx, label, 0, 0, pxScale, textHex, 'rgba(9,13,22,0.85)');
+      ctx.font = '900 ' + fontSize + 'px Impact, "Arial Black", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.lineJoin = 'round';
+      ctx.fillStyle = 'rgba(9,13,22,0.75)';
+      ctx.fillText(label, 2, 2);
+      ctx.strokeStyle = outlineHex;
+      ctx.lineWidth = 6;
+      ctx.strokeText(label, 0, 0);
+      ctx.fillStyle = textHex;
+      ctx.fillText(label, 0, 0);
       ctx.restore();
     });
   }
 
   function getConferenceEmblemSprite(cfg) {
+    if (String(cfg.era || '').toUpperCase() !== 'COLLEGE') return null;
     var cf = cfg.customField || {};
-    var confInput = cf.conferenceBadge || cfg.homeConference || '';
+    var confInput = (cf.conferenceBadge && cf.conferenceBadge !== 'AUTO' ? cf.conferenceBadge : '') || cfg.homeConference || '';
     var info = normalizeConfBadgeLabel(confInput, cfg.era, cfg.homeSubdivision);
     var key = 'conf25_' + info.tag + '_' + info.bg + '_' + info.fg;
-    return getOrCreatePixelFieldSprite(key, 52, 28, function (ctx, w, h) {
-      ctx.fillStyle = 'rgba(9,13,22,0.85)';
+    return getOrCreatePixelFieldSprite(key, 56, 32, function (ctx, w, h) {
+      ctx.imageSmoothingEnabled = false;
+      ctx.fillStyle = 'rgba(9,13,22,0.88)';
       ctx.fillRect(0, 0, w, h);
       ctx.fillStyle = info.border;
       ctx.fillRect(2, 2, w - 4, h - 4);
       ctx.fillStyle = info.bg;
       ctx.fillRect(4, 4, w - 8, h - 8);
-      drawPixelGlyphText(ctx, info.tag, w * 0.5, h * 0.5, 2, info.fg, 'rgba(0,0,0,0.65)');
+      drawPixelGlyphText(ctx, info.tag, w * 0.5, h * 0.5, 2, info.fg, 'rgba(0,0,0,0.7)');
     });
+  }
+
+  function drawPixelGlyphTextOutlined(ctx, text, cx, cy, pxScale, fillColor, outlineColor, shadowColor) {
+    var s = String(text || '').toUpperCase();
+    if (!s) return;
+    var charW = 5 * pxScale;
+    var gap = Math.max(2, pxScale);
+    var totalW = s.length * charW + Math.max(0, s.length - 1) * gap;
+    var startX = Math.round(cx - totalW * 0.5);
+    var startY = Math.round(cy - 3.5 * pxScale);
+    var passOffsets = [
+      { ox: 2, oy: 2, col: shadowColor || 'rgba(9,13,22,0.9)' },
+      { ox: -2, oy: 0, col: outlineColor },
+      { ox: 2, oy: 0, col: outlineColor },
+      { ox: 0, oy: -2, col: outlineColor },
+      { ox: 0, oy: 2, col: outlineColor },
+      { ox: -2, oy: -2, col: outlineColor },
+      { ox: 2, oy: -2, col: outlineColor },
+      { ox: -2, oy: 2, col: outlineColor },
+      { ox: 2, oy: 2, col: outlineColor },
+      { ox: 0, oy: 0, col: fillColor },
+    ];
+    for (var pi = 0; pi < passOffsets.length; pi++) {
+      var pOff = passOffsets[pi];
+      ctx.fillStyle = pOff.col;
+      for (var ci = 0; ci < s.length; ci++) {
+        var glyph = PIXEL_FONT_5X7[s.charAt(ci)] || PIXEL_FONT_5X7[' '];
+        var gx = startX + ci * (charW + gap) + pOff.ox;
+        for (var r = 0; r < 7; r++) {
+          var row = glyph[r];
+          for (var c = 0; c < 5; c++) {
+            if (row.charAt(c) === '1') {
+              ctx.fillRect(gx + c * pxScale, startY + r * pxScale + pOff.oy, pxScale, pxScale);
+            }
+          }
+        }
+      }
+    }
   }
 
   function getMidfieldMonogramSprite(cfg) {
     var cf = cfg.customField || {};
-    var txt = String(cf.midfieldText || cfg.homeShortName || 'RB').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 3) || 'RB';
-    var bg = (cfg.homeKit && cfg.homeKit.shirt) || cfg.homeEndzoneHex || '#1e3a8a';
-    var accent = (cfg.homeKit && cfg.homeKit.stripe) || '#e8c14b';
-    var fg = isLightColorHex(bg) ? '#0b1220' : '#ffffff';
-    return getOrCreatePixelFieldSprite('mid_letter_' + txt + '_' + bg + '_' + accent, 84, 84, function (ctx, w, h) {
-      ctx.fillStyle = '#090d16';
-      ctx.beginPath();
-      ctx.arc(w * 0.5, h * 0.5, 39, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = accent;
-      ctx.beginPath();
-      ctx.arc(w * 0.5, h * 0.5, 36, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = bg;
-      ctx.beginPath();
-      ctx.arc(w * 0.5, h * 0.5, 31, 0, Math.PI * 2);
-      ctx.fill();
-      drawPixelGlyphText(ctx, txt, w * 0.5, h * 0.5, 4, fg, 'rgba(9,13,22,0.8)');
+    var txt = String(cf.midfieldText || cfg.homeShortName || 'HS').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4) || 'HS';
+    var primary = cfg.homeEndzoneHex || (cfg.homeKit && cfg.homeKit.shirt) || '#1e3a8a';
+    var secondary = cfg.homeEndzoneSecondaryHex || (cfg.homeKit && cfg.homeKit.sleeve) || '#ffffff';
+    if (secondary.toLowerCase() === primary.toLowerCase()) {
+      secondary = isLightColorHex(primary) ? '#0f172a' : '#ffffff';
+    }
+    var pxScale = txt.length <= 2 ? 7 : txt.length === 3 ? 6 : 5;
+    return getOrCreatePixelFieldSprite('mid_hs_block_' + txt + '_' + primary + '_' + secondary, 132, 68, function (ctx, w, h) {
+      ctx.imageSmoothingEnabled = false;
+      drawPixelGlyphTextOutlined(ctx, txt, w * 0.5, h * 0.5, pxScale, primary, secondary, 'rgba(9,13,22,0.88)');
     });
   }
 
@@ -3764,7 +3801,7 @@
               else if (downNum >= 2 && ydsToGo <= 2) baseRunRate = Math.min(0.75, baseRunRate + 0.25);
               var runBias = pos === 'RB' ? 0.52 : (pos === 'WR' || pos === 'TE') ? 0.26 : baseRunRate;
               bridgeState.aiPlayType = Math.random() < runBias ? 'RUN' : 'PASS';
-              bridgeState.aiMinReadAt = now + 1050 + Math.random() * 450;
+              bridgeState.aiMinReadAt = now + 560 + Math.random() * 260;
               bridgeState.aiPocketDeadlineAt = now + 3100 + Math.random() * 900; // True 3.1s - 4.0s pocket clock
               bridgeState.aiDecisionTime = bridgeState.aiPocketDeadlineAt;
               applyKitToMasterAndControllers(cfg, yyInst(_inst, _other, OBJ_MASTER), _inst);
@@ -3823,7 +3860,7 @@
               if (readyForAiSnap || userForcedSnap) {
                 bridgeState.snapOccurredAt = now;
                 bridgeState.aiPlayInitAt = now;
-                bridgeState.aiMinReadAt = now + (bridgeState.aiPlayType === 'RUN' ? 450 : 1150 + Math.random() * 450);
+                bridgeState.aiMinReadAt = now + (bridgeState.aiPlayType === 'RUN' ? 280 : 620 + Math.random() * 260);
                 bridgeState.aiPocketDeadlineAt = now + 3100 + Math.random() * 900;
                 _inst.gmlplay_start = g_pBuiltIn.get_current_time();
                 bInst.gmlstate = 2; // Live snap!
@@ -3938,7 +3975,7 @@
                   var rusherDist = minDefDist;
                   var heavyPressure = (rusherDist < (effDiffQ >= 3 ? 28 : 24) && elapsedSinceSnap > 1250) || (rusherDist < 20 && elapsedSinceSnap > 750);
                   var pocketExpired = now >= bridgeState.aiPocketDeadlineAt;
-                  var skillDelayBonus = Math.round((8 - qbSkill) * 55);
+                  var skillDelayBonus = Math.round((8 - qbSkill) * 30);
                   var readyToScan = now >= (bridgeState.aiMinReadAt + skillDelayBonus) || bridgeState.callForBall || heavyPressure || rusherDist < 24;
 
                   if (readyToScan && targets.length > 0) {
@@ -4209,7 +4246,7 @@
                     var bestAnyScore = -99999;
                     var maxCatchProb = 0;
 
-                    var minProbReq = 0.22;
+                    var minProbReq = 0.16;
 
                     for (var ti = 0; ti < maxReads; ti++) {
                       var cand = ordered[ti];
@@ -4360,11 +4397,11 @@
 
                     var chosenEval = bestOpen;
 
-                    if (!chosenEval && checkdown && (elapsedSinceSnap > 1050 || heavyPressure || pocketExpired || rusherDist < 24)) {
+                    if (!chosenEval && checkdown && (elapsedSinceSnap > 850 || heavyPressure || pocketExpired || rusherDist < 24)) {
                       chosenEval = checkdown;
                     }
 
-                    // If user WR/TE/RB calls for ball in 1-on-1 (NEVER into triple/quadruple coverage!), honor >= 0.22 throws
+                    // If user WR/TE/RB calls for ball in 1-on-1 (NEVER into triple/quadruple coverage!), honor >= 0.16 throws
                     if (
                       !chosenEval &&
                       lockedInst &&
@@ -4384,12 +4421,12 @@
                       var uAimY = Math.max(158, Math.min(442, uPred.y));
                       var uTraj = simulateThrowTrajectory(qb.x, qb.y, uAimX, uAimY);
                       var uEval = evaluateThrowCandidate(lockedInst, uAimX, uAimY, uPred, uTraj);
-                      if (uEval.crowd75 < 3 && uEval.crowd105 < 4 && uEval.laneMinDist >= 12 && uEval.catchProb >= 0.22) {
+                      if (uEval.crowd75 < 3 && uEval.crowd105 < 4 && uEval.laneMinDist >= 12 && uEval.catchProb >= 0.16) {
                         chosenEval = uEval;
                       }
                     }
 
-                    // Multi-lane scramble check whenever downfield reads are covered
+                    // Multi-lane scramble check whenever downfield reads are covered (requires >= 50px / 2.5 yds open lane)
                     var scrambleLaneOffsets = [0, -40, 40, -76, 76];
                     var bestScrambleLaneY = null;
                     var bestLaneScore = -999;
@@ -4400,7 +4437,7 @@
                       for (var lj = 0; lj < dfList.length; lj++) {
                         var ld = dfList[lj];
                         var ahead = (ld.x - qb.x) * driveDir;
-                        if (ahead > -4 && ahead < 54 && Math.abs(ld.y - laneY) < 18) {
+                        if (ahead > -4 && ahead < 50 && Math.abs(ld.y - laneY) < 18) {
                           laneBlocked = true;
                           break;
                         }
@@ -4465,6 +4502,12 @@
                       emitBadgeTrigger(cfg, 'ESCAPE_ARTIST', 'ESCAPE ARTIST', 'POCKET SCRAMBLE');
                     };
 
+                    var canScrambleNow = laneClear && (elapsedSinceSnap > 2400 || rusherDist < 24);
+                    // Weight passing 3x higher than scrambling when any viable throw window exists
+                    if (!chosenEval && bestAnyEval && bestAnyEval.catchProb >= 0.16 && (!canScrambleNow || bestAnyEval.catchProb * 3 >= 0.45)) {
+                      chosenEval = bestAnyEval;
+                    }
+
                     if (chosenEval) {
                       firePassToEval(chosenEval);
                     } else if (curDown === 4) {
@@ -4472,23 +4515,25 @@
                       var ydsToGo4th = Math.max(1, Number(_inst.gmlyards) || 10);
                       if (pocketExpired || heavyPressure || rusherDist < 24 || elapsedSinceSnap > 1800) {
                         var preferScramble4th =
-                          laneClear &&
-                          ((ydsToGo4th <= 5 && (qbSpeed >= 4 || !bestAnyEval || bestAnyEval.catchProb < 0.20)) ||
-                            (qbSpeed >= 6 && (!bestAnyEval || bestAnyEval.catchProb < 0.14)) ||
+                          canScrambleNow &&
+                          ((ydsToGo4th <= 4 && (!bestAnyEval || bestAnyEval.catchProb < 0.16)) ||
+                            (qbSpeed >= 7 && (!bestAnyEval || bestAnyEval.catchProb < 0.12)) ||
                             !bestAnyEval);
                         if (preferScramble4th && typeof gml_Script_s_qb_run === 'function') {
                           triggerQbScramble(bestScrambleLaneY);
                         } else if (bestAnyEval && typeof gml_Script_s_throw_ball === 'function') {
                           firePassToEval(bestAnyEval);
-                        } else if (typeof gml_Script_s_qb_run === 'function') {
+                        } else if (canScrambleNow && typeof gml_Script_s_qb_run === 'function') {
                           triggerQbScramble(bestScrambleLaneY);
                         }
                       }
-                    } else if (pocketExpired || heavyPressure || rusherDist < 20) {
-                      // 1st-3rd Down: prioritize RB/TE checkdown or QB scramble upfield; ONLY throw OOB when ALL 4 conditions hold
+                    } else if (pocketExpired || heavyPressure || rusherDist < 24) {
+                      // 1st-3rd Down: prioritize checkdown/contested pass 3x over scramble; gate scramble on pocket > 2.4s OR rusher < 1.2yd AND 2.5+ yd open lane
                       if (checkdown && typeof gml_Script_s_throw_ball === 'function') {
                         firePassToEval(checkdown);
-                      } else if (laneClear && typeof gml_Script_s_qb_run === 'function') {
+                      } else if (bestAnyEval && bestAnyEval.catchProb >= 0.14 && typeof gml_Script_s_throw_ball === 'function') {
+                        firePassToEval(bestAnyEval);
+                      } else if (canScrambleNow && typeof gml_Script_s_qb_run === 'function') {
                         triggerQbScramble(bestScrambleLaneY);
                       } else if (
                         curDown < 4 &&
@@ -4504,8 +4549,7 @@
                         bInst.gmlvelocity = oobTraj.v;
                         bInst.gmlzvel = oobTraj.v * 0.35;
                         gml_Script_s_throw_ball(bInst, _inst);
-                      } else if (rusherDist < 20 && bestAnyEval && typeof gml_Script_s_throw_ball === 'function') {
-                        // Rusher in face (< 1 yd) & someone has >= 0.12 catch probability -> fire contested pass rather than throw away
+                      } else if (rusherDist < 24 && bestAnyEval && typeof gml_Script_s_throw_ball === 'function') {
                         firePassToEval(bestAnyEval);
                       }
                     }
@@ -5125,7 +5169,44 @@
       };
     });
 
-    // 8. Hook s_obj_controller_draw_begin: Render Custom Turf, Endzones, Crisp Numerals, 25/50-yd Logos, Scrimmage, Replay & Red Ring
+    // 7c. Hook s_draw_my_route: Hide CPU offensive route arrows/lines when user is playing Defense
+    hookGmlScript('gml_Script_s_draw_my_route', 'kgml_Script_s_draw_my_route', function (origDrawRoute) {
+      return function (_inst, _other) {
+        var cfg = readBridgeConfig();
+        var ctrl = yyInst(_inst, _other, OBJ_CONTROLLER);
+        if (cfg && ctrl && isDefenseLiveMode(cfg, ctrl)) {
+          try {
+            if (_inst && typeof path_exists === 'function' && yyGetBool(path_exists(_inst.gmlmy_route))) {
+              var gmllastx = _inst.gmlmy_route_startx;
+              var gmllasty = _inst.gmlmy_route_starty;
+              var gmlnum = path_get_number(_inst.gmlmy_route);
+              var ddir = Number(ctrl.gmldrivedir);
+              for (var gmlpt = 0; gmlpt < gmlnum; gmlpt++) {
+                var gmlnextx = Math.round(_inst.gmlmy_route_startx + path_get_point_x(_inst.gmlmy_route, gmlpt));
+                var gmlnexty = Math.round(
+                  _inst.gmlmy_route_starty > 300
+                    ? _inst.gmlmy_route_starty - path_get_point_y(_inst.gmlmy_route, gmlpt)
+                    : _inst.gmlmy_route_starty + path_get_point_y(_inst.gmlmy_route, gmlpt)
+                );
+                _inst.gmlmy_route_end_dir = 999;
+                if (ddir === -1 && gmlnextx <= gmllastx && typeof point_direction === 'function') {
+                  _inst.gmlmy_route_end_dir = point_direction(gmllastx, gmllasty, gmlnextx, gmlnexty);
+                } else if (ddir === 1 && gmlnextx >= gmllastx && typeof point_direction === 'function') {
+                  _inst.gmlmy_route_end_dir = point_direction(gmllastx, gmllasty, gmlnextx, gmlnexty);
+                }
+                gmllastx = gmlnextx;
+                gmllasty = gmlnexty;
+              }
+              if (_inst.gmlte_blocking) _inst.gmlmy_route_end_dir = 999;
+            }
+          } catch (e) {}
+          return;
+        }
+        return origDrawRoute.apply(this, arguments);
+      };
+    });
+
+    // 8. Hook s_obj_controller_draw_begin: Signature/Custom Turf (preserving yard lines & numbers), Custom Endzones, 50/25-yd Logos, Scrimmage, Replay & Red Ring
     hookGmlScript('gml_Script_s_obj_controller_draw_begin', 'kgml_Script_s_obj_controller_draw_begin', function (origDrawBegin) {
       return function (_inst, _other) {
         var res = origDrawBegin.apply(this, arguments);
@@ -5137,50 +5218,49 @@
           var isPracticeField = (gdField && Number(gdField.gmlgamepractice) > 0) || Number(cfg.practiceMode || 0) > 0;
 
           if (!isPracticeField) {
-            buildYardNumberSprites();
-            var turfSpr = getCustomTurfSprite(cfg);
-            if (turfSpr) drawCachedPixelSprite(_inst, turfSpr, 300, 132, 1);
+            var eraUpper = String(cfg.era || '').toUpperCase();
+            var isCoField = eraUpper === 'COLLEGE' || (typeof gml_Script_s_is_co_mode === 'function' && yyGetBool(gml_Script_s_is_co_mode(_inst, _other)));
+            var turfSpr = getCustomTurfSprite(cfg, isCoField);
+            if (turfSpr && turfSpr.spr >= 0 && typeof draw_sprite_ext === 'function') {
+              draw_sprite_ext(_inst, turfSpr.spr, 0, 300, 132, 2, 2, 0, 16777215, 1);
+            }
 
             var leftEzSpr = getCustomEndzoneSprite('L', cfg);
             var rightEzSpr = getCustomEndzoneSprite('R', cfg);
             if (leftEzSpr) drawCachedPixelSprite(_inst, leftEzSpr, 100, 132, 1);
             if (rightEzSpr) drawCachedPixelSprite(_inst, rightEzSpr, 2302, 132, 1);
 
-            // Crisp 10-yard numerals along top (180-inverted) and bottom sidelines
-            var majorYds = [10, 20, 30, 40, 50, 60, 70, 80, 90];
-            for (var yi = 0; yi < majorYds.length; yi++) {
-              var ydVal = majorYds[yi];
-              var cxYd = 300 + ydVal * 20;
-              var topNum = bridgeState.pixelFieldCache && bridgeState.pixelFieldCache['yd_t_' + ydVal];
-              var botNum = bridgeState.pixelFieldCache && bridgeState.pixelFieldCache['yd_b_' + ydVal];
-              if (topNum) drawCachedPixelSprite(_inst, topNum, cxYd - topNum.w * 0.5, 154, 0.94);
-              if (botNum) drawCachedPixelSprite(_inst, botNum, cxYd - botNum.w * 0.5, 426, 0.94);
+            var stampVal = cfg.customField ? (cfg.customField.commemorativeStamp || cfg.customField.stamp || 'NONE') : 'NONE';
+            var stampSpr = getCommemorativeStampSprite(stampVal);
+            if (stampSpr) {
+              drawCachedPixelSprite(_inst, stampSpr, 700 - stampSpr.w * 0.5, 300 - stampSpr.h * 0.5, 0.9);
+              drawCachedPixelSprite(_inst, stampSpr, 1900 - stampSpr.w * 0.5, 300 - stampSpr.h * 0.5, 0.9);
             }
 
-            // 25-yard Conference Emblems (staggered between numbers and inner hashes)
-            var confSpr = getConferenceEmblemSprite(cfg);
+            // 25-yard Conference Emblems: COLLEGE ONLY (blank in NFL & High School)
+            var confSpr = eraUpper === 'COLLEGE' ? getConferenceEmblemSprite(cfg) : null;
             if (confSpr) {
               drawCachedPixelSprite(_inst, confSpr, 800 - confSpr.w * 0.5, 194, 0.9);
               drawCachedPixelSprite(_inst, confSpr, 1800 - confSpr.w * 0.5, 376, 0.9);
             }
 
-            // 50-yard Midfield Logo (Event logo -> Monogram/Conf badge -> Team PNG/Crest)
+            // 50-yard Midfield: College & NFL draw PNG image; High School draws crisp bold 16-bit varsity block letters
             var mfType = cfg.customField && cfg.customField.midfieldType ? cfg.customField.midfieldType : 'TEAM_LOGO';
-            var midfieldImgUrl = cfg.eventLogoUrl || (mfType === 'TEAM_LOGO' || mfType === 'RETRO_CREST' || mfType === 'STATE_OUTLINE' ? cfg.homeLogoUrl : '');
+            var midfieldImgUrl = cfg.eventLogoUrl || (eraUpper !== 'HIGH_SCHOOL' && (mfType === 'TEAM_LOGO' || mfType === 'RETRO_CREST' || mfType === 'STATE_OUTLINE') ? cfg.homeLogoUrl : '');
             if (midfieldImgUrl) {
               startMidfieldLogoLoad(midfieldImgUrl);
               var logoEntry = bridgeState.midfieldLogoCache[midfieldImgUrl];
               if (logoEntry && logoEntry.ready && logoEntry.spr >= 0) {
-                drawCachedPixelSprite(_inst, logoEntry, 1300 - logoEntry.w * 0.5, 300 - logoEntry.h * 0.5, 0.88);
-              } else {
+                drawCachedPixelSprite(_inst, logoEntry, 1300 - logoEntry.w * 0.5, 300 - logoEntry.h * 0.5, 0.92);
+              } else if (eraUpper === 'HIGH_SCHOOL') {
                 var fallbackMono = getMidfieldMonogramSprite(cfg);
-                if (fallbackMono) drawCachedPixelSprite(_inst, fallbackMono, 1300 - fallbackMono.w * 0.5, 300 - fallbackMono.h * 0.5, 0.88);
+                if (fallbackMono) drawCachedPixelSprite(_inst, fallbackMono, 1300 - fallbackMono.w * 0.5, 300 - fallbackMono.h * 0.5, 0.92);
               }
             } else if (mfType === 'CONF_BADGE' && confSpr) {
-              draw_sprite_ext(_inst, confSpr.spr, 0, 1300 - confSpr.w * 0.85, 300 - confSpr.h * 0.85, 1.7, 1.7, 0, 16777215, 0.9);
+              draw_sprite_ext(_inst, confSpr.spr, 0, 1300 - confSpr.w * 0.85, 300 - confSpr.h * 0.85, 1.7, 1.7, 0, 16777215, 0.92);
             } else {
               var letterSpr = getMidfieldMonogramSprite(cfg);
-              if (letterSpr) drawCachedPixelSprite(_inst, letterSpr, 1300 - letterSpr.w * 0.5, 300 - letterSpr.h * 0.5, 0.9);
+              if (letterSpr) drawCachedPixelSprite(_inst, letterSpr, 1300 - letterSpr.w * 0.5, 300 - letterSpr.h * 0.5, 0.92);
             }
 
             // Re-draw scrimmage / 1st-down / kick cone & dead-ball target X above custom turf and below players

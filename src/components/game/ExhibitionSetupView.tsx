@@ -61,29 +61,47 @@ const DIFFICULTIES: CareerSave['difficulty'][] = ['Dynamic', 'Easy', 'Medium', '
 function filterTeamPool(params: {
   era: EraFilter;
   hsState: string;
+  hsClass: string;
   collegeSub: CollegeSubFilter;
   collegeConf: string;
+  searchQuery: string;
   customOnly: boolean;
   customTeams: LeagueTeam[];
 }): LeagueTeam[] {
-  const matchingCustom = params.customTeams.filter((t) => t.era === params.era);
+  const q = params.searchQuery.trim().toLowerCase();
+  const matchesQuery = (t: LeagueTeam) =>
+    !q ||
+    t.name.toLowerCase().includes(q) ||
+    t.city.toLowerCase().includes(q) ||
+    (t.state ?? '').toLowerCase().includes(q) ||
+    t.division.toLowerCase().includes(q);
+
+  const matchingCustom = params.customTeams.filter((t) => t.era === params.era && matchesQuery(t));
   if (params.customOnly && matchingCustom.length > 0) {
     return matchingCustom;
   }
   if (params.era === 'HIGH_SCHOOL') {
-    const base =
+    const statePool =
       params.hsState === 'ALL'
         ? HIGH_SCHOOL_TEAMS
         : HIGH_SCHOOL_TEAMS.filter((t) => t.state === params.hsState);
-    return [...matchingCustom, ...base];
+    const filtered: LeagueTeam[] = [];
+    for (let i = 0; i < statePool.length; i++) {
+      const t = statePool[i];
+      if (params.hsClass !== 'ALL' && t.division !== params.hsClass) continue;
+      if (!matchesQuery(t)) continue;
+      filtered.push(t);
+      if (filtered.length >= 120) break;
+    }
+    return [...matchingCustom, ...filtered];
   }
   if (params.era === 'NFL') {
-    return [...matchingCustom, ...NFL_TEAMS];
+    return [...matchingCustom, ...NFL_TEAMS.filter(matchesQuery)];
   }
   const baseCollege = COLLEGE_TEAMS.filter((t) => {
     if (params.collegeSub !== 'ALL' && (t.subdivision ?? 'FBS') !== params.collegeSub) return false;
     if (params.collegeConf !== 'ALL' && t.conference !== params.collegeConf) return false;
-    return true;
+    return matchesQuery(t);
   });
   return [...matchingCustom, ...baseCollege];
 }
@@ -100,12 +118,16 @@ export const ExhibitionSetupView: React.FC<ExhibitionSetupViewProps> = ({
   // and natively unlocks Cross-Mode Matchups (HS vs College, FBS vs FCS/D2, College vs NFL).
   const [awayEra, setAwayEra] = useState<EraFilter>('COLLEGE');
   const [awayHsState, setAwayHsState] = useState<string>('ALL');
+  const [awayHsClass, setAwayHsClass] = useState<string>('ALL');
+  const [awayQuery, setAwayQuery] = useState<string>('');
   const [awayCollegeSub, setAwayCollegeSub] = useState<CollegeSubFilter>('ALL');
   const [awayCollegeConf, setAwayCollegeConf] = useState<string>('ALL');
   const [awayCustomOnly, setAwayCustomOnly] = useState<boolean>(false);
 
   const [homeEra, setHomeEra] = useState<EraFilter>('COLLEGE');
   const [homeHsState, setHomeHsState] = useState<string>('ALL');
+  const [homeHsClass, setHomeHsClass] = useState<string>('ALL');
+  const [homeQuery, setHomeQuery] = useState<string>('');
   const [homeCollegeSub, setHomeCollegeSub] = useState<CollegeSubFilter>('ALL');
   const [homeCollegeConf, setHomeCollegeConf] = useState<string>('ALL');
   const [homeCustomOnly, setHomeCustomOnly] = useState<boolean>(false);
@@ -126,6 +148,22 @@ export const ExhibitionSetupView: React.FC<ExhibitionSetupViewProps> = ({
     () => loadGlobalRetroSettings().broadcastNetwork ?? 'AUTO'
   );
   const [showDesigner, setShowDesigner] = useState(false);
+
+  const awayHsClasses = useMemo(() => {
+    const src =
+      awayHsState === 'ALL'
+        ? HIGH_SCHOOL_TEAMS.slice(0, 400)
+        : HIGH_SCHOOL_TEAMS.filter((t) => t.state === awayHsState);
+    return ['ALL', ...Array.from(new Set(src.map((t) => t.division)))];
+  }, [awayHsState]);
+
+  const homeHsClasses = useMemo(() => {
+    const src =
+      homeHsState === 'ALL'
+        ? HIGH_SCHOOL_TEAMS.slice(0, 400)
+        : HIGH_SCHOOL_TEAMS.filter((t) => t.state === homeHsState);
+    return ['ALL', ...Array.from(new Set(src.map((t) => t.division)))];
+  }, [homeHsState]);
 
   const awayCollegeConferences = useMemo(() => {
     const subPool =
@@ -148,12 +186,14 @@ export const ExhibitionSetupView: React.FC<ExhibitionSetupViewProps> = ({
       filterTeamPool({
         era: awayEra,
         hsState: awayHsState,
+        hsClass: awayHsClass,
         collegeSub: awayCollegeSub,
         collegeConf: awayCollegeConf,
+        searchQuery: awayQuery,
         customOnly: awayCustomOnly,
         customTeams,
       }),
-    [awayEra, awayHsState, awayCollegeSub, awayCollegeConf, awayCustomOnly, customTeams]
+    [awayEra, awayHsState, awayHsClass, awayCollegeSub, awayCollegeConf, awayQuery, awayCustomOnly, customTeams]
   );
 
   const homePool = useMemo(
@@ -161,12 +201,14 @@ export const ExhibitionSetupView: React.FC<ExhibitionSetupViewProps> = ({
       filterTeamPool({
         era: homeEra,
         hsState: homeHsState,
+        hsClass: homeHsClass,
         collegeSub: homeCollegeSub,
         collegeConf: homeCollegeConf,
+        searchQuery: homeQuery,
         customOnly: homeCustomOnly,
         customTeams,
       }),
-    [homeEra, homeHsState, homeCollegeSub, homeCollegeConf, homeCustomOnly, customTeams]
+    [homeEra, homeHsState, homeHsClass, homeCollegeSub, homeCollegeConf, homeQuery, homeCustomOnly, customTeams]
   );
 
   // Strictly keep whichever team is currently selected without resetting when browsing filters
@@ -404,33 +446,57 @@ export const ExhibitionSetupView: React.FC<ExhibitionSetupViewProps> = ({
               </div>
 
               {awayEra === 'HIGH_SCHOOL' && (
-                <div className="flex flex-wrap items-center gap-1.5 w-full">
-                  <select
-                    value={awayHsState}
-                    onChange={(e) => {
-                      retroAudio.play('click');
-                      setAwayHsState(e.target.value);
-                    }}
-                    className="flex-1 min-w-0 bg-[#062B66] border border-white px-2 py-1 text-[7px] text-white"
-                  >
-                    <option value="ALL">ALL 50 STATES</option>
-                    {US_STATES.map((st) => (
-                      <option key={st} value={st}>
-                        {st.toUpperCase()}
-                      </option>
-                    ))}
-                  </select>
-                  {customTeams.some((t) => t.era === 'HIGH_SCHOOL') && (
-                    <button
-                      type="button"
-                      onClick={() => setAwayCustomOnly((v) => !v)}
-                      className={`px-2 py-1 border text-[7px] ${
-                        awayCustomOnly ? 'bg-[#E8C14B] text-black border-white' : 'bg-[#062B66] text-white border-white/60'
-                      }`}
+                <div className="space-y-1.5 w-full">
+                  <div className="flex flex-wrap items-center gap-1.5 w-full">
+                    <select
+                      value={awayHsState}
+                      onChange={(e) => {
+                        retroAudio.play('click');
+                        setAwayHsState(e.target.value);
+                        setAwayHsClass('ALL');
+                      }}
+                      className="flex-1 min-w-0 bg-[#062B66] border border-white px-2 py-1 text-[7px] text-white"
                     >
-                      CUSTOM
-                    </button>
-                  )}
+                      <option value="ALL">ALL 50 STATES</option>
+                      {US_STATES.map((st) => (
+                        <option key={st} value={st}>
+                          {st.toUpperCase()}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      value={awayHsClass}
+                      onChange={(e) => {
+                        retroAudio.play('click');
+                        setAwayHsClass(e.target.value);
+                      }}
+                      className="bg-[#062B66] border border-white px-2 py-1 text-[7px] text-[#E8C14B]"
+                    >
+                      {awayHsClasses.map((cl) => (
+                        <option key={cl} value={cl}>
+                          {cl === 'ALL' ? 'CLASS: ALL' : cl.toUpperCase()}
+                        </option>
+                      ))}
+                    </select>
+                    {customTeams.some((t) => t.era === 'HIGH_SCHOOL') && (
+                      <button
+                        type="button"
+                        onClick={() => setAwayCustomOnly((v) => !v)}
+                        className={`px-2 py-1 border text-[7px] ${
+                          awayCustomOnly ? 'bg-[#E8C14B] text-black border-white' : 'bg-[#062B66] text-white border-white/60'
+                        }`}
+                      >
+                        CUSTOM
+                      </button>
+                    )}
+                  </div>
+                  <input
+                    type="text"
+                    value={awayQuery}
+                    onChange={(e) => setAwayQuery(e.target.value)}
+                    placeholder="SEARCH SCHOOL OR CITY..."
+                    className="w-full bg-[#062B66] border border-white px-2 py-1 text-[7px] text-white placeholder:text-white/50"
+                  />
                 </div>
               )}
 
@@ -588,33 +654,57 @@ export const ExhibitionSetupView: React.FC<ExhibitionSetupViewProps> = ({
               </div>
 
               {homeEra === 'HIGH_SCHOOL' && (
-                <div className="flex flex-wrap items-center gap-1.5 w-full">
-                  <select
-                    value={homeHsState}
-                    onChange={(e) => {
-                      retroAudio.play('click');
-                      setHomeHsState(e.target.value);
-                    }}
-                    className="flex-1 min-w-0 bg-[#062B66] border border-white px-2 py-1 text-[7px] text-white"
-                  >
-                    <option value="ALL">ALL 50 STATES</option>
-                    {US_STATES.map((st) => (
-                      <option key={st} value={st}>
-                        {st.toUpperCase()}
-                      </option>
-                    ))}
-                  </select>
-                  {customTeams.some((t) => t.era === 'HIGH_SCHOOL') && (
-                    <button
-                      type="button"
-                      onClick={() => setHomeCustomOnly((v) => !v)}
-                      className={`px-2 py-1 border text-[7px] ${
-                        homeCustomOnly ? 'bg-[#E8C14B] text-black border-white' : 'bg-[#062B66] text-white border-white/60'
-                      }`}
+                <div className="space-y-1.5 w-full">
+                  <div className="flex flex-wrap items-center gap-1.5 w-full">
+                    <select
+                      value={homeHsState}
+                      onChange={(e) => {
+                        retroAudio.play('click');
+                        setHomeHsState(e.target.value);
+                        setHomeHsClass('ALL');
+                      }}
+                      className="flex-1 min-w-0 bg-[#062B66] border border-white px-2 py-1 text-[7px] text-white"
                     >
-                      CUSTOM
-                    </button>
-                  )}
+                      <option value="ALL">ALL 50 STATES</option>
+                      {US_STATES.map((st) => (
+                        <option key={st} value={st}>
+                          {st.toUpperCase()}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      value={homeHsClass}
+                      onChange={(e) => {
+                        retroAudio.play('click');
+                        setHomeHsClass(e.target.value);
+                      }}
+                      className="bg-[#062B66] border border-white px-2 py-1 text-[7px] text-[#E8C14B]"
+                    >
+                      {homeHsClasses.map((cl) => (
+                        <option key={cl} value={cl}>
+                          {cl === 'ALL' ? 'CLASS: ALL' : cl.toUpperCase()}
+                        </option>
+                      ))}
+                    </select>
+                    {customTeams.some((t) => t.era === 'HIGH_SCHOOL') && (
+                      <button
+                        type="button"
+                        onClick={() => setHomeCustomOnly((v) => !v)}
+                        className={`px-2 py-1 border text-[7px] ${
+                          homeCustomOnly ? 'bg-[#E8C14B] text-black border-white' : 'bg-[#062B66] text-white border-white/60'
+                        }`}
+                      >
+                        CUSTOM
+                      </button>
+                    )}
+                  </div>
+                  <input
+                    type="text"
+                    value={homeQuery}
+                    onChange={(e) => setHomeQuery(e.target.value)}
+                    placeholder="SEARCH SCHOOL OR CITY..."
+                    className="w-full bg-[#062B66] border border-white px-2 py-1 text-[7px] text-white placeholder:text-white/50"
+                  />
                 </div>
               )}
 

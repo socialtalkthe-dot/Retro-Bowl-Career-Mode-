@@ -8,6 +8,7 @@ import {
   getSkillLabel,
   getTeamRank,
   POSITION_RATING_CAPS,
+  sortCollegeTop25Rows,
   sortStandingsRows,
 } from '../../engine/careerEngine';
 import {
@@ -147,6 +148,8 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
     if (save.era === 'COLLEGE') return getTeamById(save.teamId).subdivision ?? 'FBS';
     return 'AFC';
   });
+  const [leagueClassFilter, setLeagueClassFilter] = useState<string>('ALL');
+  const [leagueSearchQuery, setLeagueSearchQuery] = useState<string>('');
 
   const myTeam = getTeamById(save.teamId);
   const activeUni = myTeam.uniforms[save.uniformChoice];
@@ -366,18 +369,36 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
     setDetailNotice(exists ? `UNEQUIPPED BADGE` : `EQUIPPED BADGE (${nextEq.length}/${MAX_EQUIPPED_BADGES})`);
   };
 
+  const leagueClassOptions = useMemo(() => {
+    if (save.era !== 'HIGH_SCHOOL') return ['ALL'];
+    const divs = new Set<string>();
+    Object.keys(save.standings).forEach((id) => {
+      const t = getTeamById(id);
+      if (t.division) divs.add(t.division);
+    });
+    return ['ALL', ...Array.from(divs)];
+  }, [save.standings, save.era]);
+
   // Standings grouped by division/conference for the 2-column LEAGUE wireframe screenshot
   const groupedStandings = useMemo(() => {
+    const q = leagueSearchQuery.trim().toLowerCase();
     const rows = Object.values(save.standings).filter((r) => {
       const t = getTeamById(r.teamId);
       if (save.era === 'NFL') {
-        return t.conference.toUpperCase() === leagueTab;
-      }
-      if (save.era === 'COLLEGE') {
+        if (t.conference.toUpperCase() !== leagueTab) return false;
+      } else if (save.era === 'COLLEGE') {
         if (leagueTab === 'FBS' || leagueTab === 'FCS' || leagueTab === 'D2') {
-          return (t.subdivision ?? 'FBS') === leagueTab;
+          if ((t.subdivision ?? 'FBS') !== leagueTab) return false;
         }
-        return true;
+      } else if (save.era === 'HIGH_SCHOOL') {
+        if (leagueClassFilter !== 'ALL' && t.division !== leagueClassFilter) return false;
+      }
+      if (q) {
+        return (
+          t.name.toLowerCase().includes(q) ||
+          t.city.toLowerCase().includes(q) ||
+          t.division.toLowerCase().includes(q)
+        );
       }
       return true;
     });
@@ -387,7 +408,9 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
       const key =
         save.era === 'NFL'
           ? formatDivisionTitle(t.conference, t.division)
-          : t.conference.toUpperCase();
+          : save.era === 'HIGH_SCHOOL'
+            ? `${t.conference.toUpperCase()} · ${t.division.toUpperCase()}`
+            : t.conference.toUpperCase();
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key)!.push(r);
     });
@@ -405,7 +428,7 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
         groupName,
         rows: sortStandingsRows(groupRows),
       }));
-  }, [save.standings, save.era, leagueTab]);
+  }, [save.standings, save.era, leagueTab, leagueClassFilter, leagueSearchQuery]);
 
   // PLAYER DETAIL SCREEN (Matches exact "RB - AIDEN FLORA" Screenshot!)
   if (viewMode === 'ROSTER' && selectedCard) {
@@ -1022,7 +1045,9 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
         }
         return true;
       });
-      return sortStandingsRows(rows).slice(0, 25);
+      return save.era === 'COLLEGE'
+        ? sortCollegeTop25Rows(rows, save.standings).slice(0, 25)
+        : sortStandingsRows(rows).slice(0, 25);
     }, [save.standings, save.era, leagueTab, myTeam.subdivision]);
 
     const nflPlayoffPicture = useMemo(() => {
@@ -1117,18 +1142,45 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
 
           {viewMode === 'LEAGUE' && (leagueTab !== 'TOP 25' || save.era === 'NFL') && (
             <div className="space-y-3">
-              <div className="flex items-center justify-end gap-2">
-                <span className="text-[7px] text-white/75">COLUMNS:</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    retroAudio.play('click');
-                    setStandingsStatView((v) => (v === 'WLT' ? 'PFPA' : 'WLT'));
-                  }}
-                  className="rb-pixel-btn bg-[#062B66] text-[#E8C14B] px-3 py-1.5 text-[8px]"
-                >
-                  {standingsStatView === 'WLT' ? 'W - L - T (TAP FOR PF/PA)' : 'PF - PA - DIFF (TAP FOR W-L-T)'}
-                </button>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  {save.era === 'HIGH_SCHOOL' && (
+                    <select
+                      value={leagueClassFilter}
+                      onChange={(e) => {
+                        retroAudio.play('click');
+                        setLeagueClassFilter(e.target.value);
+                      }}
+                      className="bg-[#062B66] border-2 border-white px-2.5 py-1 text-[8px] text-[#E8C14B]"
+                    >
+                      {leagueClassOptions.map((c) => (
+                        <option key={c} value={c}>
+                          {c === 'ALL' ? 'CLASS: ALL' : c.toUpperCase()}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                  <input
+                    type="text"
+                    value={leagueSearchQuery}
+                    onChange={(e) => setLeagueSearchQuery(e.target.value)}
+                    placeholder="SEARCH SCHOOL OR CITY..."
+                    className="bg-[#062B66] border-2 border-white px-2.5 py-1 text-[8px] text-white placeholder:text-white/50 min-w-[180px]"
+                  />
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="text-[7px] text-white/75">COLUMNS:</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      retroAudio.play('click');
+                      setStandingsStatView((v) => (v === 'WLT' ? 'PFPA' : 'WLT'));
+                    }}
+                    className="rb-pixel-btn bg-[#062B66] text-[#E8C14B] px-3 py-1.5 text-[8px]"
+                  >
+                    {standingsStatView === 'WLT' ? 'W - L - T (TAP FOR PF/PA)' : 'PF - PA - DIFF (TAP FOR W-L-T)'}
+                  </button>
+                </div>
               </div>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {groupedStandings.map((grp) => (
@@ -1138,7 +1190,7 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
                     rightLabel={standingsStatView === 'WLT' ? 'W  L  T' : 'PF  PA  +-'}
                   >
                     <div className="space-y-1.5 max-h-72 overflow-y-auto pr-1">
-                      {grp.rows.map((row, rIdx) => {
+                      {grp.rows.slice(0, leagueSearchQuery.trim() ? 150 : 80).map((row, rIdx) => {
                         const t = getTeamById(row.teamId);
                         const isMine = row.teamId === save.teamId;
                         const pf = Number(row.pointsFor) || 0;

@@ -83,8 +83,10 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
   const faceStyle = hairIndex + facialHairIndex * 12;
 
   const [selectedState, setSelectedState] = useState<string>('Texas');
+  const [pickerState, setPickerState] = useState<string>('Texas');
   const [hsDivision, setHsDivision] = useState<string>('ALL');
   const [hsQuery, setHsQuery] = useState<string>('');
+  const [hsRenderLimit, setHsRenderLimit] = useState<number>(120);
 
   const [collegeSub, setCollegeSub] = useState<'FBS' | 'FCS' | 'D2'>('FBS');
   const [collegeConf, setCollegeConf] = useState<string>('ALL');
@@ -93,23 +95,28 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
     () => getTeamsForEra('HIGH_SCHOOL', selectedState),
     [selectedState]
   );
+  const pickerSchools = useMemo(
+    () => getTeamsForEra('HIGH_SCHOOL', pickerState === 'ALL' ? undefined : pickerState),
+    [pickerState]
+  );
   const stateDivisions = useMemo(() => {
-    const divs = Array.from(new Set(stateSchools.map((s) => s.division)));
+    const divs = Array.from(new Set(pickerSchools.map((s) => s.division)));
     return ['ALL', ...divs];
-  }, [stateSchools]);
+  }, [pickerSchools]);
 
   const filteredSchools = useMemo(() => {
     const q = hsQuery.trim().toLowerCase();
-    return stateSchools.filter((s) => {
+    return pickerSchools.filter((s) => {
       if (hsDivision !== 'ALL' && s.division !== hsDivision) return false;
       if (!q) return true;
       return (
         s.name.toLowerCase().includes(q) ||
         s.city.toLowerCase().includes(q) ||
+        (s.state ?? '').toLowerCase().includes(q) ||
         s.division.toLowerCase().includes(q)
       );
     });
-  }, [stateSchools, hsDivision, hsQuery]);
+  }, [pickerSchools, hsDivision, hsQuery]);
 
   const collegeConferences = useMemo(() => {
     const pool = COLLEGE_TEAMS.filter((t) => (t.subdivision ?? 'FBS') === collegeSub);
@@ -185,11 +192,16 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
 
   const handleStateChange = (st: string) => {
     retroAudio.play('click');
-    setSelectedState(st);
+    setPickerState(st);
     setHsDivision('ALL');
-    setHsQuery('');
-    const schools = getTeamsForEra('HIGH_SCHOOL', st);
-    if (schools.length > 0) setHighSchoolId(schools[0].id);
+    setHsRenderLimit(120);
+    if (st !== 'ALL') {
+      setSelectedState(st);
+      const schools = getTeamsForEra('HIGH_SCHOOL', st);
+      if (schools.length > 0 && !schools.some((s) => s.id === highSchoolId)) {
+        setHighSchoolId(schools[0].id);
+      }
+    }
   };
 
   const handlePositionChange = (pos: Position) => {
@@ -231,7 +243,7 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
 
   const activeTeam =
     startEra === 'HIGH_SCHOOL'
-      ? stateSchools.find((t) => t.id === highSchoolId) ?? stateSchools[0]
+      ? getTeamById(highSchoolId) ?? stateSchools[0]
       : startEra === 'COLLEGE'
         ? COLLEGE_TEAMS.find((t) => t.id === collegeTeamId) ?? COLLEGE_TEAMS[0]
         : NFL_TEAMS.find((t) => t.id === nflTeamId) ?? NFL_TEAMS[0];
@@ -239,6 +251,7 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
   const handleStart = (e: React.FormEvent) => {
     e.preventDefault();
     retroAudio.play('success');
+    const resolvedHs = activeTeam.era === 'HIGH_SCHOOL' ? activeTeam : stateSchools[0];
     const save = createNewCareer({
       firstName,
       lastName,
@@ -248,8 +261,8 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
       faceStyle,
       skinTone,
       hairColor,
-      state: selectedState,
-      highSchoolId: stateSchools.find((t) => t.id === highSchoolId)?.id ?? stateSchools[0].id,
+      state: resolvedHs?.state || selectedState,
+      highSchoolId: resolvedHs?.id ?? stateSchools[0].id,
       startEra,
       collegeTeamId,
       nflTeamId,
@@ -315,10 +328,11 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
           {startEra === 'HIGH_SCHOOL' && (
             <div className="flex flex-wrap items-center justify-center gap-2">
               <select
-                value={selectedState}
+                value={pickerState}
                 onChange={(e) => handleStateChange(e.target.value)}
                 className="bg-[#062B66] border-2 border-white px-2.5 py-1.5 text-[8px] text-[#E8C14B]"
               >
+                <option value="ALL">ALL 50 STATES</option>
                 {US_STATES.map((st) => (
                   <option key={st} value={st}>
                     {st.toUpperCase()}
@@ -327,22 +341,31 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
               </select>
               <select
                 value={hsDivision}
-                onChange={(e) => setHsDivision(e.target.value)}
+                onChange={(e) => {
+                  setHsDivision(e.target.value);
+                  setHsRenderLimit(120);
+                }}
                 className="bg-[#062B66] border-2 border-white px-2.5 py-1.5 text-[8px] text-white"
               >
                 {stateDivisions.map((d) => (
                   <option key={d} value={d}>
-                    {d === 'ALL' ? 'ALL DIVISIONS' : d.toUpperCase()}
+                    {d === 'ALL' ? 'ALL CLASSES' : d.toUpperCase()}
                   </option>
                 ))}
               </select>
               <input
                 type="text"
                 value={hsQuery}
-                onChange={(e) => setHsQuery(e.target.value)}
-                placeholder="SEARCH SCHOOL..."
-                className="bg-[#062B66] border-2 border-white px-2.5 py-1.5 text-[8px] text-white placeholder:text-white/50"
+                onChange={(e) => {
+                  setHsQuery(e.target.value);
+                  setHsRenderLimit(120);
+                }}
+                placeholder="SEARCH SCHOOL OR CITY..."
+                className="bg-[#062B66] border-2 border-white px-2.5 py-1.5 text-[8px] text-white placeholder:text-white/50 min-w-[190px]"
               />
+              <span className="text-[7px] text-white/80">
+                {filteredSchools.length.toLocaleString()} SCHOOLS
+              </span>
             </div>
           )}
 
@@ -370,7 +393,7 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 max-h-[340px] overflow-y-auto pr-1">
             {(startEra === 'HIGH_SCHOOL'
-              ? filteredSchools
+              ? filteredSchools.slice(0, hsRenderLimit)
               : startEra === 'COLLEGE'
                 ? filteredColleges
                 : NFL_TEAMS
@@ -379,14 +402,17 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
                 (startEra === 'HIGH_SCHOOL' && highSchoolId === team.id) ||
                 (startEra === 'COLLEGE' && collegeTeamId === team.id) ||
                 (startEra === 'NFL' && nflTeamId === team.id);
+              const ovrDisplay = team.ovr ?? Math.round(((team.offense + team.defense) / 2) * 10);
               return (
                 <button
                   key={team.id}
                   type="button"
                   onClick={() => {
                     retroAudio.play('click');
-                    if (startEra === 'HIGH_SCHOOL') setHighSchoolId(team.id);
-                    else if (startEra === 'COLLEGE') setCollegeTeamId(team.id);
+                    if (startEra === 'HIGH_SCHOOL') {
+                      setHighSchoolId(team.id);
+                      if (team.state) setSelectedState(team.state);
+                    } else if (startEra === 'COLLEGE') setCollegeTeamId(team.id);
                     else setNflTeamId(team.id);
                     setShowTeamPicker(false);
                   }}
@@ -405,17 +431,30 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
                       <div className={`text-[7px] truncate mt-0.5 ${selected ? 'text-black/75' : 'text-[#E8C14B]'}`}>
                         {team.era === 'NFL'
                           ? formatDivisionTitle(team.conference, team.division)
-                          : `${team.conference.toUpperCase()} · ${team.division.toUpperCase()}`}
+                          : team.era === 'HIGH_SCHOOL'
+                            ? `${team.city.toUpperCase()}, ${team.stateCode || ''} · ${team.division.toUpperCase()}`
+                            : `${team.conference.toUpperCase()} · ${team.division.toUpperCase()}`}
                       </div>
                     </div>
                   </div>
                   <span className="text-[8px] shrink-0">
-                    {Math.round(((team.offense + team.defense) / 2) * 10) / 10}
+                    {team.era === 'HIGH_SCHOOL' ? `${ovrDisplay}` : Math.round(((team.offense + team.defense) / 2) * 10) / 10}
                   </span>
                 </button>
               );
             })}
           </div>
+          {startEra === 'HIGH_SCHOOL' && filteredSchools.length > hsRenderLimit && (
+            <div className="flex justify-center pt-1">
+              <button
+                type="button"
+                onClick={() => setHsRenderLimit((n) => n + 120)}
+                className="rb-pixel-btn bg-[#062B66] text-[#E8C14B] px-4 py-1.5 text-[8px]"
+              >
+                SHOW MORE ({hsRenderLimit} / {filteredSchools.length.toLocaleString()})
+              </button>
+            </div>
+          )}
         </div>
       </div>
     );

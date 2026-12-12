@@ -1,5 +1,11 @@
 import { LeagueTeam } from '../types/career';
-import { HIGH_SCHOOL_TEAMS, makeHsUniforms, US_STATES } from './highSchools';
+import {
+  getHighSchoolsByState,
+  HIGH_SCHOOL_TEAMS,
+  HS_LEGACY_ID_MAP,
+  makeHsUniforms,
+  US_STATES,
+} from './highSchools';
 import { NFL_2026_TEAMS } from './nfl2026Data';
 import { REAL_COLLEGE_TEAMS } from './collegeRealData';
 import { getRealRivalryName, REAL_RIVALRIES } from './rivalriesReal';
@@ -88,6 +94,7 @@ export function addCustomHighSchool(params: {
     era: 'HIGH_SCHOOL',
     offense: 8,
     defense: 8,
+    ovr: 80,
     prestige: 4,
     roof: 0,
     rainfall: 28,
@@ -128,6 +135,9 @@ export function getTeamById(id: string): LeagueTeam {
   const exact = TEAM_BY_ID_MAP.get(id);
   if (exact) return exact;
 
+  const legacyHs = HS_LEGACY_ID_MAP.get(id);
+  if (legacyHs) return legacyHs;
+
   // Resolve short NFL IDs / dotted TLAs ('kc', 'phi', 'N.E', 'S.F', 'nfl_wsh', etc.)
   const clean = id.trim();
   const stripped = clean.replace(/^nfl_/i, '').replace(/\./g, '').toUpperCase();
@@ -144,11 +154,10 @@ export function getTeamById(id: string): LeagueTeam {
 
 export function getTeamsForEra(era: 'HIGH_SCHOOL' | 'COLLEGE' | 'NFL', state?: string): LeagueTeam[] {
   if (era === 'HIGH_SCHOOL') {
-    const merged = [...getCustomHighSchools(), ...HIGH_SCHOOL_TEAMS];
-    if (state) {
-      return merged.filter((t) => t.state === state);
-    }
-    return merged;
+    const custom = getCustomHighSchools();
+    const filteredCustom = state && state !== 'ALL' ? custom.filter((t) => t.state === state) : custom;
+    const base = getHighSchoolsByState(state);
+    return filteredCustom.length > 0 ? [...filteredCustom, ...base] : base;
   }
   if (era === 'COLLEGE') return COLLEGE_TEAMS;
   return NFL_TEAMS;

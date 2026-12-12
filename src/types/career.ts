@@ -133,6 +133,8 @@ export interface LeagueTeam {
   era: Exclude<CareerEra, 'RETIRED'>;
   offense: number;
   defense: number;
+  ovr?: number;
+  stateCode?: string;
   prestige: number;
   roof: number;
   rainfall: number;
@@ -214,6 +216,9 @@ export interface StandingsRow {
   ties: number;
   pointsFor: number;
   pointsAgainst: number;
+  opponentsPlayed?: string[];
+  opponentsBeaten?: string[];
+  opponentsLostTo?: string[];
 }
 
 export interface Teammate {

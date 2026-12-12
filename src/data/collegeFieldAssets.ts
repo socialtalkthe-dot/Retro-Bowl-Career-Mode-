@@ -24,10 +24,10 @@ const COLLEGE_SPECIAL_FIELDS: Record<string, SpecialCollegeFieldTheme> = {
     sponsorText: 'THE BLUE TURF',
   },
   col_ccu: {
-    turfPrimary: '#007c92',
-    turfSecondary: '#00677a',
+    turfPrimary: '#006F71',
+    turfSecondary: '#005A5C',
     endzonePattern: 'SOLID',
-    endzoneBg: '#007c92',
+    endzoneBg: '#006F71',
     endzoneBorderColor: '#a27752',
     sponsorText: 'SURF TURF',
   },

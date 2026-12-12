@@ -546,7 +546,16 @@ export function getTeamRank(save: CareerSave, targetTeamId: string): {
   losses: number;
   hasGames: boolean;
 } {
-  const rows = sortStandingsRows(Object.values(save.standings));
+  let candidateRows = Object.values(save.standings);
+  if (save.era === 'COLLEGE') {
+    const targetSub = getTeamById(targetTeamId).subdivision ?? 'FBS';
+    const subRows = candidateRows.filter((r) => (getTeamById(r.teamId).subdivision ?? 'FBS') === targetSub);
+    if (subRows.length > 0) candidateRows = subRows;
+  }
+  const rows =
+    save.era === 'COLLEGE'
+      ? sortCollegeTop25Rows(candidateRows, save.standings)
+      : sortStandingsRows(candidateRows);
   const idx = rows.findIndex((r) => r.teamId === targetTeamId);
   const row = save.standings[targetTeamId] ?? { wins: 0, losses: 0, ties: 0 };
   const totalPlayed = Object.values(save.standings).reduce(
@@ -945,6 +954,180 @@ export function sortStandingsRows(rows: StandingsRow[]): StandingsRow[] {
   });
 }
 
+export function getCollegeConferenceTierBonus(team: LeagueTeam): number {
+  const sub = team.subdivision ?? 'FBS';
+  if (sub === 'FCS' || sub === 'D2') return -18;
+  switch (team.conference) {
+    case 'SEC':
+    case 'Big Ten':
+      return 15;
+    case 'Big 12':
+    case 'ACC':
+      return 13;
+    case 'Pac-12':
+      return 6;
+    case 'Indep.':
+    case 'Independent':
+      return (team.prestige ?? 2) >= 4 || team.offense + team.defense >= 16 ? 12 : -1;
+    case 'AAC':
+    case 'MW':
+      return 3;
+    case 'Sun Belt':
+      return 1;
+    case 'MAC':
+    case 'C-USA':
+      return -4;
+    default:
+      return 0;
+  }
+}
+
+function getConferenceSosBaseline(team: LeagueTeam): number {
+  const sub = team.subdivision ?? 'FBS';
+  if (sub === 'FCS' || sub === 'D2') return -6;
+  switch (team.conference) {
+    case 'SEC':
+    case 'Big Ten':
+      return 5.5;
+    case 'Big 12':
+    case 'ACC':
+      return 4;
+    case 'Indep.':
+    case 'Independent':
+      return (team.prestige ?? 2) >= 4 || team.offense + team.defense >= 16 ? 3.5 : -1;
+    case 'Pac-12':
+      return 1;
+    case 'AAC':
+    case 'MW':
+      return -0.5;
+    case 'Sun Belt':
+      return -1.5;
+    case 'MAC':
+    case 'C-USA':
+      return -4;
+    default:
+      return 0;
+  }
+}
+
+export function computeCfpRankingScore(
+  row: StandingsRow,
+  allStandings?: Record<string, StandingsRow>,
+  provisionalRanks?: Map<string, number>
+): number {
+  const team = getTeamById(row.teamId);
+  const games = row.wins + row.losses + row.ties;
+  const winPct = games > 0 ? (row.wins + row.ties * 0.5) / games : 0.5;
+  const conferenceTierBonus = getCollegeConferenceTierBonus(team);
+
+  const oppPlayed = row.opponentsPlayed ?? [];
+  const oppBeaten = row.opponentsBeaten ?? [];
+  const oppLostTo = row.opponentsLostTo ?? [];
+
+  let strengthOfScheduleBonus = 0;
+  if (oppPlayed.length > 0) {
+    let totalOppQuality = 0;
+    for (const oppId of oppPlayed) {
+      const oppTeam = getTeamById(oppId);
+      const oppRow = allStandings?.[oppId];
+      const oppGames = oppRow ? oppRow.wins + oppRow.losses + oppRow.ties : 0;
+      const oppWinPct = oppGames > 0 && oppRow ? (oppRow.wins + oppRow.ties * 0.5) / oppGames : 0.5;
+      const oppTier = getCollegeConferenceTierBonus(oppTeam);
+      const oppRank = provisionalRanks?.get(oppId) ?? 999;
+      const top25Bump = oppRank <= 10 ? 5 : oppRank <= 25 ? 3 : oppRank <= 40 ? 1 : 0;
+      totalOppQuality += (oppWinPct * 16 - 8) + oppTier * 0.45 + top25Bump;
+    }
+    strengthOfScheduleBonus = Math.max(-8, Math.min(14, totalOppQuality / oppPlayed.length));
+  } else {
+    strengthOfScheduleBonus = getConferenceSosBaseline(team) * (games > 0 ? 1 : 0.25);
+  }
+
+  let rankedWinsBonus = 0;
+  for (const oppId of oppBeaten) {
+    const oppRank = provisionalRanks?.get(oppId) ?? 999;
+    if (oppRank <= 10) rankedWinsBonus += 6;
+    else if (oppRank <= 25) rankedWinsBonus += 4;
+    else if (oppRank <= 40) rankedWinsBonus += 1.5;
+  }
+  rankedWinsBonus = Math.min(24, rankedWinsBonus);
+
+  let badLossPenalty = 0;
+  if (oppLostTo.length > 0) {
+    const mySub = team.subdivision ?? 'FBS';
+    for (const oppId of oppLostTo) {
+      const oppTeam = getTeamById(oppId);
+      const oppSub = oppTeam.subdivision ?? 'FBS';
+      const oppRow = allStandings?.[oppId];
+      const oppGames = oppRow ? oppRow.wins + oppRow.losses + oppRow.ties : 0;
+      const oppWinPct = oppGames > 0 && oppRow ? (oppRow.wins + oppRow.ties * 0.5) / oppGames : 0.5;
+      const oppTier = getCollegeConferenceTierBonus(oppTeam);
+      const oppRank = provisionalRanks?.get(oppId) ?? 999;
+
+      if (mySub === 'FBS' && (oppSub === 'FCS' || oppSub === 'D2')) {
+        badLossPenalty += 12;
+      } else if (oppTier <= -4 || (oppTeam.offense + oppTeam.defense < 13 && oppWinPct < 0.5)) {
+        badLossPenalty += 5;
+      } else if (oppRank > 40 || oppWinPct < 0.45) {
+        badLossPenalty += 3;
+      }
+    }
+  } else if (row.losses > 0) {
+    badLossPenalty = conferenceTierBonus <= -1 ? row.losses * 4 : conferenceTierBonus <= 3 ? row.losses * 2 : row.losses * 0.5;
+  }
+
+  return winPct * 100 + conferenceTierBonus + strengthOfScheduleBonus + rankedWinsBonus - badLossPenalty;
+}
+
+export function sortCollegeTop25Rows(
+  rows: StandingsRow[],
+  allStandings?: Record<string, StandingsRow>
+): StandingsRow[] {
+  const standingsLookup: Record<string, StandingsRow> = allStandings
+    ? { ...allStandings }
+    : Object.fromEntries(rows.map((r) => [r.teamId, r]));
+
+  const pass1Pool = Object.values(standingsLookup);
+  const pass1Sorted = [...pass1Pool].sort((a, b) => {
+    const scoreA = computeCfpRankingScore(a, standingsLookup);
+    const scoreB = computeCfpRankingScore(b, standingsLookup);
+    const diffA = (a.pointsFor - a.pointsAgainst) * 0.04;
+    const diffB = (b.pointsFor - b.pointsAgainst) * 0.04;
+    const totalA = scoreA + Math.max(-4, Math.min(4, diffA));
+    const totalB = scoreB + Math.max(-4, Math.min(4, diffB));
+    if (Math.abs(totalB - totalA) > 0.001) return totalB - totalA;
+    const tA = getTeamById(a.teamId);
+    const tB = getTeamById(b.teamId);
+    return (tB.offense + tB.defense + (tB.prestige ?? 2) * 1.5) - (tA.offense + tA.defense + (tA.prestige ?? 2) * 1.5);
+  });
+
+  const provisionalRanks = new Map<string, number>();
+  const fbsOnly = pass1Sorted.filter((r) => (getTeamById(r.teamId).subdivision ?? 'FBS') === 'FBS');
+  fbsOnly.forEach((r, idx) => provisionalRanks.set(r.teamId, idx + 1));
+  let otherIdx = fbsOnly.length + 1;
+  pass1Sorted.forEach((r) => {
+    if (!provisionalRanks.has(r.teamId)) {
+      provisionalRanks.set(r.teamId, otherIdx++);
+    }
+  });
+
+  return [...rows].sort((a, b) => {
+    const scoreA = computeCfpRankingScore(a, standingsLookup, provisionalRanks);
+    const scoreB = computeCfpRankingScore(b, standingsLookup, provisionalRanks);
+    const diffA = a.pointsFor - a.pointsAgainst;
+    const diffB = b.pointsFor - b.pointsAgainst;
+    const marginAdjA = Math.max(-2.5, Math.min(2.5, diffA / 60));
+    const marginAdjB = Math.max(-2.5, Math.min(2.5, diffB / 60));
+    const totalA = scoreA + marginAdjA;
+    const totalB = scoreB + marginAdjB;
+    if (Math.abs(totalB - totalA) > 0.001) return totalB - totalA;
+    if (diffB !== diffA) return diffB - diffA;
+    if (b.pointsFor !== a.pointsFor) return b.pointsFor - a.pointsFor;
+    const tA = getTeamById(a.teamId);
+    const tB = getTeamById(b.teamId);
+    return (tB.offense + tB.defense + (tB.prestige ?? 2) * 1.5) - (tA.offense + tA.defense + (tA.prestige ?? 2) * 1.5);
+  });
+}
+
 export function getNflConferenceSeeds(
   standings: Record<string, StandingsRow>,
   conference: string
@@ -1198,7 +1381,7 @@ export function generateSchedule(
       matchups.push(...orderedCol.slice(0, 12));
     }
   } else {
-    // High School: 10-game varsity regular season (unique in-state opponents)
+    // High School: 10-game varsity regular season (unique opponents)
     const classPrefix = myTeam.division.split(' ')[0];
     const sameDiv = shuffleArr(others.filter((t) => t.division === myTeam.division));
     const sameClass = shuffleArr(
@@ -1225,6 +1408,17 @@ export function generateSchedule(
       if (usedIds.has(opp.id)) continue;
       usedIds.add(opp.id);
       nonDistrictGames.push({ opp, isHome: nonDistrictGames.length % 2 === 1, tag: 'NONDIST' });
+    }
+
+    // Fallback for small island territories with < 11 schools: fill remaining slots from national HS pool
+    if (districtGames.length + nonDistrictGames.length < 10) {
+      const natPool = shuffleArr(getTeamsForEra('HIGH_SCHOOL').slice(0, 120));
+      for (const opp of natPool) {
+        if (districtGames.length + nonDistrictGames.length >= 10) break;
+        if (opp.id === myTeam.id || usedIds.has(opp.id)) continue;
+        usedIds.add(opp.id);
+        nonDistrictGames.push({ opp, isHome: nonDistrictGames.length % 2 === 1, tag: 'NONDIST' });
+      }
     }
 
     // Non-district tune-ups early (Weeks 1-3), then district/region slate (Weeks 4-10)
@@ -1445,6 +1639,9 @@ function safeStandingsRow(src: Record<string, StandingsRow> | undefined, teamId:
     ties: Number(existing?.ties) || 0,
     pointsFor: Number(existing?.pointsFor) || 0,
     pointsAgainst: Number(existing?.pointsAgainst) || 0,
+    opponentsPlayed: Array.isArray(existing?.opponentsPlayed) ? [...existing.opponentsPlayed] : [],
+    opponentsBeaten: Array.isArray(existing?.opponentsBeaten) ? [...existing.opponentsBeaten] : [],
+    opponentsLostTo: Array.isArray(existing?.opponentsLostTo) ? [...existing.opponentsLostTo] : [],
   };
 }
 
@@ -1490,21 +1687,36 @@ export function simulateLeagueWeek(
   const ids = Object.keys(next).filter((id) => id !== save.teamId && id !== userOpponentId);
   const shuffled = shuffleArr(ids);
 
-  // Pair mostly within-conference & same-subdivision teams when possible
+  // Pair mostly within-conference/division & same-subdivision teams in O(N)
   const paired: [string, string][] = [];
-  const remaining = [...shuffled];
-  while (remaining.length >= 2) {
-    const a = remaining.shift()!;
-    const teamA = getTeamById(a);
-    let oppIdx = -1;
-    if (Math.random() < 0.72) {
-      oppIdx = remaining.findIndex((id) => getTeamById(id).conference === teamA.conference);
+  const buckets = new Map<string, string[]>();
+  for (const id of shuffled) {
+    const t = getTeamById(id);
+    const key =
+      save.era === 'COLLEGE'
+        ? `${t.subdivision ?? 'FBS'}|${t.conference}`
+        : save.era === 'HIGH_SCHOOL'
+          ? t.division
+          : t.conference;
+    let arr = buckets.get(key);
+    if (!arr) {
+      arr = [];
+      buckets.set(key, arr);
     }
-    if (oppIdx === -1 && save.era === 'COLLEGE' && Math.random() < 0.92) {
-      oppIdx = remaining.findIndex((id) => getTeamById(id).subdivision === teamA.subdivision);
+    arr.push(id);
+  }
+
+  const leftovers: string[] = [];
+  for (const arr of buckets.values()) {
+    for (let i = 0; i + 1 < arr.length; i += 2) {
+      paired.push([arr[i], arr[i + 1]]);
     }
-    const b = remaining.splice(oppIdx >= 0 ? oppIdx : 0, 1)[0];
-    paired.push([a, b]);
+    if (arr.length % 2 === 1) {
+      leftovers.push(arr[arr.length - 1]);
+    }
+  }
+  for (let i = 0; i + 1 < leftovers.length; i += 2) {
+    paired.push([leftovers[i], leftovers[i + 1]]);
   }
 
   const eraBase = save.era === 'NFL' ? 11 : save.era === 'COLLEGE' ? 13 : 11;
@@ -1535,12 +1747,18 @@ export function simulateLeagueWeek(
     rowA.pointsAgainst += finalB;
     rowB.pointsFor += finalB;
     rowB.pointsAgainst += finalA;
+    rowA.opponentsPlayed?.push(b);
+    rowB.opponentsPlayed?.push(a);
     if (finalA > finalB) {
       rowA.wins += 1;
       rowB.losses += 1;
+      rowA.opponentsBeaten?.push(b);
+      rowB.opponentsLostTo?.push(a);
     } else if (finalB > finalA) {
       rowB.wins += 1;
       rowA.losses += 1;
+      rowB.opponentsBeaten?.push(a);
+      rowA.opponentsLostTo?.push(b);
     } else {
       rowA.ties += 1;
       rowB.ties += 1;
@@ -1824,15 +2042,21 @@ export function applyMatchOutcome(
     myRow.pointsAgainst += safeOppScore;
     oppRow.pointsFor += safeOppScore;
     oppRow.pointsAgainst += safePlayerScore;
+    myRow.opponentsPlayed?.push(opp.id);
+    oppRow.opponentsPlayed?.push(next.teamId);
     if (won) {
       myRow.wins += 1;
       oppRow.losses += 1;
+      myRow.opponentsBeaten?.push(opp.id);
+      oppRow.opponentsLostTo?.push(next.teamId);
     } else if (tied) {
       myRow.ties += 1;
       oppRow.ties += 1;
     } else {
       myRow.losses += 1;
       oppRow.wins += 1;
+      oppRow.opponentsBeaten?.push(next.teamId);
+      myRow.opponentsLostTo?.push(opp.id);
     }
     next.standings[next.teamId] = myRow;
     next.standings[opp.id] = oppRow;
@@ -2053,15 +2277,16 @@ export function applyMatchOutcome(
       const sub = getTeamById(r.teamId).subdivision;
       return sub !== 'FCS' && sub !== 'D2';
     });
-    const natSorted = sortStandingsRows(fbsRows).map((r) => getTeamById(r.teamId));
-    const fbsConfs = ['SEC', 'Big Ten', 'ACC', 'Big 12', 'MW', 'AAC', 'Sun Belt'];
+    const natSorted = sortCollegeTop25Rows(fbsRows, next.standings).map((r) => getTeamById(r.teamId));
+    const fbsConfs = ['SEC', 'Big Ten', 'ACC', 'Big 12', 'MW', 'AAC', 'Sun Belt', 'MAC', 'C-USA'];
     const confChamps: LeagueTeam[] = [];
     fbsConfs.forEach((cf) => {
       const topTeam = natSorted.find((t) => t.conference === cf);
       if (topTeam) confChamps.push(topTeam);
     });
-    const sortedChamps = sortStandingsRows(
-      confChamps.map((t) => next.standings[t.id] ?? { teamId: t.id, wins: 0, losses: 0, ties: 0, pointsFor: 0, pointsAgainst: 0 })
+    const sortedChamps = sortCollegeTop25Rows(
+      confChamps.map((t) => next.standings[t.id] ?? { teamId: t.id, wins: 0, losses: 0, ties: 0, pointsFor: 0, pointsAgainst: 0 }),
+      next.standings
     )
       .slice(0, 5)
       .map((r) => getTeamById(r.teamId));
@@ -2188,11 +2413,12 @@ export function applyMatchOutcome(
         });
       } else {
         const fbsConfs = ['SEC', 'Big Ten', 'ACC', 'Big 12', 'MW', 'AAC', 'Sun Belt', 'MAC', 'C-USA'];
-        const fbsSorted = sortStandingsRows(
+        const fbsSorted = sortCollegeTop25Rows(
           Object.values(next.standings).filter((r) => {
             const sub = getTeamById(r.teamId).subdivision;
             return sub !== 'FCS' && sub !== 'D2';
-          })
+          }),
+          next.standings
         ).map((r) => getTeamById(r.teamId));
         const myNatRank = fbsSorted.findIndex((t) => t.id === team.id) + 1;
 

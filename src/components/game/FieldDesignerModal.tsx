@@ -119,24 +119,38 @@ export const FieldDesignerModal: React.FC<FieldDesignerModalProps> = ({
 
     const midX = W / 2;
     const midY = H / 2;
-    ctx.fillStyle = cfg.endzoneBg;
-    if (cfg.midfieldType === 'STATE_OUTLINE') {
-      ctx.fillRect(midX - 14, midY - 12, 28, 24);
+    if (homeTeam.era === 'HIGH_SCHOOL' && cfg.midfieldType !== 'STATE_OUTLINE') {
+      ctx.font = 'bold 11px "8-bit Operator+ 8", monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      const mfLbl = (cfg.midfieldText || homeTeam.shortName).slice(0, 5);
+      ctx.fillStyle = '#090d16';
+      ctx.fillText(mfLbl, midX + 1, midY + 1);
       ctx.strokeStyle = cfg.endzoneBorderColor;
-      ctx.strokeRect(midX - 14, midY - 12, 28, 24);
+      ctx.lineWidth = 3;
+      ctx.strokeText(mfLbl, midX, midY);
+      ctx.fillStyle = cfg.endzoneBg;
+      ctx.fillText(mfLbl, midX, midY);
     } else {
-      ctx.beginPath();
-      ctx.arc(midX, midY, 16, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = cfg.endzoneBorderColor;
-      ctx.lineWidth = 2;
-      ctx.stroke();
+      ctx.fillStyle = cfg.endzoneBg;
+      if (cfg.midfieldType === 'STATE_OUTLINE') {
+        ctx.fillRect(midX - 14, midY - 12, 28, 24);
+        ctx.strokeStyle = cfg.endzoneBorderColor;
+        ctx.strokeRect(midX - 14, midY - 12, 28, 24);
+      } else {
+        ctx.beginPath();
+        ctx.arc(midX, midY, 16, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = cfg.endzoneBorderColor;
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 9px "8-bit Operator+ 8", monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText((cfg.midfieldText || homeTeam.shortName).slice(0, 5), midX, midY);
     }
-    ctx.fillStyle = '#ffffff';
-    ctx.font = 'bold 9px "8-bit Operator+ 8", monospace';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText((cfg.midfieldText || homeTeam.shortName).slice(0, 5), midX, midY);
 
     if (cfg.sponsorText) {
       ctx.fillStyle = 'rgba(255,255,255,0.75)';
@@ -144,24 +158,26 @@ export const FieldDesignerModal: React.FC<FieldDesignerModalProps> = ({
       ctx.fillText(cfg.sponsorText.slice(0, 22), midX, H - 14);
     }
 
-    // Dual 25-yard line Conference Emblems (both 25s)
-    const confSource =
-      cfg.conferenceBadge && cfg.conferenceBadge !== 'AUTO'
-        ? cfg.conferenceBadge
-        : homeTeam.conference;
-    const emblemCanvas = getConferenceEmblemCanvas(
-      confSource,
-      homeTeam.era,
-      homeTeam.subdivision
-    );
-    const left25X = Math.round(ezW + fieldW * 0.25);
-    const right25X = Math.round(ezW + fieldW * 0.75);
-    if (emblemCanvas) {
-      ctx.save();
-      ctx.globalAlpha = 0.88;
-      ctx.drawImage(emblemCanvas, left25X - 13, midY - 13, 26, 26);
-      ctx.drawImage(emblemCanvas, right25X - 13, midY - 13, 26, 26);
-      ctx.restore();
+    // Dual 25-yard line Conference Emblems (COLLEGE ONLY — blank in NFL & High School)
+    if (homeTeam.era === 'COLLEGE') {
+      const confSource =
+        cfg.conferenceBadge && cfg.conferenceBadge !== 'AUTO'
+          ? cfg.conferenceBadge
+          : homeTeam.conference;
+      const emblemCanvas = getConferenceEmblemCanvas(
+        confSource,
+        homeTeam.era,
+        homeTeam.subdivision
+      );
+      const left25X = Math.round(ezW + fieldW * 0.25);
+      const right25X = Math.round(ezW + fieldW * 0.75);
+      if (emblemCanvas) {
+        ctx.save();
+        ctx.globalAlpha = 0.88;
+        ctx.drawImage(emblemCanvas, left25X - 13, midY - 13, 26, 26);
+        ctx.drawImage(emblemCanvas, right25X - 13, midY - 13, 26, 26);
+        ctx.restore();
+      }
     }
     if (cfg.commemorativeStamp !== 'NONE') {
       const sx = Math.round(midX);
