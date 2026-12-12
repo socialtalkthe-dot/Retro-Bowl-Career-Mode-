@@ -100,8 +100,8 @@ export const LifeAndLegacyView: React.FC<LifeAndLegacyViewProps> = ({
       {/* Header Banner */}
       <div className="bg-[#062B66] border-2 border-white shadow-[3px_3px_0_#000] p-4 flex flex-wrap items-center justify-between gap-4">
         <div>
-          <div className="text-[9px] text-[#E8C14B]">STATS · LIFESTYLE · TROPHIES</div>
-          <h1 className="text-sm sm:text-lg text-white rb-shadow mt-1.5">
+          <div className="text-[11px] text-[#E8C14B]">STATS · LIFESTYLE · TROPHIES</div>
+          <h1 className="text-base sm:text-lg text-white rb-shadow mt-1.5">
             {save.player.firstName.toUpperCase()} {save.player.lastName.toUpperCase()} — #{playerRank.rank} {pos}
           </h1>
         </div>
@@ -115,7 +115,7 @@ export const LifeAndLegacyView: React.FC<LifeAndLegacyViewProps> = ({
                 retroAudio.play('click');
                 setTab(t);
               }}
-              className={`rb-pixel-btn px-3.5 py-2 text-[9px] ${
+              className={`rb-pixel-btn px-3.5 py-2 text-[11px] sm:text-xs ${
                 tab === t ? 'bg-[#E8C14B] text-black' : 'bg-[#062B66] text-white'
               }`}
             >
@@ -133,16 +133,16 @@ export const LifeAndLegacyView: React.FC<LifeAndLegacyViewProps> = ({
                 key={c.label}
                 className="bg-[#062B66] border-2 border-white shadow-[3px_3px_0_#000] p-4"
               >
-                <div className="text-[8px] text-[#E8C14B]">{c.label}</div>
-                <div className="text-base sm:text-xl text-white mt-2 tabular-nums">{c.value}</div>
-                <div className="text-[8px] text-white/75 mt-1.5">{c.sub}</div>
+                <div className="text-[10px] sm:text-[11px] text-[#E8C14B]">{c.label}</div>
+                <div className="text-lg sm:text-xl text-white mt-2 tabular-nums">{c.value}</div>
+                <div className="text-[10px] sm:text-[11px] text-white/80 mt-1.5">{c.sub}</div>
               </div>
             ))}
           </div>
 
           <WireBox title="CAREER STAT SPLITS">
             <div className="bg-[#062B66] border-2 border-white/60 overflow-x-auto">
-              <table className="w-full text-left text-[9px]">
+              <table className="w-full text-left text-[11px] sm:text-xs">
                 <thead className="border-b-2 border-white text-[#E8C14B] bg-[#062B66]">
                   <tr>
                     <th className="py-3 px-3">SPLIT</th>
@@ -171,7 +171,7 @@ export const LifeAndLegacyView: React.FC<LifeAndLegacyViewProps> = ({
         <div className="flex flex-col gap-5">
           <div className="bg-[#062B66] border-2 border-white shadow-[3px_3px_0_#000] flex flex-wrap items-center justify-between gap-4 px-5 py-4">
             <div>
-              <div className="text-[8px] text-white/75">AVAILABLE CASH</div>
+              <div className="text-[10px] text-white/75">AVAILABLE CASH</div>
               <div className="text-lg sm:text-2xl text-[#4ADE80] mt-1 tabular-nums">
                 ${(Number(save.player.cash) || 0).toLocaleString()}
               </div>
@@ -186,7 +186,7 @@ export const LifeAndLegacyView: React.FC<LifeAndLegacyViewProps> = ({
                     retroAudio.play('click');
                     setShopCat(cat);
                   }}
-                  className={`rb-pixel-btn px-3 py-2 text-[8px] ${
+                  className={`rb-pixel-btn px-3 py-2 text-[10px] sm:text-[11px] ${
                     shopCat === cat ? 'bg-[#E8C14B] text-black' : 'bg-[#062B66] text-white'
                   }`}
                 >
@@ -197,16 +197,16 @@ export const LifeAndLegacyView: React.FC<LifeAndLegacyViewProps> = ({
           </div>
 
           {notice && (
-            <div className="bg-[#062B66] border-2 border-[#E8C14B] px-4 py-2.5 text-[9px] text-[#E8C14B]">
+            <div className="bg-[#062B66] border-2 border-[#E8C14B] px-4 py-2.5 text-[11px] sm:text-xs text-[#E8C14B]">
               {notice}
             </div>
           )}
 
           <div className="bg-[#062B66] border-2 border-white px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-            <div className="text-[8px] text-[#38BDF8]">
+            <div className="text-[10px] sm:text-[11px] text-[#38BDF8]">
               LIFESTYLE PERKS ({ownedIds.length} OWNED)
             </div>
-            <div className="flex flex-wrap gap-3 text-[8px] tabular-nums">
+            <div className="flex flex-wrap gap-3 text-[10px] sm:text-[11px] tabular-nums">
               <span className="text-[#4ADE80]">
                 +{perks.attrBoost.speed} SPD · +{perks.attrBoost.strength} STR · +{perks.attrBoost.stamina} STA · +{perks.attrBoost.skill} SKL · +{perks.attrBoost.footballIq} IQ · +{perks.attrBoost.clutch} CLT
               </span>
@@ -230,14 +230,14 @@ export const LifeAndLegacyView: React.FC<LifeAndLegacyViewProps> = ({
                 >
                   <div>
                     <div className="flex items-start justify-between gap-2">
-                      <span className="text-[10px] text-white leading-snug">
+                      <span className="text-xs text-white leading-snug">
                         {item.name.toUpperCase()}
                       </span>
-                      <span className="text-[10px] text-[#4ADE80] shrink-0 tabular-nums">
+                      <span className="text-xs text-[#4ADE80] shrink-0 tabular-nums">
                         ${item.price.toLocaleString()}
                       </span>
                     </div>
-                    <div className="text-[8px] text-white/75 mt-2 leading-relaxed">
+                    <div className="text-[10px] sm:text-[11px] text-white/80 mt-2 leading-relaxed">
                       +{item.happinessBoost}% MORALE
                       {item.upkeep < 0
                         ? ` · +$${Math.abs(item.upkeep).toLocaleString()}/YR`
@@ -246,7 +246,7 @@ export const LifeAndLegacyView: React.FC<LifeAndLegacyViewProps> = ({
                           : ''}
                     </div>
                     {item.perkLabel && (
-                      <div className="mt-2 inline-block px-2 py-1 bg-[#062B66] border border-[#38BDF8] text-[7px] text-[#38BDF8]">
+                      <div className="mt-2 inline-block px-2 py-1 bg-[#062B66] border border-[#38BDF8] text-[10px] text-[#38BDF8]">
                         {item.perkLabel.toUpperCase()}
                       </div>
                     )}
@@ -255,7 +255,7 @@ export const LifeAndLegacyView: React.FC<LifeAndLegacyViewProps> = ({
                     type="button"
                     disabled={owned}
                     onClick={() => handleBuyItem(item.id)}
-                    className={`rb-pixel-btn w-full py-2.5 text-[9px] ${
+                    className={`rb-pixel-btn w-full py-2.5 text-[11px] sm:text-xs ${
                       owned ? 'bg-[#39B44A] text-white opacity-80' : 'bg-[#E8C14B] text-black'
                     }`}
                   >
@@ -274,13 +274,13 @@ export const LifeAndLegacyView: React.FC<LifeAndLegacyViewProps> = ({
             <div className="bg-[#062B66] border-2 border-[#E8C14B] shadow-[3px_3px_0_#000] p-5 space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <div>
-                  <div className="text-[8px] text-[#E8C14B]">CAREER LEGACY SCORE</div>
+                  <div className="text-[10px] sm:text-[11px] text-[#E8C14B]">CAREER LEGACY SCORE</div>
                   <div className="text-2xl text-white mt-1.5 tabular-nums">
-                    {legacyScore.toLocaleString()} <span className="text-[10px] text-[#4ADE80]">PTS</span>
+                    {legacyScore.toLocaleString()} <span className="text-xs text-[#4ADE80]">PTS</span>
                   </div>
                 </div>
                 <div className="text-right">
-                  <div className="text-[8px] text-white/75">HOF METER</div>
+                  <div className="text-[10px] text-white/75">HOF METER</div>
                   <div className="text-lg text-[#E8C14B] mt-1 tabular-nums">
                     {legacyBreakdown.hofPct}%
                   </div>
@@ -293,7 +293,7 @@ export const LifeAndLegacyView: React.FC<LifeAndLegacyViewProps> = ({
                 fillHex={legacyBreakdown.hofPct >= 60 ? '#4ADE80' : '#E8C14B'}
                 heightClass="h-4"
               />
-              <div className="text-[8px] text-[#4ADE80] tracking-wide">
+              <div className="text-[10px] sm:text-[11px] text-[#4ADE80] tracking-wide">
                 VERDICT: {legacyBreakdown.hofVerdict}
               </div>
             </div>
@@ -311,12 +311,12 @@ export const LifeAndLegacyView: React.FC<LifeAndLegacyViewProps> = ({
                       }`}
                     >
                       <div className="min-w-0">
-                        <div className={`text-[8px] ${slot.earned ? 'text-[#E8C14B]' : 'text-white/65'}`}>
+                        <div className={`text-[10px] sm:text-[11px] ${slot.earned ? 'text-[#E8C14B]' : 'text-white/70'}`}>
                           {slot.eraTag} · {slot.label}
                         </div>
-                        <div className="text-[7px] text-white/75 mt-0.5 truncate">{slot.detail}</div>
+                        <div className="text-[10px] text-white/75 mt-0.5 truncate">{slot.detail}</div>
                       </div>
-                      <span className={`text-[8px] shrink-0 ${slot.earned ? 'text-[#4ADE80]' : 'text-white/40'}`}>
+                      <span className={`text-[10px] shrink-0 ${slot.earned ? 'text-[#4ADE80]' : 'text-white/40'}`}>
                         {slot.earned ? 'WON' : '--'}
                       </span>
                     </div>
@@ -327,9 +327,9 @@ export const LifeAndLegacyView: React.FC<LifeAndLegacyViewProps> = ({
                   <div className="pt-2 border-t border-white/25">
                     <div className="flex items-center gap-2 mb-2">
                       <RetroSprite name="spr_trophy" frame={0} scale={1} alt="Trophy" />
-                      <span className="text-[8px] text-[#E8C14B]">CHAMPIONSHIP RINGS ({save.trophies.length})</span>
+                      <span className="text-[10px] sm:text-[11px] text-[#E8C14B]">CHAMPIONSHIP RINGS ({save.trophies.length})</span>
                     </div>
-                    <ul className="flex flex-col gap-1.5 text-[8px] text-[#E8C14B]">
+                    <ul className="flex flex-col gap-1.5 text-[10px] sm:text-[11px] text-[#E8C14B]">
                       {save.trophies.map((t, i) => (
                         <li key={i} className="flex items-center gap-2">
                           <RetroSprite name="spr_sb_ring" frame={0} scale={2} />
@@ -346,17 +346,17 @@ export const LifeAndLegacyView: React.FC<LifeAndLegacyViewProps> = ({
               <div className="bg-[#062B66] border-2 border-white/60 p-4 space-y-2">
                 <div className="flex items-center gap-3">
                   <RetroSprite name="spr_medals" frame={0} scale={2} alt="Medals" />
-                  <span className="text-[9px] text-[#4ADE80]">TRAITS</span>
+                  <span className="text-[11px] text-[#4ADE80]">TRAITS</span>
                 </div>
-                <div className="text-[8px] text-white/85 leading-relaxed">
+                <div className="text-[10px] sm:text-[11px] text-white/85 leading-relaxed">
                   {save.player.traits.length > 0
                     ? save.player.traits.join(' · ').toUpperCase()
                     : 'REACH LEVEL 4 TO UNLOCK TRAIT'}
                 </div>
                 {save.achievements.length === 0 ? (
-                  <p className="text-[8px] text-white/65">PLAY GAMES TO UNLOCK ACHIEVEMENTS.</p>
+                  <p className="text-[10px] sm:text-[11px] text-white/70">PLAY GAMES TO UNLOCK ACHIEVEMENTS.</p>
                 ) : (
-                  <div className="flex flex-col gap-1 text-[8px] text-[#4ADE80]">
+                  <div className="flex flex-col gap-1 text-[10px] sm:text-[11px] text-[#4ADE80]">
                     {save.achievements.map((a) => (
                       <div key={a}>✓ {a.toUpperCase()}</div>
                     ))}
@@ -386,14 +386,14 @@ export const LifeAndLegacyView: React.FC<LifeAndLegacyViewProps> = ({
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/20 pb-2">
                         <div className="flex items-center gap-2">
-                          <span className={`text-[9px] ${eraNode.isCurrent ? 'text-[#E8C14B]' : 'text-white'}`}>
+                          <span className={`text-[11px] sm:text-xs ${eraNode.isCurrent ? 'text-[#E8C14B]' : 'text-white'}`}>
                             {eraNode.label}
                           </span>
                           {eraNode.isCurrent && (
-                            <span className="text-[7px] text-[#4ADE80]">ACTIVE ERA</span>
+                            <span className="text-[10px] text-[#4ADE80]">ACTIVE ERA</span>
                           )}
                         </div>
-                        <span className="text-[8px] text-[#38BDF8] tabular-nums">
+                        <span className="text-[10px] sm:text-[11px] text-[#38BDF8] tabular-nums">
                           {Math.round(stEra?.games || 0)} G · {eraYds} YDS · {eraTds} TD · {Math.round(stEra?.tackles || 0)} TCK
                         </span>
                       </div>
@@ -402,16 +402,16 @@ export const LifeAndLegacyView: React.FC<LifeAndLegacyViewProps> = ({
                         <div className="flex items-center justify-between gap-3 bg-[#062B66] border border-[#E8C14B]/70 px-3 py-2">
                           <div className="flex items-center gap-2.5 min-w-0">
                             <TeamLogo team={eraNode.currentTeam} size="xs" />
-                            <span className="text-[8px] text-white truncate">
+                            <span className="text-[10px] sm:text-[11px] text-white truncate">
                               Y{save.seasonNumber} · {eraNode.currentTeam.name.toUpperCase()}
                             </span>
                           </div>
-                          <span className="text-[8px] text-[#E8C14B] shrink-0">IN PROGRESS (WK {save.week})</span>
+                          <span className="text-[10px] sm:text-[11px] text-[#E8C14B] shrink-0">IN PROGRESS (WK {save.week})</span>
                         </div>
                       )}
 
                       {eraNode.entries.length === 0 && !eraNode.currentTeam && (
-                        <div className="text-[8px] text-white/60">
+                        <div className="text-[10px] sm:text-[11px] text-white/65">
                           {eraNode.reached ? 'ERA LOG READY' : 'NOT YET REACHED'}
                         </div>
                       )}
@@ -424,17 +424,17 @@ export const LifeAndLegacyView: React.FC<LifeAndLegacyViewProps> = ({
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <div className="flex items-center gap-2 min-w-0">
                               <TeamLogo team={team} size="xs" />
-                              <span className="text-[9px] text-white truncate">
+                              <span className="text-[11px] text-white truncate">
                                 S{entry.season ?? entry.seasonNumber ?? idx + 1} · {entry.teamName.toUpperCase()} ({entry.record})
                               </span>
                             </div>
-                            <span className="text-[8px] text-[#E8C14B] shrink-0">{entry.finish.toUpperCase()}</span>
+                            <span className="text-[10px] sm:text-[11px] text-[#E8C14B] shrink-0">{entry.finish.toUpperCase()}</span>
                           </div>
-                          <div className="text-[7px] text-white/75 pl-8">
+                          <div className="text-[10px] text-white/75 pl-8">
                             {entry.highlights.toUpperCase()}
                           </div>
                           {entry.awards.length > 0 && (
-                            <div className="text-[7px] text-[#4ADE80] pl-8">
+                            <div className="text-[10px] text-[#4ADE80] pl-8">
                               AWARDS: {entry.awards.join(', ').toUpperCase()}
                             </div>
                           )}

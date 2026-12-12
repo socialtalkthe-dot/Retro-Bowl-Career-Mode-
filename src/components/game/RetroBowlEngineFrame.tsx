@@ -776,16 +776,20 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
   const s = liveState.playerStats;
   const onDefenseNow = playBothSides && liveState.possession !== liveState.humanTeam;
   const displayCtrlPos = liveState.activePlayerPos || position;
+  const hudPos = playBothSides
+    ? displayCtrlPos || (onDefenseNow ? 'DL' : 'QB')
+    : position;
+  const hudIsDef = ['DL', 'LB', 'DB', 'CB', 'S', 'DEF'].includes(hudPos);
   const showSwitchControl =
     practiceMode === 0 && (playBothSides || isDefensePos || onDefenseNow || liveState.isLivePlay);
 
   return (
     <div className="fixed inset-0 w-screen h-screen overflow-hidden bg-[#070B14] flex flex-col select-none">
       {/* Slim Top HUD Strip (outside field canvas so top sidelines are never covered) */}
-      <div className="shrink-0 w-full bg-[#062B66] border-b-2 border-white px-2.5 py-1 flex flex-wrap items-center justify-between gap-2 z-30">
-        <div className="flex items-center gap-1.5 pointer-events-none">
-          <div className="bg-[#041D48] border-2 border-white px-2 py-0.5 flex items-center gap-1.5">
-            <span className="text-[8px] text-[#E8C14B]">
+      <div className="shrink-0 w-full bg-[#062B66] border-b-2 border-white px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 z-30">
+        <div className="flex items-center gap-2 pointer-events-none">
+          <div className="bg-[#041D48] border-2 border-white px-2.5 py-0.5 flex items-center gap-2">
+            <span className="text-[11px] text-[#E8C14B]">
               {practiceMode > 0
                 ? `TRAINING · ${
                     (practiceStatus?.drillMode || practiceMode) === 3
@@ -796,52 +800,60 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
                   }`
                 : `${displayCtrlPos} ${displayCtrlPos === position ? `#${jersey}` : 'CTRL'}`}
             </span>
-            <span className="hidden sm:inline text-[8px] text-white truncate max-w-[110px]">
+            <span className="hidden sm:inline text-[11px] text-white truncate max-w-[140px]">
               {playerName.toUpperCase()}
             </span>
           </div>
           {practiceMode === 0 && (isDefensePos || onDefenseNow) && (
-            <div className="bg-[#041D48] border-2 border-[#E8C14B] px-2 py-0.5">
-              <span className="text-[8px] text-[#E8C14B]">{activeCoverage.label}</span>
-            </div>
-          )}
-          {practiceMode === 0 && liveState.isPreSnapLock && (
-            <div className="bg-[#16A34A] border-2 border-white px-2 py-0.5">
-              <span className="text-[8px] text-white">SET</span>
+            <div className="bg-[#041D48] border-2 border-[#E8C14B] px-2.5 py-0.5">
+              <span className="text-[11px] text-[#E8C14B]">{activeCoverage.label}</span>
             </div>
           )}
         </div>
 
         <div className="flex items-center gap-1.5 flex-wrap">
           {practiceMode > 0 ? (
-            <div className="bg-[#041D48] border-2 border-[#4ADE80] px-2.5 py-0.5 text-[8px] text-[#4ADE80] pointer-events-none">
+            <div className="bg-[#041D48] border-2 border-[#4ADE80] px-2.5 py-0.5 text-[11px] text-[#4ADE80] pointer-events-none">
               REP {practiceStatus?.rep ?? 1} · HITS {practiceStatus?.successCount ?? 0}
             </div>
           ) : (
             showStatsHud && (
-              <div className="bg-[#041D48] border-2 border-white px-2.5 py-0.5 text-[8px] text-[#E8C14B] pointer-events-none tabular-nums">
-                {playBothSides
-                  ? `PASS ${Math.round(s.passComp)}/${Math.round(s.passAtt)} ${Math.round(s.passYds)}Y · RUSH ${Math.round(s.rushYds)}Y · REC ${Math.round(s.receptions)} (${Math.round(s.recYds)}Y) · TCK ${Math.round(s.tackles)}`
-                  : (
-                    <>
-                      {position === 'QB' &&
-                        `PASS ${Math.round(s.passComp)}/${Math.round(s.passAtt)} ${Math.round(s.passYds)}Y · ${Math.round(s.passTd)} TD${s.ints > 0 ? ` · ${Math.round(s.ints)} INT` : ''}`}
-                      {position === 'RB' &&
-                        `RUSH ${Math.round(s.rushAtt)} CAR ${Math.round(s.rushYds)}Y${s.receptions > 0 || s.targets > 0 ? ` · REC ${Math.round(s.receptions)}/${Math.round(s.targets)} ${Math.round(s.recYds)}Y` : ''} · ${Math.round(s.tds)} TD`}
-                      {(position === 'WR' || position === 'TE') &&
-                        `REC ${Math.round(s.receptions)}/${Math.round(s.targets)} ${Math.round(s.recYds)}Y · ${Math.round(s.recTd || s.tds)} TD`}
-                      {position === 'OL' &&
-                        `BLK ${Math.round(s.blocks)} · ${myTeam.shortName} ${isHome ? Math.round(liveState.homeScore) : Math.round(liveState.awayScore)}`}
-                      {isDefensePos &&
-                        `${Math.round(s.tackles)} TCK · ${Math.round(s.sacks)} SCK · ${Math.round(s.defInts || s.ints)} INT`}
-                      {position === 'K' &&
-                        `FG ${Math.round(s.fgMade)}/${Math.round(s.fgAtt)} · PAT ${Math.round(s.xpMade)}/${Math.round(s.xpAtt)} · LNG ${Math.round(s.fgLong)}Y`}
-                      {position === 'P' &&
-                        `PUNT ${Math.round(s.punts)} · ${Math.round(s.puntYds)}Y · ${Math.round(s.puntIn20)} I20`}
-                      {(position === 'KR' || position === 'PR') &&
-                        `RET ${Math.round(s.retYds)}Y · ${Math.round(s.tds)} TD`}
-                    </>
-                  )}
+              <div className="bg-[#041D48] border-2 border-white px-2.5 py-0.5 text-[11px] text-[#E8C14B] pointer-events-none tabular-nums">
+                {hudPos === 'QB' && (
+                  <>
+                    PASS {Math.round(s.passComp)}/{Math.round(s.passAtt)} {Math.round(s.passYds)}Y · {Math.round(s.passTd)} TD
+                    {s.rushAtt > 0 ? ` · ${Math.round(s.rushYds)} RSH` : ''}
+                    {s.ints > 0 ? ` · ${Math.round(s.ints)} INT` : ''}
+                  </>
+                )}
+                {hudPos === 'RB' && (
+                  <>
+                    RUSH {Math.round(s.rushAtt)} CAR {Math.round(s.rushYds)}Y
+                    {s.receptions > 0 || s.targets > 0 ? ` · REC ${Math.round(s.receptions)}/${Math.round(s.targets)} ${Math.round(s.recYds)}Y` : ''}
+                    {` · ${Math.round(s.rushTd + s.recTd || s.tds)} TD`}
+                  </>
+                )}
+                {(hudPos === 'WR' || hudPos === 'TE') && (
+                  <>REC {Math.round(s.receptions)}/{Math.round(s.targets)} {Math.round(s.recYds)}Y · {Math.round(s.recTd || s.tds)} TD</>
+                )}
+                {hudPos === 'OL' && (
+                  <>BLK {Math.round(s.blocks)} · {myTeam.shortName} {isHome ? Math.round(liveState.homeScore) : Math.round(liveState.awayScore)}</>
+                )}
+                {hudIsDef && (
+                  <>{Math.round(s.tackles)} TCK · {Math.round(s.sacks)} SCK · {Math.round(s.defInts || s.ints)} INT</>
+                )}
+                {hudPos === 'K' && (
+                  <>FG {Math.round(s.fgMade)}/{Math.round(s.fgAtt)} · PAT {Math.round(s.xpMade)}/{Math.round(s.xpAtt)} · LNG {Math.round(s.fgLong)}Y</>
+                )}
+                {hudPos === 'P' && (
+                  <>PUNT {Math.round(s.punts)} · {Math.round(s.puntYds)}Y · {Math.round(s.puntIn20)} I20</>
+                )}
+                {(hudPos === 'KR' || hudPos === 'PR') && (
+                  <>RET {Math.round(s.retYds)}Y · {Math.round(s.recTd || s.tds)} TD</>
+                )}
+                {playBothSides && !['QB', 'RB', 'WR', 'TE', 'OL', 'K', 'P', 'KR', 'PR'].includes(hudPos) && !hudIsDef && (
+                  <>PASS {Math.round(s.passYds)}Y · RUSH {Math.round(s.rushYds)}Y · TCK {Math.round(s.tackles)}</>
+                )}
               </div>
             )
           )}
@@ -851,7 +863,7 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
               type="button"
               onClick={handleSwitchPlayer}
               title="Switch controlled player (Spacebar)"
-              className="px-2 py-0.5 bg-[#E8C14B] border-2 border-white text-[7px] text-black cursor-pointer hover:brightness-110"
+              className="px-2.5 py-0.5 bg-[#E8C14B] border-2 border-white text-[10px] text-black cursor-pointer hover:brightness-110"
             >
               SWITCH [SPC]
             </button>
@@ -861,7 +873,7 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
             <button
               type="button"
               onClick={handleStopReplay}
-              className="px-2 py-0.5 bg-[#DC2626] border-2 border-white text-[7px] text-white cursor-pointer"
+              className="px-2.5 py-0.5 bg-[#DC2626] border-2 border-white text-[10px] text-white cursor-pointer"
             >
               SKIP REPLAY
             </button>
@@ -869,7 +881,7 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
             <button
               type="button"
               onClick={handleTriggerReplay}
-              className="px-2 py-0.5 bg-[#16A34A] border-2 border-[#E8C14B] text-[7px] text-[#E8C14B] cursor-pointer"
+              className="px-2.5 py-0.5 bg-[#16A34A] border-2 border-[#E8C14B] text-[10px] text-[#E8C14B] cursor-pointer"
             >
               REPLAY ({replayAvailable.label})
             </button>
@@ -879,7 +891,7 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
             <button
               type="button"
               onClick={() => setShowStatsHud((v) => !v)}
-              className={`px-2 py-0.5 border-2 text-[7px] cursor-pointer ${
+              className={`px-2.5 py-0.5 border-2 text-[10px] cursor-pointer ${
                 showStatsHud
                   ? 'bg-[#E8C14B] border-white text-black'
                   : 'bg-[#041D48] border-white text-[#E8C14B]'
@@ -893,7 +905,7 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
             <button
               type="button"
               onClick={handleToggleSidelineWatch}
-              className={`px-2 py-0.5 border-2 text-[7px] cursor-pointer ${
+              className={`px-2.5 py-0.5 border-2 text-[10px] cursor-pointer ${
                 sidelineWatch
                   ? 'bg-[#2855FF] border-[#E8C14B] text-[#E8C14B]'
                   : 'bg-[#041D48] border-white text-white'
@@ -907,7 +919,7 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
             <button
               type="button"
               onClick={() => setShowDefBar((v) => !v)}
-              className="px-2 py-0.5 bg-[#041D48] border-2 border-[#E8C14B] text-[7px] text-[#E8C14B] cursor-pointer"
+              className="px-2.5 py-0.5 bg-[#041D48] border-2 border-[#E8C14B] text-[10px] text-[#E8C14B] cursor-pointer"
             >
               COV
             </button>
@@ -917,7 +929,7 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
             <button
               type="button"
               onClick={onOpenOptions}
-              className="px-2 py-0.5 bg-[#2855FF] border-2 border-white text-[7px] text-white cursor-pointer"
+              className="px-2.5 py-0.5 bg-[#2855FF] border-2 border-white text-[10px] text-white cursor-pointer"
             >
               OPT
             </button>
@@ -926,7 +938,7 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
           <button
             type="button"
             onClick={() => setIsPaused(true)}
-            className="px-2 py-0.5 bg-[#041D48] border-2 border-white text-[7px] text-white cursor-pointer"
+            className="px-2.5 py-0.5 bg-[#041D48] border-2 border-white text-[10px] text-white cursor-pointer"
           >
             PAUSE
           </button>

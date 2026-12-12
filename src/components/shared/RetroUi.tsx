@@ -47,14 +47,14 @@ export const WireBox: React.FC<WireBoxProps> = ({
 }) => {
   const bg = stageBg || 'var(--rb-stage-bg, #2855FF)';
   return (
-    <div className={`rb-wire-box pt-4 pb-3 px-3 sm:px-4 ${className}`}>
+    <div className={`rb-wire-box pt-5 pb-3.5 px-3 sm:px-4 ${className}`}>
       {(title || rightLabel) && (
         <div
-          className="absolute -top-2.5 left-3 right-3 flex items-center justify-between pointer-events-none"
+          className="absolute -top-3 left-3 right-3 flex items-center justify-between pointer-events-none"
         >
           {title ? (
             <span
-              className="px-2 text-[9px] sm:text-[10px] text-white uppercase tracking-wider"
+              className="px-2 text-[11px] sm:text-xs text-white uppercase tracking-wider"
               style={{ backgroundColor: bg }}
             >
               {title}
@@ -64,7 +64,7 @@ export const WireBox: React.FC<WireBoxProps> = ({
           )}
           {rightLabel ? (
             <span
-              className="px-2 text-[9px] sm:text-[10px] text-white uppercase tracking-wider"
+              className="px-2 text-[11px] sm:text-xs text-white uppercase tracking-wider"
               style={{ backgroundColor: bg }}
             >
               {rightLabel}
@@ -82,14 +82,14 @@ export const RetroSectionTitle: React.FC<{ title: React.ReactNode; className?: s
   title,
   className = '',
 }) => (
-  <div className={`text-center text-xs sm:text-base text-white tracking-wider rb-shadow ${className}`}>
-    <span className="text-[#FF4040]">*</span>
+  <div className={`text-center text-base sm:text-xl text-white tracking-wider rb-shadow ${className}`}>
+    <span className="text-[#E11D48]">*</span>
     <span className="text-white">*</span>
-    <span className="text-[#94A3B8]">*</span>
+    <span className="text-[#60A5FA]">*</span>
     <span className="mx-3">{title}</span>
-    <span className="text-[#94A3B8]">*</span>
+    <span className="text-[#60A5FA]">*</span>
     <span className="text-white">*</span>
-    <span className="text-[#FF4040]">*</span>
+    <span className="text-[#E11D48]">*</span>
   </div>
 );
 
@@ -185,7 +185,7 @@ export const PixelStars: React.FC<{ rating: number; max?: number; color?: string
   );
 };
 
-/** 10-block segmented Retro Bowl pip track with crisp 2px black dividers */
+/** Authentic Retro Bowl solid attribute bar inside black frame with crisp white potential tick mark */
 export const TrackBar: React.FC<{
   value: number;
   max?: number;
@@ -196,33 +196,43 @@ export const TrackBar: React.FC<{
   const segments = Math.max(1, Math.min(10, max));
   const safeVal = Math.max(0, Math.min(segments, Math.round(value || 0)));
   const safeCap = Math.max(safeVal, Math.min(segments, Math.round(cap ?? segments)));
+  const fillPct = (safeVal / segments) * 100;
+  const capPct = (safeCap / segments) * 100;
 
   return (
     <div
-      className={`w-full ${heightClass} bg-black border-2 border-black p-[2px] grid grid-cols-10 gap-[2px]`}
+      className={`relative w-full ${heightClass} bg-[#061224] border-2 border-black overflow-hidden`}
     >
-      {Array.from({ length: segments }).map((_, idx) => {
-        const filled = idx < safeVal;
-        const underCap = idx < safeCap;
-        return (
+      {/* Potential ceiling band */}
+      <div
+        className="absolute inset-y-0 left-0 bg-[#0A2D6E]"
+        style={{ width: `${capPct}%` }}
+      />
+      {/* Active solid gold/status bar */}
+      <div
+        className="absolute inset-y-0 left-0 transition-all duration-150"
+        style={{
+          width: `${fillPct}%`,
+          backgroundColor: fillHex,
+          boxShadow: 'inset 0 2px 0 rgba(255,255,255,0.35), inset 0 -2px 0 rgba(0,0,0,0.25)',
+        }}
+      />
+      {/* Crisp subtle vertical segment notches */}
+      <div className="absolute inset-0 grid grid-cols-10 pointer-events-none">
+        {Array.from({ length: segments }).map((_, idx) => (
           <div
             key={idx}
-            className="h-full w-full"
-            style={{
-              backgroundColor: filled
-                ? fillHex
-                : underCap
-                  ? '#062B66'
-                  : '#141B29',
-              boxShadow: filled
-                ? 'inset 0 1px 0 rgba(255,255,255,0.35)'
-                : underCap
-                  ? 'inset 0 0 0 1px rgba(232,193,75,0.45)'
-                  : 'none',
-            }}
+            className="h-full border-r border-black/35 last:border-r-0"
           />
-        );
-      })}
+        ))}
+      </div>
+      {/* Potential ceiling vertical white tick */}
+      {safeCap < segments && (
+        <div
+          className="absolute inset-y-0 w-[2px] bg-white z-10 pointer-events-none"
+          style={{ left: `calc(${capPct}% - 1px)` }}
+        />
+      )}
     </div>
   );
 };
@@ -264,8 +274,8 @@ export const MoraleFace: React.FC<{ morale: number; size?: number }> = ({ morale
 
 export const DifficultyFlag: React.FC<{ difficulty?: string }> = ({ difficulty = 'MEDIUM' }) => {
   return (
-    <div className="inline-flex items-center gap-1.5 border-2 border-white bg-[#2855FF] px-2 py-1 text-[8px] text-white shadow-[3px_3px_0_#000]">
-      <span className="inline-block w-2.5 h-2.5 bg-[#E8C14B] border border-black" />
+    <div className="inline-flex items-center gap-2 border-2 border-white bg-[#2855FF] px-3 py-1.5 text-[11px] text-white shadow-[3px_3px_0_#000]">
+      <span className="inline-block w-3 h-3 bg-[#E8C14B] border border-black" />
       <span>{difficulty}</span>
     </div>
   );

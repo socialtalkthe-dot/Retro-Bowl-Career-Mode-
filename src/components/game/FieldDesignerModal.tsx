@@ -237,17 +237,17 @@ export const FieldDesignerModal: React.FC<FieldDesignerModalProps> = ({
       <div className="w-full max-w-2xl bg-[#062B66] border-2 border-white shadow-[3px_3px_0_#000] p-4 max-h-[92vh] overflow-y-auto">
         <div className="flex items-center justify-between border-b-2 border-white/30 pb-2 mb-3">
           <div>
-            <h2 className="text-xs sm:text-sm text-[#E8C14B] rb-shadow">
+            <h2 className="text-sm sm:text-base text-[#E8C14B] rb-shadow">
               STADIUM FIELD DESIGNER
             </h2>
-            <p className="text-[8px] text-white/80 mt-1">
+            <p className="text-[10px] sm:text-[11px] text-white/85 mt-1">
               {homeTeam.name.toUpperCase()} · TURF, ENDZONE &amp; LIGHTS
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="rb-pixel-btn bg-[#C82323] text-white px-3 py-1.5 text-[9px]"
+            className="rb-pixel-btn bg-[#C82323] text-white px-3 py-1.5 text-[11px]"
           >
             CLOSE
           </button>
@@ -264,7 +264,7 @@ export const FieldDesignerModal: React.FC<FieldDesignerModalProps> = ({
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
-            <label className="block text-[8px] text-[#E8C14B] mb-1.5">SURFACE &amp; STRIPES</label>
+            <label className="block text-[10px] sm:text-[11px] text-[#E8C14B] mb-1.5">SURFACE &amp; STRIPES</label>
             <div className="flex gap-2">
               {(['TURF', 'GRASS'] as const).map((s) => (
                 <button
@@ -274,7 +274,7 @@ export const FieldDesignerModal: React.FC<FieldDesignerModalProps> = ({
                     retroAudio.play('click');
                     setCfg({ ...cfg, surface: s });
                   }}
-                  className={`rb-pixel-btn flex-1 py-1.5 text-[8px] ${
+                  className={`rb-pixel-btn flex-1 py-1.5 text-[10px] sm:text-[11px] ${
                     cfg.surface === s ? 'bg-[#E8C14B] text-black' : 'bg-[#2855FF] text-white'
                   }`}
                 >
@@ -287,7 +287,7 @@ export const FieldDesignerModal: React.FC<FieldDesignerModalProps> = ({
                   retroAudio.play('click');
                   setCfg({ ...cfg, mowedStripes: !cfg.mowedStripes });
                 }}
-                className={`rb-pixel-btn flex-1 py-1.5 text-[8px] ${
+                className={`rb-pixel-btn flex-1 py-1.5 text-[10px] sm:text-[11px] ${
                   cfg.mowedStripes ? 'bg-[#39B44A] text-white' : 'bg-[#062B66] text-white/75'
                 }`}
               >
@@ -297,14 +297,14 @@ export const FieldDesignerModal: React.FC<FieldDesignerModalProps> = ({
           </div>
 
           <div>
-            <label className="block text-[8px] text-[#E8C14B] mb-1.5">MIDFIELD EMBLEM</label>
+            <label className="block text-[10px] sm:text-[11px] text-[#E8C14B] mb-1.5">MIDFIELD EMBLEM</label>
             <div className="flex gap-1.5">
               {(['TEAM_LOGO', 'STATE_OUTLINE', 'CUSTOM_TEXT'] as FieldMidfieldType[]).map((m) => (
                 <button
                   key={m}
                   type="button"
                   onClick={() => setCfg({ ...cfg, midfieldType: m })}
-                  className={`rb-pixel-btn flex-1 py-1.5 text-[8px] ${
+                  className={`rb-pixel-btn flex-1 py-1.5 text-[10px] sm:text-[11px] ${
                     cfg.midfieldType === m ? 'bg-[#E8C14B] text-black' : 'bg-[#2855FF] text-white'
                   }`}
                 >
@@ -315,24 +315,24 @@ export const FieldDesignerModal: React.FC<FieldDesignerModalProps> = ({
           </div>
 
           <div>
-            <label className="block text-[8px] text-[#E8C14B] mb-1.5">ENDZONE WORDMARK</label>
+            <label className="block text-[10px] sm:text-[11px] text-[#E8C14B] mb-1.5">ENDZONE WORDMARK</label>
             <input
               type="text"
               maxLength={16}
               value={cfg.endzoneText}
               onChange={(e) => setCfg({ ...cfg, endzoneText: e.target.value.toUpperCase() })}
-              className="w-full px-2.5 py-2 bg-[#062B66] border-2 border-white text-white text-[9px]"
+              className="w-full px-2.5 py-2 bg-[#062B66] border-2 border-white text-white text-[11px]"
             />
           </div>
 
           <div>
-            <label className="block text-[8px] text-[#E8C14B] mb-1.5">25-YD SPONSOR</label>
+            <label className="block text-[10px] sm:text-[11px] text-[#E8C14B] mb-1.5">25-YD SPONSOR</label>
             <input
               type="text"
               maxLength={24}
               value={cfg.sponsorText}
               onChange={(e) => setCfg({ ...cfg, sponsorText: e.target.value.toUpperCase() })}
-              className="w-full px-2.5 py-2 bg-[#062B66] border-2 border-white text-white text-[9px]"
+              className="w-full px-2.5 py-2 bg-[#062B66] border-2 border-white text-white text-[11px]"
             />
             <div className="flex flex-wrap gap-1 mt-1.5">
               {SPONSOR_PRESETS.slice(0, 3).map((sp) => (
@@ -340,7 +340,7 @@ export const FieldDesignerModal: React.FC<FieldDesignerModalProps> = ({
                   key={sp}
                   type="button"
                   onClick={() => setCfg({ ...cfg, sponsorText: sp })}
-                  className="px-2 py-1 bg-[#062B66] border border-white/60 text-[7px] text-white hover:bg-[#2855FF] cursor-pointer"
+                  className="px-2 py-1 bg-[#062B66] border border-white/60 text-[10px] text-white hover:bg-[#2855FF] cursor-pointer"
                 >
                   {sp}
                 </button>
@@ -349,11 +349,11 @@ export const FieldDesignerModal: React.FC<FieldDesignerModalProps> = ({
           </div>
 
           <div className="min-w-0">
-            <label className="block text-[8px] text-[#E8C14B] mb-1.5">CONFERENCE LOGO</label>
+            <label className="block text-[10px] sm:text-[11px] text-[#E8C14B] mb-1.5">CONFERENCE LOGO</label>
             <select
               value={cfg.conferenceBadge}
               onChange={(e) => setCfg({ ...cfg, conferenceBadge: e.target.value })}
-              className="w-full max-w-full min-w-0 truncate px-2 py-2 bg-[#062B66] border-2 border-white text-white text-[9px]"
+              className="w-full max-w-full min-w-0 truncate px-2 py-2 bg-[#062B66] border-2 border-white text-white text-[11px]"
             >
               {CONFERENCE_BADGE_OPTIONS.map((c) => (
                 <option key={c} value={c}>
@@ -364,13 +364,13 @@ export const FieldDesignerModal: React.FC<FieldDesignerModalProps> = ({
           </div>
 
           <div className="min-w-0">
-            <label className="block text-[8px] text-[#E8C14B] mb-1.5">FIELD STAMP</label>
+            <label className="block text-[10px] sm:text-[11px] text-[#E8C14B] mb-1.5">FIELD STAMP</label>
             <select
               value={cfg.commemorativeStamp}
               onChange={(e) =>
                 setCfg({ ...cfg, commemorativeStamp: e.target.value as FieldCommemorativeStamp })
               }
-              className="w-full max-w-full min-w-0 truncate px-2 py-2 bg-[#062B66] border-2 border-white text-white text-[9px]"
+              className="w-full max-w-full min-w-0 truncate px-2 py-2 bg-[#062B66] border-2 border-white text-white text-[11px]"
             >
               {STAMP_OPTIONS.map((s) => (
                 <option key={s.id} value={s.id}>
@@ -381,7 +381,7 @@ export const FieldDesignerModal: React.FC<FieldDesignerModalProps> = ({
           </div>
 
           <div>
-            <label className="block text-[8px] text-[#E8C14B] mb-1.5">COLORS (TURF / EZ / TRIM)</label>
+            <label className="block text-[10px] sm:text-[11px] text-[#E8C14B] mb-1.5">COLORS (TURF / EZ / TRIM)</label>
             <div className="flex items-center gap-2">
               <input
                 type="color"
@@ -415,11 +415,11 @@ export const FieldDesignerModal: React.FC<FieldDesignerModalProps> = ({
           </div>
 
           <div className="min-w-0">
-            <label className="block text-[8px] text-[#E8C14B] mb-1.5">ATMOSPHERE</label>
+            <label className="block text-[10px] sm:text-[11px] text-[#E8C14B] mb-1.5">ATMOSPHERE</label>
             <select
               value={cfg.atmosphere}
               onChange={(e) => setCfg({ ...cfg, atmosphere: e.target.value as FieldAtmosphere })}
-              className="w-full max-w-full min-w-0 truncate px-2 py-2 bg-[#062B66] border-2 border-white text-white text-[9px]"
+              className="w-full max-w-full min-w-0 truncate px-2 py-2 bg-[#062B66] border-2 border-white text-white text-[11px]"
             >
               {ATMOSPHERE_OPTIONS.map((a) => (
                 <option key={a.id} value={a.id}>
@@ -434,7 +434,7 @@ export const FieldDesignerModal: React.FC<FieldDesignerModalProps> = ({
           <button
             type="button"
             onClick={() => setCfg(buildDefaultFieldConfig(homeTeam, 'SUN'))}
-            className="rb-pixel-btn px-3 py-2 bg-[#2855FF] text-white text-[9px]"
+            className="rb-pixel-btn px-3 py-2 bg-[#2855FF] text-white text-[11px] sm:text-xs"
           >
             RESET
           </button>
@@ -445,7 +445,7 @@ export const FieldDesignerModal: React.FC<FieldDesignerModalProps> = ({
               onSave(cfg);
               onClose();
             }}
-            className="rb-pixel-btn px-5 py-2 bg-[#39B44A] text-white text-[9px]"
+            className="rb-pixel-btn px-5 py-2 bg-[#39B44A] text-white text-[11px] sm:text-xs"
           >
             SAVE FIELD ▶
           </button>
