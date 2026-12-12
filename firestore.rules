@@ -239,7 +239,7 @@ service cloud.firestore {
 
     // 4. Rankings Collection
     match /rankings/{uid} {
-      allow get: if isValidId(uid) && (existing().isPublic == true || isOwner(uid));
+      allow get: if isValidId(uid) && (resource == null || existing().isPublic == true || isOwner(uid));
       allow list: if resource.data.isPublic == true && request.query.limit <= 100;
       allow create: if isSignedIn() &&
         isValidId(uid) &&

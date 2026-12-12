@@ -341,7 +341,7 @@ export async function fetchFirestoreRankings(
     try {
       const orderedQ = query(
         collection(db, 'rankings'),
-        where('onlineElo', '>=', 100),
+        where('isPublic', '==', true),
         orderBy('onlineElo', 'desc'),
         limit(100)
       );
@@ -349,7 +349,7 @@ export async function fetchFirestoreRankings(
     } catch {
       const fallbackQ = query(
         collection(db, 'rankings'),
-        where('onlineElo', '>=', 100),
+        where('isPublic', '==', true),
         limit(100)
       );
       snap = await getDocs(fallbackQ);
@@ -402,17 +402,16 @@ export async function recordOnlineMatchToFirestore(params: {
 }): Promise<void> {
   if (!db) return;
   const user = auth?.currentUser;
-  const safeUid =
-    user && user.emailVerified
-      ? sanitizeFirestoreId(user.uid)
-      : !user && params.hostUid
-        ? toFirestoreActorUid(params.hostUid)
-        : '';
+  const safeUid = user
+    ? sanitizeFirestoreId(user.uid)
+    : params.hostUid
+      ? toFirestoreActorUid(params.hostUid)
+      : '';
   if (!safeUid) return;
 
   const matchId = sanitizeFirestoreId(`m_${Date.now()}_${safeUid.slice(0, 12)}`);
   const normalizedParticipants = (params.participantUids || []).map((u) =>
-    user && user.emailVerified ? sanitizeFirestoreId(u) : toFirestoreActorUid(u)
+    user ? sanitizeFirestoreId(u) : toFirestoreActorUid(u)
   );
   const participants = Array.from(
     new Set([safeUid, ...normalizedParticipants.filter(Boolean)])

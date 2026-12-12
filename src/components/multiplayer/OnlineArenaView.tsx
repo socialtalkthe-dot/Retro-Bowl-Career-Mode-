@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { onAuthStateChanged, signInAnonymously, type User } from 'firebase/auth';
+import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
   arrayUnion,
   collection,
@@ -16,7 +16,14 @@ import {
   updateDoc,
   where,
 } from 'firebase/firestore';
-import { auth, db, handleFirestoreError, hasFirebaseConfig, OperationType } from '../../firebase';
+import {
+  auth,
+  db,
+  ensureFirebaseAnonymousSession,
+  handleFirestoreError,
+  hasFirebaseConfig,
+  OperationType,
+} from '../../firebase';
 import { CareerSave, Position, WeatherType } from '../../types/career';
 import { COLLEGE_TEAMS, HIGH_SCHOOL_TEAMS, NFL_TEAMS, getTeamById } from '../../data/teams';
 import {
@@ -198,6 +205,7 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
   const [fbChatMessages, setFbChatMessages] = useState<ServerRoomChatMessage[]>([]);
   const [fbGuestTeamId, setFbGuestTeamId] = useState<string>('');
   const [lobbyErrorMsg, setLobbyErrorMsg] = useState<string | null>(null);
+  const [fbRulesMissing, setFbRulesMissing] = useState(false);
 
   const wsRef = useRef<WebSocket | null>(null);
   const searchTimeoutRef = useRef<number | null>(null);
@@ -485,13 +493,11 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
   // Subscribe reactively to Firebase Auth state and ensure anonymous guest sign-in when needed
   useEffect(() => {
     if (!auth) return;
-    if (!auth.currentUser) {
-      void signInAnonymously(auth).catch(() => {});
-    }
+    void ensureFirebaseAnonymousSession();
     const unsub = onAuthStateChanged(auth, (user) => {
       setFbAuthUser(user);
-      if (!user && auth) {
-        void signInAnonymously(auth).catch(() => {});
+      if (!user) {
+        void ensureFirebaseAnonymousSession();
       }
     });
     return () => unsub();
@@ -499,12 +505,16 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
 
   // Firebase Firestore live presence heartbeat (4s interval)
   useEffect(() => {
-    if (!db || !fbActiveUid) {
+    if (!db || !fbActiveUid || fbRulesMissing) {
       setFbConnected(false);
       return;
     }
 
+    let stopped = false;
+    let heartbeat = 0;
+
     const writePresence = async () => {
+      if (stopped) return;
       try {
         const status: GlobalOnlinePlayer['status'] = liveSnapshot
           ? 'LIVE'
@@ -524,7 +534,15 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
           updatedAt: serverTimestamp(),
         });
         setFbConnected(true);
+        setFbRulesMissing(false);
       } catch (err) {
+        const msg = err instanceof Error ? err.message.toLowerCase() : String(err).toLowerCase();
+        if (msg.includes('permission') || msg.includes('insufficient')) {
+          stopped = true;
+          if (heartbeat) window.clearInterval(heartbeat);
+          setFbConnected(false);
+          setFbRulesMissing(true);
+        }
         try {
           handleFirestoreError(err, OperationType.WRITE, `onlinePresence/${fbActiveUid}`);
         } catch {
@@ -534,14 +552,15 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
     };
 
     void writePresence();
-    const heartbeat = window.setInterval(() => {
+    heartbeat = window.setInterval(() => {
       void writePresence();
     }, 4000);
 
     return () => {
+      stopped = true;
       window.clearInterval(heartbeat);
     };
-  }, [fbActiveUid, resolvedPlayerName, myElo, teamAId, activeRoom?.code, isSearching, liveSnapshot]);
+  }, [fbActiveUid, fbRulesMissing, resolvedPlayerName, myElo, teamAId, activeRoom?.code, isSearching, liveSnapshot]);
 
   const refreshFirebaseDirectory = useCallback(async () => {
     if (!db || !fbActiveUid) return;
@@ -571,9 +590,6 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
         };
         if (!d.uid) return;
         if (typeof d.lastSeenMs !== 'number' || now - d.lastSeenMs > 15000) {
-          if (docSnap.id !== fbActiveUid) {
-            void deleteDoc(doc(db!, 'onlinePresence', docSnap.id)).catch(() => {});
-          }
           return;
         }
         nextPlayers.push({
@@ -672,9 +688,6 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
           };
           if (!d.uid) return;
           if (typeof d.lastSeenMs !== 'number' || now - d.lastSeenMs > 15000) {
-            if (docSnap.id !== fbActiveUid) {
-              void deleteDoc(doc(db!, 'onlinePresence', docSnap.id)).catch(() => {});
-            }
             return;
           }
           next.push({
@@ -690,9 +703,14 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
         });
         setFbPlayers(next);
         setFbConnected(true);
+        setFbRulesMissing(false);
       },
       (err) => {
         setFbConnected(false);
+        const msg = err instanceof Error ? err.message.toLowerCase() : String(err).toLowerCase();
+        if (msg.includes('permission') || msg.includes('insufficient')) {
+          setFbRulesMissing(true);
+        }
         try {
           handleFirestoreError(err, OperationType.LIST, 'onlinePresence');
         } catch {
@@ -2013,6 +2031,12 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
       {eloBanner && (
         <div className="rb-wire-box p-3 text-[9px] text-[#E8C14B]">
           {eloBanner}
+        </div>
+      )}
+
+      {fbRulesMissing && (
+        <div className="rb-wire-box bg-[#C82323] p-3 text-[8px] text-white leading-relaxed">
+          FIREBASE PERMISSION DENIED ON RETRO-BOWL-CAREER — PUBLISH FIRESTORE.RULES IN FIREBASE CONSOLE → FIRESTORE DATABASE → RULES TO ENABLE GLOBAL CLOUD LOBBIES.
         </div>
       )}
 
