@@ -422,6 +422,10 @@
         "awayScore": {
           "type": "integer"
         },
+        "messages": {
+          "type": "array",
+          "description": "Pre-game lobby chat messages stored directly on the lobby document."
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time"
@@ -451,43 +455,10 @@
         "evenTeams",
         "homeScore",
         "awayScore",
+        "messages",
         "createdAt",
         "updatedAt"
       ]
-    },
-    "LobbyMessageRecord": {
-      "title": "LobbyMessageRecord",
-      "description": "Real-time 16-bit Online Arena lobby chat message.",
-      "type": "object",
-      "properties": {
-        "roomId": {
-          "type": "string",
-          "minLength": 4,
-          "maxLength": 32,
-          "pattern": "^[A-Z0-9_\\-]+$"
-        },
-        "senderUid": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "senderName": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 40
-        },
-        "text": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 200
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time"
-        }
-      },
-      "required": ["roomId", "senderUid", "senderName", "text", "createdAt"]
     },
     "LiveMatchRecord": {
       "title": "LiveMatchRecord",
@@ -589,11 +560,7 @@
     },
     "/lobbies/{roomId}": {
       "schema": { "$ref": "#/entities/LobbyRecord" },
-      "description": "Real-time Online Arena multiplayer lobbies with atomic join detection and match state."
-    },
-    "/lobbies/{roomId}/messages/{messageId}": {
-      "schema": { "$ref": "#/entities/LobbyMessageRecord" },
-      "description": "Real-time chat messages inside an Online Arena lobby."
+      "description": "Real-time Online Arena multiplayer lobbies with atomic join detection, embedded chat messages array, and match state."
     },
     "/matches/{roomId}": {
       "schema": { "$ref": "#/entities/LiveMatchRecord" },

@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, signInAnonymously, type User } from 'firebase/auth';
 import {
-  addDoc,
+  arrayUnion,
   collection,
   deleteDoc,
   doc,
@@ -321,8 +321,12 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
       if (Array.isArray(data.players)) setOnlinePlayers(data.players);
       if (Array.isArray(data.rooms)) setPublicRooms(data.rooms);
       if (data.activeRoom !== undefined) {
-        setActiveRoom(data.activeRoom);
-        if (data.activeRoom) launchLiveRoomMatch(data.activeRoom);
+        if (data.activeRoom) {
+          setActiveRoom(data.activeRoom);
+          launchLiveRoomMatch(data.activeRoom);
+        } else {
+          setActiveRoom((prev) => (prev?.hostClientId.startsWith('fb_') ? prev : null));
+        }
       }
     } catch {
       // Ignore transient HTTP poll errors
@@ -448,8 +452,12 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
       if (Array.isArray(res.players)) setOnlinePlayers(res.players);
       if (Array.isArray(res.rooms)) setPublicRooms(res.rooms);
       if (res.activeRoom !== undefined) {
-        setActiveRoom(res.activeRoom);
-        if (res.activeRoom) launchLiveRoomMatch(res.activeRoom);
+        if (res.activeRoom) {
+          setActiveRoom(res.activeRoom);
+          launchLiveRoomMatch(res.activeRoom);
+        } else {
+          setActiveRoom((prev) => (prev?.hostClientId.startsWith('fb_') ? prev : null));
+        }
       }
     };
     void syncHttp();
@@ -787,7 +795,7 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
     };
   }, [fbActiveUid]);
 
-  // Real-time Firestore listeners on active lobby (`lobbies/{roomId}`), live match (`matches/{roomId}`), and lobby chat (`lobbies/{roomId}/messages`)
+  // Real-time Firestore listeners on active lobby (`lobbies/{roomId}`) & live match (`matches/{roomId}`)
   useEffect(() => {
     if (!db || !fbActiveUid || !activeRoom?.code) {
       setFbChatMessages([]);
@@ -826,12 +834,19 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
           evenTeams: boolean;
           homeScore: number;
           awayScore: number;
+          messages?: Array<{
+            id?: string;
+            senderUid?: string;
+            senderName?: string;
+            side?: MemberSide;
+            text?: string;
+            ts?: number;
+          }>;
         };
-        setFbGuestTeamId(d.guestTeam || '');
+        setFbGuestTeamId(d.guestUid ? d.guestTeam || '' : '');
         const fbMembers: ServerRoomMember[] = [
           {
-            clientId:
-              d.hostUid === fbActiveUid && serverClientId ? serverClientId : `fb_${d.hostUid}`,
+            clientId: `fb_${d.hostUid}`,
             uid: d.hostUid,
             name: d.hostName || 'Host',
             elo: Number(d.hostElo) || 1000,
@@ -841,14 +856,32 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
         ];
         if (d.guestUid) {
           fbMembers.push({
-            clientId:
-              d.guestUid === fbActiveUid && serverClientId ? serverClientId : `fb_${d.guestUid}`,
+            clientId: `fb_${d.guestUid}`,
             uid: d.guestUid,
             name: d.guestName || 'Player 2',
             elo: Number(d.guestElo) || 1000,
             side: 'OPP',
             position: lockedPos,
           });
+        }
+        if (Array.isArray(d.messages)) {
+          const parsedMsgs: ServerRoomChatMessage[] = d.messages
+            .filter(
+              (m): m is NonNullable<typeof m> =>
+                Boolean(m && typeof m.text === 'string' && m.text.trim())
+            )
+            .map((m, idx) => ({
+              id: typeof m.id === 'string' && m.id ? m.id : `fb_msg_${idx}_${m.ts ?? 0}`,
+              senderName:
+                typeof m.senderName === 'string' && m.senderName ? m.senderName : 'PLAYER',
+              side: (m.senderUid === d.hostUid ? 'MY' : 'OPP') as MemberSide,
+              text: String(m.text),
+              ts: typeof m.ts === 'number' ? m.ts : idx,
+            }))
+            .sort((a, b) => a.ts - b.ts);
+          setFbChatMessages(parsedMsgs);
+        } else {
+          setFbChatMessages([]);
         }
         const qLen: 2 | 2.5 | 3 =
           d.quarterLength === 2 ? 2 : d.quarterLength === 3 ? 3 : 2.5;
@@ -871,9 +904,8 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
             myScore: Number(d.homeScore) || 0,
             oppScore: Number(d.awayScore) || 0,
             hostClientId: usesFbRoster ? `fb_${d.hostUid}` : prev.hostClientId,
-            members: usesFbRoster
-              ? fbMembers
-              : fbMembers.length > prev.members.length
+            members:
+              usesFbRoster || Boolean(d.guestUid) || fbMembers.length > prev.members.length
                 ? fbMembers
                 : prev.members,
           };
@@ -974,43 +1006,11 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
       }
     );
 
-    const unsubMessages = onSnapshot(
-      query(collection(db, 'lobbies', roomId, 'messages'), orderBy('createdAt', 'asc'), limit(60)),
-      (snap) => {
-        const msgs: ServerRoomChatMessage[] = [];
-        snap.forEach((msgDoc) => {
-          const md = msgDoc.data() as {
-            senderUid?: string;
-            senderName?: string;
-            text?: string;
-            createdAt?: { toMillis?: () => number };
-          };
-          if (!md.text) return;
-          msgs.push({
-            id: msgDoc.id,
-            senderName: md.senderName || 'PLAYER',
-            side: md.senderUid && activeRoomRef.current?.hostClientId === `fb_${md.senderUid}` ? 'MY' : 'OPP',
-            text: md.text,
-            ts: md.createdAt?.toMillis?.() ?? Date.now(),
-          });
-        });
-        setFbChatMessages(msgs);
-      },
-      (err) => {
-        try {
-          handleFirestoreError(err, OperationType.LIST, `lobbies/${roomId}/messages`);
-        } catch {
-          // Non-fatal fallback
-        }
-      }
-    );
-
     return () => {
       unsubLobby();
       unsubMatch();
-      unsubMessages();
     };
-  }, [fbActiveUid, activeRoom?.code, serverClientId, lockedPos, launchLiveRoomMatch]);
+  }, [fbActiveUid, activeRoom?.code, lockedPos, launchLiveRoomMatch]);
 
   const mergedOnlinePlayers = useMemo(() => {
     const map = new Map<string, GlobalOnlinePlayer>();
@@ -1040,40 +1040,59 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
   const createHostedRoom = (privateFlag: boolean, title?: string) => {
     setEloBanner(null);
     setNoOpponentModal(false);
+    setLobbyErrorMsg(null);
     const cleanTitle = (title || roomNameInput).trim().slice(0, 48) || `${selectedFormat} ARENA`;
     const oppTeam = teamBId === teamAId ? 'nfl_dal' : teamBId;
-    const createPayload = {
-      playerName: resolvedPlayerName,
-      uid: myUid || undefined,
-      elo: myElo,
-      mode: selectedFormat === '1v1' ? 'SOLO' : 'COOP',
-      isPublic: !privateFlag,
-      matchmakingOpen: !privateFlag,
-      quarterLength,
-      teamAId,
-      teamBId: oppTeam,
-      evenTeams,
-      weather: 'SUN',
-      position: lockedPos,
-      roomName: cleanTitle,
-    };
-    const sent = sendWs({
-      type: 'room:create',
-      ...createPayload,
-    });
-    const httpPromise = !sent
-      ? postOnlineApi<{ room?: ServerRoomRecord; rooms?: ServerRoomSummary[] }>(
-          '/api/online/rooms/create',
-          createPayload
-        ).then((res) => {
-          if (res?.room) setActiveRoom(res.room);
-          if (Array.isArray(res?.rooms)) setPublicRooms(res.rooms);
-          return res;
-        })
-      : Promise.resolve(null);
 
+    // Canonical Firebase Lobby path so Host & Guest always share the exact same `lobbies/{roomId}` doc
     if (db && fbActiveUid) {
-      const fbCode = Math.random().toString(36).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6).padEnd(6, 'X');
+      const fbCode = Math.random()
+        .toString(36)
+        .toUpperCase()
+        .replace(/[^A-Z0-9]/g, '')
+        .slice(0, 6)
+        .padEnd(6, 'X');
+      const lobbyPayload: ServerRoomRecord = {
+        code: fbCode,
+        name: cleanTitle,
+        isPublic: !privateFlag,
+        matchmakingOpen: !privateFlag,
+        mode: selectedFormat === '1v1' ? 'SOLO' : 'COOP',
+        status: 'LOBBY',
+        quarterLength,
+        teamAId,
+        teamBId: oppTeam,
+        evenTeams,
+        weather: 'SUN',
+        hostClientId: `fb_${fbActiveUid}`,
+        myScore: 0,
+        oppScore: 0,
+        playSeed: Date.now(),
+        latestPlay: 'LOBBY OPENED ON GLOBAL SERVER',
+        members: [
+          {
+            clientId: `fb_${fbActiveUid}`,
+            uid: fbActiveUid,
+            name: resolvedPlayerName,
+            elo: myElo,
+            side: 'MY',
+            position: lockedPos,
+          },
+        ],
+        chat: [
+          {
+            id: 'sys_fb_open',
+            senderName: 'SERVER',
+            side: 'MY',
+            text: `GLOBAL ROOM ${fbCode} READY. SHARE CODE TO BATTLE.`,
+            ts: Date.now(),
+            isSystem: true,
+          },
+        ],
+      };
+      setFbChatMessages([]);
+      setFbGuestTeamId('');
+      setActiveRoom(lobbyPayload);
       void setDoc(doc(db, 'lobbies', fbCode), {
         roomId: fbCode,
         roomCode: fbCode,
@@ -1094,56 +1113,12 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
         evenTeams,
         homeScore: 0,
         awayScore: 0,
+        messages: [],
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       })
-        .then(async () => {
+        .then(() => {
           setLobbyErrorMsg(null);
-          if (sent) return;
-          const httpRes = await httpPromise;
-          if (httpRes?.room) return;
-          setActiveRoom((prev) =>
-            prev
-              ? prev
-              : {
-                  code: fbCode,
-                  name: cleanTitle,
-                  isPublic: !privateFlag,
-                  matchmakingOpen: !privateFlag,
-                  mode: selectedFormat === '1v1' ? 'SOLO' : 'COOP',
-                  status: 'LOBBY',
-                  quarterLength,
-                  teamAId,
-                  teamBId: oppTeam,
-                  evenTeams,
-                  weather: 'SUN',
-                  hostClientId: `fb_${fbActiveUid}`,
-                  myScore: 0,
-                  oppScore: 0,
-                  playSeed: Date.now(),
-                  latestPlay: 'LOBBY OPENED ON GLOBAL SERVER',
-                  members: [
-                    {
-                      clientId: `fb_${fbActiveUid}`,
-                      uid: fbActiveUid,
-                      name: resolvedPlayerName,
-                      elo: myElo,
-                      side: 'MY',
-                      position: lockedPos,
-                    },
-                  ],
-                  chat: [
-                    {
-                      id: 'sys_fb_open',
-                      senderName: 'SERVER',
-                      side: 'MY',
-                      text: `GLOBAL ROOM ${fbCode} READY. SHARE CODE TO BATTLE.`,
-                      ts: Date.now(),
-                      isSystem: true,
-                    },
-                  ],
-                }
-          );
         })
         .catch((err) => {
           setLobbyErrorMsg('FIREBASE LOBBY SYNC ERROR — RETRYING...');
@@ -1153,6 +1128,36 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
             // Non-fatal fallback
           }
         });
+      return;
+    }
+
+    const createPayload = {
+      playerName: resolvedPlayerName,
+      uid: myUid || undefined,
+      elo: myElo,
+      mode: selectedFormat === '1v1' ? 'SOLO' : 'COOP',
+      isPublic: !privateFlag,
+      matchmakingOpen: !privateFlag,
+      quarterLength,
+      teamAId,
+      teamBId: oppTeam,
+      evenTeams,
+      weather: 'SUN',
+      position: lockedPos,
+      roomName: cleanTitle,
+    };
+    const sent = sendWs({
+      type: 'room:create',
+      ...createPayload,
+    });
+    if (!sent) {
+      void postOnlineApi<{ room?: ServerRoomRecord; rooms?: ServerRoomSummary[] }>(
+        '/api/online/rooms/create',
+        createPayload
+      ).then((res) => {
+        if (res?.room) setActiveRoom(res.room);
+        if (Array.isArray(res?.rooms)) setPublicRooms(res.rooms);
+      });
     }
   };
 
@@ -1162,32 +1167,6 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
       if (!clean) return;
       setEloBanner(null);
       setLobbyErrorMsg(null);
-      const joinPayload = {
-        code: clean,
-        playerName: resolvedPlayerName,
-        uid: myUid || undefined,
-        elo: myElo,
-        side: 'OPP',
-        position: lockedPos,
-      };
-      const sent = sendWs({
-        type: 'room:join',
-        ...joinPayload,
-      });
-      if (!sent) {
-        void postOnlineApi<{ room?: ServerRoomRecord; rooms?: ServerRoomSummary[]; error?: string }>(
-          '/api/online/rooms/join',
-          joinPayload
-        ).then((res) => {
-          if (res?.room) {
-            setActiveRoom(res.room);
-            launchLiveRoomMatch(res.room);
-          } else if (res?.error && !db) {
-            setEloBanner(res.error.toUpperCase());
-          }
-          if (Array.isArray(res?.rooms)) setPublicRooms(res.rooms);
-        });
-      }
 
       if (db && fbActiveUid) {
         void (async () => {
@@ -1195,9 +1174,7 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
             const roomRef = doc(db, 'lobbies', clean);
             const snap = await getDoc(roomRef);
             if (!snap.exists()) {
-              if (!sent && !httpConnected) {
-                setEloBanner(`ROOM ${clean} NOT FOUND.`);
-              }
+              setEloBanner(`ROOM ${clean} NOT FOUND.`);
               return;
             }
             const d = snap.data() as {
@@ -1219,6 +1196,14 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
               evenTeams: boolean;
               homeScore: number;
               awayScore: number;
+              messages?: Array<{
+                id?: string;
+                senderUid?: string;
+                senderName?: string;
+                side?: MemberSide;
+                text?: string;
+                ts?: number;
+              }>;
             };
             if (d.status === 'live' || d.status === 'final') {
               setEloBanner('ROOM MATCH ALREADY IN PROGRESS OR FINISHED.');
@@ -1244,51 +1229,56 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
             const qLen: 2 | 2.5 | 3 =
               d.quarterLength === 2 ? 2 : d.quarterLength === 3 ? 3 : 2.5;
             setFbGuestTeamId(chosenGuestTeam);
-            setActiveRoom((prev) =>
-              prev
-                ? prev
-                : {
-                    code: clean,
-                    name: d.name || 'RETRO BOWL ARENA',
-                    isPublic: Boolean(d.isPublic),
-                    matchmakingOpen: Boolean(d.isPublic),
-                    mode: d.mode === 'COOP' ? 'COOP' : 'SOLO',
-                    status: 'LOBBY',
-                    quarterLength: qLen,
-                    teamAId: d.hostTeam || 'nfl_kc',
-                    teamBId: chosenGuestTeam,
-                    evenTeams: Boolean(d.evenTeams),
-                    weather: 'SUN',
-                    hostClientId: `fb_${d.hostUid}`,
-                    myScore: Number(d.homeScore) || 0,
-                    oppScore: Number(d.awayScore) || 0,
-                    playSeed: Date.now(),
-                    latestPlay: 'JOINED GLOBAL ROOM',
-                    members: [
+            setActiveRoom({
+              code: clean,
+              name: d.name || 'RETRO BOWL ARENA',
+              isPublic: Boolean(d.isPublic),
+              matchmakingOpen: Boolean(d.isPublic),
+              mode: d.mode === 'COOP' ? 'COOP' : 'SOLO',
+              status: 'LOBBY',
+              quarterLength: qLen,
+              teamAId: d.hostTeam || 'nfl_kc',
+              teamBId: chosenGuestTeam,
+              evenTeams: Boolean(d.evenTeams),
+              weather: 'SUN',
+              hostClientId: `fb_${d.hostUid}`,
+              myScore: Number(d.homeScore) || 0,
+              oppScore: Number(d.awayScore) || 0,
+              playSeed: Date.now(),
+              latestPlay: 'JOINED GLOBAL ROOM',
+              members: [
+                {
+                  clientId: `fb_${d.hostUid}`,
+                  uid: d.hostUid,
+                  name: d.hostName || 'Host',
+                  elo: Number(d.hostElo) || 1000,
+                  side: 'MY',
+                  position: lockedPos,
+                },
+                ...(d.hostUid !== fbActiveUid
+                  ? [
                       {
-                        clientId: `fb_${d.hostUid}`,
-                        uid: d.hostUid,
-                        name: d.hostName || 'Host',
-                        elo: Number(d.hostElo) || 1000,
-                        side: 'MY',
+                        clientId: `fb_${fbActiveUid}`,
+                        uid: fbActiveUid,
+                        name: resolvedPlayerName,
+                        elo: myElo,
+                        side: 'OPP' as const,
                         position: lockedPos,
                       },
-                      ...(d.hostUid !== fbActiveUid
-                        ? [
-                            {
-                              clientId: `fb_${fbActiveUid}`,
-                              uid: fbActiveUid,
-                              name: resolvedPlayerName,
-                              elo: myElo,
-                              side: 'OPP' as const,
-                              position: lockedPos,
-                            },
-                          ]
-                        : []),
-                    ],
-                    chat: [],
-                  }
-            );
+                    ]
+                  : []),
+              ],
+              chat: [
+                {
+                  id: 'sys_fb_join',
+                  senderName: 'SERVER',
+                  side: 'MY',
+                  text: `JOINED ROOM ${clean}. READY FOR KICKOFF.`,
+                  ts: Date.now(),
+                  isSystem: true,
+                },
+              ],
+            });
           } catch (err) {
             setLobbyErrorMsg('UNABLE TO JOIN LOBBY — CHECK ROOM CODE.');
             try {
@@ -1298,9 +1288,37 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
             }
           }
         })();
+        return;
+      }
+
+      const joinPayload = {
+        code: clean,
+        playerName: resolvedPlayerName,
+        uid: myUid || undefined,
+        elo: myElo,
+        side: 'OPP',
+        position: lockedPos,
+      };
+      const sent = sendWs({
+        type: 'room:join',
+        ...joinPayload,
+      });
+      if (!sent) {
+        void postOnlineApi<{ room?: ServerRoomRecord; rooms?: ServerRoomSummary[]; error?: string }>(
+          '/api/online/rooms/join',
+          joinPayload
+        ).then((res) => {
+          if (res?.room) {
+            setActiveRoom(res.room);
+            launchLiveRoomMatch(res.room);
+          } else if (res?.error) {
+            setEloBanner(res.error.toUpperCase());
+          }
+          if (Array.isArray(res?.rooms)) setPublicRooms(res.rooms);
+        });
       }
     },
-    [fbActiveUid, httpConnected, launchLiveRoomMatch, lockedPos, myElo, myUid, postOnlineApi, resolvedPlayerName, sendWs, teamAId]
+    [fbActiveUid, launchLiveRoomMatch, lockedPos, myElo, myUid, postOnlineApi, resolvedPlayerName, sendWs, teamAId]
   );
 
   // Auto-join open Firebase room immediately if matchmaking search detects one
@@ -1562,17 +1580,31 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
       if (db && fbActiveUid && activeRoom.code) {
         const roomId = activeRoom.code.replace(/[^A-Z0-9_-]/g, '');
         if (roomId) {
-          void addDoc(collection(db, 'lobbies', roomId, 'messages'), {
-            roomId,
+          const isRoomHost = activeRoom.hostClientId === `fb_${fbActiveUid}`;
+          const msgPayload = {
+            id: `msg_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
             senderUid: fbActiveUid,
             senderName: resolvedPlayerName.slice(0, 40),
+            side: (isRoomHost ? 'MY' : 'OPP') as MemberSide,
             text,
-            createdAt: serverTimestamp(),
-          }).catch(() => {});
+            ts: Date.now(),
+          };
+          void updateDoc(doc(db, 'lobbies', roomId), {
+            messages: arrayUnion(msgPayload),
+            updatedAt: serverTimestamp(),
+          }).catch((err) => {
+            setLobbyErrorMsg('CHAT SYNC ERROR — RETRYING...');
+            try {
+              handleFirestoreError(err, OperationType.UPDATE, `lobbies/${roomId}`);
+            } catch {
+              // Non-fatal fallback
+            }
+          });
         }
+        return;
       }
       const sent = sendWs({ type: 'room:chat', text });
-      if (!sent && !(db && fbActiveUid)) {
+      if (!sent) {
         void postOnlineApi<{ room?: ServerRoomRecord }>('/api/online/rooms/chat', { text }).then(
           (res) => {
             if (res?.room) {
@@ -1932,6 +1964,7 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
             <div className="bg-[#062B66] border-2 border-white p-3 h-44 overflow-y-auto space-y-2 text-[8px] leading-relaxed">
               {[...activeRoom.chat, ...fbChatMessages]
                 .filter((msg, idx, arr) => arr.findIndex((x) => x.id === msg.id) === idx)
+                .sort((a, b) => a.ts - b.ts)
                 .map((c) => (
                   <div key={c.id} className={c.isSystem ? 'text-[#E8C14B]' : 'text-white'}>
                     <span className="text-[#E8C14B]">{c.senderName}: </span>

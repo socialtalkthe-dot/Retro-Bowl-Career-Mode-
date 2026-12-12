@@ -166,13 +166,13 @@ service cloud.firestore {
         'roomId', 'roomCode', 'name', 'hostUid', 'hostName', 'hostElo', 'hostTeam',
         'guestUid', 'guestName', 'guestElo', 'guestTeam', 'status', 'playerCount',
         'isPublic', 'mode', 'quarterLength', 'evenTeams', 'homeScore', 'awayScore',
-        'createdAt', 'updatedAt'
+        'messages', 'createdAt', 'updatedAt'
       ]) &&
       data.keys().hasOnly([
         'roomId', 'roomCode', 'name', 'hostUid', 'hostName', 'hostElo', 'hostTeam',
         'guestUid', 'guestName', 'guestElo', 'guestTeam', 'status', 'playerCount',
         'isPublic', 'mode', 'quarterLength', 'evenTeams', 'homeScore', 'awayScore',
-        'createdAt', 'updatedAt'
+        'messages', 'createdAt', 'updatedAt'
       ]) &&
       isValidRoomCode(data.roomId) &&
       data.roomCode is string && data.roomCode.size() >= 4 && data.roomCode.size() <= 12 &&
@@ -193,19 +193,22 @@ service cloud.firestore {
       data.evenTeams is bool &&
       data.homeScore is int && data.homeScore >= 0 && data.homeScore <= 200 &&
       data.awayScore is int && data.awayScore >= 0 && data.awayScore <= 200 &&
+      data.messages is list && data.messages.size() <= 100 &&
+      (
+        data.messages.size() == 0 ||
+        (
+          data.messages[0] is map &&
+          data.messages[0].keys().hasAll(['id', 'senderUid', 'senderName', 'side', 'text', 'ts']) &&
+          data.messages[0].id is string &&
+          data.messages[0].senderUid is string &&
+          data.messages[0].senderName is string && data.messages[0].senderName.size() <= 40 &&
+          data.messages[0].side in ['MY', 'OPP', 'SPECTATOR'] &&
+          data.messages[0].text is string && data.messages[0].text.size() >= 1 && data.messages[0].text.size() <= 200 &&
+          data.messages[0].ts is int
+        )
+      ) &&
       data.createdAt is timestamp &&
       data.updatedAt is timestamp;
-    }
-
-    function isValidLobbyMessage(data, roomId) {
-      return data.keys().hasAll(['roomId', 'senderUid', 'senderName', 'text', 'createdAt']) &&
-        data.keys().hasOnly(['roomId', 'senderUid', 'senderName', 'text', 'createdAt']) &&
-        data.roomId == roomId &&
-        isValidId(data.senderUid) &&
-        data.senderUid == request.auth.uid &&
-        data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 40 &&
-        data.text is string && data.text.size() >= 1 && data.text.size() <= 200 &&
-        data.createdAt is timestamp;
     }
 
     function isValidLiveMatch(data, roomId) {
@@ -339,44 +342,15 @@ service cloud.firestore {
           (
             existing().hostUid == request.auth.uid &&
             incoming().diff(existing()).affectedKeys().hasOnly(['status', 'homeScore', 'awayScore', 'updatedAt'])
+          ) ||
+          // Action D: Lobby participant appends chat message to messages array
+          (
+            (existing().hostUid == request.auth.uid || existing().guestUid == request.auth.uid || existing().isPublic == true) &&
+            (!('messages' in existing()) || incoming().messages.size() >= existing().messages.size()) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['messages', 'updatedAt'])
           )
         );
       allow delete: if isSignedIn() && isValidRoomCode(roomId) && existing().hostUid == request.auth.uid;
-
-      // 7b. Live Lobby Chat Subcollection
-      match /messages/{messageId} {
-        allow get: if isSignedIn() &&
-          isValidRoomCode(roomId) &&
-          isValidId(messageId) &&
-          exists(/databases/$(database)/documents/lobbies/$(roomId)) &&
-          (
-            get(/databases/$(database)/documents/lobbies/$(roomId)).data.hostUid == request.auth.uid ||
-            get(/databases/$(database)/documents/lobbies/$(roomId)).data.guestUid == request.auth.uid ||
-            get(/databases/$(database)/documents/lobbies/$(roomId)).data.isPublic == true
-          );
-        allow list: if isSignedIn() &&
-          isValidRoomCode(roomId) &&
-          resource.data.roomId == roomId &&
-          request.query.limit <= 100 &&
-          exists(/databases/$(database)/documents/lobbies/$(roomId)) &&
-          (
-            get(/databases/$(database)/documents/lobbies/$(roomId)).data.hostUid == request.auth.uid ||
-            get(/databases/$(database)/documents/lobbies/$(roomId)).data.guestUid == request.auth.uid ||
-            get(/databases/$(database)/documents/lobbies/$(roomId)).data.isPublic == true
-          );
-        allow create: if isSignedIn() &&
-          isValidRoomCode(roomId) &&
-          isValidId(messageId) &&
-          isValidLobbyMessage(incoming(), roomId) &&
-          incoming().createdAt == request.time &&
-          exists(/databases/$(database)/documents/lobbies/$(roomId)) &&
-          (
-            get(/databases/$(database)/documents/lobbies/$(roomId)).data.hostUid == request.auth.uid ||
-            get(/databases/$(database)/documents/lobbies/$(roomId)).data.guestUid == request.auth.uid ||
-            get(/databases/$(database)/documents/lobbies/$(roomId)).data.isPublic == true
-          );
-        allow update, delete: if false;
-      }
     }
 
     // 8. Live Matches Sync Collection
