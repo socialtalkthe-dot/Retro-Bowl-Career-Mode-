@@ -213,6 +213,7 @@ interface ModeSelectViewProps {
   onPickCustom: () => void;
   onPickRankings: () => void;
   onSignOut: () => void;
+  onUpdateDisplayName?: (newName: string) => Promise<void> | void;
   onExportBackup?: () => void;
   onImportBackup?: () => void;
   backupNotice?: { kind: 'ok' | 'err'; text: string } | null;
@@ -228,10 +229,32 @@ export const ModeSelectView: React.FC<ModeSelectViewProps> = ({
   onPickCustom,
   onPickRankings,
   onSignOut,
+  onUpdateDisplayName,
   onExportBackup,
   onImportBackup,
   backupNotice,
 }) => {
+  const [editingName, setEditingName] = useState(false);
+  const [nameDraft, setNameDraft] = useState(account.displayName || account.username);
+  const [savingName, setSavingName] = useState(false);
+
+  const commitNameEdit = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    const clean = nameDraft.trim().slice(0, 40);
+    if (!clean || !onUpdateDisplayName) {
+      setEditingName(false);
+      return;
+    }
+    setSavingName(true);
+    try {
+      await onUpdateDisplayName(clean);
+      retroAudio.play('success');
+      setEditingName(false);
+    } finally {
+      setSavingName(false);
+    }
+  };
+
   return (
     <div
       className="w-screen h-screen overflow-y-auto bg-[#2855FF] text-white flex flex-col justify-between p-4 sm:p-6 select-none"
@@ -239,10 +262,55 @@ export const ModeSelectView: React.FC<ModeSelectViewProps> = ({
     >
       {/* Classic Retro Bowl Top Strip */}
       <div className="w-full flex flex-wrap items-center justify-between gap-2 pb-3 border-b-2 border-white">
-        <div className="flex items-center gap-2">
-          <span className="bg-[#E8C14B] text-black px-2.5 py-1.5 border-2 border-white text-[9px]">
-            {account.username.toUpperCase()}
-          </span>
+        <div className="flex flex-wrap items-center gap-2">
+          {editingName ? (
+            <form onSubmit={commitNameEdit} className="flex items-center gap-1.5">
+              <input
+                type="text"
+                maxLength={40}
+                value={nameDraft}
+                onChange={(e) => setNameDraft(e.target.value)}
+                autoFocus
+                className="bg-[#062B66] border-2 border-[#E8C14B] px-2 py-1 text-[9px] text-white w-36 focus:outline-none"
+              />
+              <button
+                type="submit"
+                disabled={savingName}
+                className="rb-pixel-btn bg-[#39B44A] text-white px-2.5 py-1 text-[8px] disabled:opacity-60"
+              >
+                {savingName ? '...' : 'SAVE'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingName(false);
+                  setNameDraft(account.displayName || account.username);
+                }}
+                className="rb-pixel-btn bg-[#C82323] text-white px-2 py-1 text-[8px]"
+              >
+                ✕
+              </button>
+            </form>
+          ) : (
+            <>
+              <span className="bg-[#E8C14B] text-black px-2.5 py-1.5 border-2 border-white text-[9px]">
+                {(account.displayName || account.username).toUpperCase()}
+              </span>
+              {onUpdateDisplayName && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    retroAudio.play('click');
+                    setNameDraft(account.displayName || account.username);
+                    setEditingName(true);
+                  }}
+                  className="rb-pixel-btn bg-[#062B66] text-[#E8C14B] px-2.5 py-1.5 text-[8px]"
+                >
+                  EDIT NAME ✎
+                </button>
+              )}
+            </>
+          )}
           <span className="bg-[#062B66] text-white px-2.5 py-1.5 border-2 border-white text-[9px]">
             {account.onlineElo} ELO
           </span>

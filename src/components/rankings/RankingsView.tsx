@@ -69,6 +69,11 @@ export const RankingsView: React.FC<RankingsViewProps> = ({
   );
   const [region, setRegion] = useState<GlobalRegion>(account?.region ?? 'US');
   const [countryCode, setCountryCode] = useState(account?.countryCode ?? 'US');
+  const [editingHeaderName, setEditingHeaderName] = useState(false);
+  const [headerNameDraft, setHeaderNameDraft] = useState(
+    account?.displayName || account?.username || ''
+  );
+  const [savingHeaderName, setSavingHeaderName] = useState(false);
 
   const localLegacy = useMemo(() => calculateLegacyScore(activeSave), [activeSave]);
 
@@ -156,9 +161,77 @@ export const RankingsView: React.FC<RankingsViewProps> = ({
           </div>
 
           {account && (
-            <span className="px-3 py-1.5 bg-[#E8C14B] border-2 border-white text-[9px] text-black">
-              {account.username.toUpperCase()}
-            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              {editingHeaderName ? (
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    const clean = headerNameDraft.trim().slice(0, 40);
+                    if (!clean) {
+                      setEditingHeaderName(false);
+                      return;
+                    }
+                    setSavingHeaderName(true);
+                    try {
+                      const updated = await updateServerAccountProfile({
+                        displayName: clean,
+                        countryCode,
+                        region: countryCode.toUpperCase() === 'US' ? 'US' : region,
+                      });
+                      if (updated) {
+                        onAccountUpdated?.(updated);
+                        setDisplayName(clean);
+                        setStatusMsg('LEADERBOARD NAME UPDATED.');
+                      }
+                      setEditingHeaderName(false);
+                      await loadRankings(regionFilter);
+                    } finally {
+                      setSavingHeaderName(false);
+                    }
+                  }}
+                  className="flex items-center gap-1.5"
+                >
+                  <input
+                    type="text"
+                    maxLength={40}
+                    value={headerNameDraft}
+                    onChange={(e) => setHeaderNameDraft(e.target.value)}
+                    autoFocus
+                    className="bg-[#062B66] border-2 border-[#E8C14B] px-2.5 py-1 text-[9px] text-white w-36 focus:outline-none"
+                  />
+                  <button
+                    type="submit"
+                    disabled={savingHeaderName}
+                    className="rb-pixel-btn bg-[#39B44A] text-white px-2.5 py-1 text-[8px] disabled:opacity-60"
+                  >
+                    {savingHeaderName ? '...' : 'SAVE'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEditingHeaderName(false)}
+                    className="rb-pixel-btn bg-[#C82323] text-white px-2 py-1 text-[8px]"
+                  >
+                    ✕
+                  </button>
+                </form>
+              ) : (
+                <>
+                  <span className="px-3 py-1.5 bg-[#E8C14B] border-2 border-white text-[9px] text-black">
+                    {(account.displayName || account.username).toUpperCase()}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setHeaderNameDraft(account.displayName || account.username);
+                      setEditingHeaderName(true);
+                    }}
+                    className="rb-pixel-btn bg-[#062B66] text-[#E8C14B] px-2.5 py-1.5 text-[8px]"
+                  >
+                    EDIT NAME ✎
+                  </button>
+                </>
+              )}
+            </div>
           )}
         </div>
 

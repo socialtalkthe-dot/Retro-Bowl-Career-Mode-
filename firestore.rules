@@ -2,8 +2,460 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
+    // 1. Global Default-Deny Catch-All
     match /{document=**} {
-      allow read, write: if request.auth != null || request.auth == null;
+      allow read, write: if false;
+    }
+
+    // 2. Hardened Global Helpers
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidRoomCode(code) {
+      return code is string && code.size() >= 4 && code.size() <= 32 && code.matches('^[A-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidLeague(l) {
+      return l in ['Bronze', 'Silver', 'Gold', 'Platinum', 'Diamond', 'All-Pro', 'Retro Legend'];
+    }
+
+    function isValidPosition(p) {
+      return p in ['QB', 'RB', 'WR', 'TE', 'OL', 'DL', 'LB', 'DB', 'CB', 'S', 'K', 'P', 'KR', 'PR'];
+    }
+
+    // 3. Entity Validation Blueprints
+    function isValidRankingProfile(data) {
+      return data.keys().hasAll([
+        'uid', 'displayName', 'region', 'countryCode', 'favoriteTeamId',
+        'onlineElo', 'onlineWins', 'onlineLosses', 'onlineLeague',
+        'legacyScore', 'careerLeague', 'careerTitles', 'careerYards',
+        'careerTDs', 'careerGames', 'position', 'starRating',
+        'isPublic', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'uid', 'displayName', 'region', 'countryCode', 'favoriteTeamId',
+        'onlineElo', 'onlineWins', 'onlineLosses', 'onlineLeague',
+        'legacyScore', 'careerLeague', 'careerTitles', 'careerYards',
+        'careerTDs', 'careerGames', 'position', 'starRating',
+        'isPublic', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.uid) &&
+      data.uid == request.auth.uid &&
+      data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 40 &&
+      data.region in ['US', 'INTL'] &&
+      data.countryCode is string && data.countryCode.size() >= 2 && data.countryCode.size() <= 4 &&
+      data.favoriteTeamId is string && data.favoriteTeamId.size() >= 1 && data.favoriteTeamId.size() <= 64 &&
+      data.onlineElo is int && data.onlineElo >= 100 && data.onlineElo <= 4000 &&
+      data.onlineWins is int && data.onlineWins >= 0 && data.onlineWins <= 100000 &&
+      data.onlineLosses is int && data.onlineLosses >= 0 && data.onlineLosses <= 100000 &&
+      isValidLeague(data.onlineLeague) &&
+      data.legacyScore is int && data.legacyScore >= 0 && data.legacyScore <= 100000 &&
+      isValidLeague(data.careerLeague) &&
+      data.careerTitles is int && data.careerTitles >= 0 && data.careerTitles <= 100 &&
+      data.careerYards is int && data.careerYards >= 0 && data.careerYards <= 500000 &&
+      data.careerTDs is int && data.careerTDs >= 0 && data.careerTDs <= 5000 &&
+      data.careerGames is int && data.careerGames >= 0 && data.careerGames <= 1000 &&
+      isValidPosition(data.position) &&
+      (data.starRating is number) && data.starRating >= 1.0 && data.starRating <= 5.0 &&
+      data.isPublic is bool &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidUserPrivateProfile(data) {
+      return data.keys().hasAll(['uid', 'email', 'preferredRegion', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'preferredRegion', 'createdAt', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        data.uid == request.auth.uid &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 120 &&
+        data.preferredRegion in ['US', 'INTL'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidOnlinePresence(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'elo', 'teamId', 'status', 'roomCode', 'lastSeenMs', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'displayName', 'elo', 'teamId', 'status', 'roomCode', 'lastSeenMs', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        data.uid == request.auth.uid &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 40 &&
+        data.elo is int && data.elo >= 100 && data.elo <= 4000 &&
+        data.teamId is string && data.teamId.size() >= 1 && data.teamId.size() <= 64 &&
+        data.status in ['ONLINE', 'SEARCHING', 'IN_LOBBY', 'LIVE'] &&
+        data.roomCode is string && data.roomCode.size() <= 16 &&
+        data.lastSeenMs is int && data.lastSeenMs >= 0 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidOnlineRoom(data) {
+      return data.keys().hasAll([
+        'code', 'name', 'hostUid', 'hostName', 'hostElo',
+        'guestUid', 'guestName', 'guestElo', 'isPublic',
+        'mode', 'status', 'quarterLength', 'teamAId', 'teamBId',
+        'evenTeams', 'homeScore', 'awayScore', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'code', 'name', 'hostUid', 'hostName', 'hostElo',
+        'guestUid', 'guestName', 'guestElo', 'isPublic',
+        'mode', 'status', 'quarterLength', 'teamAId', 'teamBId',
+        'evenTeams', 'homeScore', 'awayScore', 'createdAt', 'updatedAt'
+      ]) &&
+      data.code is string && data.code.size() >= 4 && data.code.size() <= 12 &&
+      data.name is string && data.name.size() >= 1 && data.name.size() <= 48 &&
+      isValidId(data.hostUid) &&
+      data.hostName is string && data.hostName.size() >= 1 && data.hostName.size() <= 40 &&
+      data.hostElo is int && data.hostElo >= 100 && data.hostElo <= 4000 &&
+      data.guestUid is string && data.guestUid.size() <= 128 &&
+      data.guestName is string && data.guestName.size() <= 40 &&
+      data.guestElo is int && data.guestElo >= 100 && data.guestElo <= 4000 &&
+      data.isPublic is bool &&
+      data.mode in ['SOLO', 'COOP'] &&
+      data.status in ['LOBBY', 'LIVE', 'FINAL'] &&
+      data.quarterLength in [2, 2.5, 3] &&
+      data.teamAId is string && data.teamAId.size() >= 1 && data.teamAId.size() <= 64 &&
+      data.teamBId is string && data.teamBId.size() >= 1 && data.teamBId.size() <= 64 &&
+      data.evenTeams is bool &&
+      data.homeScore is int && data.homeScore >= 0 && data.homeScore <= 200 &&
+      data.awayScore is int && data.awayScore >= 0 && data.awayScore <= 200 &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidOnlineMatch(data) {
+      return data.keys().hasAll([
+        'matchId', 'hostUid', 'mode', 'homeTeamName', 'awayTeamName',
+        'homeScore', 'awayScore', 'participantUids', 'createdAt'
+      ]) &&
+      data.keys().hasOnly([
+        'matchId', 'hostUid', 'mode', 'homeTeamName', 'awayTeamName',
+        'homeScore', 'awayScore', 'participantUids', 'createdAt'
+      ]) &&
+      isValidId(data.matchId) &&
+      isValidId(data.hostUid) &&
+      data.hostUid == request.auth.uid &&
+      data.mode in ['COOP_VS_PVP', 'SOLO_PVP'] &&
+      data.homeTeamName is string && data.homeTeamName.size() >= 1 && data.homeTeamName.size() <= 48 &&
+      data.awayTeamName is string && data.awayTeamName.size() >= 1 && data.awayTeamName.size() <= 48 &&
+      data.homeScore is int && data.homeScore >= 0 && data.homeScore <= 200 &&
+      data.awayScore is int && data.awayScore >= 0 && data.awayScore <= 200 &&
+      data.participantUids is list && data.participantUids.size() >= 1 && data.participantUids.size() <= 10 &&
+      data.participantUids[0] is string && data.participantUids[0].size() <= 128 &&
+      (request.auth.uid in data.participantUids) &&
+      data.createdAt is timestamp;
+    }
+
+    function isValidLobby(data) {
+      return data.keys().hasAll([
+        'roomId', 'roomCode', 'name', 'hostUid', 'hostName', 'hostElo', 'hostTeam',
+        'guestUid', 'guestName', 'guestElo', 'guestTeam', 'status', 'playerCount',
+        'isPublic', 'mode', 'quarterLength', 'evenTeams', 'homeScore', 'awayScore',
+        'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'roomId', 'roomCode', 'name', 'hostUid', 'hostName', 'hostElo', 'hostTeam',
+        'guestUid', 'guestName', 'guestElo', 'guestTeam', 'status', 'playerCount',
+        'isPublic', 'mode', 'quarterLength', 'evenTeams', 'homeScore', 'awayScore',
+        'createdAt', 'updatedAt'
+      ]) &&
+      isValidRoomCode(data.roomId) &&
+      data.roomCode is string && data.roomCode.size() >= 4 && data.roomCode.size() <= 12 &&
+      data.name is string && data.name.size() >= 1 && data.name.size() <= 48 &&
+      isValidId(data.hostUid) &&
+      data.hostName is string && data.hostName.size() >= 1 && data.hostName.size() <= 40 &&
+      data.hostElo is int && data.hostElo >= 100 && data.hostElo <= 4000 &&
+      data.hostTeam is string && data.hostTeam.size() >= 1 && data.hostTeam.size() <= 64 &&
+      data.guestUid is string && data.guestUid.size() <= 128 &&
+      data.guestName is string && data.guestName.size() <= 40 &&
+      data.guestElo is int && data.guestElo >= 100 && data.guestElo <= 4000 &&
+      data.guestTeam is string && data.guestTeam.size() <= 64 &&
+      data.status in ['waiting', 'ready', 'live', 'final'] &&
+      data.playerCount is int && data.playerCount >= 1 && data.playerCount <= 2 &&
+      data.isPublic is bool &&
+      data.mode in ['SOLO', 'COOP'] &&
+      data.quarterLength in [2, 2.5, 3] &&
+      data.evenTeams is bool &&
+      data.homeScore is int && data.homeScore >= 0 && data.homeScore <= 200 &&
+      data.awayScore is int && data.awayScore >= 0 && data.awayScore <= 200 &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidLobbyMessage(data, roomId) {
+      return data.keys().hasAll(['roomId', 'senderUid', 'senderName', 'text', 'createdAt']) &&
+        data.keys().hasOnly(['roomId', 'senderUid', 'senderName', 'text', 'createdAt']) &&
+        data.roomId == roomId &&
+        isValidId(data.senderUid) &&
+        data.senderUid == request.auth.uid &&
+        data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 40 &&
+        data.text is string && data.text.size() >= 1 && data.text.size() <= 200 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidLiveMatch(data, roomId) {
+      return data.keys().hasAll([
+        'roomId', 'hostUid', 'guestUid', 'teamAId', 'teamBId',
+        'mode', 'quarterLength', 'evenTeams', 'status',
+        'homeScore', 'awayScore', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'roomId', 'hostUid', 'guestUid', 'teamAId', 'teamBId',
+        'mode', 'quarterLength', 'evenTeams', 'status',
+        'homeScore', 'awayScore', 'createdAt', 'updatedAt'
+      ]) &&
+      data.roomId == roomId &&
+      isValidId(data.hostUid) &&
+      data.guestUid is string && data.guestUid.size() <= 128 &&
+      data.teamAId is string && data.teamAId.size() >= 1 && data.teamAId.size() <= 64 &&
+      data.teamBId is string && data.teamBId.size() >= 1 && data.teamBId.size() <= 64 &&
+      data.mode in ['SOLO', 'COOP'] &&
+      data.quarterLength in [2, 2.5, 3] &&
+      data.evenTeams is bool &&
+      data.status in ['live', 'final'] &&
+      data.homeScore is int && data.homeScore >= 0 && data.homeScore <= 200 &&
+      data.awayScore is int && data.awayScore >= 0 && data.awayScore <= 200 &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    // 4. Rankings Collection
+    match /rankings/{uid} {
+      allow get: if isValidId(uid) && (existing().isPublic == true || isOwner(uid));
+      allow list: if resource.data.isPublic == true && request.query.limit <= 100;
+      allow create: if isSignedIn() &&
+        isValidId(uid) &&
+        isOwner(uid) &&
+        isValidRankingProfile(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isSignedIn() &&
+        isValidId(uid) &&
+        isOwner(uid) &&
+        isValidRankingProfile(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'region', 'countryCode', 'favoriteTeamId',
+          'onlineElo', 'onlineWins', 'onlineLosses', 'onlineLeague',
+          'legacyScore', 'careerLeague', 'careerTitles', 'careerYards',
+          'careerTDs', 'careerGames', 'position', 'starRating',
+          'isPublic', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    // 5. Private User PII Profile
+    match /users/{uid}/private/{docId} {
+      allow get: if isOwner(uid) && isValidId(docId);
+      allow list: if false;
+      allow create: if isOwner(uid) &&
+        docId == 'profile' &&
+        isValidUserPrivateProfile(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isOwner(uid) &&
+        docId == 'profile' &&
+        isValidUserPrivateProfile(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['email', 'preferredRegion', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // 6. Live Online Presence
+    match /onlinePresence/{uid} {
+      allow get: if isValidId(uid) && isSignedIn();
+      allow list: if isSignedIn() && resource.data.lastSeenMs >= 0 && request.query.limit <= 100;
+      allow create, update: if isSignedIn() &&
+        isValidId(uid) &&
+        isOwner(uid) &&
+        isValidOnlinePresence(incoming()) &&
+        incoming().updatedAt == request.time;
+      allow delete: if isSignedIn() && isValidId(uid) && (isOwner(uid) || existing().lastSeenMs < 0);
+    }
+
+    // 7. Lobbies Collection (Primary Real-Time Multiplayer Matchmaking & Lobby)
+    match /lobbies/{roomId} {
+      allow get: if isSignedIn() && isValidRoomCode(roomId);
+      allow list: if isSignedIn() && resource.data.isPublic == true && request.query.limit <= 100;
+      allow create: if isSignedIn() &&
+        isValidRoomCode(roomId) &&
+        isValidLobby(incoming()) &&
+        incoming().roomId == roomId &&
+        incoming().hostUid == request.auth.uid &&
+        incoming().status == 'waiting' &&
+        incoming().playerCount == 1 &&
+        incoming().guestUid == '' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isSignedIn() &&
+        isValidRoomCode(roomId) &&
+        isValidLobby(incoming()) &&
+        existing().status != 'final' &&
+        incoming().roomId == existing().roomId &&
+        incoming().roomCode == existing().roomCode &&
+        incoming().hostUid == existing().hostUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          // Action A: Guest joins waiting lobby
+          (
+            existing().status == 'waiting' &&
+            existing().guestUid == '' &&
+            incoming().guestUid == request.auth.uid &&
+            incoming().hostUid != request.auth.uid &&
+            incoming().status == 'ready' &&
+            incoming().playerCount == 2 &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['guestUid', 'guestName', 'guestElo', 'guestTeam', 'status', 'playerCount', 'updatedAt'])
+          ) ||
+          // Action B: Guest leaves ready/waiting lobby
+          (
+            existing().guestUid == request.auth.uid &&
+            existing().status in ['waiting', 'ready'] &&
+            incoming().guestUid == '' &&
+            incoming().status == 'waiting' &&
+            incoming().playerCount == 1 &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['guestUid', 'guestName', 'guestElo', 'guestTeam', 'status', 'playerCount', 'updatedAt'])
+          ) ||
+          // Action C: Host launches live match, updates scores, or finalizes match
+          (
+            existing().hostUid == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'homeScore', 'awayScore', 'updatedAt'])
+          )
+        );
+      allow delete: if isSignedIn() && isValidRoomCode(roomId) && existing().hostUid == request.auth.uid;
+
+      // 7b. Live Lobby Chat Subcollection
+      match /messages/{messageId} {
+        allow get: if isSignedIn() &&
+          isValidRoomCode(roomId) &&
+          isValidId(messageId) &&
+          exists(/databases/$(database)/documents/lobbies/$(roomId)) &&
+          (
+            get(/databases/$(database)/documents/lobbies/$(roomId)).data.hostUid == request.auth.uid ||
+            get(/databases/$(database)/documents/lobbies/$(roomId)).data.guestUid == request.auth.uid ||
+            get(/databases/$(database)/documents/lobbies/$(roomId)).data.isPublic == true
+          );
+        allow list: if isSignedIn() &&
+          isValidRoomCode(roomId) &&
+          resource.data.roomId == roomId &&
+          request.query.limit <= 100 &&
+          exists(/databases/$(database)/documents/lobbies/$(roomId)) &&
+          (
+            get(/databases/$(database)/documents/lobbies/$(roomId)).data.hostUid == request.auth.uid ||
+            get(/databases/$(database)/documents/lobbies/$(roomId)).data.guestUid == request.auth.uid ||
+            get(/databases/$(database)/documents/lobbies/$(roomId)).data.isPublic == true
+          );
+        allow create: if isSignedIn() &&
+          isValidRoomCode(roomId) &&
+          isValidId(messageId) &&
+          isValidLobbyMessage(incoming(), roomId) &&
+          incoming().createdAt == request.time &&
+          exists(/databases/$(database)/documents/lobbies/$(roomId)) &&
+          (
+            get(/databases/$(database)/documents/lobbies/$(roomId)).data.hostUid == request.auth.uid ||
+            get(/databases/$(database)/documents/lobbies/$(roomId)).data.guestUid == request.auth.uid ||
+            get(/databases/$(database)/documents/lobbies/$(roomId)).data.isPublic == true
+          );
+        allow update, delete: if false;
+      }
+    }
+
+    // 8. Live Matches Sync Collection
+    match /matches/{roomId} {
+      allow get: if isSignedIn() &&
+        isValidRoomCode(roomId) &&
+        (resource == null || existing().hostUid == request.auth.uid || existing().guestUid == request.auth.uid);
+      allow list: if false;
+      allow create: if isSignedIn() &&
+        isValidRoomCode(roomId) &&
+        isValidLiveMatch(incoming(), roomId) &&
+        incoming().hostUid == request.auth.uid &&
+        incoming().status == 'live' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/lobbies/$(roomId));
+      allow update: if isSignedIn() &&
+        isValidRoomCode(roomId) &&
+        isValidLiveMatch(incoming(), roomId) &&
+        existing().status != 'final' &&
+        incoming().roomId == existing().roomId &&
+        incoming().hostUid == existing().hostUid &&
+        incoming().guestUid == existing().guestUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        existing().hostUid == request.auth.uid &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'homeScore', 'awayScore', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // 9. Legacy Online Rooms Collection (kept hardened for backward sync)
+    match /onlineRooms/{roomCode} {
+      allow get: if isSignedIn() && isValidRoomCode(roomCode);
+      allow list: if isSignedIn() && resource.data.isPublic == true && request.query.limit <= 100;
+      allow create: if isSignedIn() &&
+        isValidRoomCode(roomCode) &&
+        isValidOnlineRoom(incoming()) &&
+        incoming().code == roomCode &&
+        incoming().hostUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isSignedIn() &&
+        isValidRoomCode(roomCode) &&
+        isValidOnlineRoom(incoming()) &&
+        existing().status != 'FINAL' &&
+        incoming().code == existing().code &&
+        incoming().hostUid == existing().hostUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          (
+            existing().status == 'LOBBY' &&
+            existing().guestUid == '' &&
+            incoming().guestUid == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['guestUid', 'guestName', 'guestElo', 'updatedAt'])
+          ) ||
+          (
+            existing().guestUid == request.auth.uid &&
+            existing().status == 'LOBBY' &&
+            incoming().guestUid == '' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['guestUid', 'guestName', 'guestElo', 'updatedAt'])
+          ) ||
+          (
+            existing().hostUid == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'homeScore', 'awayScore', 'updatedAt'])
+          )
+        );
+      allow delete: if isSignedIn() && isValidRoomCode(roomCode) && existing().hostUid == request.auth.uid;
+    }
+
+    // 10. Completed Online Matches History
+    match /onlineMatches/{matchId} {
+      allow get: if isSignedIn() && isValidId(matchId) && (request.auth.uid in existing().participantUids);
+      allow list: if isSignedIn() && (request.auth.uid in resource.data.participantUids) && request.query.limit <= 100;
+      allow create: if isSignedIn() &&
+        isValidId(matchId) &&
+        isValidOnlineMatch(incoming()) &&
+        incoming().createdAt == request.time;
+      allow update, delete: if false;
     }
   }
 }

@@ -339,6 +339,231 @@
         "participantUids",
         "createdAt"
       ]
+    },
+    "LobbyRecord": {
+      "title": "LobbyRecord",
+      "description": "Real-time Online Arena multiplayer lobby tracking Host, Guest, ready status, and score.",
+      "type": "object",
+      "properties": {
+        "roomId": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 32,
+          "pattern": "^[A-Z0-9_\\-]+$"
+        },
+        "roomCode": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 12,
+          "pattern": "^[A-Z0-9]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 48
+        },
+        "hostUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "hostName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "hostElo": {
+          "type": "integer"
+        },
+        "hostTeam": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "guestUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "guestName": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "guestElo": {
+          "type": "integer"
+        },
+        "guestTeam": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "status": {
+          "type": "string",
+          "enum": ["waiting", "ready", "live", "final"]
+        },
+        "playerCount": {
+          "type": "integer"
+        },
+        "isPublic": {
+          "type": "boolean"
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["SOLO", "COOP"]
+        },
+        "quarterLength": {
+          "type": "number"
+        },
+        "evenTeams": {
+          "type": "boolean"
+        },
+        "homeScore": {
+          "type": "integer"
+        },
+        "awayScore": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "roomId",
+        "roomCode",
+        "name",
+        "hostUid",
+        "hostName",
+        "hostElo",
+        "hostTeam",
+        "guestUid",
+        "guestName",
+        "guestElo",
+        "guestTeam",
+        "status",
+        "playerCount",
+        "isPublic",
+        "mode",
+        "quarterLength",
+        "evenTeams",
+        "homeScore",
+        "awayScore",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "LobbyMessageRecord": {
+      "title": "LobbyMessageRecord",
+      "description": "Real-time 16-bit Online Arena lobby chat message.",
+      "type": "object",
+      "properties": {
+        "roomId": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 32,
+          "pattern": "^[A-Z0-9_\\-]+$"
+        },
+        "senderUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "senderName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["roomId", "senderUid", "senderName", "text", "createdAt"]
+    },
+    "LiveMatchRecord": {
+      "title": "LiveMatchRecord",
+      "description": "Live Online Arena match launch and scoreboard sync document keyed by roomId.",
+      "type": "object",
+      "properties": {
+        "roomId": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 32,
+          "pattern": "^[A-Z0-9_\\-]+$"
+        },
+        "hostUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "guestUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "teamAId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "teamBId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["SOLO", "COOP"]
+        },
+        "quarterLength": {
+          "type": "number"
+        },
+        "evenTeams": {
+          "type": "boolean"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["live", "final"]
+        },
+        "homeScore": {
+          "type": "integer"
+        },
+        "awayScore": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "roomId",
+        "hostUid",
+        "guestUid",
+        "teamAId",
+        "teamBId",
+        "mode",
+        "quarterLength",
+        "evenTeams",
+        "status",
+        "homeScore",
+        "awayScore",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -361,6 +586,18 @@
     "/onlineMatches/{matchId}": {
       "schema": { "$ref": "#/entities/OnlineMatchRecord" },
       "description": "Completed online multiplayer match records scoped to participating UIDs."
+    },
+    "/lobbies/{roomId}": {
+      "schema": { "$ref": "#/entities/LobbyRecord" },
+      "description": "Real-time Online Arena multiplayer lobbies with atomic join detection and match state."
+    },
+    "/lobbies/{roomId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/LobbyMessageRecord" },
+      "description": "Real-time chat messages inside an Online Arena lobby."
+    },
+    "/matches/{roomId}": {
+      "schema": { "$ref": "#/entities/LiveMatchRecord" },
+      "description": "Live Online Arena match launch and live score synchronization."
     }
   }
 }

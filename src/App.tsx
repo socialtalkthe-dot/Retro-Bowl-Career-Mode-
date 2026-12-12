@@ -28,6 +28,7 @@ import {
   importAccountBackupJson,
   PlayerAccount,
   syncSavesToServer,
+  updateServerAccountProfile,
 } from './services/accountService';
 import { upsertMyRankingProfile } from './services/rankingsService';
 import { retroAudio } from './audio/retroAudio';
@@ -242,6 +243,25 @@ export default function App() {
     setShowModeSelect(false);
     setInMatch(false);
     setActiveMatchGame(null);
+  };
+
+  const handleUpdateDisplayName = async (nextName: string) => {
+    if (!account) return;
+    const clean = nextName.trim().slice(0, 40);
+    if (!clean) return;
+    const updated = await updateServerAccountProfile({ displayName: clean });
+    if (updated) {
+      setAccount(updated);
+      if (activeSave) {
+        void upsertMyRankingProfile({
+          uid: updated.id,
+          displayName: updated.displayName || updated.username,
+          region: updated.region,
+          countryCode: updated.countryCode,
+          save: activeSave,
+        });
+      }
+    }
   };
 
   const handleExportBackup = () => {
@@ -528,6 +548,7 @@ export default function App() {
             setShowModeSelect(false);
           }}
           onSignOut={handleSignOutAccount}
+          onUpdateDisplayName={handleUpdateDisplayName}
           onExportBackup={handleExportBackup}
           onImportBackup={() => importInputRef.current?.click()}
           backupNotice={backupNotice}

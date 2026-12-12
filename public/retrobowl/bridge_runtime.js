@@ -29,6 +29,7 @@
     aiHandoffDone: false,
     aiQbMode: 'DROP',
     qbScramble: false,
+    lastScrambleRollAt: 0,
     aiThrowAwayDone: false,
     lastCommAutoAt: 0,
     lastLivePush: 0,
@@ -66,6 +67,9 @@
     suppressBufferOnce: false,
     midfieldLogoCache: {},
     midfieldLogoLoading: {},
+    confSheetStatus: 'IDLE',
+    confSheetImg: null,
+    confSheetCache: {},
     replayRing: [],
     replayClip: null,
     replayPlaying: false,
@@ -1319,11 +1323,119 @@
     });
   }
 
+  var CONF_SHEET_CELLS = {
+    AAC: { col: 0, row: 0 },
+    ACC: { col: 1, row: 0 },
+    B1G: { col: 2, row: 0 },
+    XII: { col: 0, row: 1 },
+    CUSA: { col: 1, row: 1 },
+    MAC: { col: 2, row: 1 },
+    MW: { col: 0, row: 2 },
+    PAC: { col: 1, row: 2 },
+    SEC: { col: 2, row: 2 },
+  };
+
+  function startConfSheetLoad() {
+    if (bridgeState.confSheetStatus === 'LOADING' || bridgeState.confSheetStatus === 'READY' || bridgeState.confSheetStatus === 'ERR') return;
+    bridgeState.confSheetStatus = 'LOADING';
+    try {
+      var img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = function () {
+        bridgeState.confSheetImg = img;
+        bridgeState.confSheetStatus = 'READY';
+      };
+      img.onerror = function () {
+        bridgeState.confSheetStatus = 'ERR';
+      };
+      img.src = window.location.origin + '/assets/aistudio/image_bee9dbb4.png';
+    } catch (e) {
+      bridgeState.confSheetStatus = 'ERR';
+    }
+  }
+
+  function buildSheetConfSprite(tag) {
+    var cell = CONF_SHEET_CELLS[tag];
+    if (!cell) return null;
+    startConfSheetLoad();
+    if (bridgeState.confSheetStatus !== 'READY' || !bridgeState.confSheetImg) return null;
+    if (!bridgeState.confSheetCache) bridgeState.confSheetCache = {};
+    if (bridgeState.confSheetCache[tag]) return bridgeState.confSheetCache[tag];
+
+    try {
+      if (typeof sprite_add !== 'function') return null;
+      var sheet = bridgeState.confSheetImg;
+      var cellW = Math.floor(sheet.width / 3);
+      var cellH = Math.floor(sheet.height / 3);
+      if (cellW < 10 || cellH < 10) return null;
+
+      var sx = cell.col * cellW;
+      var sy = cell.row * cellH;
+      var tmp = document.createElement('canvas');
+      tmp.width = cellW;
+      tmp.height = cellH;
+      var tctx = tmp.getContext('2d');
+      if (!tctx) return null;
+      tctx.imageSmoothingEnabled = false;
+      tctx.drawImage(sheet, sx, sy, cellW, cellH, 0, 0, cellW, cellH);
+
+      var imgData = tctx.getImageData(0, 0, cellW, cellH);
+      var d = imgData.data;
+      var cr = d[0], cg = d[1], cb = d[2], ca = d[3];
+      var stripBackdrop = ca > 200;
+      var minX = cellW, minY = cellH, maxX = -1, maxY = -1;
+      for (var y = 0; y < cellH; y++) {
+        for (var x = 0; x < cellW; x++) {
+          var idx = (y * cellW + x) * 4;
+          var a = d[idx + 3];
+          if (stripBackdrop && a > 200) {
+            var dist = Math.abs(d[idx] - cr) + Math.abs(d[idx + 1] - cg) + Math.abs(d[idx + 2] - cb);
+            if (dist <= 28) {
+              d[idx + 3] = 0;
+              a = 0;
+            }
+          }
+          if (a > 24) {
+            if (x < minX) minX = x;
+            if (x > maxX) maxX = x;
+            if (y < minY) minY = y;
+            if (y > maxY) maxY = y;
+          }
+        }
+      }
+      tctx.putImageData(imgData, 0, 0);
+
+      if (maxX <= minX || maxY <= minY) return null;
+      var tw = maxX - minX + 1;
+      var th = maxY - minY + 1;
+      var outW = 60;
+      var outH = 44;
+      var out = document.createElement('canvas');
+      out.width = outW;
+      out.height = outH;
+      var octx = out.getContext('2d');
+      if (!octx) return null;
+      octx.imageSmoothingEnabled = false;
+      var sc = Math.min((outW - 4) / tw, (outH - 4) / th);
+      var dw = Math.max(12, Math.round(tw * sc));
+      var dh = Math.max(12, Math.round(th * sc));
+      octx.drawImage(tmp, minX, minY, tw, th, Math.round((outW - dw) * 0.5), Math.round((outH - dh) * 0.5), dw, dh);
+      var spr = sprite_add(out.toDataURL('image/png'), 1, false, false, 0, 0);
+      var entry = { spr: spr, w: outW, h: outH };
+      bridgeState.confSheetCache[tag] = entry;
+      return entry;
+    } catch (err) {
+      return null;
+    }
+  }
+
   function getConferenceEmblemSprite(cfg) {
     if (String(cfg.era || '').toUpperCase() !== 'COLLEGE') return null;
     var cf = cfg.customField || {};
     var confInput = (cf.conferenceBadge && cf.conferenceBadge !== 'AUTO' ? cf.conferenceBadge : '') || cfg.homeConference || '';
     var info = normalizeConfBadgeLabel(confInput, cfg.era, cfg.homeSubdivision);
+    var sheetSpr = buildSheetConfSprite(info.tag);
+    if (sheetSpr) return sheetSpr;
     var key = 'conf25_' + info.tag + '_' + info.bg + '_' + info.fg;
     return getOrCreatePixelFieldSprite(key, 56, 32, function (ctx, w, h) {
       ctx.imageSmoothingEnabled = false;
@@ -3787,6 +3899,7 @@
               bridgeState.playTargetReceiverId = -4;
               bridgeState.aiQbMode = 'DROP';
               bridgeState.qbScramble = false;
+              bridgeState.lastScrambleRollAt = 0;
               bridgeState.aiPlayInitAt = now;
               bridgeState.snapOccurredAt = 0;
               bridgeState.aiSnapCadenceMs = 950 + Math.random() * 550;
@@ -4502,42 +4615,51 @@
                       emitBadgeTrigger(cfg, 'ESCAPE_ARTIST', 'ESCAPE ARTIST', 'POCKET SCRAMBLE');
                     };
 
-                    var canScrambleNow = laneClear && (elapsedSinceSnap > 2400 || rusherDist < 24);
-                    // Weight passing 3x higher than scrambling when any viable throw window exists
-                    if (!chosenEval && bestAnyEval && bestAnyEval.catchProb >= 0.16 && (!canScrambleNow || bestAnyEval.catchProb * 3 >= 0.45)) {
+                    var canScrambleNow = laneClear && (elapsedSinceSnap >= 2800 || rusherDist <= 18);
+                    var allowScrambleRoll = function () {
+                      if (!canScrambleNow) return false;
+                      if (now - (bridgeState.lastScrambleRollAt || 0) < 420) return false;
+                      bridgeState.lastScrambleRollAt = now;
+                      var scrambleChance = qbSpeed >= 7 ? 0.22 : 0.10; // Reduced by 80%+ vs always-scrambling
+                      return Math.random() < scrambleChance;
+                    };
+                    // Weight passing far higher than scrambling when any viable throw window exists
+                    if (!chosenEval && bestAnyEval && bestAnyEval.catchProb >= 0.16 && (!canScrambleNow || bestAnyEval.catchProb * 3 >= 0.40)) {
                       chosenEval = bestAnyEval;
                     }
 
                     if (chosenEval) {
                       firePassToEval(chosenEval);
                     } else if (curDown === 4) {
-                      // 4th Down Hard Rule: NEVER throw OOB! Must scramble for the 1st down or fire a contested pass.
+                      // 4th Down Hard Rule: NEVER throw OOB! Prioritize checkdown/contested throw before throttled scramble
                       var ydsToGo4th = Math.max(1, Number(_inst.gmlyards) || 10);
-                      if (pocketExpired || heavyPressure || rusherDist < 24 || elapsedSinceSnap > 1800) {
+                      if (pocketExpired || heavyPressure || rusherDist < 20 || elapsedSinceSnap >= 2000) {
                         var preferScramble4th =
-                          canScrambleNow &&
-                          ((ydsToGo4th <= 4 && (!bestAnyEval || bestAnyEval.catchProb < 0.16)) ||
-                            (qbSpeed >= 7 && (!bestAnyEval || bestAnyEval.catchProb < 0.12)) ||
+                          allowScrambleRoll() &&
+                          ((ydsToGo4th <= 3 && (!bestAnyEval || bestAnyEval.catchProb < 0.15)) ||
+                            (qbSpeed >= 8 && (!bestAnyEval || bestAnyEval.catchProb < 0.12)) ||
                             !bestAnyEval);
                         if (preferScramble4th && typeof gml_Script_s_qb_run === 'function') {
                           triggerQbScramble(bestScrambleLaneY);
+                        } else if (checkdown && typeof gml_Script_s_throw_ball === 'function') {
+                          firePassToEval(checkdown);
                         } else if (bestAnyEval && typeof gml_Script_s_throw_ball === 'function') {
                           firePassToEval(bestAnyEval);
-                        } else if (canScrambleNow && typeof gml_Script_s_qb_run === 'function') {
+                        } else if (allowScrambleRoll() && typeof gml_Script_s_qb_run === 'function') {
                           triggerQbScramble(bestScrambleLaneY);
                         }
                       }
-                    } else if (pocketExpired || heavyPressure || rusherDist < 24) {
-                      // 1st-3rd Down: prioritize checkdown/contested pass 3x over scramble; gate scramble on pocket > 2.4s OR rusher < 1.2yd AND 2.5+ yd open lane
+                    } else if (pocketExpired || heavyPressure || rusherDist <= 18) {
+                      // 1st-3rd Down: scan primary WRs + RB/TE checkdowns FIRST; block scrambles <2.8s unless defender <=0.9yd and 80% throttled
                       if (checkdown && typeof gml_Script_s_throw_ball === 'function') {
                         firePassToEval(checkdown);
-                      } else if (bestAnyEval && bestAnyEval.catchProb >= 0.14 && typeof gml_Script_s_throw_ball === 'function') {
+                      } else if (bestAnyEval && bestAnyEval.catchProb >= 0.13 && typeof gml_Script_s_throw_ball === 'function') {
                         firePassToEval(bestAnyEval);
-                      } else if (canScrambleNow && typeof gml_Script_s_qb_run === 'function') {
+                      } else if (allowScrambleRoll() && typeof gml_Script_s_qb_run === 'function') {
                         triggerQbScramble(bestScrambleLaneY);
                       } else if (
                         curDown < 4 &&
-                        rusherDist < 20 &&
+                        rusherDist <= 18 &&
                         maxCatchProb < 0.12 &&
                         !laneClear &&
                         typeof gml_Script_s_throw_ball === 'function'
@@ -4549,7 +4671,7 @@
                         bInst.gmlvelocity = oobTraj.v;
                         bInst.gmlzvel = oobTraj.v * 0.35;
                         gml_Script_s_throw_ball(bInst, _inst);
-                      } else if (rusherDist < 24 && bestAnyEval && typeof gml_Script_s_throw_ball === 'function') {
+                      } else if (rusherDist <= 22 && bestAnyEval && typeof gml_Script_s_throw_ball === 'function') {
                         firePassToEval(bestAnyEval);
                       }
                     }
@@ -4759,6 +4881,9 @@
               return;
             }
           } else if (cfg && cfg.position && cfg.position !== 'QB') {
+            if (cfg.position === 'RB' && cfg.manualRbControl === false) {
+              return;
+            }
             var isKr = cfg.position === 'KR' || cfg.position === 'PR';
             var matchUser =
               _inst.id === bridgeState.activePlayerId ||
@@ -4812,6 +4937,8 @@
       return function (_inst, _other) {
         var res = origRecAi.apply(this, arguments);
         try {
+          var cfgAi = readBridgeConfig();
+          var allowCpuRb = Boolean(cfgAi && cfgAi.position === 'RB' && cfgAi.manualRbControl === false && !cfgAi.practiceMode);
           var ball = global.gmlmaster_ball;
           var bInst = ball && typeof instance_exists === 'function' && yyGetBool(instance_exists(ball))
             ? yyInst(_inst, _other, ball)
@@ -4820,7 +4947,7 @@
           if (
             bInst &&
             bInst.gmlholder === _inst.id &&
-            _inst.id !== bridgeState.activePlayerId &&
+            (_inst.id !== bridgeState.activePlayerId || allowCpuRb) &&
             Number(_inst.gmlposition) !== 1 &&
             !isKo
           ) {
@@ -5240,8 +5367,8 @@
             // 25-yard Conference Emblems: COLLEGE ONLY (blank in NFL & High School)
             var confSpr = eraUpper === 'COLLEGE' ? getConferenceEmblemSprite(cfg) : null;
             if (confSpr) {
-              drawCachedPixelSprite(_inst, confSpr, 800 - confSpr.w * 0.5, 194, 0.9);
-              drawCachedPixelSprite(_inst, confSpr, 1800 - confSpr.w * 0.5, 376, 0.9);
+              drawCachedPixelSprite(_inst, confSpr, 800 - confSpr.w * 0.5, 210 - confSpr.h * 0.5, 0.92);
+              drawCachedPixelSprite(_inst, confSpr, 1800 - confSpr.w * 0.5, 390 - confSpr.h * 0.5, 0.92);
             }
 
             // 50-yard Midfield: College & NFL draw PNG image; High School draws crisp bold 16-bit varsity block letters
@@ -5319,18 +5446,33 @@
             }
           }
 
-          // Crisp 2px solid Red Oval Ring (#ef4444) under locked user player's feet (pre-snap & live play)
+          // Crisp Gold Oval Ring (#E8C14B) + Pixel "YOU" Badge under locked user player's feet (pre-snap & live play)
           if (bridgeState.activePlayerId && bridgeState.activePlayerId !== -4) {
-            var redRingCol = hexToGmColor('#ef4444');
+            var goldRingCol = hexToGmColor('#E8C14B');
+            var ringBorderCol = hexToGmColor('#062B66');
             var px = bridgeState.activePlayerX;
             var py = bridgeState.activePlayerY + 5;
-            draw_set_alpha(0.95);
+            draw_set_alpha(0.98);
             if (typeof draw_ellipse_colour === 'function') {
-              draw_ellipse_colour(px - 14, py - 4, px + 14, py + 4, redRingCol, redRingCol, true);
-              draw_ellipse_colour(px - 13, py - 3, px + 13, py + 3, redRingCol, redRingCol, true);
+              draw_ellipse_colour(px - 15, py - 5, px + 15, py + 5, ringBorderCol, ringBorderCol, true);
+              draw_ellipse_colour(px - 14, py - 4, px + 14, py + 4, goldRingCol, goldRingCol, true);
+              draw_ellipse_colour(px - 13, py - 3, px + 13, py + 3, goldRingCol, goldRingCol, true);
             } else if (typeof draw_circle_color === 'function') {
-              draw_circle_color(px, py, 14, redRingCol, redRingCol, true);
-              draw_circle_color(px, py, 13, redRingCol, redRingCol, true);
+              draw_circle_color(px, py, 14, goldRingCol, goldRingCol, true);
+              draw_circle_color(px, py, 13, goldRingCol, goldRingCol, true);
+            }
+            var youBadge = getOrCreatePixelFieldSprite('you_badge_gold_v1', 26, 11, function (bCtx, bw, bh) {
+              bCtx.imageSmoothingEnabled = false;
+              bCtx.fillStyle = '#000000';
+              bCtx.fillRect(0, 0, bw, bh);
+              bCtx.fillStyle = '#E8C14B';
+              bCtx.fillRect(1, 1, bw - 2, bh - 2);
+              bCtx.fillStyle = '#062B66';
+              bCtx.fillRect(2, 2, bw - 4, bh - 4);
+              drawPixelGlyphText(bCtx, 'YOU', bw * 0.5, bh * 0.5, 1, '#E8C14B', '#000000');
+            });
+            if (youBadge) {
+              drawCachedPixelSprite(_inst, youBadge, Math.round(px - youBadge.w * 0.5), Math.round(py + 6), 0.98);
             }
             draw_set_alpha(1);
           }

@@ -545,4 +545,5 @@ export interface CareerSave {
   weatherEnabled?: boolean;
   rosterLimit?: 10 | 12 | 30;
   replaysMode?: 'OFF' | 'BIG_PLAYS' | 'ALL';
+  manualRbControl?: boolean;
 }

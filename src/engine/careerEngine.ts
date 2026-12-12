@@ -1075,7 +1075,36 @@ export function computeCfpRankingScore(
     badLossPenalty = conferenceTierBonus <= -1 ? row.losses * 4 : conferenceTierBonus <= 3 ? row.losses * 2 : row.losses * 0.5;
   }
 
-  return winPct * 100 + conferenceTierBonus + strengthOfScheduleBonus + rankedWinsBonus - badLossPenalty;
+  const sub = team.subdivision ?? 'FBS';
+  const isFbs = sub === 'FBS';
+  const isPowerOrNd = conferenceTierBonus >= 12;
+  const isG6 = conferenceTierBonus >= -4 && conferenceTierBonus < 12;
+  const seasonScale = Math.min(1, games / 6);
+
+  let recordTierBonus = 0;
+  if (games >= 1) {
+    if (isFbs) {
+      if (row.losses === 0) {
+        recordTierBonus = (isPowerOrNd ? 26 : isG6 ? 14 : 6) * seasonScale;
+      } else if (row.losses === 1) {
+        recordTierBonus = (isPowerOrNd ? 12 : isG6 ? 4 : 0) * seasonScale;
+      } else if (row.losses === 2 && isPowerOrNd) {
+        recordTierBonus = 3 * seasonScale;
+      }
+    } else {
+      recordTierBonus = -8;
+    }
+  }
+
+  return (
+    winPct * 125 -
+    row.losses * 11 +
+    recordTierBonus +
+    conferenceTierBonus * 0.7 +
+    strengthOfScheduleBonus * 0.75 +
+    Math.min(18, rankedWinsBonus * 0.75) -
+    badLossPenalty
+  );
 }
 
 export function sortCollegeTop25Rows(
@@ -1467,6 +1496,8 @@ export interface NewCareerConfig {
   nflTeamId?: string;
   difficulty?: CareerSave['difficulty'];
   quarterLength?: 2 | 2.5 | 3;
+  age?: number;
+  manualRbControl?: boolean;
   customBuild?: {
     attrs: PlayerAttributes;
     max: PlayerAttributes;
@@ -1540,7 +1571,13 @@ export function createNewCareer(config: NewCareerConfig): CareerSave {
       archetype: config.archetype,
       height: config.position === 'OL' || config.position === 'DL' ? `6'4"` : config.position === 'WR' || config.position === 'QB' ? `6'2"` : `6'0"`,
       weight: config.position === 'OL' ? 305 : config.position === 'DL' ? 280 : config.position === 'TE' || config.position === 'LB' ? 242 : 204,
-      age: era === 'HIGH_SCHOOL' ? 16 : era === 'COLLEGE' ? 19 : 22,
+      age: (() => {
+        const defaultAge = era === 'HIGH_SCHOOL' ? 16 : era === 'COLLEGE' ? 19 : 22;
+        const rawAge = typeof config.age === 'number' && Number.isFinite(config.age) ? Math.round(config.age) : defaultAge;
+        if (era === 'HIGH_SCHOOL') return Math.max(14, Math.min(18, rawAge));
+        if (era === 'COLLEGE') return Math.max(18, Math.min(22, rawAge));
+        return Math.max(21, Math.min(38, rawAge));
+      })(),
       faceStyle: config.faceStyle,
       skinTone: config.skinTone,
       hairColor: config.hairColor,
@@ -1619,6 +1656,7 @@ export function createNewCareer(config: NewCareerConfig): CareerSave {
     driveDirection: 'BOTH',
     preferredNetwork: 'AUTO',
     useMaxPrepsSpreads: era !== 'HIGH_SCHOOL',
+    manualRbControl: config.manualRbControl ?? true,
     frontOffice: getDefaultFrontOffice(era),
     playerRecords: getDefaultPlayerRecords(),
   };

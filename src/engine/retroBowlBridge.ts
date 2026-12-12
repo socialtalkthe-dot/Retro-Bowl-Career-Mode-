@@ -103,6 +103,7 @@ export interface BridgeConfigPayload {
   };
   controlMode?: 'PLAYER_LOCK' | 'TEAM_USER' | 'HUMAN_VS_HUMAN' | 'CPU_VS_CPU';
   playBothSides?: boolean;
+  manualRbControl?: boolean;
   evenTeams?: boolean;
   replaysMode?: 'OFF' | 'BIG_PLAYS' | 'ALL';
   practiceMode?: 0 | 1 | 2 | 3;
@@ -1006,6 +1007,7 @@ export function prepareRetroBowlCareerMatch(
     },
     controlMode: 'PLAYER_LOCK',
     playBothSides: false,
+    manualRbControl: save.manualRbControl ?? true,
     evenTeams: false,
     replaysMode: save.replaysMode ?? 'BIG_PLAYS',
     practiceMode: 0,

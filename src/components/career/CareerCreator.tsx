@@ -77,9 +77,15 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
   const [skinTone, setSkinTone] = useState(SKIN_TONES[2]);
   const [hairColor, setHairColor] = useState(HAIR_COLORS[0]);
   const [startEra, setStartEra] = useState<'HIGH_SCHOOL' | 'COLLEGE' | 'NFL'>('HIGH_SCHOOL');
+  const [age, setAge] = useState<number>(16);
   const [difficulty, setDifficulty] = useState<CareerSave['difficulty']>('Dynamic');
   const [quarterLength, setQuarterLength] = useState<2 | 2.5 | 3>(2.5);
+  const [manualRbControl, setManualRbControl] = useState<boolean>(true);
 
+  const getAgeBounds = (era: 'HIGH_SCHOOL' | 'COLLEGE' | 'NFL'): [number, number] =>
+    era === 'HIGH_SCHOOL' ? [14, 18] : era === 'COLLEGE' ? [18, 22] : [21, 38];
+
+  const [ageMin, ageMax] = getAgeBounds(startEra);
   const faceStyle = hairIndex + facialHairIndex * 12;
 
   const [selectedState, setSelectedState] = useState<string>('Texas');
@@ -213,20 +219,57 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
     rollBuildPreset(pos, nextArch, buildTier, startEra);
   };
 
-  const handleRandomizeProfile = () => {
+  const handleRandomizeName = () => {
     retroAudio.play('click');
     setFirstName(RANDOM_FIRST_NAMES[Math.floor(Math.random() * RANDOM_FIRST_NAMES.length)]);
     setLastName(RANDOM_LAST_NAMES[Math.floor(Math.random() * RANDOM_LAST_NAMES.length)]);
     setJersey(Math.floor(Math.random() * 89) + 1);
+    const [lo, hi] = getAgeBounds(startEra);
+    setAge(lo + Math.floor(Math.random() * (hi - lo + 1)));
+  };
+
+  const handleRandomizeFace = () => {
+    retroAudio.play('click');
     setSkinTone(SKIN_TONES[Math.floor(Math.random() * SKIN_TONES.length)]);
     setHairColor(HAIR_COLORS[Math.floor(Math.random() * HAIR_COLORS.length)]);
     setHairIndex(Math.floor(Math.random() * 8));
     setFacialHairIndex(Math.floor(Math.random() * FACIAL_HAIR_LABELS.length));
+  };
+
+  const handleRandomizeTeam = (eraOverride?: 'HIGH_SCHOOL' | 'COLLEGE' | 'NFL') => {
+    retroAudio.play('click');
+    const targetEra = eraOverride ?? startEra;
+    if (targetEra === 'HIGH_SCHOOL') {
+      const randSt = US_STATES[Math.floor(Math.random() * US_STATES.length)];
+      const pool = getTeamsForEra('HIGH_SCHOOL', randSt);
+      const chosen = pool[Math.floor(Math.random() * pool.length)] ?? HIGH_SCHOOL_TEAMS[0];
+      if (chosen) {
+        setSelectedState(chosen.state || randSt);
+        setPickerState(chosen.state || randSt);
+        setHighSchoolId(chosen.id);
+      }
+    } else if (targetEra === 'COLLEGE') {
+      const chosen = COLLEGE_TEAMS[Math.floor(Math.random() * COLLEGE_TEAMS.length)];
+      if (chosen) {
+        setCollegeSub((chosen.subdivision as 'FBS' | 'FCS' | 'D2') || 'FBS');
+        setCollegeTeamId(chosen.id);
+      }
+    } else {
+      const chosen = NFL_TEAMS[Math.floor(Math.random() * NFL_TEAMS.length)];
+      if (chosen) setNflTeamId(chosen.id);
+    }
+  };
+
+  const handleRandomizeProfile = () => {
+    retroAudio.play('click');
+    handleRandomizeName();
+    handleRandomizeFace();
     const randPos = POSITIONS[Math.floor(Math.random() * POSITIONS.length)];
     setPosition(randPos.id);
     const randArch = randPos.archetypes[Math.floor(Math.random() * randPos.archetypes.length)];
     setArchetype(randArch);
     rollBuildPreset(randPos.id, randArch, buildTier, startEra);
+    handleRandomizeTeam(startEra);
   };
 
   const openNewSaveLaunch = (slotIdx?: number) => {
@@ -268,6 +311,8 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
       nflTeamId,
       difficulty,
       quarterLength,
+      age,
+      manualRbControl,
       customBuild: {
         attrs: buildAttrs,
         max: buildMaxAttrs,
@@ -490,7 +535,7 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
             onClick={handleRandomizeProfile}
             className="rb-pixel-btn bg-[#062B66] text-[#E8C14B] px-3 py-1.5 text-[9px]"
           >
-            RANDOM
+            🎲 RANDOMIZE ALL
           </button>
         </div>
 
@@ -498,8 +543,8 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-start">
           {/* LEFT COLUMN: YOUR NAME + FACE (SKIN, HAIR, FACIAL HAIR + Live Jersey/Helmet Preview) */}
           <div className="lg:col-span-5 space-y-3 min-w-0">
-            <WireBox title="YOUR NAME" stageBg="#2855FF" className="space-y-2">
-              <div className="grid grid-cols-5 gap-1.5">
+            <WireBox title="YOUR NAME & AGE" stageBg="#2855FF" className="space-y-2">
+              <div className="grid grid-cols-6 gap-1.5 items-center">
                 <input
                   type="text"
                   maxLength={14}
@@ -527,6 +572,46 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
                   className="bg-[#062B66] border-2 border-white px-1.5 py-1.5 text-[9px] text-[#E8C14B] text-center"
                   title="Jersey #"
                 />
+                <button
+                  type="button"
+                  onClick={handleRandomizeName}
+                  title="Randomize Name, # & Age"
+                  className="rb-pixel-btn bg-[#062B66] text-[#E8C14B] py-1.5 text-[10px] text-center"
+                >
+                  🎲
+                </button>
+              </div>
+              <div className="flex items-center justify-between gap-2 bg-[#062B66] border-2 border-white px-2.5 py-1.5">
+                <span className="text-[7px] text-white/85">
+                  AGE ({ageMin}-{ageMax})
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      retroAudio.play('click');
+                      setAge((prev) => Math.max(ageMin, prev - 1));
+                    }}
+                    disabled={age <= ageMin}
+                    className="w-6 h-5 bg-[#2855FF] border border-white text-[8px] disabled:opacity-40 cursor-pointer"
+                  >
+                    -
+                  </button>
+                  <span className="text-[9px] text-[#E8C14B] w-7 text-center tabular-nums">
+                    {age}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      retroAudio.play('click');
+                      setAge((prev) => Math.min(ageMax, prev + 1));
+                    }}
+                    disabled={age >= ageMax}
+                    className="w-6 h-5 bg-[#39B44A] border border-white text-[8px] disabled:opacity-40 cursor-pointer"
+                  >
+                    +
+                  </button>
+                </div>
               </div>
             </WireBox>
 
@@ -630,16 +715,26 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
                       </button>
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      retroAudio.play('click');
-                      setShowFaceModal(true);
-                    }}
-                    className="rb-pixel-btn w-full bg-[#39B44A] text-white px-2.5 py-1 text-[8px]"
-                  >
-                    CHOOSE FACE ({hairIndex + 1}/8) ▸
-                  </button>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        retroAudio.play('click');
+                        setShowFaceModal(true);
+                      }}
+                      className="rb-pixel-btn flex-1 bg-[#39B44A] text-white px-2.5 py-1 text-[8px]"
+                    >
+                      CHOOSE FACE ({hairIndex + 1}/8) ▸
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleRandomizeFace}
+                      title="Randomize Face & Skin/Hair"
+                      className="rb-pixel-btn bg-[#062B66] text-[#E8C14B] px-2.5 py-1 text-[9px]"
+                    >
+                      🎲
+                    </button>
+                  </div>
                 </div>
               </div>
             </WireBox>
@@ -800,6 +895,8 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
                     onClick={() => {
                       retroAudio.play('click');
                       setStartEra(era.id);
+                      const [lo, hi] = getAgeBounds(era.id);
+                      setAge((prev) => Math.max(lo, Math.min(hi, prev)));
                       rollBuildPreset(position, archetype, buildTier, era.id);
                     }}
                     className={`rb-pixel-btn py-2 text-[9px] ${
@@ -812,29 +909,39 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
                 ))}
               </div>
 
-              <button
-                type="button"
-                onClick={() => {
-                  retroAudio.play('click');
-                  setShowTeamPicker(true);
-                }}
-                className="rb-pixel-btn w-full bg-[#062B66] px-3 py-2 flex items-center justify-between gap-2 text-left"
-              >
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <TeamLogo team={activeTeam} size="sm" />
-                  <div className="min-w-0">
-                    <div className="text-[9px] text-white truncate">{activeTeam.name.toUpperCase()}</div>
-                    <div className="text-[7px] text-[#E8C14B] truncate mt-0.5">
-                      {activeTeam.era === 'NFL'
-                        ? formatDivisionTitle(activeTeam.conference, activeTeam.division)
-                        : `${activeTeam.conference.toUpperCase()} · ${activeTeam.division.toUpperCase()}`}
+              <div className="flex items-stretch gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    retroAudio.play('click');
+                    setShowTeamPicker(true);
+                  }}
+                  className="rb-pixel-btn flex-1 bg-[#062B66] px-3 py-2 flex items-center justify-between gap-2 text-left min-w-0"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <TeamLogo team={activeTeam} size="sm" />
+                    <div className="min-w-0">
+                      <div className="text-[9px] text-white truncate">{activeTeam.name.toUpperCase()}</div>
+                      <div className="text-[7px] text-[#E8C14B] truncate mt-0.5">
+                        {activeTeam.era === 'NFL'
+                          ? formatDivisionTitle(activeTeam.conference, activeTeam.division)
+                          : `${activeTeam.conference.toUpperCase()} · ${activeTeam.division.toUpperCase()}`}
+                      </div>
                     </div>
                   </div>
-                </div>
-                <span className="px-2 py-1 bg-[#2855FF] border border-white text-[8px] text-[#E8C14B] shrink-0">
-                  CHANGE ▸
-                </span>
-              </button>
+                  <span className="px-2 py-1 bg-[#2855FF] border border-white text-[8px] text-[#E8C14B] shrink-0">
+                    CHANGE ▸
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleRandomizeTeam(startEra)}
+                  title="Randomize Team / School"
+                  className="rb-pixel-btn bg-[#062B66] text-[#E8C14B] px-3 py-2 text-[10px] shrink-0"
+                >
+                  🎲
+                </button>
+              </div>
             </WireBox>
 
             <WireBox title="GAME OPTIONS" stageBg="#2855FF" className="space-y-2.5">
@@ -881,6 +988,40 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
                       {q.label}
                     </button>
                   ))}
+                </div>
+              </div>
+
+              <div>
+                <div className="text-[7px] text-white/80 mb-1">RB RUN CONTROL</div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      retroAudio.play('click');
+                      setManualRbControl(true);
+                    }}
+                    className={`py-1.5 border-2 text-[7px] cursor-pointer ${
+                      manualRbControl
+                        ? 'bg-[#E8C14B] text-black border-white'
+                        : 'bg-[#062B66] text-white border-white/45'
+                    }`}
+                  >
+                    MANUAL (JUKE/STIFF-ARM)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      retroAudio.play('click');
+                      setManualRbControl(false);
+                    }}
+                    className={`py-1.5 border-2 text-[7px] cursor-pointer ${
+                      !manualRbControl
+                        ? 'bg-[#E8C14B] text-black border-white'
+                        : 'bg-[#062B66] text-white border-white/45'
+                    }`}
+                  >
+                    CPU AI
+                  </button>
                 </div>
               </div>
             </WireBox>
