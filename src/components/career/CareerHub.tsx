@@ -5,7 +5,7 @@ import {
   PlayerAttributes,
   StandingsRow,
 } from '../../types/career';
-import { formatDivisionTitle, getTeamById } from '../../data/teams';
+import { formatDivisionTitle, getTeamByIdForEra, isKnownTeamId } from '../../data/teams';
 import { getLifestylePerks, NRG_DRINK_PRICE } from '../../data/shopping';
 import {
   calcNextLevelXp,
@@ -36,6 +36,8 @@ interface CareerHubProps {
   onOpenStandings?: () => void;
   onOpenFrontOffice?: () => void;
   onOpenHallOfFame?: () => void;
+  onOpenTrophyCase?: () => void;
+  onOpenNonConfScheduler?: () => void;
   onOpenShop?: () => void;
   onOpenOptions?: () => void;
   onSaveAndExit?: () => void;
@@ -109,12 +111,14 @@ export const CareerHub: React.FC<CareerHubProps> = ({
   onOpenStandings,
   onOpenFrontOffice,
   onOpenHallOfFame,
+  onOpenTrophyCase,
+  onOpenNonConfScheduler,
   onOpenShop,
   onOpenOptions,
   onSaveAndExit,
   onOpenSaveSlots,
 }) => {
-  const myTeam = getTeamById(save.teamId);
+  const myTeam = getTeamByIdForEra(save.teamId, save.era, save.selectedState);
   const fo = useMemo(
     () =>
       save.frontOffice
@@ -165,12 +169,21 @@ export const CareerHub: React.FC<CareerHubProps> = ({
     return save.schedule.slice(startIdx, startIdx + 3);
   }, [save.schedule, save.week]);
 
+  const hasOpenNonConfSlot =
+    (save.era === 'HIGH_SCHOOL' || save.era === 'COLLEGE') &&
+    save.phase === 'REGULAR_SEASON' &&
+    (save.schedule || []).some((g) => g.week <= 3 && !g.played);
+
   // Division Standings on NFL (exact 4-team division like Screenshot 2026-12-07 6.15.30 PM.png), Conference Top 6 on College/HS
   const divisionStandings = useMemo(() => {
-    const allRows: StandingsRow[] = Object.values(save.standings || {});
+    const allRows: StandingsRow[] = Object.values(save.standings || {}).filter(
+      (r) =>
+        save.era === 'RETIRED' ||
+        (isKnownTeamId(r.teamId) && getTeamByIdForEra(r.teamId, save.era, save.selectedState).era === save.era)
+    );
     if (save.era === 'NFL') {
       const sameDiv = allRows.filter((r) => {
-        const t = getTeamById(r.teamId);
+        const t = getTeamByIdForEra(r.teamId, 'NFL');
         return t.conference === myTeam.conference && t.division === myTeam.division;
       });
       const sortedDiv = sortStandingsRows(sameDiv);
@@ -179,13 +192,15 @@ export const CareerHub: React.FC<CareerHubProps> = ({
         rows: sortedDiv.slice(0, 4),
       };
     }
-    const sameConf = allRows.filter((r) => getTeamById(r.teamId).conference === myTeam.conference);
+    const sameConf = allRows.filter(
+      (r) => getTeamByIdForEra(r.teamId, save.era, save.selectedState).conference === myTeam.conference
+    );
     const sorted = sortStandingsRows(sameConf.length >= 2 ? sameConf : allRows);
     return {
       title: myTeam.conference.toUpperCase(),
       rows: sorted.slice(0, 6),
     };
-  }, [save.standings, save.era, myTeam.conference, myTeam.division]);
+  }, [save.standings, save.era, save.selectedState, myTeam.conference, myTeam.division]);
 
   const hsRecruit = save.era === 'HIGH_SCHOOL' ? evaluateHighSchoolRecruiting(save) : null;
 
@@ -371,7 +386,11 @@ export const CareerHub: React.FC<CareerHubProps> = ({
   };
 
   if (livePracticeSession) {
-    const oppPracticeTeam = getTeamById(livePracticeSession.config.oppTeamId);
+    const oppPracticeTeam = getTeamByIdForEra(
+      livePracticeSession.config.oppTeamId,
+      save.era,
+      save.selectedState
+    );
     const qLenText =
       save.quarterLength === 2.5 ? '2:30' : `${save.quarterLength}:00`;
     const gpaSummary =
@@ -502,7 +521,7 @@ export const CareerHub: React.FC<CareerHubProps> = ({
           <div className="absolute left-12 right-12 top-[58%] -translate-y-1/2 h-1 bg-[#71717A] z-0" />
           <div className="grid grid-cols-3 gap-2 sm:gap-4 relative z-10 items-center">
             {timelineWeeks.map((wk) => {
-              const opp = getTeamById(wk.opponentId);
+              const opp = getTeamByIdForEra(wk.opponentId, save.era, save.selectedState);
               const isCurrent = wk.week === save.week && !wk.played;
               const won = wk.played && (wk.playerTeamScore ?? 0) > (wk.opponentScore ?? 0);
               const tied = wk.played && (wk.playerTeamScore ?? 0) === (wk.opponentScore ?? 0);
@@ -671,7 +690,7 @@ export const CareerHub: React.FC<CareerHubProps> = ({
             >
               <div className="space-y-2 pt-1">
                 {divisionStandings.rows.map((row) => {
-                  const t = getTeamById(row.teamId);
+                  const t = getTeamByIdForEra(row.teamId, save.era, save.selectedState);
                   const isMe = row.teamId === save.teamId;
                   return (
                     <div
@@ -843,6 +862,30 @@ export const CareerHub: React.FC<CareerHubProps> = ({
               className="rb-pixel-btn bg-[#2855FF] text-white px-3 py-2.5 text-[9px] leading-tight"
             >
               HALL OF FAME
+            </button>
+          )}
+          {onOpenTrophyCase && (
+            <button
+              type="button"
+              onClick={() => {
+                retroAudio.play('click');
+                onOpenTrophyCase();
+              }}
+              className="rb-pixel-btn bg-[#062B66] text-[#E8C14B] px-3 py-2.5 text-[9px] leading-tight"
+            >
+              TROPHY CASE
+            </button>
+          )}
+          {onOpenNonConfScheduler && hasOpenNonConfSlot && (
+            <button
+              type="button"
+              onClick={() => {
+                retroAudio.play('click');
+                onOpenNonConfScheduler();
+              }}
+              className="rb-pixel-btn bg-[#2855FF] text-[#38BDF8] px-3 py-2.5 text-[9px] leading-tight"
+            >
+              SCHEDULE NON-CONF
             </button>
           )}
           <button

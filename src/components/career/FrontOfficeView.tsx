@@ -6,7 +6,7 @@ import {
   Position,
   Teammate,
 } from '../../types/career';
-import { getTeamById } from '../../data/teams';
+import { getTeamByIdForEra } from '../../data/teams';
 import {
   calculateStarRating,
   evaluateCollegeDraftStock,
@@ -67,7 +67,7 @@ export const FrontOfficeView: React.FC<FrontOfficeViewProps> = ({
   onUpdateSave,
   onGoHome,
 }) => {
-  const myTeam = getTeamById(save.teamId);
+  const myTeam = getTeamByIdForEra(save.teamId, save.era, save.selectedState);
   const fo: FrontOfficeState = useMemo(
     () =>
       save.frontOffice
@@ -577,7 +577,7 @@ export const FrontOfficeView: React.FC<FrontOfficeViewProps> = ({
                 </div>
                 <div className="flex items-center gap-1.5 flex-wrap">
                   {hsOffers.slice(0, 4).map((off) => {
-                    const t = getTeamById(off.teamId);
+                    const t = getTeamByIdForEra(off.teamId, 'COLLEGE');
                     return (
                       <div
                         key={off.id}
@@ -735,7 +735,7 @@ export const FrontOfficeView: React.FC<FrontOfficeViewProps> = ({
             )}
             <div className="space-y-2 max-h-[300px] overflow-y-auto">
               {(isHs ? hsOffers : portalOffers).map((off) => {
-                const tm = getTeamById(off.teamId);
+                const tm = getTeamByIdForEra(off.teamId, 'COLLEGE');
                 return (
                   <div
                     key={off.id}

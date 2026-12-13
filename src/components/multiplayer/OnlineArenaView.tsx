@@ -27,6 +27,11 @@ import {
 import { CareerSave, Position, WeatherType } from '../../types/career';
 import { COLLEGE_TEAMS, HIGH_SCHOOL_TEAMS, NFL_TEAMS, getTeamById } from '../../data/teams';
 import {
+  OnlineMatchBallState,
+  OnlineMatchChatMessage,
+  OnlineMatchPlayer2Input,
+  OnlineMatchPlayerNode,
+  OnlineSyncedMatchState,
   prepareRetroBowlExhibitionMatch,
   RetroBowlSaveSnapshot,
 } from '../../engine/retroBowlBridge';
@@ -51,6 +56,16 @@ import { PixelPlayArrow, RetroSectionTitle } from '../shared/RetroUi';
 import { buildDefaultFieldConfig } from '../../engine/fieldDesigner';
 
 type ArenaEraTab = 'ALL' | 'NFL' | 'FBS' | 'FCS' | 'D2' | 'HS';
+type ArenaDifficulty = 'EASY' | 'MEDIUM' | 'HARD' | 'EXTREME';
+
+const ARENA_DIFFICULTIES: ArenaDifficulty[] = ['EASY', 'MEDIUM', 'HARD', 'EXTREME'];
+
+function toEngineDifficultyName(d?: ArenaDifficulty): 'Easy' | 'Medium' | 'Hard' | 'Extreme' {
+  if (d === 'EASY') return 'Easy';
+  if (d === 'HARD') return 'Hard';
+  if (d === 'EXTREME') return 'Extreme';
+  return 'Medium';
+}
 
 type TeamSide = 'MY' | 'OPP';
 type MemberSide = TeamSide | 'SPECTATOR';
@@ -94,9 +109,13 @@ interface ServerRoomRecord {
   mode: 'SOLO' | 'COOP';
   status: 'LOBBY' | 'LIVE' | 'FINAL';
   quarterLength: 2 | 2.5 | 3;
+  difficulty?: ArenaDifficulty;
   teamAId: string;
   teamBId: string;
   evenTeams?: boolean;
+  player1Ready?: boolean;
+  player2Ready?: boolean;
+  countdownEndsAt?: number;
   weather: WeatherType;
   hostClientId: string;
   myScore: number;
@@ -177,6 +196,7 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
   const [teamASearch, setTeamASearch] = useState<string>('');
   const [teamBSearch, setTeamBSearch] = useState<string>('');
   const [evenTeams, setEvenTeams] = useState<boolean>(false);
+  const [sharedDifficulty, setSharedDifficulty] = useState<ArenaDifficulty>('MEDIUM');
   const [quarterLength, setQuarterLength] = useState<2 | 2.5 | 3>(2.5);
   const [isPrivateRoom, setIsPrivateRoom] = useState(false);
   const [roomNameInput, setRoomNameInput] = useState('RETRO BOWL ARENA');
@@ -206,6 +226,11 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
   const [fbGuestTeamId, setFbGuestTeamId] = useState<string>('');
   const [lobbyErrorMsg, setLobbyErrorMsg] = useState<string | null>(null);
   const [fbRulesMissing, setFbRulesMissing] = useState(false);
+  const [remoteMatchState, setRemoteMatchState] = useState<OnlineSyncedMatchState | null>(null);
+  const [matchChatMessages, setMatchChatMessages] = useState<OnlineMatchChatMessage[]>([]);
+  const [lobbyTeamEraTab, setLobbyTeamEraTab] = useState<ArenaEraTab>('ALL');
+  const [lobbyTeamSearch, setLobbyTeamSearch] = useState('');
+  const [countdownNow, setCountdownNow] = useState<number>(() => Date.now());
 
   const wsRef = useRef<WebSocket | null>(null);
   const searchTimeoutRef = useRef<number | null>(null);
@@ -215,6 +240,9 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
   const activeRoomRef = useRef<ServerRoomRecord | null>(null);
   activeRoomRef.current = activeRoom;
   const manualNameEditedRef = useRef(false);
+  const lastHostEmitAtRef = useRef(0);
+  const lastGuestEmitAtRef = useRef(0);
+  const countdownLaunchFiredRef = useRef<string>('');
 
   const [fallbackGuestUid] = useState(() => ensureGuestUid());
 
@@ -259,21 +287,28 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
   const launchLiveRoomMatch = useCallback(
     (room: ServerRoomRecord) => {
       if (room.status !== 'LIVE' || liveSnapshotRef.current) return;
-      const globalDiff = toSaveDifficulty(loadGlobalRetroSettings().difficulty);
+      const isRoomHost =
+        room.hostClientId === serverClientId ||
+        room.hostClientId === httpClientId ||
+        (fbActiveUid !== null && room.hostClientId === `fb_${fbActiveUid}`);
+      const resolvedDiff = room.difficulty
+        ? toEngineDifficultyName(room.difficulty)
+        : toSaveDifficulty(loadGlobalRetroSettings().difficulty);
       const prep = prepareRetroBowlExhibitionMatch({
         teamAId: room.teamAId,
         teamBId: room.teamBId,
         position: lockedPos,
         quarterLength: room.quarterLength,
-        difficulty: globalDiff,
+        difficulty: resolvedDiff,
         controlMode: 'TEAM_USER',
         playBothSides: true,
         evenTeams: Boolean(room.evenTeams),
         replaysMode,
+        onlineRole: isRoomHost ? 'HOST' : 'GUEST',
       });
       setLiveSnapshot(prep.snapshot);
     },
-    [lockedPos, replaysMode]
+    [fbActiveUid, httpClientId, lockedPos, replaysMode, serverClientId]
   );
 
   const postOnlineApi = useCallback(
@@ -523,11 +558,17 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
             : isSearching
               ? 'SEARCHING'
               : 'ONLINE';
+        const safeElo = Number.isFinite(Number(myElo))
+          ? Math.max(100, Math.min(4000, Math.round(Number(myElo))))
+          : 1000;
+        const safeName =
+          (resolvedPlayerName.trim() || getOrCreateDefaultGuestHandle()).slice(0, 40);
+        const safeTeam = (teamAId.trim() || 'nfl_kc').slice(0, 64);
         await setDoc(doc(db!, 'onlinePresence', fbActiveUid), {
           uid: fbActiveUid,
-          displayName: resolvedPlayerName.slice(0, 40),
-          elo: Math.max(100, Math.min(4000, Math.round(myElo))),
-          teamId: teamAId.slice(0, 64),
+          displayName: safeName,
+          elo: safeElo,
+          teamId: safeTeam,
           status,
           roomCode: (activeRoom?.code || '').slice(0, 16),
           lastSeenMs: Date.now(),
@@ -659,7 +700,7 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
 
   // Real-time Firebase Firestore subscriptions & 15s automatic stale-player cleanup
   useEffect(() => {
-    if (!db || !fbActiveUid) {
+    if (!db || !fbActiveUid || fbRulesMissing) {
       setFbConnected(false);
       setFbPlayers([]);
       setFbRooms([]);
@@ -792,7 +833,7 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
       unsubPresence();
       unsubLobbies();
     };
-  }, [fbActiveUid]);
+  }, [fbActiveUid, fbRulesMissing]);
 
   // Clean up Firebase presence & hosted room when leaving Arena view or closing tab
   useEffect(() => {
@@ -818,6 +859,8 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
     if (!db || !fbActiveUid || !activeRoom?.code) {
       setFbChatMessages([]);
       setFbGuestTeamId('');
+      setRemoteMatchState(null);
+      setMatchChatMessages([]);
       return;
     }
     const roomId = activeRoom.code.replace(/[^A-Z0-9_-]/g, '');
@@ -849,7 +892,11 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
           isPublic: boolean;
           mode: 'SOLO' | 'COOP';
           quarterLength: number;
+          difficulty?: ArenaDifficulty;
           evenTeams: boolean;
+          player1Ready?: boolean;
+          player2Ready?: boolean;
+          countdownEndsAt?: number;
           homeScore: number;
           awayScore: number;
           messages?: Array<{
@@ -905,6 +952,8 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
           d.quarterLength === 2 ? 2 : d.quarterLength === 3 ? 3 : 2.5;
         const mappedStatus: ServerRoomRecord['status'] =
           d.status === 'live' ? 'LIVE' : d.status === 'final' ? 'FINAL' : 'LOBBY';
+        const diffVal: ArenaDifficulty =
+          d.difficulty && ARENA_DIFFICULTIES.includes(d.difficulty) ? d.difficulty : 'MEDIUM';
 
         setActiveRoom((prev) => {
           if (!prev || prev.code !== (d.roomCode || d.roomId)) return prev;
@@ -918,6 +967,10 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
             teamAId: d.hostTeam || prev.teamAId,
             teamBId: d.guestTeam || prev.teamBId,
             evenTeams: Boolean(d.evenTeams),
+            difficulty: diffVal,
+            player1Ready: Boolean(d.player1Ready),
+            player2Ready: Boolean(d.player2Ready),
+            countdownEndsAt: typeof d.countdownEndsAt === 'number' ? d.countdownEndsAt : 0,
             quarterLength: qLen,
             myScore: Number(d.homeScore) || 0,
             oppScore: Number(d.awayScore) || 0,
@@ -938,9 +991,13 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
             mode: d.mode === 'COOP' ? 'COOP' : 'SOLO',
             status: 'LIVE',
             quarterLength: qLen,
+            difficulty: diffVal,
             teamAId: d.hostTeam || 'nfl_kc',
             teamBId: d.guestTeam || 'nfl_phi',
             evenTeams: Boolean(d.evenTeams),
+            player1Ready: true,
+            player2Ready: true,
+            countdownEndsAt: 0,
             weather: 'SUN',
             hostClientId: `fb_${d.hostUid}`,
             myScore: Number(d.homeScore) || 0,
@@ -972,20 +1029,66 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
           teamAId: string;
           teamBId: string;
           mode: 'SOLO' | 'COOP';
+          difficulty?: ArenaDifficulty;
           quarterLength: number;
           evenTeams: boolean;
           status: 'live' | 'final';
+          quarter?: number;
+          clock?: number;
           homeScore: number;
           awayScore: number;
+          possession?: 'away' | 'home';
+          down?: number;
+          distance?: number;
+          yardLine?: number;
+          ballState?: OnlineMatchBallState | null;
+          playerPositions?: OnlineMatchPlayerNode[];
+          playOutcome?: string;
+          player2Input?: OnlineMatchPlayer2Input | null;
+          chatMessages?: OnlineMatchChatMessage[];
         };
+        const qLen: 2 | 2.5 | 3 =
+          m.quarterLength === 2 ? 2 : m.quarterLength === 3 ? 3 : 2.5;
+        const mDiff: ArenaDifficulty =
+          m.difficulty && ARENA_DIFFICULTIES.includes(m.difficulty) ? m.difficulty : 'MEDIUM';
+
+        setRemoteMatchState({
+          roomId: m.roomId || roomId,
+          hostUid: m.hostUid || '',
+          guestUid: m.guestUid || '',
+          teamAId: m.teamAId || 'nfl_kc',
+          teamBId: m.teamBId || 'nfl_phi',
+          difficulty: mDiff,
+          evenTeams: Boolean(m.evenTeams),
+          quarterLength: qLen,
+          status: m.status === 'final' ? 'final' : 'live',
+          quarter: typeof m.quarter === 'number' ? m.quarter : 1,
+          clock: typeof m.clock === 'number' ? m.clock : Math.round(qLen * 60),
+          homeScore: Number(m.homeScore) || 0,
+          awayScore: Number(m.awayScore) || 0,
+          possession: m.possession === 'away' ? 'away' : 'home',
+          down: typeof m.down === 'number' ? m.down : 1,
+          distance: typeof m.distance === 'number' ? m.distance : 10,
+          yardLine: typeof m.yardLine === 'number' ? m.yardLine : -15,
+          ballState: m.ballState ?? null,
+          playerPositions: Array.isArray(m.playerPositions) ? m.playerPositions : [],
+          playOutcome: typeof m.playOutcome === 'string' ? m.playOutcome : '',
+          player2Input: m.player2Input ?? null,
+          chatMessages: Array.isArray(m.chatMessages) ? m.chatMessages : [],
+        });
+        if (Array.isArray(m.chatMessages)) {
+          setMatchChatMessages(
+            m.chatMessages.filter((x) => x && typeof x.text === 'string' && x.text.trim())
+          );
+        }
+
         if (m.status === 'live' && !liveSnapshotRef.current) {
-          const qLen: 2 | 2.5 | 3 =
-            m.quarterLength === 2 ? 2 : m.quarterLength === 3 ? 3 : 2.5;
           setActiveRoom((prev) =>
             prev
               ? {
                   ...prev,
                   status: 'LIVE',
+                  difficulty: mDiff,
                   teamAId: m.teamAId || prev.teamAId,
                   teamBId: m.teamBId || prev.teamBId,
                   myScore: Number(m.homeScore) || 0,
@@ -1001,9 +1104,13 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
             mode: m.mode === 'COOP' ? 'COOP' : 'SOLO',
             status: 'LIVE',
             quarterLength: qLen,
+            difficulty: mDiff,
             teamAId: m.teamAId || 'nfl_kc',
             teamBId: m.teamBId || 'nfl_phi',
             evenTeams: Boolean(m.evenTeams),
+            player1Ready: true,
+            player2Ready: true,
+            countdownEndsAt: 0,
             weather: 'SUN',
             hostClientId: `fb_${m.hostUid}`,
             myScore: Number(m.homeScore) || 0,
@@ -1078,9 +1185,13 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
         mode: selectedFormat === '1v1' ? 'SOLO' : 'COOP',
         status: 'LOBBY',
         quarterLength,
+        difficulty: sharedDifficulty,
         teamAId,
         teamBId: oppTeam,
         evenTeams,
+        player1Ready: false,
+        player2Ready: false,
+        countdownEndsAt: 0,
         weather: 'SUN',
         hostClientId: `fb_${fbActiveUid}`,
         myScore: 0,
@@ -1128,7 +1239,11 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
         isPublic: !privateFlag,
         mode: selectedFormat === '1v1' ? 'SOLO' : 'COOP',
         quarterLength,
+        difficulty: sharedDifficulty,
         evenTeams,
+        player1Ready: false,
+        player2Ready: false,
+        countdownEndsAt: 0,
         homeScore: 0,
         awayScore: 0,
         messages: [],
@@ -1211,7 +1326,11 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
               mode: 'SOLO' | 'COOP';
               status: 'waiting' | 'ready' | 'live' | 'final';
               quarterLength: number;
+              difficulty?: ArenaDifficulty;
               evenTeams: boolean;
+              player1Ready?: boolean;
+              player2Ready?: boolean;
+              countdownEndsAt?: number;
               homeScore: number;
               awayScore: number;
               messages?: Array<{
@@ -1239,6 +1358,9 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
                 guestName: resolvedPlayerName.slice(0, 40),
                 guestElo: Math.max(100, Math.min(4000, Math.round(myElo))),
                 guestTeam: chosenGuestTeam.slice(0, 64),
+                player1Ready: false,
+                player2Ready: false,
+                countdownEndsAt: 0,
                 status: 'ready',
                 playerCount: 2,
                 updatedAt: serverTimestamp(),
@@ -1246,6 +1368,8 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
             }
             const qLen: 2 | 2.5 | 3 =
               d.quarterLength === 2 ? 2 : d.quarterLength === 3 ? 3 : 2.5;
+            const joinDiff: ArenaDifficulty =
+              d.difficulty && ARENA_DIFFICULTIES.includes(d.difficulty) ? d.difficulty : 'MEDIUM';
             setFbGuestTeamId(chosenGuestTeam);
             setActiveRoom({
               code: clean,
@@ -1255,9 +1379,13 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
               mode: d.mode === 'COOP' ? 'COOP' : 'SOLO',
               status: 'LOBBY',
               quarterLength: qLen,
+              difficulty: joinDiff,
               teamAId: d.hostTeam || 'nfl_kc',
               teamBId: chosenGuestTeam,
               evenTeams: Boolean(d.evenTeams),
+              player1Ready: false,
+              player2Ready: false,
+              countdownEndsAt: 0,
               weather: 'SUN',
               hostClientId: `fb_${d.hostUid}`,
               myScore: Number(d.homeScore) || 0,
@@ -1454,57 +1582,250 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
     createHostedRoom(isPrivateRoom, roomNameInput);
   };
 
-  const handleLaunchRoomMatch = () => {
-    if (!activeRoom) return;
-    const distinctOpponents = activeRoom.members.filter((m) => isDistinctMember(m));
+  const handleLaunchRoomMatch = useCallback(() => {
+    const room = activeRoomRef.current;
+    if (!room) return;
+    const distinctOpponents = room.members.filter((m) => isDistinctMember(m));
     if (distinctOpponents.length === 0) {
       setNoOpponentModal(true);
       return;
     }
-    const globalDiff = toSaveDifficulty(loadGlobalRetroSettings().difficulty);
+    const isRoomHost =
+      room.hostClientId === serverClientId ||
+      room.hostClientId === httpClientId ||
+      (fbActiveUid !== null && room.hostClientId === `fb_${fbActiveUid}`);
+    const resolvedDiff = room.difficulty
+      ? toEngineDifficultyName(room.difficulty)
+      : toSaveDifficulty(loadGlobalRetroSettings().difficulty);
     const prep = prepareRetroBowlExhibitionMatch({
-      teamAId: activeRoom.teamAId,
-      teamBId: activeRoom.teamBId,
+      teamAId: room.teamAId,
+      teamBId: room.teamBId,
       position: lockedPos,
-      quarterLength: activeRoom.quarterLength,
-      difficulty: globalDiff,
+      quarterLength: room.quarterLength,
+      difficulty: resolvedDiff,
       controlMode: 'TEAM_USER',
       playBothSides: true,
-      evenTeams: Boolean(activeRoom.evenTeams),
+      evenTeams: Boolean(room.evenTeams),
       replaysMode,
+      onlineRole: isRoomHost ? 'HOST' : 'GUEST',
     });
     if (!sendWs({ type: 'room:start' })) {
       void postOnlineApi<{ room?: ServerRoomRecord }>('/api/online/rooms/start').then((res) => {
         if (res?.room) setActiveRoom(res.room);
       });
     }
-    if (db && fbActiveUid && activeRoom.code) {
+    if (db && fbActiveUid && room.code && isRoomHost) {
       const oppMember = distinctOpponents[0];
-      void setDoc(doc(db, 'matches', activeRoom.code), {
-        roomId: activeRoom.code,
+      void setDoc(doc(db, 'matches', room.code), {
+        roomId: room.code,
         hostUid: fbActiveUid,
         guestUid: (oppMember?.uid || '').slice(0, 128),
-        teamAId: activeRoom.teamAId.slice(0, 64),
-        teamBId: activeRoom.teamBId.slice(0, 64),
-        mode: activeRoom.mode,
-        quarterLength: activeRoom.quarterLength,
-        evenTeams: Boolean(activeRoom.evenTeams),
+        teamAId: room.teamAId.slice(0, 64),
+        teamBId: room.teamBId.slice(0, 64),
+        mode: room.mode,
+        difficulty: room.difficulty || 'MEDIUM',
+        quarterLength: room.quarterLength,
+        evenTeams: Boolean(room.evenTeams),
         status: 'live',
+        quarter: 1,
+        clock: Math.round(room.quarterLength * 60),
         homeScore: 0,
         awayScore: 0,
+        possession: 'home',
+        down: 1,
+        distance: 10,
+        yardLine: -15,
+        ballState: null,
+        playerPositions: [],
+        playOutcome: 'KICKOFF',
+        chatMessages: [],
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       }).catch(() => {});
-      void updateDoc(doc(db, 'lobbies', activeRoom.code), {
+      void updateDoc(doc(db, 'lobbies', room.code), {
         status: 'live',
         homeScore: 0,
         awayScore: 0,
+        countdownEndsAt: 0,
         updatedAt: serverTimestamp(),
       }).catch(() => {});
     }
     setActiveRoom((prev) => (prev ? { ...prev, status: 'LIVE' } : prev));
     setLiveSnapshot(prep.snapshot);
-  };
+  }, [fbActiveUid, httpClientId, isDistinctMember, lockedPos, postOnlineApi, replaysMode, sendWs, serverClientId]);
+
+  const handleEqualLobbyUpdate = useCallback(
+    (patch: {
+      difficulty?: ArenaDifficulty;
+      evenTeams?: boolean;
+      hostTeam?: string;
+      guestTeam?: string;
+      player1Ready?: boolean;
+      player2Ready?: boolean;
+      countdownEndsAt?: number;
+    }) => {
+      const room = activeRoomRef.current;
+      if (!room) return;
+      const isSettingChange =
+        typeof patch.difficulty !== 'undefined' || typeof patch.evenTeams !== 'undefined';
+      const nextP1Ready = isSettingChange
+        ? false
+        : typeof patch.player1Ready === 'boolean'
+          ? patch.player1Ready
+          : Boolean(room.player1Ready);
+      const nextP2Ready = isSettingChange
+        ? false
+        : typeof patch.player2Ready === 'boolean'
+          ? patch.player2Ready
+          : Boolean(room.player2Ready);
+      const hasTwo = room.members.some((m) => isDistinctMember(m));
+      const bothReadyNow = hasTwo && nextP1Ready && nextP2Ready;
+      const nextCountdown =
+        typeof patch.countdownEndsAt === 'number'
+          ? patch.countdownEndsAt
+          : isSettingChange || !bothReadyNow
+            ? 0
+            : room.countdownEndsAt && room.countdownEndsAt > Date.now()
+              ? room.countdownEndsAt
+              : Date.now() + 3100;
+
+      setActiveRoom((prev) =>
+        prev
+          ? {
+              ...prev,
+              difficulty: patch.difficulty ?? prev.difficulty ?? 'MEDIUM',
+              evenTeams: typeof patch.evenTeams === 'boolean' ? patch.evenTeams : prev.evenTeams,
+              teamAId: patch.hostTeam ?? prev.teamAId,
+              teamBId: patch.guestTeam ?? prev.teamBId,
+              player1Ready: nextP1Ready,
+              player2Ready: nextP2Ready,
+              countdownEndsAt: nextCountdown,
+            }
+          : prev
+      );
+
+      if (db && fbActiveUid && room.code) {
+        const fbPatch: Record<string, unknown> = {
+          updatedAt: serverTimestamp(),
+          player1Ready: nextP1Ready,
+          player2Ready: nextP2Ready,
+          countdownEndsAt: nextCountdown,
+        };
+        if (patch.difficulty) fbPatch.difficulty = patch.difficulty;
+        if (typeof patch.evenTeams === 'boolean') fbPatch.evenTeams = patch.evenTeams;
+        if (patch.hostTeam) fbPatch.hostTeam = patch.hostTeam.slice(0, 64);
+        if (patch.guestTeam) fbPatch.guestTeam = patch.guestTeam.slice(0, 64);
+        void updateDoc(doc(db, 'lobbies', room.code), fbPatch).catch(() => {});
+      }
+    },
+    [fbActiveUid, isDistinctMember]
+  );
+
+  // Synchronized 3-second both-ready countdown ticker & auto-launch
+  useEffect(() => {
+    const room = activeRoom;
+    if (!room || room.status !== 'LOBBY') return;
+    const bothReady =
+      Boolean(room.player1Ready) &&
+      Boolean(room.player2Ready) &&
+      room.members.some((m) => isDistinctMember(m));
+    if (!bothReady || !room.countdownEndsAt || room.countdownEndsAt <= 0) return;
+
+    const timer = window.setInterval(() => {
+      const now = Date.now();
+      setCountdownNow(now);
+      if (now >= (room.countdownEndsAt ?? 0)) {
+        const key = `${room.code}_${room.countdownEndsAt}`;
+        if (countdownLaunchFiredRef.current !== key) {
+          countdownLaunchFiredRef.current = key;
+          handleLaunchRoomMatch();
+        }
+      }
+    }, 150);
+    return () => window.clearInterval(timer);
+  }, [activeRoom, handleLaunchRoomMatch, isDistinctMember]);
+
+  const handleEmitHostState = useCallback(
+    (packet: {
+      quarter: number;
+      clock: number;
+      homeScore: number;
+      awayScore: number;
+      possession: 'away' | 'home';
+      down: number;
+      distance: number;
+      yardLine: number;
+      ballState: OnlineMatchBallState | null;
+      playerPositions: OnlineMatchPlayerNode[];
+      playOutcome: string;
+    }) => {
+      const room = activeRoomRef.current;
+      if (!db || !fbActiveUid || !room?.code) return;
+      const now = Date.now();
+      if (now - lastHostEmitAtRef.current < 80) return;
+      lastHostEmitAtRef.current = now;
+      void updateDoc(doc(db, 'matches', room.code), {
+        quarter: Math.max(1, Math.round(packet.quarter)),
+        clock: Math.max(0, Math.round(packet.clock)),
+        homeScore: Math.max(0, Math.min(200, Math.round(packet.homeScore))),
+        awayScore: Math.max(0, Math.min(200, Math.round(packet.awayScore))),
+        possession: packet.possession,
+        down: Math.max(1, Math.min(4, Math.round(packet.down))),
+        distance: Math.max(1, Math.round(packet.distance)),
+        yardLine: Math.max(-50, Math.min(50, Math.round(packet.yardLine))),
+        ballState: packet.ballState,
+        playerPositions: packet.playerPositions.slice(0, 22),
+        playOutcome: packet.playOutcome.slice(0, 120),
+        updatedAt: serverTimestamp(),
+      }).catch(() => {});
+    },
+    [fbActiveUid]
+  );
+
+  const handleEmitGuestInput = useCallback(
+    (input: OnlineMatchPlayer2Input) => {
+      const room = activeRoomRef.current;
+      if (!db || !fbActiveUid || !room?.code) return;
+      const now = Date.now();
+      if (!input.action && !input.switchBtn && now - lastGuestEmitAtRef.current < 75) return;
+      lastGuestEmitAtRef.current = now;
+      void updateDoc(doc(db, 'matches', room.code), {
+        player2Input: {
+          dx: Math.max(-1, Math.min(1, Number(input.dx) || 0)),
+          dy: Math.max(-1, Math.min(1, Number(input.dy) || 0)),
+          action: Boolean(input.action),
+          switchBtn: Boolean(input.switchBtn),
+          seq: Math.round(input.seq),
+          updatedMs: now,
+        },
+        updatedAt: serverTimestamp(),
+      }).catch(() => {});
+    },
+    [fbActiveUid]
+  );
+
+  const handleSendMatchChat = useCallback(
+    (rawText: string) => {
+      const room = activeRoomRef.current;
+      const text = rawText.trim().slice(0, 160);
+      if (!room?.code || !text) return;
+      const msg: OnlineMatchChatMessage = {
+        id: `mchat_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        senderUid: fbActiveUid || myUid || fallbackGuestUid,
+        senderName: resolvedPlayerName.slice(0, 32),
+        text,
+        ts: Date.now(),
+      };
+      setMatchChatMessages((prev) => [...prev.slice(-49), msg]);
+      if (db && fbActiveUid) {
+        void updateDoc(doc(db, 'matches', room.code), {
+          chatMessages: arrayUnion(msg),
+          updatedAt: serverTimestamp(),
+        }).catch(() => {});
+      }
+    },
+    [fallbackGuestUid, fbActiveUid, myUid, resolvedPlayerName]
+  );
 
   const handleSyncOnlineMatch = async (myScore: number, oppScore: number) => {
     if (!activeRoom) return;
@@ -1707,7 +2028,7 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
         starRating={activeSave?.player.starRating ?? 3.5}
         quarterMinutes={activeRoom.quarterLength}
         weatherLabel={activeRoom.weather}
-        difficultyLabel="COMPETITIVE"
+        difficultyLabel={activeRoom.difficulty || 'MEDIUM'}
         quarterLengthLabel={
           activeRoom.quarterLength === 2.5 ? '2:30' : `${activeRoom.quarterLength}:00`
         }
@@ -1715,6 +2036,17 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
         preferredNetwork="AUTO"
         onChangeNetwork={() => {}}
         initialSnapshot={liveSnapshot}
+        onlineMultiplayer={{
+          role: isRoomHost ? 'HOST' : 'GUEST',
+          roomId: activeRoom.code,
+          localUid: fbActiveUid || myUid || fallbackGuestUid,
+          localName: resolvedPlayerName,
+          remoteMatchState,
+          chatMessages: matchChatMessages,
+          onEmitHostState: isRoomHost ? handleEmitHostState : undefined,
+          onEmitGuestInput: !isRoomHost ? handleEmitGuestInput : undefined,
+          onSendChatMessage: handleSendMatchChat,
+        }}
         onLiveScoreChange={(myScore, oppScore) => {
           if (db && fbActiveUid && activeRoom.code && isRoomHost) {
             const hScore = Math.max(0, Math.min(200, Math.round(myScore)));
@@ -1797,6 +2129,20 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
       activeRoom.hostClientId === serverClientId ||
       activeRoom.hostClientId === httpClientId ||
       (fbActiveUid !== null && activeRoom.hostClientId === `fb_${fbActiveUid}`);
+    const roomDiff: ArenaDifficulty = activeRoom.difficulty ?? 'MEDIUM';
+    const roomEven = Boolean(activeRoom.evenTeams);
+    const mySelectedTeamId = isHost ? activeRoom.teamAId : activeRoom.teamBId;
+    const myReady = isHost ? Boolean(activeRoom.player1Ready) : Boolean(activeRoom.player2Ready);
+    const p1Ready = Boolean(activeRoom.player1Ready);
+    const p2Ready = Boolean(activeRoom.player2Ready);
+    const countdownLeft =
+      hasLiveOpponent &&
+      p1Ready &&
+      p2Ready &&
+      activeRoom.countdownEndsAt &&
+      activeRoom.countdownEndsAt > countdownNow
+        ? Math.max(1, Math.ceil((activeRoom.countdownEndsAt - countdownNow) / 1000))
+        : 0;
 
     return (
       <div className="max-w-[1160px] mx-auto px-4 py-6 space-y-5" style={{ ['--rb-stage-bg' as string]: '#2855FF' }}>
@@ -1814,8 +2160,8 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
             <TeamLogo team={teamB} size="sm" />
             <div>
               <div className="text-[9px] text-[#E8C14B]">
-                GLOBAL ONLINE LOBBY · {activeRoom.mode} · {teamA.shortName} VS {teamB.shortName}
-                {activeRoom.evenTeams ? ' · EVEN TEAMS (7/7)' : ''}
+                GLOBAL ONLINE LOBBY · {activeRoom.mode} · {teamA.shortName} VS {teamB.shortName} · {roomDiff}
+                {roomEven ? ' · EVEN TEAMS (85 OVR)' : ''}
               </div>
               <h1 className="text-xs sm:text-sm text-white mt-1">{activeRoom.name}</h1>
             </div>
@@ -1848,7 +2194,7 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
           <div className="lg:col-span-7 rb-wire-box p-4 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-white pb-2">
               <span className="text-[9px] text-[#E8C14B]">
-                SQUAD LINEUPS ({mergedOnlinePlayers.length} GLOBAL PLAYERS ONLINE)
+                EQUAL LOBBY CONTROLS ({mergedOnlinePlayers.length} GLOBAL ONLINE)
               </span>
               <div className="flex items-center gap-2">
                 <span className="text-[8px] text-white">POS:</span>
@@ -1895,11 +2241,133 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
               </div>
             </div>
 
+            {/* Live Shared Difficulty & Even Teams (Both Host & Guest have equal control; changing resets Ready states) */}
+            <div className="bg-[#062B66] border-2 border-white p-3 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[8px] text-[#E8C14B]">SHARED DIFFICULTY (LIVE SYNC)</span>
+                <span className="text-[7px] text-white/75">CHANGING RESETS READY</span>
+              </div>
+              <div className="grid grid-cols-4 gap-1.5">
+                {ARENA_DIFFICULTIES.map((diffOpt) => (
+                  <button
+                    key={diffOpt}
+                    type="button"
+                    onClick={() => handleEqualLobbyUpdate({ difficulty: diffOpt })}
+                    className={`py-1.5 border-2 text-[8px] cursor-pointer ${
+                      roomDiff === diffOpt
+                        ? 'bg-[#E8C14B] text-black border-white'
+                        : 'bg-[#041D48] text-white border-white/50'
+                    }`}
+                  >
+                    {diffOpt}
+                  </button>
+                ))}
+              </div>
+              <div className="flex items-center justify-between gap-2 pt-1">
+                <span className="text-[8px] text-white">EVEN TEAMS (85 OVR PARITY)</span>
+                <button
+                  type="button"
+                  onClick={() => handleEqualLobbyUpdate({ evenTeams: !roomEven })}
+                  className={`px-3 py-1 border-2 text-[8px] cursor-pointer ${
+                    roomEven
+                      ? 'bg-[#39B44A] text-white border-white'
+                      : 'bg-[#041D48] text-[#E8C14B] border-white/60'
+                  }`}
+                >
+                  EVEN TEAMS: {roomEven ? 'ON (85 OVR)' : 'OFF'}
+                </button>
+              </div>
+            </div>
+
+            {/* Independent Team Picker for Local Player (HS, College, or NFL) */}
+            <div className="bg-[#062B66] border-2 border-white p-3 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[8px] text-[#E8C14B]">
+                  YOUR TEAM ({isHost ? 'HOME' : 'AWAY'}): {getTeamById(mySelectedTeamId).name.toUpperCase()}
+                </span>
+                <div className="flex flex-wrap gap-1">
+                  {(['ALL', 'NFL', 'FBS', 'FCS', 'D2', 'HS'] as ArenaEraTab[]).map((tab) => (
+                    <button
+                      key={`lobby_tab_${tab}`}
+                      type="button"
+                      onClick={() => setLobbyTeamEraTab(tab)}
+                      className={`px-1.5 py-0.5 border text-[6px] cursor-pointer ${
+                        lobbyTeamEraTab === tab
+                          ? 'bg-[#E8C14B] text-black border-white'
+                          : 'bg-[#041D48] text-white border-white/50'
+                      }`}
+                    >
+                      {tab}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <input
+                type="text"
+                value={lobbyTeamSearch}
+                onChange={(e) => setLobbyTeamSearch(e.target.value)}
+                placeholder="FILTER HS / COLLEGE / NFL..."
+                className="w-full bg-[#041D48] border border-white/70 px-2 py-1 text-[7px] text-white placeholder:text-white/50"
+              />
+              <select
+                value={mySelectedTeamId}
+                onChange={(e) => {
+                  const nextId = e.target.value;
+                  if (isHost) {
+                    handleEqualLobbyUpdate({ hostTeam: nextId, player1Ready: false });
+                  } else {
+                    handleEqualLobbyUpdate({ guestTeam: nextId, player2Ready: false });
+                  }
+                }}
+                className="w-full bg-[#041D48] border-2 border-white px-2 py-2 text-[8px] text-white"
+              >
+                {(() => {
+                  const selTeam = getTeamById(mySelectedTeamId);
+                  const qL = lobbyTeamSearch.trim().toLowerCase();
+                  const basePool =
+                    lobbyTeamEraTab === 'NFL'
+                      ? NFL_TEAMS
+                      : lobbyTeamEraTab === 'HS'
+                        ? HIGH_SCHOOL_TEAMS
+                        : lobbyTeamEraTab === 'FBS' || lobbyTeamEraTab === 'FCS' || lobbyTeamEraTab === 'D2'
+                          ? COLLEGE_TEAMS.filter((t) => (t.subdivision ?? 'FBS') === lobbyTeamEraTab)
+                          : [...NFL_TEAMS, ...COLLEGE_TEAMS, ...HIGH_SCHOOL_TEAMS];
+                  const filtered: typeof basePool = [];
+                  for (let i = 0; i < basePool.length; i++) {
+                    const t = basePool[i];
+                    if (qL && !t.name.toLowerCase().includes(qL) && !t.city.toLowerCase().includes(qL)) continue;
+                    filtered.push(t);
+                    if (filtered.length >= 120) break;
+                  }
+                  const hasSel = filtered.some((t) => t.id === selTeam.id);
+                  return (
+                    <>
+                      {!hasSel && (
+                        <option value={selTeam.id}>
+                          [SELECTED] {selTeam.name} ({selTeam.era})
+                        </option>
+                      )}
+                      {filtered.map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.name} ({t.subdivision ? `${t.subdivision} · ` : ''}{t.conference})
+                        </option>
+                      ))}
+                    </>
+                  );
+                })()}
+              </select>
+            </div>
+
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="bg-[#062B66] border-2 border-white p-3 space-y-2">
-                <div className="text-[8px] text-[#E8C14B] flex items-center gap-2">
-                  <TeamLogo team={teamA} size="xs" />
-                  <span>HOME ({mySideMembers.length})</span>
+              <div className={`bg-[#062B66] border-2 p-3 space-y-2 ${p1Ready ? 'border-[#39B44A]' : 'border-white'}`}>
+                <div className="text-[8px] text-[#E8C14B] flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-2">
+                    <TeamLogo team={teamA} size="xs" />
+                    <span>PLAYER 1 ({teamA.shortName})</span>
+                  </span>
+                  <span className={p1Ready ? 'text-[#4ADE80]' : 'text-white/60'}>
+                    {p1Ready ? 'READY' : 'NOT READY'}
+                  </span>
                 </div>
                 {mySideMembers.map((m) => (
                   <div
@@ -1916,10 +2384,15 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
                 ))}
               </div>
 
-              <div className="bg-[#062B66] border-2 border-white p-3 space-y-2">
-                <div className="text-[8px] text-[#FF4040] flex items-center gap-2">
-                  <TeamLogo team={teamB} size="xs" />
-                  <span>AWAY ({oppSideMembers.length})</span>
+              <div className={`bg-[#062B66] border-2 p-3 space-y-2 ${p2Ready ? 'border-[#39B44A]' : 'border-white'}`}>
+                <div className="text-[8px] text-[#FF4040] flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-2">
+                    <TeamLogo team={teamB} size="xs" />
+                    <span>PLAYER 2 ({teamB.shortName})</span>
+                  </span>
+                  <span className={p2Ready ? 'text-[#4ADE80]' : 'text-white/60'}>
+                    {oppSideMembers.length === 0 ? 'OPEN' : p2Ready ? 'READY' : 'NOT READY'}
+                  </span>
                 </div>
                 {oppSideMembers.length === 0 ? (
                   <div className="text-[8px] text-white/80 leading-relaxed py-2">
@@ -1950,25 +2423,39 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
               </div>
             )}
 
-            <div className="pt-2">
-              <button
-                type="button"
-                disabled={!hasLiveOpponent || !isHost}
-                onClick={handleLaunchRoomMatch}
-                className={`rb-pixel-btn w-full py-3 px-5 text-[10px] flex items-center justify-center gap-2 ${
-                  hasLiveOpponent && isHost
-                    ? 'bg-[#E8C14B] text-black'
-                    : 'bg-[#404040] text-white/60 cursor-not-allowed'
-                }`}
-                style={hasLiveOpponent && isHost ? { textShadow: 'none' } : undefined}
-              >
-                <PixelPlayArrow color={hasLiveOpponent && isHost ? '#000000' : '#94A3B8'} />
-                {!hasLiveOpponent
-                  ? 'WAITING FOR LIVE OPPONENT TO JOIN'
-                  : isHost
-                    ? 'LAUNCH MATCH ▸'
-                    : 'WAITING FOR HOST TO LAUNCH'}
-              </button>
+            <div className="pt-2 space-y-2">
+              {countdownLeft > 0 ? (
+                <div className="rb-wire-box bg-[#39B44A] py-3.5 px-5 text-center text-[11px] text-white">
+                  BOTH PLAYERS READY — KICKOFF IN {countdownLeft}S...
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  disabled={!hasLiveOpponent}
+                  onClick={() => {
+                    if (isHost) {
+                      handleEqualLobbyUpdate({ player1Ready: !myReady });
+                    } else {
+                      handleEqualLobbyUpdate({ player2Ready: !myReady });
+                    }
+                  }}
+                  className={`rb-pixel-btn w-full py-3 px-5 text-[10px] flex items-center justify-center gap-2 ${
+                    !hasLiveOpponent
+                      ? 'bg-[#404040] text-white/60 cursor-not-allowed'
+                      : myReady
+                        ? 'bg-[#39B44A] text-white'
+                        : 'bg-[#E8C14B] text-black'
+                  }`}
+                  style={hasLiveOpponent && !myReady ? { textShadow: 'none' } : undefined}
+                >
+                  <PixelPlayArrow color={!hasLiveOpponent ? '#94A3B8' : myReady ? '#FFFFFF' : '#000000'} />
+                  {!hasLiveOpponent
+                    ? 'WAITING FOR PLAYER 2 TO JOIN'
+                    : myReady
+                      ? 'READY LOCKED (CLICK TO UNREADY)'
+                      : 'READY UP FOR KICKOFF'}
+                </button>
+              )}
             </div>
           </div>
 
@@ -1989,18 +2476,6 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
                     <span>{c.text}</span>
                   </div>
                 ))}
-            </div>
-            <div className="flex flex-wrap gap-1.5">
-              {['HS, College, or NFL?', 'Ready!', '1v1 Exhibition?', 'GG!'].map((presetMsg) => (
-                <button
-                  key={presetMsg}
-                  type="button"
-                  onClick={() => sendLobbyChatMessage(presetMsg)}
-                  className="bg-[#062B66] hover:bg-[#2855FF] border border-white/80 px-2 py-1 text-[7px] text-[#E8C14B] cursor-pointer"
-                >
-                  {presetMsg}
-                </button>
-              ))}
             </div>
             <form onSubmit={handleSendChat} className="flex gap-2">
               <input
@@ -2281,13 +2756,33 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
             </div>
           </div>
 
+          <div className="space-y-1.5">
+            <span className="block text-[8px] text-white/90">DIFFICULTY</span>
+            <div className="grid grid-cols-4 gap-1.5">
+              {ARENA_DIFFICULTIES.map((dOpt) => (
+                <button
+                  key={`host_diff_${dOpt}`}
+                  type="button"
+                  onClick={() => setSharedDifficulty(dOpt)}
+                  className={`py-1.5 border-2 text-[7px] cursor-pointer ${
+                    sharedDifficulty === dOpt
+                      ? 'bg-[#E8C14B] text-black border-white'
+                      : 'bg-[#062B66] text-white border-white/60'
+                  }`}
+                >
+                  {dOpt}
+                </button>
+              ))}
+            </div>
+          </div>
+
           <label className="flex items-center gap-2 text-[8px] text-[#E8C14B] cursor-pointer">
             <input
               type="checkbox"
               checked={evenTeams}
               onChange={(e) => setEvenTeams(e.target.checked)}
             />
-            EVEN TEAMS (7/7 PARITY FOR CROSS-LEAGUE MATCHUPS)
+            EVEN TEAMS (85 OVR NORMALIZED CROSS-LEAGUE PARITY)
           </label>
 
           {!isSearching ? (

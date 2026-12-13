@@ -11,7 +11,13 @@ import {
   updateDoc,
   where,
 } from 'firebase/firestore';
-import { auth, db, handleFirestoreError, OperationType } from '../firebase';
+import {
+  auth,
+  db,
+  ensureFirebaseAnonymousSession,
+  handleFirestoreError,
+  OperationType,
+} from '../firebase';
 import { CareerSave, Position } from '../types/career';
 
 export type GlobalRegion = 'US' | 'INTL';
@@ -266,9 +272,17 @@ function writeLocalRankings(list: RankingProfile[]): void {
   }
 }
 
-export function upsertLocalRankingRecord(profile: RankingProfile): void {
+export function upsertLocalRankingRecord(
+  profile: RankingProfile,
+  staleAliasUid?: string
+): void {
   const existing = readLocalRankings();
-  const next = [profile, ...existing.filter((p) => p.uid !== profile.uid)];
+  const next = [
+    profile,
+    ...existing.filter(
+      (p) => p.uid !== profile.uid && (!staleAliasUid || p.uid !== staleAliasUid)
+    ),
+  ];
   writeLocalRankings(next);
 }
 
@@ -282,15 +296,27 @@ export function getAllSeededAndLocalRankings(
 
 export async function upsertRankingToFirestore(profile: RankingProfile): Promise<void> {
   if (!db) return;
-  const user = auth?.currentUser;
-  const safeUid = resolveFirestoreActorUid(profile.uid);
-  if (user && user.emailVerified && profile.uid !== user.uid && profile.uid !== safeUid) {
+  const user = (await ensureFirebaseAnonymousSession()) ?? auth?.currentUser ?? null;
+  if (!user || !user.uid) return;
+  const safeUid = sanitizeFirestoreId(user.uid);
+  if (!safeUid) return;
+  if (
+    user.emailVerified &&
+    profile.uid &&
+    !profile.uid.startsWith('guest_') &&
+    profile.uid !== user.uid &&
+    profile.uid !== safeUid
+  ) {
     return;
   }
-  if (!safeUid) return;
 
   const docRef = doc(db, 'rankings', safeUid);
   const payload = sanitizeRankingPayload(profile, safeUid);
+  const staleAlias =
+    profile.uid && profile.uid !== safeUid && profile.uid.startsWith('guest_')
+      ? profile.uid
+      : undefined;
+  upsertLocalRankingRecord(payload, staleAlias);
 
   try {
     const snap = await getDoc(docRef);
@@ -318,8 +344,11 @@ export async function upsertRankingToFirestore(profile: RankingProfile): Promise
 
 export async function fetchMyRankingFromFirestore(uid: string): Promise<RankingProfile | null> {
   if (!db) return null;
-  const safeUid = resolveFirestoreActorUid(uid);
-  if (!safeUid) return null;
+  const user = (await ensureFirebaseAnonymousSession()) ?? auth?.currentUser ?? null;
+  const safeUid = user?.uid
+    ? sanitizeFirestoreId(user.uid)
+    : sanitizeFirestoreId(uid);
+  if (!safeUid || safeUid.startsWith('guest_')) return null;
   try {
     const snap = await getDoc(doc(db, 'rankings', safeUid));
     if (!snap.exists()) return null;
@@ -336,6 +365,7 @@ export async function fetchFirestoreRankings(
   myUidHint?: string | null
 ): Promise<RankingProfile[]> {
   if (!db) return getAllSeededAndLocalRankings(region);
+  await ensureFirebaseAnonymousSession().catch(() => null);
   try {
     let snap;
     try {
@@ -401,17 +431,14 @@ export async function recordOnlineMatchToFirestore(params: {
   hostUid?: string;
 }): Promise<void> {
   if (!db) return;
-  const user = auth?.currentUser;
-  const safeUid = user
-    ? sanitizeFirestoreId(user.uid)
-    : params.hostUid
-      ? toFirestoreActorUid(params.hostUid)
-      : '';
+  const user = (await ensureFirebaseAnonymousSession()) ?? auth?.currentUser ?? null;
+  if (!user || !user.uid) return;
+  const safeUid = sanitizeFirestoreId(user.uid);
   if (!safeUid) return;
 
   const matchId = sanitizeFirestoreId(`m_${Date.now()}_${safeUid.slice(0, 12)}`);
   const normalizedParticipants = (params.participantUids || []).map((u) =>
-    user ? sanitizeFirestoreId(u) : toFirestoreActorUid(u)
+    sanitizeFirestoreId(u)
   );
   const participants = Array.from(
     new Set([safeUid, ...normalizedParticipants.filter(Boolean)])
@@ -422,8 +449,8 @@ export async function recordOnlineMatchToFirestore(params: {
       matchId,
       hostUid: safeUid,
       mode: params.mode,
-      homeTeamName: (params.homeTeamName || 'HOME').slice(0, 48),
-      awayTeamName: (params.awayTeamName || 'AWAY').slice(0, 48),
+      homeTeamName: (params.homeTeamName || 'HOME').trim().slice(0, 48) || 'HOME',
+      awayTeamName: (params.awayTeamName || 'AWAY').trim().slice(0, 48) || 'AWAY',
       homeScore: clampInt(params.homeScore, 0, 200, 0),
       awayScore: clampInt(params.awayScore, 0, 200, 0),
       participantUids: participants,
@@ -457,11 +484,14 @@ export async function upsertMyRankingProfile(params: {
     margin: number;
   };
 }): Promise<RankingProfile> {
-  const safeUid = resolveFirestoreActorUid(params.uid) || params.uid;
+  const user = (await ensureFirebaseAnonymousSession()) ?? auth?.currentUser ?? null;
+  const safeUid = user?.uid
+    ? sanitizeFirestoreId(user.uid)
+    : resolveFirestoreActorUid(params.uid) || params.uid;
   const localExisting = readLocalRankings().find(
     (p) => p.uid === safeUid || p.uid === params.uid
   );
-  const remoteExisting = await fetchMyRankingFromFirestore(safeUid);
+  const remoteExisting = user?.uid ? await fetchMyRankingFromFirestore(safeUid) : null;
   const existing = remoteExisting ?? localExisting;
 
   const prevElo = existing?.onlineElo ?? 1000;

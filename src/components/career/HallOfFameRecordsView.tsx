@@ -8,16 +8,19 @@ import { retroAudio } from '../../audio/retroAudio';
 
 interface HallOfFameRecordsViewProps {
   save: CareerSave;
+  initialTab?: 'RECORDS' | 'HOF' | 'TROPHY_CASE';
   onUpdateSave: (next: CareerSave) => void;
   onBack: () => void;
 }
 
 export const HallOfFameRecordsView: React.FC<HallOfFameRecordsViewProps> = ({
   save,
+  initialTab = 'RECORDS',
   onUpdateSave,
   onBack,
 }) => {
-  const [tab, setTab] = useState<'RECORDS' | 'HOF'>('RECORDS');
+  const [tab, setTab] = useState<'RECORDS' | 'HOF' | 'TROPHY_CASE'>(initialTab);
+  const [trophyEraFilter, setTrophyEraFilter] = useState<'ALL' | 'HIGH_SCHOOL' | 'COLLEGE' | 'NFL'>('ALL');
   const [confirmReset, setConfirmReset] = useState(false);
 
   const records: PlayerRecords = useMemo(() => {
@@ -75,27 +78,45 @@ export const HallOfFameRecordsView: React.FC<HallOfFameRecordsViewProps> = ({
           <span className="text-[#EF4444]">*</span>
           <span className="text-white">*</span>
           <span className="text-[#94A3B8]">*</span>
-          <span className="mx-3">{tab === 'RECORDS' ? 'PLAYER RECORDS' : 'HALL OF FAME'}</span>
+          <span className="mx-3">
+            {tab === 'RECORDS'
+              ? 'PLAYER RECORDS'
+              : tab === 'TROPHY_CASE'
+                ? 'TROPHY CASE'
+                : 'HALL OF FAME'}
+          </span>
           <span className="text-[#94A3B8]">*</span>
           <span className="text-white">*</span>
           <span className="text-[#EF4444]">*</span>
         </div>
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1.5 flex-wrap">
           <button
             type="button"
             onClick={() => setTab('RECORDS')}
-            className={`rb-pixel-btn px-3 py-1.5 text-[11px] sm:text-xs ${
+            className={`rb-pixel-btn px-3 py-1.5 text-[10px] sm:text-xs ${
               tab === 'RECORDS' ? 'bg-[#E8C14B] text-black' : 'bg-[#062B66] text-white'
             }`}
+            style={tab === 'RECORDS' ? { textShadow: 'none' } : undefined}
           >
             RECORDS
           </button>
           <button
             type="button"
+            onClick={() => setTab('TROPHY_CASE')}
+            className={`rb-pixel-btn px-3 py-1.5 text-[10px] sm:text-xs ${
+              tab === 'TROPHY_CASE' ? 'bg-[#E8C14B] text-black' : 'bg-[#062B66] text-white'
+            }`}
+            style={tab === 'TROPHY_CASE' ? { textShadow: 'none' } : undefined}
+          >
+            TROPHY CASE
+          </button>
+          <button
+            type="button"
             onClick={() => setTab('HOF')}
-            className={`rb-pixel-btn px-3 py-1.5 text-[11px] sm:text-xs ${
+            className={`rb-pixel-btn px-3 py-1.5 text-[10px] sm:text-xs ${
               tab === 'HOF' ? 'bg-[#E8C14B] text-black' : 'bg-[#062B66] text-white'
             }`}
+            style={tab === 'HOF' ? { textShadow: 'none' } : undefined}
           >
             HOF
           </button>
@@ -119,7 +140,119 @@ export const HallOfFameRecordsView: React.FC<HallOfFameRecordsViewProps> = ({
             ))}
           </div>
         </div>
-      ) : (
+      ) : tab === 'TROPHY_CASE' ? (() => {
+        const awardHistory = save.awardHistory ?? [];
+        const filteredAwards = awardHistory.filter(
+          (a) => trophyEraFilter === 'ALL' || a.era === trophyEraFilter
+        );
+        return (
+          <div className="flex-1 border-2 border-white bg-[#062B66]/75 shadow-[3px_3px_0_#000] p-4 overflow-y-auto max-h-[65vh] space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/25 pb-2.5">
+              <div className="text-[10px] text-[#E8C14B]">
+                MULTI-TIER TROPHY CASE · {save.trophies.length} TROPHIES · {awardHistory.length} HONORS
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {(
+                  [
+                    { id: 'ALL', label: 'ALL TIERS' },
+                    { id: 'HIGH_SCHOOL', label: 'HIGH SCHOOL' },
+                    { id: 'COLLEGE', label: 'COLLEGE' },
+                    { id: 'NFL', label: 'PRO NFL' },
+                  ] as const
+                ).map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => {
+                      retroAudio.play('click');
+                      setTrophyEraFilter(f.id);
+                    }}
+                    className={`rb-pixel-btn px-2.5 py-1 text-[8px] ${
+                      trophyEraFilter === f.id ? 'bg-[#E8C14B] text-black' : 'bg-[#062B66] text-white'
+                    }`}
+                    style={trophyEraFilter === f.id ? { textShadow: 'none' } : undefined}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <WireBox title="CHAMPIONSHIP MILESTONES">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
+                {legacyBreakdown.trophyCase.map((slot) => (
+                  <div
+                    key={slot.id}
+                    className={`border-2 p-2.5 text-center ${
+                      slot.earned
+                        ? 'bg-[#14532D] border-[#4ADE80] text-white'
+                        : 'bg-[#062B66] border-white/30 text-white/55'
+                    }`}
+                  >
+                    <div className={`text-[9px] ${slot.earned ? 'text-[#E8C14B]' : 'text-white/60'}`}>
+                      {slot.eraTag}
+                    </div>
+                    <div className="text-[10px] mt-1 leading-tight">{slot.label}</div>
+                    <div className="text-[9px] mt-1 text-[#4ADE80]">
+                      {slot.earned ? 'EARNED' : 'LOCKED'}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </WireBox>
+
+            <WireBox title="TROPHIES & RINGS">
+              {save.trophies.length === 0 ? (
+                <div className="text-[9px] text-white/70 py-3 text-center">
+                  NO MAJOR TROPHIES EARNED YET — COMPLETE SEASONS & WIN TITLES TO FILL YOUR CASE.
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                  {save.trophies.map((tr, i) => (
+                    <div
+                      key={`${tr}_${i}`}
+                      className="border-2 border-[#E8C14B] bg-[#062B66] px-3 py-2 text-[9px] text-white flex items-center justify-between gap-2"
+                    >
+                      <span className="text-[#E8C14B] truncate">{tr.toUpperCase()}</span>
+                      <span className="text-[#4ADE80] shrink-0 text-[8px]">TROPHY</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </WireBox>
+
+            <WireBox title={`SEASONAL AWARDS & HONORS (${filteredAwards.length})`}>
+              {filteredAwards.length === 0 ? (
+                <div className="text-[9px] text-white/70 py-3 text-center">
+                  FINISH A SEASON TO RECEIVE ALL-DISTRICT, ALL-STATE, ALL-CONFERENCE, HEISMAN, ALL-PRO & MVP CEREMONY HONORS.
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 pt-1">
+                  {filteredAwards.map((aw) => (
+                    <div
+                      key={aw.id}
+                      className="border-2 border-white/50 bg-[#062B66] p-3 space-y-1"
+                    >
+                      <div className="flex items-center justify-between gap-2 text-[8px]">
+                        <span className="text-[#38BDF8]">
+                          S{aw.season} · {aw.era.replace('_', ' ')}
+                        </span>
+                        <span className="px-1.5 py-0.5 bg-[#E8C14B] text-black text-[7px]">
+                          {aw.level}
+                        </span>
+                      </div>
+                      <div className="text-[10px] text-[#E8C14B]">{aw.title.toUpperCase()}</div>
+                      <div className="text-[8px] text-white/80 leading-relaxed">
+                        {aw.teamName.toUpperCase()} · {aw.detail}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </WireBox>
+          </div>
+        );
+      })() : (
         <div className="flex-1 border-2 border-white bg-[#062B66]/70 shadow-[3px_3px_0_#000] p-4 overflow-y-auto max-h-[65vh] space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <WireBox title="LEGACY SCORE">

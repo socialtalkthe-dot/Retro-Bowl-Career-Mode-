@@ -1,5 +1,5 @@
 import { CareerEra, CareerHistoryEntry, CareerSave, LeagueTeam, StatLine } from '../types/career';
-import { getTeamById } from '../data/teams';
+import { getTeamByIdForEra } from '../data/teams';
 
 export interface LegacyTrophySlot {
   id: string;
@@ -111,12 +111,12 @@ export function getCareerLegacyBreakdown(save: CareerSave): CareerLegacyBreakdow
       .filter((h) => h.era === era)
       .map((entry) => ({
         entry,
-        team: getTeamById(entry.teamId || save.teamId),
+        team: getTeamByIdForEra(entry.teamId || save.teamId, era, save.selectedState),
       }));
     const isCurrent = save.era === era;
     const reached = isCurrent || idx < currentOrderIdx || entries.length > 0;
     const stats = save.careerByEra[era];
-    const currentTeam = isCurrent ? getTeamById(save.teamId) : null;
+    const currentTeam = isCurrent ? getTeamByIdForEra(save.teamId, save.era, save.selectedState) : null;
     return {
       era,
       label: eraLabels[era],

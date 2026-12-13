@@ -1,16 +1,20 @@
 import {
   Archetype,
+  AwardCeremonyItem,
   CareerEra,
   CareerSave,
   CoachObjective,
+  CombineDrillResults,
   Coordinator,
   FrontOfficeState,
+  HeismanFinalist,
   LeagueTeam,
   OfferOption,
   PlayerAttributes,
   PlayerRecords,
   Position,
   ScheduleGame,
+  SeasonRecapSummary,
   StandingsRow,
   StatLine,
   Teammate,
@@ -19,7 +23,10 @@ import {
 import {
   COLLEGE_TEAMS,
   getTeamById,
+  getTeamByIdForEra,
   getTeamsForEra,
+  HIGH_SCHOOL_TEAMS,
+  isKnownTeamId,
   NFL_TEAMS,
 } from '../data/teams';
 import { generatePlayerDilemma } from '../data/dilemmas';
@@ -548,8 +555,8 @@ export function getTeamRank(save: CareerSave, targetTeamId: string): {
 } {
   let candidateRows = Object.values(save.standings);
   if (save.era === 'COLLEGE') {
-    const targetSub = getTeamById(targetTeamId).subdivision ?? 'FBS';
-    const subRows = candidateRows.filter((r) => (getTeamById(r.teamId).subdivision ?? 'FBS') === targetSub);
+    const targetSub = getTeamByIdForEra(targetTeamId, 'COLLEGE').subdivision ?? 'FBS';
+    const subRows = candidateRows.filter((r) => (getTeamByIdForEra(r.teamId, 'COLLEGE').subdivision ?? 'FBS') === targetSub);
     if (subRows.length > 0) candidateRows = subRows;
   }
   const rows =
@@ -1015,7 +1022,7 @@ export function computeCfpRankingScore(
   allStandings?: Record<string, StandingsRow>,
   provisionalRanks?: Map<string, number>
 ): number {
-  const team = getTeamById(row.teamId);
+  const team = getTeamByIdForEra(row.teamId, 'COLLEGE');
   const games = row.wins + row.losses + row.ties;
   const winPct = games > 0 ? (row.wins + row.ties * 0.5) / games : 0.5;
   const conferenceTierBonus = getCollegeConferenceTierBonus(team);
@@ -1028,7 +1035,7 @@ export function computeCfpRankingScore(
   if (oppPlayed.length > 0) {
     let totalOppQuality = 0;
     for (const oppId of oppPlayed) {
-      const oppTeam = getTeamById(oppId);
+      const oppTeam = getTeamByIdForEra(oppId, 'COLLEGE');
       const oppRow = allStandings?.[oppId];
       const oppGames = oppRow ? oppRow.wins + oppRow.losses + oppRow.ties : 0;
       const oppWinPct = oppGames > 0 && oppRow ? (oppRow.wins + oppRow.ties * 0.5) / oppGames : 0.5;
@@ -1055,7 +1062,7 @@ export function computeCfpRankingScore(
   if (oppLostTo.length > 0) {
     const mySub = team.subdivision ?? 'FBS';
     for (const oppId of oppLostTo) {
-      const oppTeam = getTeamById(oppId);
+      const oppTeam = getTeamByIdForEra(oppId, 'COLLEGE');
       const oppSub = oppTeam.subdivision ?? 'FBS';
       const oppRow = allStandings?.[oppId];
       const oppGames = oppRow ? oppRow.wins + oppRow.losses + oppRow.ties : 0;
@@ -1124,13 +1131,13 @@ export function sortCollegeTop25Rows(
     const totalA = scoreA + Math.max(-4, Math.min(4, diffA));
     const totalB = scoreB + Math.max(-4, Math.min(4, diffB));
     if (Math.abs(totalB - totalA) > 0.001) return totalB - totalA;
-    const tA = getTeamById(a.teamId);
-    const tB = getTeamById(b.teamId);
+    const tA = getTeamByIdForEra(a.teamId, 'COLLEGE');
+    const tB = getTeamByIdForEra(b.teamId, 'COLLEGE');
     return (tB.offense + tB.defense + (tB.prestige ?? 2) * 1.5) - (tA.offense + tA.defense + (tA.prestige ?? 2) * 1.5);
   });
 
   const provisionalRanks = new Map<string, number>();
-  const fbsOnly = pass1Sorted.filter((r) => (getTeamById(r.teamId).subdivision ?? 'FBS') === 'FBS');
+  const fbsOnly = pass1Sorted.filter((r) => (getTeamByIdForEra(r.teamId, 'COLLEGE').subdivision ?? 'FBS') === 'FBS');
   fbsOnly.forEach((r, idx) => provisionalRanks.set(r.teamId, idx + 1));
   let otherIdx = fbsOnly.length + 1;
   pass1Sorted.forEach((r) => {
@@ -1151,8 +1158,8 @@ export function sortCollegeTop25Rows(
     if (Math.abs(totalB - totalA) > 0.001) return totalB - totalA;
     if (diffB !== diffA) return diffB - diffA;
     if (b.pointsFor !== a.pointsFor) return b.pointsFor - a.pointsFor;
-    const tA = getTeamById(a.teamId);
-    const tB = getTeamById(b.teamId);
+    const tA = getTeamByIdForEra(a.teamId, 'COLLEGE');
+    const tB = getTeamByIdForEra(b.teamId, 'COLLEGE');
     return (tB.offense + tB.defense + (tB.prestige ?? 2) * 1.5) - (tA.offense + tA.defense + (tA.prestige ?? 2) * 1.5);
   });
 }
@@ -1177,14 +1184,14 @@ export function getNflConferenceSeeds(
     }
   });
 
-  const orderedDivWinners = sortStandingsRows(divWinners).map((r) => getTeamById(r.teamId));
+  const orderedDivWinners = sortStandingsRows(divWinners).map((r) => getTeamByIdForEra(r.teamId, 'NFL'));
   const wildCards = sortStandingsRows(
     confTeams
       .filter((t) => !divWinnerIds.has(t.id))
       .map((t) => standings[t.id] ?? { teamId: t.id, wins: 0, losses: 0, ties: 0, pointsFor: 0, pointsAgainst: 0 })
   )
     .slice(0, 3)
-    .map((r) => getTeamById(r.teamId));
+    .map((r) => getTeamByIdForEra(r.teamId, 'NFL'));
 
   return [...orderedDivWinners, ...wildCards];
 }
@@ -1194,15 +1201,19 @@ export function generateSchedule(
   teamId: string,
   state?: string
 ): { schedule: ScheduleGame[]; standings: Record<string, StandingsRow> } {
-  const pool =
+  const myTeam = getTeamByIdForEra(teamId, era, state);
+  const effectiveState = era === 'HIGH_SCHOOL' ? (myTeam.state || state) : state;
+  const rawPool =
     era === 'HIGH_SCHOOL'
-      ? getTeamsForEra('HIGH_SCHOOL', state)
+      ? getTeamsForEra('HIGH_SCHOOL', effectiveState).filter((t) => t.era === 'HIGH_SCHOOL')
       : era === 'COLLEGE'
-        ? COLLEGE_TEAMS
-        : NFL_TEAMS;
+        ? COLLEGE_TEAMS.filter((t) => t.era === 'COLLEGE')
+        : NFL_TEAMS.filter((t) => t.era === 'NFL');
 
-  const myTeam = getTeamById(teamId);
-  const others = pool.filter((t) => t.id !== teamId);
+  const pool = rawPool.some((t) => t.id === myTeam.id)
+    ? rawPool
+    : [myTeam, ...rawPool];
+  const others = pool.filter((t) => t.id !== myTeam.id && t.era === era);
   const matchups: { opp: LeagueTeam; isHome: boolean; tag: string }[] = [];
 
   if (era === 'NFL') {
@@ -1279,8 +1290,17 @@ export function generateSchedule(
         ordered[w] = nonDivGames[ndIdx++];
       }
     }
-    const finalNfl = ordered.filter(Boolean);
-    matchups.splice(0, matchups.length, ...finalNfl);
+    const finalNfl = ordered.filter((m): m is { opp: LeagueTeam; isHome: boolean; tag: string } =>
+      Boolean(m && m.opp && m.opp.era === 'NFL' && m.opp.id !== myTeam.id)
+    );
+    const usedNfl = new Set(finalNfl.map((m) => m.opp.id));
+    for (const opp of shuffleArr(others)) {
+      if (finalNfl.length >= 17) break;
+      if (usedNfl.has(opp.id)) continue;
+      usedNfl.add(opp.id);
+      finalNfl.push({ opp, isHome: finalNfl.length % 2 === 0, tag: 'NFL_FILL' });
+    }
+    matchups.splice(0, matchups.length, ...finalNfl.slice(0, 17));
   } else if (era === 'COLLEGE') {
     const isD2 = myTeam.subdivision === 'D2';
     const isFcs = myTeam.subdivision === 'FCS';
@@ -1409,8 +1429,17 @@ export function generateSchedule(
       if (rivalGame) orderedCol.push(rivalGame);
       matchups.push(...orderedCol.slice(0, 12));
     }
+
+    const colTarget = myTeam.subdivision === 'D2' || myTeam.subdivision === 'FCS' ? 11 : 12;
+    const usedCol = new Set(matchups.map((m) => m.opp.id));
+    for (const opp of shuffleArr(others)) {
+      if (matchups.length >= colTarget) break;
+      if (usedCol.has(opp.id)) continue;
+      usedCol.add(opp.id);
+      matchups.push({ opp, isHome: matchups.length % 2 === 0, tag: 'NONCONF' });
+    }
   } else {
-    // High School: 10-game varsity regular season (unique opponents)
+    // High School: 10-game varsity regular season (unique High School opponents only)
     const classPrefix = myTeam.division.split(' ')[0];
     const sameDiv = shuffleArr(others.filter((t) => t.division === myTeam.division));
     const sameClass = shuffleArr(
@@ -1431,7 +1460,25 @@ export function generateSchedule(
       usedIds.add(opp.id);
       districtGames.push({ opp, isHome: districtGames.length % 2 === 0, tag: 'DIST' });
     }
-    // Fill remaining up to 10 with non-district opponents
+
+    // Optional 1 out-of-state High School showcase game + fill remaining non-district from same state first
+    const natHsPool = HIGH_SCHOOL_TEAMS.filter(
+      (t) => t.era === 'HIGH_SCHOOL' && t.id !== myTeam.id && t.state !== effectiveState
+    );
+    const myOvr = myTeam.ovr ?? Math.round(((myTeam.offense + myTeam.defense) / 2) * 10);
+    const showcasePool = shuffleArr(
+      natHsPool.filter((t) => {
+        const oppOvr = t.ovr ?? Math.round(((t.offense + t.defense) / 2) * 10);
+        return Math.abs(oppOvr - myOvr) <= 10;
+      })
+    );
+    const showcaseOpp = showcasePool[0] ?? natHsPool[Math.floor(Math.random() * Math.max(1, natHsPool.length))];
+    if (showcaseOpp && !usedIds.has(showcaseOpp.id) && (otherState.length < 3 || Math.random() < 0.35)) {
+      usedIds.add(showcaseOpp.id);
+      nonDistrictGames.push({ opp: showcaseOpp, isHome: Math.random() >= 0.5, tag: 'SHOWCASE' });
+    }
+
+    // Fill remaining up to 10 with same-state non-district HS opponents
     for (const opp of [...otherState, ...sameClass, ...sameDiv]) {
       if (districtGames.length + nonDistrictGames.length >= 10) break;
       if (usedIds.has(opp.id)) continue;
@@ -1439,10 +1486,9 @@ export function generateSchedule(
       nonDistrictGames.push({ opp, isHome: nonDistrictGames.length % 2 === 1, tag: 'NONDIST' });
     }
 
-    // Fallback for small island territories with < 11 schools: fill remaining slots from national HS pool
+    // Fallback for small states/territories with < 11 schools: fill remaining slots from national HS pool ONLY
     if (districtGames.length + nonDistrictGames.length < 10) {
-      const natPool = shuffleArr(getTeamsForEra('HIGH_SCHOOL').slice(0, 120));
-      for (const opp of natPool) {
+      for (const opp of shuffleArr(natHsPool)) {
         if (districtGames.length + nonDistrictGames.length >= 10) break;
         if (opp.id === myTeam.id || usedIds.has(opp.id)) continue;
         usedIds.add(opp.id);
@@ -1454,19 +1500,51 @@ export function generateSchedule(
     matchups.push(...nonDistrictGames, ...districtGames);
   }
 
-  const schedule: ScheduleGame[] = matchups.map((m, idx) => {
+  // Hard tier invariant: never emit a self-matchup or cross-era opponent in Career Mode
+  const tierSafeMatchups = matchups.filter(
+    (m) => m.opp && m.opp.era === era && m.opp.id !== myTeam.id
+  );
+
+  const schedule: ScheduleGame[] = tierSafeMatchups.map((m, idx) => {
     const homeTeam = m.isHome ? myTeam : m.opp;
+    const isNonConfSlot =
+      era !== 'NFL' &&
+      idx < 3 &&
+      m.tag !== 'CONF' &&
+      m.tag !== 'DIST' &&
+      !m.tag.startsWith('DIV');
+    const myOvrVal = myTeam.ovr ?? Math.round(((myTeam.offense + myTeam.defense) / 2) * 10);
+    const oppOvrVal = m.opp.ovr ?? Math.round(((m.opp.offense + m.opp.defense) / 2) * 10);
+    const sosBoost = isNonConfSlot
+      ? Math.max(-2, Math.min(18, Math.round((oppOvrVal - myOvrVal) * 0.45 + (m.opp.prestige || 2) * 2)))
+      : undefined;
+    const rivalryBoost = isNonConfSlot
+      ? m.opp.id === myTeam.rivalId
+        ? 12
+        : m.opp.state && m.opp.state === myTeam.state
+          ? 5
+          : 2
+      : undefined;
     return {
       week: idx + 1,
       opponentId: m.opp.id,
       isHome: m.isHome,
       played: false,
       weather: getWeatherForTeam(homeTeam),
+      ...(isNonConfSlot
+        ? {
+            isNonConf: true,
+            scheduleContract: m.tag === 'MONEY' ? 'AWAY' : m.isHome ? 'HOME' : 'AWAY',
+            sosBoost,
+            rivalryBoost,
+          }
+        : {}),
     };
   });
 
   const standings: Record<string, StandingsRow> = {};
   pool.forEach((t) => {
+    if (t.era !== era) return;
     standings[t.id] = {
       teamId: t.id,
       wins: 0,
@@ -1475,6 +1553,18 @@ export function generateSchedule(
       pointsFor: 0,
       pointsAgainst: 0,
     };
+  });
+  tierSafeMatchups.forEach((m) => {
+    if (!standings[m.opp.id]) {
+      standings[m.opp.id] = {
+        teamId: m.opp.id,
+        wins: 0,
+        losses: 0,
+        ties: 0,
+        pointsFor: 0,
+        pointsAgainst: 0,
+      };
+    }
   });
 
   return { schedule, standings };
@@ -1507,13 +1597,15 @@ export interface NewCareerConfig {
 
 export function createNewCareer(config: NewCareerConfig): CareerSave {
   const era = config.startEra;
-  const teamId =
+  const rawTeamId =
     era === 'HIGH_SCHOOL'
       ? config.highSchoolId
       : era === 'COLLEGE'
         ? config.collegeTeamId ?? COLLEGE_TEAMS[0].id
         : config.nflTeamId ?? NFL_TEAMS[0].id;
-  const team = getTeamById(teamId);
+  const team = getTeamByIdForEra(rawTeamId, era, config.state);
+  const teamId = team.id;
+  const effectiveState = era === 'HIGH_SCHOOL' ? (team.state || config.state) : config.state;
 
   let attrs: PlayerAttributes;
   let max: PlayerAttributes;
@@ -1545,7 +1637,7 @@ export function createNewCareer(config: NewCareerConfig): CareerSave {
   }
 
   const starRating = calculateStarRating(attrs, config.position);
-  const { schedule, standings } = generateSchedule(era, teamId, config.state);
+  const { schedule, standings } = generateSchedule(era, teamId, effectiveState);
   const coaches = generateCoaches(era);
   const roster = generateRoster(era, config.position, team);
 
@@ -1561,7 +1653,7 @@ export function createNewCareer(config: NewCareerConfig): CareerSave {
     week: 1,
     totalWeeks: schedule.length,
     phase: 'REGULAR_SEASON',
-    selectedState: config.state,
+    selectedState: effectiveState,
     teamId,
     player: {
       firstName: config.firstName.trim() || 'Marcus',
@@ -1721,15 +1813,22 @@ export function simulateLeagueWeek(
   userOpponentId?: string
 ): Record<string, StandingsRow> {
   const next = { ...(save.standings || {}) };
-  // Exclude BOTH the user's team and the user's opponent this week so no team plays twice in one week
-  const ids = Object.keys(next).filter((id) => id !== save.teamId && id !== userOpponentId);
+  const targetEra = save.era === 'RETIRED' ? 'NFL' : save.era;
+  // Exclude BOTH the user's team and the user's opponent this week, and strictly filter to active era teams
+  const ids = Object.keys(next).filter(
+    (id) =>
+      id !== save.teamId &&
+      id !== userOpponentId &&
+      isKnownTeamId(id) &&
+      getTeamById(id).era === targetEra
+  );
   const shuffled = shuffleArr(ids);
 
   // Pair mostly within-conference/division & same-subdivision teams in O(N)
   const paired: [string, string][] = [];
   const buckets = new Map<string, string[]>();
   for (const id of shuffled) {
-    const t = getTeamById(id);
+    const t = getTeamByIdForEra(id, targetEra, save.selectedState);
     const key =
       save.era === 'COLLEGE'
         ? `${t.subdivision ?? 'FBS'}|${t.conference}`
@@ -1759,8 +1858,8 @@ export function simulateLeagueWeek(
 
   const eraBase = save.era === 'NFL' ? 11 : save.era === 'COLLEGE' ? 13 : 11;
   for (const [a, b] of paired) {
-    const teamA = getTeamById(a);
-    const teamB = getTeamById(b);
+    const teamA = getTeamByIdForEra(a, targetEra, save.selectedState);
+    const teamB = getTeamByIdForEra(b, targetEra, save.selectedState);
     const diffAB = ((Number(teamA.offense) || 6) - (Number(teamB.defense) || 6)) * 1.15;
     const diffBA = ((Number(teamB.offense) || 6) - (Number(teamA.defense) || 6)) * 1.15;
     const swingA = Math.round((Math.random() + Math.random() - 0.65) * 10);
@@ -2057,8 +2156,9 @@ export function applyMatchOutcome(
   if (gameIndex === -1) return next;
 
   const game = next.schedule[gameIndex];
-  const team = getTeamById(next.teamId);
-  const opp = getTeamById(game.opponentId);
+  const targetEra = next.era === 'RETIRED' ? 'NFL' : next.era;
+  const team = getTeamByIdForEra(next.teamId, targetEra, next.selectedState);
+  const opp = getTeamByIdForEra(game.opponentId, targetEra, team.state || next.selectedState);
   const safePlayerScore = Math.max(0, Math.round(Number(playerScore) || 0));
   const safeOppScore = Math.max(0, Math.round(Number(oppScore) || 0));
   const safeRating = Math.max(1, Math.min(10, Math.round(Number(gameRating) || 6)));
@@ -2310,12 +2410,15 @@ export function applyMatchOutcome(
   if ((matchStats.fgLong ?? 0) >= 50 && !next.achievements.includes('50+ Yard Bomb')) next.achievements.push('50+ Yard Bomb');
 
   // Helper to compute FBS College CFP 12-team field (Major conf champs + top FBS at-large)
+  const collegeStandingsRows = Object.values(next.standings).filter(
+    (r) => isKnownTeamId(r.teamId) && getTeamByIdForEra(r.teamId, 'COLLEGE').era === 'COLLEGE' && getTeamById(r.teamId).era === 'COLLEGE'
+  );
   const getCfpField = (): LeagueTeam[] => {
-    const fbsRows = Object.values(next.standings).filter((r) => {
-      const sub = getTeamById(r.teamId).subdivision;
+    const fbsRows = collegeStandingsRows.filter((r) => {
+      const sub = getTeamByIdForEra(r.teamId, 'COLLEGE').subdivision;
       return sub !== 'FCS' && sub !== 'D2';
     });
-    const natSorted = sortCollegeTop25Rows(fbsRows, next.standings).map((r) => getTeamById(r.teamId));
+    const natSorted = sortCollegeTop25Rows(fbsRows, next.standings).map((r) => getTeamByIdForEra(r.teamId, 'COLLEGE'));
     const fbsConfs = ['SEC', 'Big Ten', 'ACC', 'Big 12', 'MW', 'AAC', 'Sun Belt', 'MAC', 'C-USA'];
     const confChamps: LeagueTeam[] = [];
     fbsConfs.forEach((cf) => {
@@ -2327,7 +2430,7 @@ export function applyMatchOutcome(
       next.standings
     )
       .slice(0, 5)
-      .map((r) => getTeamById(r.teamId));
+      .map((r) => getTeamByIdForEra(r.teamId, 'COLLEGE'));
     const champIds = new Set(sortedChamps.map((t) => t.id));
     const atLarge = natSorted.filter((t) => !champIds.has(t.id));
     return [...sortedChamps, ...atLarge].slice(0, 12);
@@ -2335,14 +2438,27 @@ export function applyMatchOutcome(
 
   // Helper to compute 16-Team FCS Playoffs field
   const getFcsPlayoffField = (): LeagueTeam[] => {
-    const fcsRows = Object.values(next.standings).filter((r) => getTeamById(r.teamId).subdivision === 'FCS');
-    return sortStandingsRows(fcsRows).slice(0, 16).map((r) => getTeamById(r.teamId));
+    const fcsRows = collegeStandingsRows.filter((r) => getTeamByIdForEra(r.teamId, 'COLLEGE').subdivision === 'FCS');
+    return sortStandingsRows(fcsRows).slice(0, 16).map((r) => getTeamByIdForEra(r.teamId, 'COLLEGE'));
   };
 
   // Helper to compute D2 Playoffs field
   const getD2PlayoffField = (): LeagueTeam[] => {
-    const d2Rows = Object.values(next.standings).filter((r) => getTeamById(r.teamId).subdivision === 'D2');
-    return sortStandingsRows(d2Rows).slice(0, 14).map((r) => getTeamById(r.teamId));
+    const d2Rows = collegeStandingsRows.filter((r) => getTeamByIdForEra(r.teamId, 'COLLEGE').subdivision === 'D2');
+    return sortStandingsRows(d2Rows).slice(0, 14).map((r) => getTeamByIdForEra(r.teamId, 'COLLEGE'));
+  };
+
+  // Helper to compute High School State Playoffs field (strictly HIGH_SCHOOL, preferring same-state)
+  const getHsStatePlayoffField = (): LeagueTeam[] => {
+    const hsRows = Object.values(next.standings).filter(
+      (r) => isKnownTeamId(r.teamId) && getTeamById(r.teamId).era === 'HIGH_SCHOOL'
+    );
+    const effectiveState = team.state || next.selectedState;
+    const sameStateRows = effectiveState
+      ? hsRows.filter((r) => getTeamByIdForEra(r.teamId, 'HIGH_SCHOOL', effectiveState).state === effectiveState)
+      : hsRows;
+    const bracketRows = sameStateRows.length >= 8 ? sameStateRows : hsRows;
+    return sortStandingsRows(bracketRows).map((r) => getTeamByIdForEra(r.teamId, 'HIGH_SCHOOL', effectiveState));
   };
 
   // Postseason Qualification & Seeded Bracket Progression
@@ -2452,7 +2568,7 @@ export function applyMatchOutcome(
       } else {
         const fbsConfs = ['SEC', 'Big Ten', 'ACC', 'Big 12', 'MW', 'AAC', 'Sun Belt', 'MAC', 'C-USA'];
         const fbsSorted = sortCollegeTop25Rows(
-          Object.values(next.standings).filter((r) => {
+          collegeStandingsRows.filter((r) => {
             const sub = getTeamById(r.teamId).subdivision;
             return sub !== 'FCS' && sub !== 'D2';
           }),
@@ -2566,13 +2682,13 @@ export function applyMatchOutcome(
       }
     } else {
       // High School: Top 8 in the State Standings qualify for State Playoffs
-      const stateSorted = sortStandingsRows(Object.values(next.standings)).map((r) => getTeamById(r.teamId));
+      const stateSorted = getHsStatePlayoffField();
       const myStateSeed = stateSorted.findIndex((t) => t.id === team.id) + 1;
       if (myStateSeed < 1 || myStateSeed > 8) {
         return finishSeason(next, 'Missed State Playoffs');
       }
       const oppSeed = 9 - myStateSeed; // 1v8, 2v7, 3v6, 4v5
-      const qfOpp = stateSorted[oppSeed - 1] ?? stateSorted[7];
+      const qfOpp = stateSorted[oppSeed - 1] ?? stateSorted[stateSorted.length - 1];
       const isHome = myStateSeed <= 4;
       next.phase = 'PLAYOFFS';
       next.week += 1;
@@ -2822,7 +2938,7 @@ export function applyMatchOutcome(
       }
     } else {
       // High School State Playoffs: Quarterfinal -> Semifinal -> State Championship
-      const stateSorted = sortStandingsRows(Object.values(next.standings)).map((r) => getTeamById(r.teamId));
+      const stateSorted = getHsStatePlayoffField();
       const myStateSeed = Math.max(1, stateSorted.findIndex((t) => t.id === team.id) + 1);
       const remainingTop = stateSorted
         .slice(0, 8)
@@ -2880,49 +2996,446 @@ export function applyMatchOutcome(
   return next;
 }
 
-function finishSeason(save: CareerSave, finishLabel: string): CareerSave {
-  const next = { ...save };
-  const team = getTeamById(next.teamId);
-  const myRow = next.standings[next.teamId] ?? { wins: 0, losses: 0, ties: 0 };
-  const record = `${myRow.wins}-${myRow.losses}${myRow.ties ? `-${myRow.ties}` : ''}`;
+function getPositionAwardTitle(era: Exclude<CareerEra, 'RETIRED'>, pos: Position, state: string): string {
+  if (era === 'HIGH_SCHOOL') {
+    const map: Partial<Record<Position, string>> = {
+      QB: `${state} HS Quarterback of the Year`,
+      RB: `${state} HS Running Back of the Year`,
+      WR: `${state} HS Receiver of the Year`,
+      TE: `${state} HS Tight End of the Year`,
+      OL: `${state} HS Lineman of the Year`,
+      DL: `${state} HS Defensive Lineman POY`,
+      LB: `${state} HS Linebacker of the Year`,
+      DB: `${state} HS Defensive Back POY`,
+      CB: `${state} HS Cornerback of the Year`,
+      S: `${state} HS Safety of the Year`,
+      K: `${state} HS Specialist of the Year`,
+      P: `${state} HS Punter of the Year`,
+    };
+    return map[pos] ?? `${state} HS Position POY`;
+  }
+  if (era === 'COLLEGE') {
+    const map: Partial<Record<Position, string>> = {
+      QB: "Davey O'Brien National QB Award",
+      RB: 'Doak Walker National RB Award',
+      WR: 'Fred Biletnikoff National WR Award',
+      TE: 'John Mackey National TE Award',
+      OL: 'Outland Trophy (Top Interior Lineman)',
+      DL: 'Chuck Bednarik Defensive POY',
+      LB: 'Dick Butkus National LB Award',
+      DB: 'Jim Thorpe Defensive Back Award',
+      CB: 'Jim Thorpe Defensive Back Award',
+      S: 'Jim Thorpe Defensive Back Award',
+      K: 'Lou Groza Place-Kicker Award',
+      P: 'Ray Guy National Punter Award',
+      KR: 'Jet Return Specialist Award',
+      PR: 'Jet Return Specialist Award',
+    };
+    return map[pos] ?? 'Walter Camp National Award';
+  }
+  if (['DL', 'LB', 'DB', 'CB', 'S'].includes(pos)) {
+    return 'NFL Defensive Player of the Year';
+  }
+  return 'NFL Offensive Player of the Year';
+}
 
-  const awards: string[] = [];
-  const totalTDs = next.seasonStats.passTD + next.seasonStats.rushTD + next.seasonStats.recTD;
-  if (totalTDs >= 18 || next.seasonStats.sacks >= 10 || next.seasonStats.defInt >= 5 || next.seasonStats.fgMade >= 18) {
-    const awardName =
-      next.era === 'HIGH_SCHOOL'
-        ? `${next.selectedState} All-State First Team`
-        : next.era === 'COLLEGE'
-          ? 'All-American & Trophy Finalist'
-          : 'All-Pro / MVP Contender';
-    awards.push(awardName);
-    next.seasonStats.mvpAwards += 1;
-    next.careerStats.mvpAwards += 1;
+export function generateSeasonAwardsAndRecap(
+  save: CareerSave,
+  finishLabel: string
+): { recap: SeasonRecapSummary; newlyEarnedTrophies: string[]; mvpBump: number } {
+  const targetEra: Exclude<CareerEra, 'RETIRED'> =
+    save.era === 'RETIRED' ? 'NFL' : save.era;
+  const team = getTeamByIdForEra(save.teamId, targetEra, save.selectedState);
+  const myRow = save.standings[save.teamId] ?? { wins: 0, losses: 0, ties: 0, pointsFor: 0, pointsAgainst: 0 };
+  const record = `${myRow.wins}-${myRow.losses}${myRow.ties ? `-${myRow.ties}` : ''}`;
+  const st = save.seasonStats;
+  const games = Math.max(1, st.games || 1);
+  const totalYds = Math.round((st.passYards || 0) + (st.rushYards || 0) + (st.recYards || 0));
+  const totalTds = Math.round((st.passTD || 0) + (st.rushTD || 0) + (st.recTD || 0));
+  const defImpact = (st.tackles || 0) + (st.sacks || 0) * 3.5 + (st.defInt || 0) * 4.5 + (st.tfl || 0) * 1.5;
+  const isDef = ['DL', 'LB', 'DB', 'CB', 'S'].includes(save.player.position);
+  const isSpecial = ['K', 'P'].includes(save.player.position);
+  const isOl = save.player.position === 'OL';
+  const winPct = myRow.wins / Math.max(1, myRow.wins + myRow.losses);
+
+  // Performance score (0..100) driving realistic multi-tier award unlocks
+  let perf = 22 + winPct * 22 + save.player.starRating * 5;
+  if (isDef) {
+    perf += Math.min(48, (defImpact / games) * 4.2);
+  } else if (isOl) {
+    perf += Math.min(48, ((st.blocks || 0) / games) * 4.8 + ((st.pancakes || 0) / games) * 8);
+  } else if (isSpecial) {
+    const fgPct = (st.fgAtt || 0) > 0 ? (st.fgMade || 0) / (st.fgAtt || 1) : 0.72;
+    perf += Math.min(48, fgPct * 26 + ((st.fgMade || 0) / games) * 9 + ((st.puntIn20 || 0) / games) * 10);
+  } else {
+    perf += Math.min(48, (totalYds / games) * 0.14 + (totalTds / games) * 11 - (st.interceptions || 0) * 0.6);
+  }
+  const wonTitle = /Champions/i.test(finishLabel);
+  if (wonTitle) perf += 10;
+  const perfScore = Math.max(15, Math.min(100, Math.round(perf)));
+
+  const awards: AwardCeremonyItem[] = [];
+  const newlyEarnedTrophies: string[] = [];
+  let mvpBump = 0;
+
+  const pushAward = (
+    slug: string,
+    title: string,
+    level: AwardCeremonyItem['level'],
+    detail: string,
+    addTrophy = false
+  ) => {
+    awards.push({
+      id: `aw_${targetEra}_s${save.seasonNumber}_${slug}`,
+      title,
+      era: targetEra,
+      season: save.seasonNumber,
+      teamName: team.name,
+      level,
+      detail,
+    });
+    if (addTrophy) {
+      newlyEarnedTrophies.push(`Season ${save.seasonNumber}: ${title} (${team.shortName})`);
+    }
+  };
+
+  if (wonTitle) {
+    pushAward(
+      'champ_title',
+      finishLabel,
+      'CHAMPIONSHIP',
+      `${team.name} finished ${record} and captured the ${finishLabel}.`,
+      false
+    );
   }
 
+  const statSummary = isDef
+    ? `${st.tackles} TCK · ${st.sacks} SCK · ${st.defInt} INT`
+    : isOl
+      ? `${st.blocks} BLK · ${st.pancakes} PAN`
+      : isSpecial
+        ? `${st.fgMade}/${st.fgAtt} FG · LNG ${st.fgLong}Y`
+        : `${totalYds} YDS · ${totalTds} TDS`;
+
+  let heismanFinalists: HeismanFinalist[] | undefined;
+
+  if (targetEra === 'HIGH_SCHOOL') {
+    const stName = save.selectedState || team.state || 'State';
+    if (perfScore >= 42) {
+      pushAward(
+        'hs_all_dist',
+        perfScore >= 56 ? 'All-District First Team' : 'All-District Second Team',
+        'DISTRICT',
+        `${team.division} Coaches Selection · ${statSummary}`
+      );
+    }
+    if (perfScore >= 58) {
+      pushAward(
+        'hs_all_state',
+        perfScore >= 72 ? `${stName} All-State First Team` : `${stName} All-State Second Team`,
+        'STATE',
+        `${stName} Varsity Coaches & Media Selection · ${statSummary}`,
+        perfScore >= 72
+      );
+    }
+    if (perfScore >= 74) {
+      const posTitle = getPositionAwardTitle('HIGH_SCHOOL', save.player.position, stName);
+      pushAward('hs_pos_poy', posTitle, 'POSITION', `Top ${save.player.position} in ${stName} (${statSummary})`, true);
+    }
+    if (perfScore >= 84 && (wonTitle || winPct >= 0.7)) {
+      pushAward(
+        'hs_mr_football',
+        `${stName} Mr. Football`,
+        'MVP',
+        `Voted #1 High School Player in ${stName}! (${statSummary})`,
+        true
+      );
+      mvpBump += 1;
+    }
+  } else if (targetEra === 'COLLEGE') {
+    if (perfScore >= 46) {
+      pushAward(
+        'cfb_all_conf',
+        perfScore >= 60 ? `All-${team.conference} First Team` : `All-${team.conference} Second Team`,
+        'CONFERENCE',
+        `${team.conference} Official Selection · ${statSummary}`
+      );
+    }
+    if (perfScore >= 64) {
+      pushAward(
+        'cfb_all_am',
+        perfScore >= 76 ? 'Consensus All-American First Team' : 'All-American Second Team',
+        'NATIONAL',
+        `National Writers All-America Honor · ${statSummary}`,
+        perfScore >= 76
+      );
+    }
+    if (perfScore >= 76) {
+      const posAward = getPositionAwardTitle('COLLEGE', save.player.position, '');
+      pushAward('cfb_pos', posAward, 'POSITION', `Nation's Best ${save.player.position} (${statSummary})`, true);
+    }
+    if (perfScore >= 82) {
+      pushAward(
+        'cfb_walter_camp',
+        'Walter Camp Player of the Year',
+        'NATIONAL',
+        `National Player of the Year Finalist/Winner · ${statSummary}`,
+        perfScore >= 86
+      );
+    }
+
+    // Generate authentic 4-Finalist Heisman Trophy Ceremony
+    const otherCols = shuffleArr(
+      COLLEGE_TEAMS.filter((t) => t.id !== team.id && (!t.subdivision || t.subdivision === 'FBS'))
+    ).slice(0, 4);
+    const rivalSchools = otherCols.map((t) => t.shortName);
+    const userWonHeisman = perfScore >= 85 && (winPct >= 0.65 || wonTitle);
+    const userInCeremony = perfScore >= 68;
+    const rawRivals: HeismanFinalist[] = [
+      {
+        name: 'Jalen Brooks',
+        school: rivalSchools[0] ?? 'UGA',
+        position: 'QB',
+        statLine: '3,640 PASS · 34 TD · 5 INT',
+        votesPct: userWonHeisman ? 27 : 39,
+        isUser: false,
+      },
+      {
+        name: 'Treyvon Carter',
+        school: rivalSchools[1] ?? 'OSU',
+        position: 'RB',
+        statLine: '1,680 RUSH · 21 TD',
+        votesPct: 24,
+        isUser: false,
+      },
+      {
+        name: 'Marcus Sterling',
+        school: rivalSchools[2] ?? 'TEX',
+        position: 'WR',
+        statLine: '98 REC · 1,490 YDS · 16 TD',
+        votesPct: 16,
+        isUser: false,
+      },
+      {
+        name: 'Devon Vance',
+        school: rivalSchools[3] ?? 'ORE',
+        position: 'LB',
+        statLine: '118 TCK · 12 SCK · 3 INT',
+        votesPct: 12,
+        isUser: false,
+      },
+    ];
+    if (userInCeremony) {
+      const userPct = userWonHeisman ? 42 : perfScore >= 78 ? 29 : 19;
+      const otherPcts = userWonHeisman ? [26, 18, 14] : [35, 22, 14];
+      heismanFinalists = [
+        {
+          name: `${save.player.firstName} ${save.player.lastName}`,
+          school: team.shortName,
+          position: save.player.position,
+          statLine: statSummary,
+          votesPct: userPct,
+          isUser: true,
+        },
+        ...rawRivals.slice(0, 3).map((r, i) => ({ ...r, votesPct: otherPcts[i] })),
+      ].sort((a, b) => b.votesPct - a.votesPct);
+
+      if (userWonHeisman) {
+        pushAward(
+          'cfb_heisman',
+          'Heisman Trophy Winner',
+          'MVP',
+          `Won the Heisman Trophy with ${userPct}% of First-Place Votes!`,
+          true
+        );
+        mvpBump += 1;
+      } else {
+        pushAward(
+          'cfb_heisman_fin',
+          'Heisman Trophy Finalist',
+          'NATIONAL',
+          `Invited to New York (${userPct}% of ballots) · ${statSummary}`
+        );
+      }
+    } else {
+      heismanFinalists = rawRivals;
+    }
+  } else {
+    // PRO / NFL Awards
+    if (save.eraYear === 1 && perfScore >= 48) {
+      pushAward('nfl_all_rookie', 'PFWA All-Rookie Team', 'PRO', `Top Rookie ${save.player.position} · ${statSummary}`);
+    }
+    if (perfScore >= 58) {
+      pushAward('nfl_pro_bowl', 'NFL Pro Bowl Selection', 'PRO', `${team.conference} Pro Bowl Roster · ${statSummary}`);
+    }
+    if (perfScore >= 70) {
+      pushAward(
+        'nfl_all_pro',
+        perfScore >= 80 ? 'AP All-Pro First Team' : 'AP All-Pro Second Team',
+        'PRO',
+        `League-Wide All-Pro Honors · ${statSummary}`,
+        perfScore >= 80
+      );
+    }
+    if (save.eraYear === 1 && perfScore >= 72) {
+      const royTitle = isDef ? 'NFL Defensive Rookie of the Year (DROY)' : 'NFL Offensive Rookie of the Year (OROY)';
+      pushAward('nfl_roy', royTitle, 'POSITION', `Top League Rookie · ${statSummary}`, true);
+    }
+    if (perfScore >= 78) {
+      const poyTitle = getPositionAwardTitle('NFL', save.player.position, '');
+      pushAward('nfl_poy', poyTitle, 'POSITION', `${poyTitle} · ${statSummary}`, true);
+    }
+    if (perfScore >= 86 && (winPct >= 0.58 || wonTitle)) {
+      pushAward('nfl_mvp', 'NFL Most Valuable Player (MVP)', 'MVP', `League MVP Selection · ${statSummary}`, true);
+      mvpBump += 1;
+    }
+    if (finishLabel === 'Retro Bowl Champions') {
+      pushAward(
+        'nfl_rb_mvp',
+        'Retro Bowl MVP',
+        'MVP',
+        `Led ${team.name} to the Retro Bowl Championship!`,
+        true
+      );
+      mvpBump += 1;
+    }
+  }
+
+  // Build postseason path bracket recap from played playoff games
+  const bracketRounds = (save.schedule || [])
+    .filter((g) => g.isPlayoff && g.played)
+    .map((g) => {
+      const opp = getTeamByIdForEra(g.opponentId, targetEra, save.selectedState);
+      const mySc = g.playerTeamScore ?? 0;
+      const oppSc = g.opponentScore ?? 0;
+      return {
+        round: g.playoffRoundName ?? `Week ${g.week} Postseason`,
+        matchup: `${g.isHome ? 'vs' : '@'} ${opp.name}`,
+        result: `${mySc > oppSc ? 'W' : 'L'} ${mySc}-${oppSc}`,
+        won: mySc > oppSc,
+      };
+    });
+
+  // Determine league champion name if user did not win final round
+  let championName = team.name;
+  if (!wonTitle) {
+    const eraRows = Object.values(save.standings || {}).filter(
+      (r) => isKnownTeamId(r.teamId) && getTeamByIdForEra(r.teamId, targetEra, save.selectedState).era === targetEra
+    );
+    const sorted =
+      targetEra === 'COLLEGE'
+        ? sortCollegeTop25Rows(eraRows, save.standings)
+        : sortStandingsRows(eraRows);
+    const topId = sorted[0]?.teamId;
+    if (topId) {
+      championName = getTeamByIdForEra(topId, targetEra, save.selectedState).name;
+    }
+  }
+
+  let recruitingNote: string | undefined;
+  let recruitingStars: number | undefined;
+  if (targetEra === 'HIGH_SCHOOL') {
+    const recEval = evaluateHighSchoolRecruiting(save);
+    recruitingNote = recEval.productionNote;
+    recruitingStars = recEval.stars;
+  }
+
+  const nextStepLabel =
+    targetEra === 'HIGH_SCHOOL'
+      ? save.eraYear < 4 && save.player.age < 17
+        ? 'ADVANCE TO NEXT HIGH SCHOOL GRADE'
+        : 'PROCEED TO NATIONAL SIGNING DAY'
+      : targetEra === 'COLLEGE'
+        ? 'ENTER COLLEGE OFFSEASON HUB (NIL / PORTAL / DRAFT)'
+        : save.player.age >= 38
+          ? 'ENTER HALL OF FAME CEREMONY'
+          : 'ENTER PRO OFFSEASON HUB';
+
+  return {
+    recap: {
+      season: save.seasonNumber,
+      era: targetEra,
+      teamId: team.id,
+      teamName: team.name,
+      record,
+      finishLabel,
+      bracketRounds,
+      championName,
+      awards,
+      heismanFinalists,
+      recruitingNote,
+      recruitingStars,
+      nextStepLabel,
+    },
+    newlyEarnedTrophies,
+    mvpBump,
+  };
+}
+
+export function finishSeason(save: CareerSave, finishLabel: string): CareerSave {
+  const next: CareerSave = JSON.parse(JSON.stringify(save));
+  const targetEra: Exclude<CareerEra, 'RETIRED'> = next.era === 'RETIRED' ? 'NFL' : next.era;
+  const team = getTeamByIdForEra(next.teamId, targetEra, next.selectedState);
+  const myRow = next.standings[next.teamId] ?? { wins: 0, losses: 0, ties: 0 };
+  const record = `${myRow.wins}-${myRow.losses}${myRow.ties ? `-${myRow.ties}` : ''}`;
+  const totalTDs = next.seasonStats.passTD + next.seasonStats.rushTD + next.seasonStats.recTD;
+
+  const { recap, newlyEarnedTrophies, mvpBump } = generateSeasonAwardsAndRecap(next, finishLabel);
+  if (mvpBump > 0) {
+    next.seasonStats.mvpAwards += mvpBump;
+    next.careerStats.mvpAwards += mvpBump;
+  }
+  if (newlyEarnedTrophies.length > 0) {
+    const existingT = new Set(next.trophies);
+    newlyEarnedTrophies.forEach((tr) => {
+      if (!existingT.has(tr)) next.trophies.push(tr);
+    });
+  }
+  const existingAwardIds = new Set((next.awardHistory ?? []).map((a) => a.id));
+  const mergedAwards = [...(next.awardHistory ?? [])];
+  recap.awards.forEach((a) => {
+    if (!existingAwardIds.has(a.id)) mergedAwards.push(a);
+  });
+  next.awardHistory = mergedAwards;
+  next.seasonRecap = recap;
+
+  const awardTitles = recap.awards.map((a) => a.title);
   next.history.push({
     season: next.seasonNumber,
     era: next.era,
+    eraYear: next.eraYear,
     teamId: team.id,
     teamName: team.name,
     record,
     finish: finishLabel,
     highlights: `${next.seasonStats.passYards + next.seasonStats.rushYards + next.seasonStats.recYards} total yds · ${totalTDs} TDs · ${next.seasonStats.tackles} tck`,
-    awards,
+    awards: awardTitles,
   });
 
-  // Decide offseason phase
+  if (targetEra === 'HIGH_SCHOOL') {
+    const evalRes = evaluateHighSchoolRecruiting(next);
+    next.player.recruitingStars = evalRes.stars;
+  }
+
+  // Always present full Year-End Bracket Recap & Awards Ceremony before Offseason Hub / Next Year
+  next.phase = 'SEASON_RECAP';
+  next.updatedAt = Date.now();
+  return next;
+}
+
+export function proceedFromSeasonRecap(save: CareerSave): CareerSave {
+  const next: CareerSave = JSON.parse(JSON.stringify(save));
+  next.seasonRecap = null;
+
   if (next.era === 'HIGH_SCHOOL') {
-    if (next.eraYear >= 2) {
-      // Graduate HS -> National Signing Day!
-      const evalRes = evaluateHighSchoolRecruiting(next);
-      next.player.recruitingStars = evalRes.stars;
-      next.phase = 'OFFSEASON_RECRUITING';
-      next.pendingOffers = generateCollegeOffers(next);
-    } else {
-      // Advance to Senior Year HS
+    // Multi-year HS progression (Freshman 14 -> Sophomore 15 -> Junior 16 -> Senior 17+)
+    if (next.eraYear < 4 && next.player.age < 17) {
       return startNextSeasonSameTeam(next);
     }
+    const evalRes = evaluateHighSchoolRecruiting(next);
+    next.player.recruitingStars = evalRes.stars;
+    next.phase = 'OFFSEASON_RECRUITING';
+    next.pendingOffers = generateCollegeOffers(next);
   } else if (next.era === 'COLLEGE') {
     next.phase = 'OFFSEASON_PORTAL_OR_DRAFT';
     next.pendingOffers = generateTransferPortalOffers(next);
@@ -2930,17 +3443,255 @@ function finishSeason(save: CareerSave, finishLabel: string): CareerSave {
     if (next.player.age >= 38) {
       next.phase = 'HALL_OF_FAME';
       next.era = 'RETIRED';
-    } else if (next.player.contract.yearsLeft <= 1) {
-      next.phase = 'OFFSEASON_FREE_AGENCY';
-      next.pendingOffers = generateNflFreeAgencyOffers(next.player.starRating, next.teamId);
     } else {
-      next.player.contract.yearsLeft -= 1;
-      return startNextSeasonSameTeam(next);
+      next.player.contract.yearsLeft = Math.max(0, (Number(next.player.contract.yearsLeft) || 1) - 1);
+      next.phase = 'OFFSEASON_FREE_AGENCY';
+      next.pendingOffers =
+        next.player.contract.yearsLeft <= 0
+          ? generateNflFreeAgencyOffers(next.player.starRating, next.teamId)
+          : [];
     }
   }
 
   next.updatedAt = Date.now();
   return next;
+}
+
+export function signNilDealOption(
+  save: CareerSave,
+  dealName: string,
+  annualBoost: number,
+  signingCash: number
+): CareerSave {
+  const next: CareerSave = JSON.parse(JSON.stringify(save));
+  const currentDeals = Array.isArray(next.player.contract.nilDeals)
+    ? [...next.player.contract.nilDeals]
+    : [];
+  if (!currentDeals.includes(dealName)) {
+    currentDeals.push(dealName);
+  }
+  next.player.contract.nilDeals = currentDeals;
+  next.player.contract.salaryPerYear = (Number(next.player.contract.salaryPerYear) || 0) + annualBoost;
+  next.player.cash = (Number(next.player.cash) || 0) + signingCash;
+  next.newsFeed.unshift({
+    id: `nil_${Date.now()}`,
+    week: 1,
+    headline: `NIL DEAL SIGNED: ${dealName.toUpperCase()}`,
+    body: `${next.player.firstName} ${next.player.lastName} inked a $${signingCash.toLocaleString()} signing bonus (+$${annualBoost.toLocaleString()}/YR NIL).`,
+  });
+  next.updatedAt = Date.now();
+  return next;
+}
+
+export function signNflContractExtension(
+  save: CareerSave,
+  addedYears: number,
+  newSalaryPerYear: number
+): CareerSave {
+  const next: CareerSave = JSON.parse(JSON.stringify(save));
+  const curYears = Math.max(1, Number(next.player.contract.yearsLeft) || 1);
+  next.player.contract.yearsLeft = Math.min(5, curYears + addedYears);
+  next.player.contract.salaryPerYear = newSalaryPerYear;
+  next.player.contract.role = next.player.starRating >= 4 ? 'Franchise Star' : 'Starter';
+  const team = getTeamByIdForEra(next.teamId, 'NFL');
+  next.newsFeed.unshift({
+    id: `ext_${Date.now()}`,
+    week: 1,
+    headline: `EXTENSION: ${team.shortName} LOCK UP ${next.player.lastName.toUpperCase()}`,
+    body: `${next.player.contract.yearsLeft} yrs remaining at $${(newSalaryPerYear / 1000000).toFixed(2)}M/YR.`,
+  });
+  next.updatedAt = Date.now();
+  return next;
+}
+
+export type NonConfContractType = 'HOME_AND_HOME' | 'HOME' | 'AWAY' | 'NEUTRAL';
+
+export interface NonConfOpponentOption {
+  team: LeagueTeam;
+  ovr: number;
+  starRating: number;
+  sosBoost: number;
+  rivalryBoost: number;
+  prestigeDiff: number;
+  allowedContracts: NonConfContractType[];
+  lockedReasons: Partial<Record<NonConfContractType, string>>;
+  payoutByContract: Record<NonConfContractType, number>;
+}
+
+export function getEligibleNonConfOpponents(save: CareerSave): NonConfOpponentOption[] {
+  if (save.era !== 'HIGH_SCHOOL' && save.era !== 'COLLEGE') return [];
+  const targetEra = save.era;
+  const myTeam = getTeamByIdForEra(save.teamId, targetEra, save.selectedState);
+  const myOvr = myTeam.ovr ?? Math.round(((myTeam.offense + myTeam.defense) / 2) * 10);
+  const myPrestige = Number(myTeam.prestige) || 2;
+
+  const fullPool =
+    targetEra === 'HIGH_SCHOOL'
+      ? HIGH_SCHOOL_TEAMS.filter((t) => t.era === 'HIGH_SCHOOL')
+      : COLLEGE_TEAMS.filter((t) => t.era === 'COLLEGE');
+
+  const filtered = fullPool.filter((t) => {
+    if (t.id === myTeam.id || t.era !== targetEra) return false;
+    if (targetEra === 'COLLEGE') {
+      return t.conference !== myTeam.conference;
+    }
+    return t.division !== myTeam.division || (t.state && t.state !== myTeam.state);
+  });
+
+  return filtered
+    .map((t) => {
+      const ovr = t.ovr ?? Math.round(((t.offense + t.defense) / 2) * 10);
+      const starRating = Number(Math.max(1.5, Math.min(5, ((t.offense + t.defense) / 20) * 5)).toFixed(1));
+      const oppPrestige = Number(t.prestige) || 2;
+      const prestigeDiff = oppPrestige - myPrestige;
+      const ovrGap = ovr - myOvr;
+      const sosBoost = Math.max(-2, Math.min(18, Math.round(ovrGap * 0.45 + oppPrestige * 2)));
+      const rivalryBoost =
+        t.id === myTeam.rivalId
+          ? 15
+          : t.state && myTeam.state && t.state === myTeam.state
+            ? 6
+            : Math.abs(ovrGap) <= 5
+              ? 4
+              : 2;
+
+      const lockedReasons: Partial<Record<NonConfContractType, string>> = {};
+      const allowedContracts: NonConfContractType[] = ['AWAY', 'NEUTRAL'];
+
+      // Small/low-prestige programs (e.g. 1A / G6 / FCS) cannot host elite powerhouses at home
+      const refusesStraightHome = prestigeDiff >= 2 || (ovrGap >= 10 && oppPrestige >= 4);
+      const refusesHomeAndHome = prestigeDiff >= 3 || (ovrGap >= 14 && oppPrestige >= 4 && myPrestige <= 2);
+
+      if (refusesStraightHome) {
+        lockedReasons.HOME = `${t.shortName} REFUSES STRAIGHT ROAD GAME VS LOWER PRESTIGE`;
+      } else {
+        allowedContracts.push('HOME');
+      }
+
+      if (refusesHomeAndHome) {
+        lockedReasons.HOME_AND_HOME = `${t.shortName} REQUIRES AWAY OR NEUTRAL SHOWDOWN`;
+      } else {
+        allowedContracts.push('HOME_AND_HOME');
+      }
+
+      const scaleUnit = targetEra === 'COLLEGE' ? 12000 : 350;
+      const awayPayout = Math.max(scaleUnit, Math.round((oppPrestige * 2 + Math.max(0, ovrGap) * 0.35) * scaleUnit));
+      const neutralPayout = Math.round(awayPayout * 0.45);
+      const homeFee =
+        prestigeDiff <= -1
+          ? -Math.round(Math.abs(prestigeDiff) * (targetEra === 'COLLEGE' ? 10000 : 250))
+          : 0;
+
+      const payoutByContract: Record<NonConfContractType, number> = {
+        HOME_AND_HOME: 0,
+        HOME: homeFee,
+        AWAY: awayPayout,
+        NEUTRAL: neutralPayout,
+      };
+
+      return {
+        team: t,
+        ovr,
+        starRating,
+        sosBoost,
+        rivalryBoost,
+        prestigeDiff,
+        allowedContracts,
+        lockedReasons,
+        payoutByContract,
+      };
+    })
+    .sort((a, b) => b.ovr - a.ovr || b.rivalryBoost - a.rivalryBoost);
+}
+
+export function negotiateNonConfGame(
+  save: CareerSave,
+  week: number,
+  opponentId: string,
+  contract: NonConfContractType
+): { ok: boolean; save: CareerSave; message: string } {
+  if (save.era !== 'HIGH_SCHOOL' && save.era !== 'COLLEGE') {
+    return { ok: false, save, message: 'NON-CONF SCHEDULER AVAILABLE IN HIGH SCHOOL & COLLEGE ONLY.' };
+  }
+  if (save.phase !== 'REGULAR_SEASON' || week < 1 || week > 3) {
+    return { ok: false, save, message: 'ONLY UNPLAYED WEEKS 1-3 CAN BE SCHEDULED.' };
+  }
+  const slotIdx = (save.schedule || []).findIndex((g) => g.week === week && !g.played);
+  if (slotIdx === -1) {
+    return { ok: false, save, message: `WEEK ${week} HAS ALREADY BEEN PLAYED.` };
+  }
+
+  const opt = getEligibleNonConfOpponents(save).find((o) => o.team.id === opponentId);
+  if (!opt || opt.team.era !== save.era) {
+    return { ok: false, save, message: 'OPPONENT NOT ELIGIBLE FOR THIS TIER.' };
+  }
+  if (!opt.allowedContracts.includes(contract)) {
+    return {
+      ok: false,
+      save,
+      message: opt.lockedReasons[contract] || 'TERMS REJECTED BY OPPONENT AD.',
+    };
+  }
+
+  const payout = opt.payoutByContract[contract] ?? 0;
+  if (payout < 0 && (Number(save.player.cash) || 0) + payout < 0) {
+    return {
+      ok: false,
+      save,
+      message: `NEED $${Math.abs(payout).toLocaleString()} GUARANTEE TO HOST ${opt.team.shortName}.`,
+    };
+  }
+
+  const next: CareerSave = JSON.parse(JSON.stringify(save));
+  const myTeam = getTeamByIdForEra(next.teamId, next.era, next.selectedState);
+  const isHome = contract === 'HOME' || contract === 'HOME_AND_HOME';
+  const prevGame = next.schedule[slotIdx];
+  next.schedule[slotIdx] = {
+    ...prevGame,
+    opponentId: opt.team.id,
+    isHome,
+    isNonConf: true,
+    scheduleContract: contract,
+    sosBoost: opt.sosBoost,
+    rivalryBoost: opt.rivalryBoost,
+    contractPayout: payout,
+    weather: getWeatherForTeam(contract === 'AWAY' ? opt.team : myTeam),
+  };
+
+  if (!next.standings) next.standings = {};
+  if (!next.standings[opt.team.id]) {
+    next.standings[opt.team.id] = safeStandingsRow(next.standings, opt.team.id);
+  }
+  if (payout !== 0) {
+    next.player.cash = Math.max(0, (Number(next.player.cash) || 0) + payout);
+  }
+  const contractLabel =
+    contract === 'HOME_AND_HOME'
+      ? 'HOME-AND-HOME'
+      : contract === 'NEUTRAL'
+        ? 'NEUTRAL-SITE SHOWDOWN'
+        : contract === 'AWAY'
+          ? 'ROAD GUARANTEE'
+          : 'HOME GAME';
+  const payoutText =
+    payout > 0
+      ? ` (+$${payout.toLocaleString()} PAYOUT)`
+      : payout < 0
+        ? ` (-$${Math.abs(payout).toLocaleString()} GUARANTEE)`
+        : '';
+
+  next.newsFeed.unshift({
+    id: `sched_${Date.now()}`,
+    week: next.week,
+    headline: `WEEK ${week} BOOKED: ${myTeam.shortName} ${isHome ? 'VS' : '@'} ${opt.team.shortName} (${contractLabel})`,
+    body: `Agreed on ${contractLabel} terms${payoutText}. SOS +${opt.sosBoost} · Rivalry +${opt.rivalryBoost}.`,
+  });
+  next.updatedAt = Date.now();
+  return {
+    ok: true,
+    save: next,
+    message: `LOCKED WEEK ${week}: ${opt.team.name.toUpperCase()} (${contractLabel})${payoutText}`,
+  };
 }
 
 export interface RecruitingEvaluation {
@@ -3094,8 +3845,8 @@ export function generateTransferPortalOffers(save: CareerSave): OfferOption[] {
     (col.blocks + col.pancakes) / g * 3;
   const portalScore = save.player.starRating * 10 + prod;
 
-  const current = getTeamById(save.teamId);
-  const eligible = COLLEGE_TEAMS.filter((t) => t.id !== save.teamId);
+  const current = getTeamByIdForEra(save.teamId, 'COLLEGE');
+  const eligible = COLLEGE_TEAMS.filter((t) => t.era === 'COLLEGE' && t.id !== save.teamId);
   const pool =
     portalScore >= 62
       ? eligible.filter((t) => (!t.subdivision || t.subdivision === 'FBS') && t.offense + t.defense >= 15)
@@ -3129,7 +3880,7 @@ export interface DraftBoardPick {
 
 export function evaluateCollegeDraftStock(
   save: CareerSave,
-  combineClicks: number
+  combineInput: number | CombineDrillResults
 ): {
   round: number;
   overall: number;
@@ -3138,11 +3889,13 @@ export function evaluateCollegeDraftStock(
   benchReps: number;
   shuttle: number;
   gradeScore: number;
+  positionDrillScore: number;
+  overallCombineScore: number;
   report: string;
 } {
   const col = save.careerByEra.COLLEGE;
   const games = Math.max(1, col.games);
-  const myTeam = getTeamById(save.teamId);
+  const myTeam = getTeamByIdForEra(save.teamId, 'COLLEGE');
   const pos = save.player.position;
   let prod = 0;
 
@@ -3160,8 +3913,21 @@ export function evaluateCollegeDraftStock(
 
   const levelAdj = myTeam.subdivision === 'D2' ? -8 : myTeam.subdivision === 'FCS' ? -5 : myTeam.prestige >= 4 ? 5 : 0;
   const natTitleBonus = save.trophies.some((t) => t.includes('National Champions')) ? 8 : 0;
-  const allAmBonus = save.history.some((h) => h.awards.some((a) => a.includes('All-American'))) ? 6 : 0;
-  const combineBonus = Math.min(18, combineClicks * 0.55);
+  const allAmBonus =
+    save.history.some((h) => h.awards.some((a) => a.includes('All-American'))) ||
+    (save.awardHistory ?? []).some((a) => a.title.includes('All-American') || a.title.includes('Heisman'))
+      ? 6
+      : 0;
+
+  const isStructured = typeof combineInput === 'object' && combineInput !== null;
+  const overallCombineScore = isStructured
+    ? Math.max(0, Math.min(100, Math.round(combineInput.overallCombineScore)))
+    : Math.max(0, Math.min(100, Math.round(combineInput * 3)));
+  const positionDrillScore = isStructured
+    ? Math.max(0, Math.min(100, Math.round(combineInput.positionDrillScore)))
+    : overallCombineScore;
+
+  const combineBonus = Math.min(20, overallCombineScore * 0.2);
   const gradeScore = Math.max(
     18,
     Math.min(100, Math.round(save.player.starRating * 8.5 + prod + levelAdj + natTitleBonus + allAmBonus + combineBonus))
@@ -3179,18 +3945,33 @@ export function evaluateCollegeDraftStock(
   const overall = (round - 1) * 32 + slotInRound;
   const draftTeam = NFL_TEAMS[Math.floor(Math.random() * NFL_TEAMS.length)];
 
-  const fortyYard = Math.round((4.88 - Math.min(0.58, (combineClicks * 0.5 + save.player.attributes.speed * 3.2) * 0.011)) * 100) / 100;
-  const benchReps = Math.round(14 + save.player.attributes.strength * 1.9 + combineClicks * 0.25);
-  const shuttle = Math.round((4.36 - save.player.attributes.speed * 0.032) * 100) / 100;
+  const fortyYard = isStructured
+    ? Number(combineInput.fortyTime.toFixed(2))
+    : Math.round((4.88 - Math.min(0.58, (combineInput * 0.5 + save.player.attributes.speed * 3.2) * 0.011)) * 100) / 100;
+  const benchReps = Math.round(14 + save.player.attributes.strength * 1.9 + overallCombineScore * 0.08);
+  const shuttle = isStructured
+    ? Number(combineInput.shuttleTime.toFixed(2))
+    : Math.round((4.36 - save.player.attributes.speed * 0.032) * 100) / 100;
 
   const report =
     round === 1
-      ? `First-round franchise cornerstone out of ${myTeam.shortName} (${myTeam.conference}).`
+      ? `First-round franchise cornerstone out of ${myTeam.shortName} (${myTeam.conference}) · Combine ${overallCombineScore}/100.`
       : round <= 3
-        ? `Day 2 starter-grade prospect from ${myTeam.name}.`
+        ? `Day 2 starter-grade prospect from ${myTeam.name} · Drill Grade ${positionDrillScore}/100.`
         : `High-upside Day 3 value pick ready to compete in NFL camp.`;
 
-  return { round, overall, teamId: draftTeam.id, fortyYard, benchReps, shuttle, gradeScore, report };
+  return {
+    round,
+    overall,
+    teamId: draftTeam.id,
+    fortyYard,
+    benchReps,
+    shuttle,
+    gradeScore,
+    positionDrillScore,
+    overallCombineScore,
+    report,
+  };
 }
 
 export function generateDraftOrderBoard(
@@ -3205,7 +3986,7 @@ export function generateDraftOrderBoard(
     const pickInRound = ((overall - 1) % 32) + 1;
     const isUser = overall === userDraft.pick;
     const team = isUser
-      ? getTeamById(userDraft.teamId)
+      ? getTeamByIdForEra(userDraft.teamId, 'NFL')
       : NFL_TEAMS[(overall * 7 + save.seasonNumber * 3) % NFL_TEAMS.length];
     board.push({
       round,
@@ -3218,7 +3999,7 @@ export function generateDraftOrderBoard(
         : `${FIRST_NAMES[(overall * 5) % FIRST_NAMES.length]} ${LAST_NAMES[(overall * 11) % LAST_NAMES.length]}`,
       prospectPos: isUser ? save.player.position : draftPositions[(overall * 3) % draftPositions.length],
       prospectSchool: isUser
-        ? getTeamById(save.teamId).shortName
+        ? getTeamByIdForEra(save.teamId, 'COLLEGE').shortName
         : collegeNames[(overall * 13) % collegeNames.length] ?? 'UGA',
     });
   }
@@ -3271,10 +4052,14 @@ export function generateNflFreeAgencyOffers(starRating: number, currentTeamId: s
 export function startNextSeasonSameTeam(save: CareerSave, newTeamId?: string, newEra?: Exclude<CareerEra, 'RETIRED'>): CareerSave {
   const next: CareerSave = JSON.parse(JSON.stringify(save));
   const targetEra = newEra ?? (next.era === 'RETIRED' ? 'NFL' : next.era);
-  const targetTeamId = newTeamId ?? next.teamId;
-  const team = getTeamById(targetTeamId);
+  const rawTeamId = newTeamId ?? next.teamId;
+  const team = getTeamByIdForEra(rawTeamId, targetEra, next.selectedState);
+  const targetTeamId = team.id;
 
   next.era = targetEra;
+  if (targetEra === 'HIGH_SCHOOL' && team.state) {
+    next.selectedState = team.state;
+  }
   next.seasonNumber += 1;
   next.eraYear = newEra ? 1 : next.eraYear + 1;
   next.player.age += 1;
@@ -3358,5 +4143,143 @@ export function startNextSeasonSameTeam(save: CareerSave, newTeamId?: string, ne
     body: `${next.player.firstName} ${next.player.lastName} enters Year ${next.eraYear} (${targetEra.replace('_', ' ')}) rated ${next.player.starRating.toFixed(1)}★.`,
   });
 
+  return next;
+}
+
+/**
+ * Repairs any saved career whose unplayed schedule or standings contain cross-era
+ * or unresolved team IDs (e.g. a legacy fallback to Buffalo Bills inside a High School career).
+ */
+export function sanitizeCareerSave(save: CareerSave): CareerSave {
+  if (!save || save.era === 'RETIRED') return save;
+  const targetEra = save.era;
+  const myTeam = getTeamByIdForEra(save.teamId, targetEra, save.selectedState);
+  const effectiveState =
+    targetEra === 'HIGH_SCHOOL' ? (myTeam.state || save.selectedState) : save.selectedState;
+
+  const scheduleNeedsRepair = (save.schedule || []).some((g) => {
+    if (g.played) return false;
+    if (!g.opponentId || g.opponentId === myTeam.id || !isKnownTeamId(g.opponentId)) return true;
+    return getTeamById(g.opponentId).era !== targetEra;
+  });
+
+  const standingsEntries = Object.entries(save.standings || {});
+  const standingsNeedRepair =
+    standingsEntries.length === 0 ||
+    !save.standings?.[myTeam.id] ||
+    standingsEntries.some(([id]) => !isKnownTeamId(id) || getTeamById(id).era !== targetEra);
+
+  const stateMismatch =
+    targetEra === 'HIGH_SCHOOL' && Boolean(effectiveState) && save.selectedState !== effectiveState;
+
+  if (!scheduleNeedsRepair && !standingsNeedRepair && !stateMismatch && save.teamId === myTeam.id) {
+    return save;
+  }
+
+  const next: CareerSave = JSON.parse(JSON.stringify(save));
+  next.teamId = myTeam.id;
+  if (effectiveState) {
+    next.selectedState = effectiveState;
+  }
+
+  // Filter standings strictly to current era teams & guarantee era pool presence
+  const cleanStandings: Record<string, StandingsRow> = {};
+  for (const [id, row] of Object.entries(next.standings || {})) {
+    if (isKnownTeamId(id) && getTeamById(id).era === targetEra) {
+      cleanStandings[id] = row;
+    }
+  }
+
+  const eraPool =
+    targetEra === 'HIGH_SCHOOL'
+      ? getTeamsForEra('HIGH_SCHOOL', effectiveState).filter((t) => t.era === 'HIGH_SCHOOL')
+      : targetEra === 'COLLEGE'
+        ? COLLEGE_TEAMS.filter((t) => t.era === 'COLLEGE')
+        : NFL_TEAMS.filter((t) => t.era === 'NFL');
+
+  for (const t of [myTeam, ...eraPool]) {
+    if (t.era === targetEra && !cleanStandings[t.id]) {
+      cleanStandings[t.id] = {
+        teamId: t.id,
+        wins: 0,
+        losses: 0,
+        ties: 0,
+        pointsFor: 0,
+        pointsAgainst: 0,
+      };
+    }
+  }
+
+  if (scheduleNeedsRepair) {
+    const usedIds = new Set<string>([myTeam.id]);
+    for (const g of next.schedule || []) {
+      if (g.played && g.opponentId) usedIds.add(g.opponentId);
+      else if (g.opponentId && isKnownTeamId(g.opponentId) && getTeamById(g.opponentId).era === targetEra) {
+        usedIds.add(g.opponentId);
+      }
+    }
+
+    const sameSubPool = eraPool.filter((t) => {
+      if (t.id === myTeam.id) return false;
+      if (targetEra === 'COLLEGE') {
+        return (t.subdivision ?? 'FBS') === (myTeam.subdivision ?? 'FBS');
+      }
+      if (targetEra === 'HIGH_SCHOOL') {
+        return t.division === myTeam.division || t.state === effectiveState;
+      }
+      return true;
+    });
+    const fallbackPool =
+      targetEra === 'HIGH_SCHOOL'
+        ? HIGH_SCHOOL_TEAMS.filter((t) => t.era === 'HIGH_SCHOOL' && t.id !== myTeam.id)
+        : eraPool.filter((t) => t.id !== myTeam.id);
+
+    const candidateQueue = shuffleArr([...sameSubPool, ...eraPool, ...fallbackPool]);
+
+    next.schedule = (next.schedule || []).map((g) => {
+      if (g.played) return g;
+      const validExisting =
+        Boolean(g.opponentId) &&
+        g.opponentId !== myTeam.id &&
+        isKnownTeamId(g.opponentId) &&
+        getTeamById(g.opponentId).era === targetEra;
+      if (validExisting) {
+        if (!cleanStandings[g.opponentId]) {
+          cleanStandings[g.opponentId] = {
+            teamId: g.opponentId,
+            wins: 0,
+            losses: 0,
+            ties: 0,
+            pointsFor: 0,
+            pointsAgainst: 0,
+          };
+        }
+        return g;
+      }
+      const replacement =
+        candidateQueue.find((c) => c.era === targetEra && c.id !== myTeam.id && !usedIds.has(c.id)) ??
+        candidateQueue.find((c) => c.era === targetEra && c.id !== myTeam.id) ??
+        eraPool.find((c) => c.id !== myTeam.id);
+      if (!replacement) return g;
+      usedIds.add(replacement.id);
+      if (!cleanStandings[replacement.id]) {
+        cleanStandings[replacement.id] = {
+          teamId: replacement.id,
+          wins: 0,
+          losses: 0,
+          ties: 0,
+          pointsFor: 0,
+          pointsAgainst: 0,
+        };
+      }
+      return {
+        ...g,
+        opponentId: replacement.id,
+        weather: getWeatherForTeam(g.isHome ? myTeam : replacement),
+      };
+    });
+  }
+
+  next.standings = cleanStandings;
   return next;
 }

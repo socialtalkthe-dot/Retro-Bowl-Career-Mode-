@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   BroadcastNetwork,
   CareerSave,
@@ -19,6 +19,7 @@ import { POSITIONS } from '../../engine/careerEngine';
 import {
   buildDefaultFieldConfig,
   getNetworksForEra,
+  loadSavedFieldPreset,
   saveFieldPreset,
 } from '../../engine/fieldDesigner';
 import {
@@ -217,9 +218,12 @@ export const ExhibitionSetupView: React.FC<ExhibitionSetupViewProps> = ({
   const awayInPool = awayPool.some((t) => t.id === awayTeam.id);
   const homeInPool = homePool.some((t) => t.id === homeTeam.id);
 
-  const [customField, setCustomField] = useState<CustomFieldConfig>(() =>
-    buildDefaultFieldConfig(homeTeam, 'SUN')
+  const [customField, setCustomField] = useState<CustomFieldConfig>(
+    () => loadSavedFieldPreset(homeTeam.id) ?? buildDefaultFieldConfig(homeTeam, 'SUN')
   );
+  useEffect(() => {
+    setCustomField(loadSavedFieldPreset(homeTeam.id) ?? buildDefaultFieldConfig(homeTeam, 'SUN'));
+  }, [homeTeam.id]);
   const [liveSnapshot, setLiveSnapshot] = useState<RetroBowlSaveSnapshot | null>(null);
   const [playing, setPlaying] = useState(false);
   const [lastBoxScore, setLastBoxScore] = useState<{

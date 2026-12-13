@@ -125,6 +125,23 @@ for (const t of ALL_TEAMS) {
   }
 }
 
+export function isKnownTeamId(id: string): boolean {
+  if (!id) return false;
+  if (getCustomTeamById(id)) return true;
+  if (getCustomHighSchools().some((t) => t.id === id)) return true;
+  if (TEAM_BY_ID_MAP.has(id)) return true;
+  if (HS_LEGACY_ID_MAP.has(id)) return true;
+  const clean = id.trim();
+  const stripped = clean.replace(/^nfl_/i, '').replace(/\./g, '').toUpperCase();
+  return Boolean(
+    TEAM_BY_ID_MAP.get(`nfl_${stripped.toLowerCase()}`) ||
+      TEAM_BY_SHORT_MAP.get(stripped) ||
+      (stripped === 'WSH' && TEAM_BY_ID_MAP.has('nfl_was')) ||
+      (stripped === 'LA' && TEAM_BY_ID_MAP.has('nfl_lar')) ||
+      (stripped === 'JAC' && TEAM_BY_ID_MAP.has('nfl_jax'))
+  );
+}
+
 export function getTeamById(id: string): LeagueTeam {
   if (!id) return NFL_TEAMS[0];
   const customBuilt = getCustomTeamById(id);
@@ -152,13 +169,33 @@ export function getTeamById(id: string): LeagueTeam {
   return NFL_TEAMS[0];
 }
 
+export function getTeamByIdForEra(
+  id: string,
+  era: 'HIGH_SCHOOL' | 'COLLEGE' | 'NFL' | 'RETIRED',
+  state?: string
+): LeagueTeam {
+  if (era === 'RETIRED') return getTeamById(id);
+  if (id && isKnownTeamId(id)) {
+    const resolved = getTeamById(id);
+    if (resolved.era === era) return resolved;
+  }
+  if (era === 'HIGH_SCHOOL') {
+    const statePool = getHighSchoolsByState(state);
+    return statePool[0] ?? HIGH_SCHOOL_TEAMS[0];
+  }
+  if (era === 'COLLEGE') {
+    return COLLEGE_TEAMS[0];
+  }
+  return NFL_TEAMS[0];
+}
+
 export function getTeamsForEra(era: 'HIGH_SCHOOL' | 'COLLEGE' | 'NFL', state?: string): LeagueTeam[] {
   if (era === 'HIGH_SCHOOL') {
-    const custom = getCustomHighSchools();
+    const custom = getCustomHighSchools().filter((t) => t.era === 'HIGH_SCHOOL');
     const filteredCustom = state && state !== 'ALL' ? custom.filter((t) => t.state === state) : custom;
-    const base = getHighSchoolsByState(state);
+    const base = getHighSchoolsByState(state).filter((t) => t.era === 'HIGH_SCHOOL');
     return filteredCustom.length > 0 ? [...filteredCustom, ...base] : base;
   }
-  if (era === 'COLLEGE') return COLLEGE_TEAMS;
-  return NFL_TEAMS;
+  if (era === 'COLLEGE') return COLLEGE_TEAMS.filter((t) => t.era === 'COLLEGE');
+  return NFL_TEAMS.filter((t) => t.era === 'NFL');
 }

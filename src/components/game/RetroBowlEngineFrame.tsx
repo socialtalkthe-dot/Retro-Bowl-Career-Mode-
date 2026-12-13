@@ -12,10 +12,39 @@ import {
   buildStatLineFromTelemetry,
   DecodedGmRosterStats,
   LiveMatchTelemetry,
+  OnlineMatchBallState,
+  OnlineMatchChatMessage,
+  OnlineMatchPlayer2Input,
+  OnlineMatchPlayerNode,
+  OnlineSyncedMatchState,
   RetroBowlSaveSnapshot,
   snapshotRetroBowlSavedata,
 } from '../../engine/retroBowlBridge';
 import { BroadcastScorebug, ScorebugData } from './BroadcastScorebug';
+
+interface OnlineMultiplayerFrameConfig {
+  role: 'HOST' | 'GUEST';
+  roomId: string;
+  localUid: string;
+  localName: string;
+  remoteMatchState: OnlineSyncedMatchState | null;
+  chatMessages: OnlineMatchChatMessage[];
+  onEmitHostState?: (packet: {
+    quarter: number;
+    clock: number;
+    homeScore: number;
+    awayScore: number;
+    possession: 'away' | 'home';
+    down: number;
+    distance: number;
+    yardLine: number;
+    ballState: OnlineMatchBallState | null;
+    playerPositions: OnlineMatchPlayerNode[];
+    playOutcome: string;
+  }) => void;
+  onEmitGuestInput?: (input: OnlineMatchPlayer2Input) => void;
+  onSendChatMessage: (text: string) => void;
+}
 
 interface RetroBowlEngineFrameProps {
   era?: CareerEra;
@@ -63,6 +92,7 @@ interface RetroBowlEngineFrameProps {
   onLiveScoreChange?: (myScore: number, oppScore: number) => void;
   onAbort: () => void;
   onOpenOptions?: () => void;
+  onlineMultiplayer?: OnlineMultiplayerFrameConfig;
 }
 
 interface LiveEngineState {
@@ -172,14 +202,29 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
   onLiveScoreChange,
   onAbort,
   onOpenOptions,
+  onlineMultiplayer,
+  customField,
 }) => {
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
+  const guestCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const hasAutoRecordedRef = useRef(false);
   const onRecordRef = useRef(onSyncCompletedMatch);
   onRecordRef.current = onSyncCompletedMatch;
   const onLiveScoreChangeRef = useRef(onLiveScoreChange);
   onLiveScoreChangeRef.current = onLiveScoreChange;
+  const onlineMpRef = useRef(onlineMultiplayer);
+  onlineMpRef.current = onlineMultiplayer;
   const lastReportedScoreRef = useRef<string>('0-0');
+  const lastRemoteInputSeqRef = useRef<number>(-1);
+  const guestKeysRef = useRef({ up: false, down: false, left: false, right: false, action: false, switchBtn: false });
+  const guestSeqRef = useRef(1);
+
+  const isOnlineGuest = onlineMultiplayer?.role === 'GUEST';
+  const [chatOpen, setChatOpen] = useState(false);
+  const [chatDraft, setChatDraft] = useState('');
+  const [unreadChatCount, setUnreadChatCount] = useState(0);
+  const seenChatIdsRef = useRef<Set<string>>(new Set());
+  const chatScrollRef = useRef<HTMLDivElement | null>(null);
 
   const [gameLoaded, setGameLoaded] = useState(false);
   const [reloadNonce, setReloadNonce] = useState(1);
@@ -379,6 +424,19 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
       if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
       if (e.code === 'Space' && tag === 'BUTTON') return;
 
+      if (isOnlineGuest) {
+        if (e.code === 'KeyW' || e.code === 'ArrowUp') { e.preventDefault(); guestKeysRef.current.up = true; }
+        if (e.code === 'KeyS' || e.code === 'ArrowDown') { e.preventDefault(); guestKeysRef.current.down = true; }
+        if (e.code === 'KeyA' || e.code === 'ArrowLeft') { e.preventDefault(); guestKeysRef.current.left = true; }
+        if (e.code === 'KeyD' || e.code === 'ArrowRight') { e.preventDefault(); guestKeysRef.current.right = true; }
+        if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') guestKeysRef.current.action = true;
+        if (e.code === 'Space') {
+          e.preventDefault();
+          guestKeysRef.current.switchBtn = true;
+        }
+        return;
+      }
+
       if (e.code === 'Space') {
         e.preventDefault();
         if (practiceMode > 0) {
@@ -396,6 +454,15 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
     };
 
     const onKeyUp = (e: KeyboardEvent) => {
+      if (isOnlineGuest) {
+        if (e.code === 'KeyW' || e.code === 'ArrowUp') guestKeysRef.current.up = false;
+        if (e.code === 'KeyS' || e.code === 'ArrowDown') guestKeysRef.current.down = false;
+        if (e.code === 'KeyA' || e.code === 'ArrowLeft') guestKeysRef.current.left = false;
+        if (e.code === 'KeyD' || e.code === 'ArrowRight') guestKeysRef.current.right = false;
+        if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') guestKeysRef.current.action = false;
+        if (e.code === 'Space') guestKeysRef.current.switchBtn = false;
+        return;
+      }
       if (e.code === 'Space' || isNavKey(e.code)) {
         sendCommandToEngine({ type: 'RB_KEY_INPUT', code: e.code, isDown: false });
       }
@@ -407,7 +474,229 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
     };
-  }, [practiceMode, sendCommandToEngine, shouldFreezeEngine]);
+  }, [isOnlineGuest, practiceMode, sendCommandToEngine, shouldFreezeEngine]);
+
+  // Track unread in-game chat messages cleanly (no preset suggestions)
+  useEffect(() => {
+    const msgs = onlineMultiplayer?.chatMessages ?? [];
+    if (msgs.length === 0) return;
+    let added = 0;
+    for (const m of msgs) {
+      if (!seenChatIdsRef.current.has(m.id)) {
+        seenChatIdsRef.current.add(m.id);
+        if (!chatOpen && m.senderUid !== onlineMultiplayer?.localUid) {
+          added++;
+        }
+      }
+    }
+    if (added > 0) {
+      setUnreadChatCount((prev) => prev + added);
+    }
+    if (chatOpen && chatScrollRef.current) {
+      chatScrollRef.current.scrollTop = chatScrollRef.current.scrollHeight;
+    }
+  }, [chatOpen, onlineMultiplayer?.chatMessages, onlineMultiplayer?.localUid]);
+
+  // HOST: forward incoming Player 2 inputs into GameMaker bridge
+  useEffect(() => {
+    if (onlineMultiplayer?.role !== 'HOST') return;
+    const p2 = onlineMultiplayer.remoteMatchState?.player2Input;
+    if (!p2) return;
+    if (p2.seq === lastRemoteInputSeqRef.current) return;
+    lastRemoteInputSeqRef.current = p2.seq;
+    sendCommandToEngine({
+      type: 'RB_REMOTE_P2_INPUT',
+      dx: p2.dx,
+      dy: p2.dy,
+      action: p2.action,
+      switchBtn: p2.switchBtn,
+      seq: p2.seq,
+    });
+  }, [onlineMultiplayer?.role, onlineMultiplayer?.remoteMatchState?.player2Input, sendCommandToEngine]);
+
+  // GUEST: stream live player2Input (~80ms) & sync live scoreboard + final completion from matches/{roomId}
+  useEffect(() => {
+    if (!isOnlineGuest) return;
+    const id = window.setInterval(() => {
+      const k = guestKeysRef.current;
+      const dx = (k.right ? 1 : 0) - (k.left ? 1 : 0);
+      const dy = (k.down ? 1 : 0) - (k.up ? 1 : 0);
+      const hasInput = dx !== 0 || dy !== 0 || k.action || k.switchBtn;
+      if (!hasInput) return;
+      const seq = ++guestSeqRef.current;
+      onlineMpRef.current?.onEmitGuestInput?.({
+        dx,
+        dy,
+        action: k.action,
+        switchBtn: k.switchBtn,
+        seq,
+        updatedMs: Date.now(),
+      });
+      k.switchBtn = false;
+    }, 80);
+    return () => window.clearInterval(id);
+  }, [isOnlineGuest]);
+
+  useEffect(() => {
+    if (!isOnlineGuest) return;
+    const remote = onlineMultiplayer?.remoteMatchState;
+    if (!remote) return;
+    setGameLoaded(true);
+    setLiveState((prev) => ({
+      ...prev,
+      awayScore: Math.round(remote.awayScore ?? prev.awayScore),
+      homeScore: Math.round(remote.homeScore ?? prev.homeScore),
+      quarter: Math.max(1, Math.round(remote.quarter ?? prev.quarter)),
+      clockSeconds: Math.max(0, Math.round(remote.clock ?? prev.clockSeconds)),
+      possession: remote.possession === 'away' ? 'away' : 'home',
+      down: Math.max(1, Math.min(4, Math.round(remote.down ?? prev.down))),
+      yardsToGo: Math.max(1, Math.round(remote.distance ?? prev.yardsToGo)),
+      scrimmage: Math.round(remote.yardLine ?? prev.scrimmage),
+      isLivePlay: true,
+    }));
+    if (remote.status === 'final' && !hasAutoRecordedRef.current) {
+      hasAutoRecordedRef.current = true;
+      const myLive = isHome ? remote.homeScore : remote.awayScore;
+      const oppLive = isHome ? remote.awayScore : remote.homeScore;
+      onRecordRef.current(Math.round(myLive), Math.round(oppLive), snapshotRetroBowlSavedata());
+    }
+  }, [isHome, isOnlineGuest, onlineMultiplayer?.remoteMatchState]);
+
+  // GUEST: Render synchronized 16-bit live turf + players + ball from matches/{roomId}
+  useEffect(() => {
+    if (!isOnlineGuest) return;
+    let raf = 0;
+    const render = () => {
+      const canvas = guestCanvasRef.current;
+      if (canvas) {
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          const w = canvas.width;
+          const h = canvas.height;
+          const remote = onlineMpRef.current?.remoteMatchState;
+          const players = remote?.playerPositions ?? [];
+          const ball = remote?.ballState ?? null;
+          const scrimYard = remote?.yardLine ?? 0;
+          const scrimX = 1300 + scrimYard * 20;
+          const distYards = remote?.distance ?? 10;
+          const focusX = ball ? ball.x : scrimX;
+          const camW = 720;
+          const camH = 380;
+          const camX = Math.max(0, Math.min(2600 - camW, focusX - camW * 0.48));
+          const camY = 300 - camH * 0.5;
+          const sx = (gx: number) => ((gx - camX) / camW) * w;
+          const sy = (gy: number) => ((gy - camY) / camH) * h;
+
+          ctx.imageSmoothingEnabled = false;
+          ctx.fillStyle = customField.turfPrimary || '#2f8236';
+          ctx.fillRect(0, 0, w, h);
+
+          // Alternating yard stripes
+          for (let yd = 0; yd < 100; yd += 5) {
+            const x0 = sx(300 + yd * 20);
+            const x1 = sx(300 + (yd + 5) * 20);
+            if ((yd / 5) % 2 === 1) {
+              ctx.fillStyle = customField.turfSecondary || '#29722f';
+              ctx.fillRect(x0, sy(132), x1 - x0, sy(468) - sy(132));
+            }
+          }
+
+          // Endzones (Left: Away, Right: Home)
+          const leftEzX = sx(100);
+          const leftEzW = sx(300) - leftEzX;
+          ctx.fillStyle = oppTeam.uniforms.endzone || oppTeam.uniforms.home.shirt;
+          ctx.fillRect(leftEzX, sy(132), leftEzW, sy(468) - sy(132));
+          const rightEzX = sx(2300);
+          const rightEzW = sx(2500) - rightEzX;
+          ctx.fillStyle = myTeam.uniforms.endzone || myTeam.uniforms.home.shirt;
+          ctx.fillRect(rightEzX, sy(132), rightEzW, sy(468) - sy(132));
+
+          // Sidelines & Yard lines
+          ctx.strokeStyle = '#FFFFFF';
+          ctx.lineWidth = 2;
+          ctx.strokeRect(sx(100), sy(132), sx(2500) - sx(100), sy(468) - sy(132));
+          for (let yd = 0; yd <= 100; yd += 10) {
+            const lx = sx(300 + yd * 20);
+            ctx.beginPath();
+            ctx.moveTo(lx, sy(132));
+            ctx.lineTo(lx, sy(468));
+            ctx.stroke();
+            const labelNum = yd <= 50 ? yd : 100 - yd;
+            if (labelNum > 0) {
+              ctx.fillStyle = 'rgba(255,255,255,0.8)';
+              ctx.font = 'bold 12px monospace';
+              ctx.textAlign = 'center';
+              ctx.fillText(String(labelNum), lx, sy(160));
+              ctx.fillText(String(labelNum), lx, sy(450));
+            }
+          }
+
+          // Line of Scrimmage (Blue) & 1st Down Line (Gold)
+          ctx.strokeStyle = '#3B82F6';
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.moveTo(sx(scrimX), sy(132));
+          ctx.lineTo(sx(scrimX), sy(468));
+          ctx.stroke();
+
+          const dirSign = remote?.possession === 'home' ? -1 : 1;
+          const firstDownX = Math.max(300, Math.min(2300, scrimX + dirSign * distYards * 20));
+          ctx.strokeStyle = '#E8C14B';
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.moveTo(sx(firstDownX), sy(132));
+          ctx.lineTo(sx(firstDownX), sy(468));
+          ctx.stroke();
+
+          // Render Players (Home: t=1, Away: t=0)
+          for (const pl of players) {
+            const px = sx(pl.x);
+            const py = sy(pl.y);
+            const teamObj = pl.t === 1 ? myTeam : oppTeam;
+            const kit = pl.t === 1 ? teamObj.uniforms.home : teamObj.uniforms.away;
+            ctx.fillStyle = 'rgba(0,0,0,0.35)';
+            ctx.fillRect(px - 8, py + 7, 16, 4);
+            // Jersey
+            ctx.fillStyle = kit.shirt;
+            ctx.fillRect(px - 7, py - 6, 14, 12);
+            ctx.strokeStyle = '#000000';
+            ctx.lineWidth = 1.5;
+            ctx.strokeRect(px - 7, py - 6, 14, 12);
+            // Helmet
+            ctx.fillStyle = kit.helmet;
+            ctx.fillRect(px - 5, py - 13, 10, 8);
+            ctx.strokeRect(px - 5, py - 13, 10, 8);
+            if (pl.h === 1) {
+              ctx.strokeStyle = '#E8C14B';
+              ctx.lineWidth = 2;
+              ctx.strokeRect(px - 10, py - 15, 20, 24);
+            }
+          }
+
+          // Render Football & shadow
+          if (ball) {
+            const bx = sx(ball.x);
+            const by = sy(ball.y);
+            const bz = Math.max(0, ball.z || 0) * 0.9;
+            ctx.fillStyle = 'rgba(0,0,0,0.45)';
+            ctx.beginPath();
+            ctx.ellipse(bx, by + 5, 6, 3, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = '#92400E';
+            ctx.strokeStyle = '#FDE68A';
+            ctx.lineWidth = 1.5;
+            ctx.beginPath();
+            ctx.ellipse(bx, by - bz, 6, 4, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+          }
+        }
+      }
+      raf = window.requestAnimationFrame(render);
+    };
+    raf = window.requestAnimationFrame(render);
+    return () => window.cancelAnimationFrame(raf);
+  }, [customField.turfPrimary, customField.turfSecondary, isOnlineGuest, myTeam, oppTeam]);
 
   const handleSelectCoverage = useCallback(
     (idx: number, label: string) => {
@@ -639,6 +928,30 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
         if (scoreKey !== lastReportedScoreRef.current) {
           lastReportedScoreRef.current = scoreKey;
           onLiveScoreChangeRef.current?.(myLiveScore, oppLiveScore);
+        }
+        const rawOnline = data as unknown as {
+          ballState?: OnlineMatchBallState | null;
+          playerPositions?: OnlineMatchPlayerNode[] | null;
+          playOutcome?: string;
+        };
+        if (
+          onlineMpRef.current?.role === 'HOST' &&
+          onlineMpRef.current.onEmitHostState &&
+          (rawOnline.ballState || Array.isArray(rawOnline.playerPositions))
+        ) {
+          onlineMpRef.current.onEmitHostState({
+            quarter: typeof data.quarter === 'number' ? Math.round(data.quarter) : 1,
+            clock: typeof data.clockSeconds === 'number' ? Math.max(0, Math.round(data.clockSeconds)) : 150,
+            homeScore: nextHome,
+            awayScore: nextAway,
+            possession: data.possession === 'home' ? 'home' : 'away',
+            down: typeof data.down === 'number' ? Math.max(1, Math.min(4, Math.round(data.down))) : 1,
+            distance: typeof data.yardsToGo === 'number' ? Math.max(1, Math.round(data.yardsToGo)) : 10,
+            yardLine: typeof data.scrimmage === 'number' ? Math.round(data.scrimmage) : 0,
+            ballState: rawOnline.ballState ?? null,
+            playerPositions: Array.isArray(rawOnline.playerPositions) ? rawOnline.playerPositions : [],
+            playOutcome: typeof rawOnline.playOutcome === 'string' ? rawOnline.playOutcome : '',
+          });
         }
         const rawStats = data.playerStats;
         const liveDown = typeof data.down === 'number' ? Math.round(data.down) : 1;
@@ -968,6 +1281,56 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
           </div>
         )}
 
+        {isOnlineGuest ? (
+          <div className="relative w-full h-full bg-[#142f18] flex items-center justify-center">
+            <canvas
+              ref={guestCanvasRef}
+              width={960}
+              height={540}
+              className="w-full h-full object-contain block"
+            />
+            <div className="absolute top-2 left-3 z-20 bg-[#062B66]/90 border-2 border-[#E8C14B] px-2.5 py-1 text-[8px] text-[#E8C14B]">
+              SYNCED LIVE · PLAYER 2 · WASD/ARROWS MOVE · SHIFT TACKLE · SPACE SWITCH
+            </div>
+            {onlineMultiplayer?.remoteMatchState?.playOutcome && (
+              <div className="absolute top-2 left-1/2 -translate-x-1/2 z-20 bg-[#062B66] border-2 border-white px-3 py-1 text-[8px] text-white shadow-[2px_2px_0_#000]">
+                {onlineMultiplayer.remoteMatchState.playOutcome.toUpperCase()}
+              </div>
+            )}
+            <div className="absolute bottom-3 left-3 z-30 flex items-center gap-1.5 sm:hidden">
+              {(['LEFT', 'UP', 'DOWN', 'RIGHT'] as const).map((dir) => (
+                <button
+                  key={dir}
+                  type="button"
+                  onPointerDown={() => {
+                    if (dir === 'LEFT') guestKeysRef.current.left = true;
+                    if (dir === 'RIGHT') guestKeysRef.current.right = true;
+                    if (dir === 'UP') guestKeysRef.current.up = true;
+                    if (dir === 'DOWN') guestKeysRef.current.down = true;
+                  }}
+                  onPointerUp={() => {
+                    guestKeysRef.current.left = false;
+                    guestKeysRef.current.right = false;
+                    guestKeysRef.current.up = false;
+                    guestKeysRef.current.down = false;
+                  }}
+                  className="bg-[#062B66] border-2 border-white px-2 py-1.5 text-[7px] text-white"
+                >
+                  {dir[0]}
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={() => {
+                  guestKeysRef.current.switchBtn = true;
+                }}
+                className="bg-[#E8C14B] border-2 border-white px-2 py-1.5 text-[7px] text-black"
+              >
+                SW
+              </button>
+            </div>
+          </div>
+        ) : (
         <iframe
           ref={iframeRef}
           key={reloadNonce}
@@ -1028,6 +1391,83 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
           className="w-full h-full border-0 block overflow-hidden bg-[#142f18]"
           allow="autoplay; fullscreen"
         />
+        )}
+
+        {/* Collapsible Bottom-Right Online CHAT Popup (anchored cleanly above TO / AUD buttons, zero preset suggestions) */}
+        {onlineMultiplayer && (
+          <div className="absolute bottom-16 sm:bottom-20 right-3 z-40 flex flex-col items-end">
+            {chatOpen ? (
+              <div className="w-[260px] bg-[#062B66] border-2 border-white shadow-[4px_4px_0_#000] flex flex-col">
+                <div className="flex items-center justify-between px-2.5 py-1.5 bg-[#041D48] border-b-2 border-white">
+                  <span className="text-[8px] text-[#E8C14B]">MATCH CHAT</span>
+                  <button
+                    type="button"
+                    onClick={() => setChatOpen(false)}
+                    className="px-1.5 py-0.5 bg-[#C82323] border border-white text-[7px] text-white cursor-pointer"
+                  >
+                    X
+                  </button>
+                </div>
+                <div
+                  ref={chatScrollRef}
+                  className="h-36 overflow-y-auto p-2 space-y-1.5 text-[7px] leading-relaxed bg-[#041D48]/80"
+                >
+                  {onlineMultiplayer.chatMessages.length === 0 ? (
+                    <div className="text-white/60 text-center py-6">NO MESSAGES YET</div>
+                  ) : (
+                    onlineMultiplayer.chatMessages.map((msg) => (
+                      <div key={msg.id} className="text-white break-words">
+                        <span className="text-[#E8C14B]">{msg.senderName.toUpperCase()}: </span>
+                        <span>{msg.text}</span>
+                      </div>
+                    ))
+                  )}
+                </div>
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const trimmed = chatDraft.trim();
+                    if (!trimmed) return;
+                    onlineMultiplayer.onSendChatMessage(trimmed);
+                    setChatDraft('');
+                  }}
+                  className="flex border-t-2 border-white"
+                >
+                  <input
+                    type="text"
+                    maxLength={160}
+                    value={chatDraft}
+                    onChange={(e) => setChatDraft(e.target.value)}
+                    placeholder="TYPE MESSAGE..."
+                    className="flex-1 min-w-0 bg-[#062B66] px-2 py-1.5 text-[8px] text-white placeholder:text-white/50 focus:outline-none"
+                  />
+                  <button
+                    type="submit"
+                    className="bg-[#E8C14B] text-black px-2.5 py-1.5 text-[7px] border-l-2 border-white cursor-pointer"
+                  >
+                    SEND
+                  </button>
+                </form>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  setChatOpen(true);
+                  setUnreadChatCount(0);
+                }}
+                className="relative bg-[#062B66] border-2 border-white shadow-[3px_3px_0_#000] px-3 py-1.5 text-[8px] text-[#E8C14B] hover:bg-[#0B3D91] cursor-pointer"
+              >
+                CHAT
+                {unreadChatCount > 0 && (
+                  <span className="ml-1.5 inline-block bg-[#C82323] border border-white px-1 text-[7px] text-white">
+                    {unreadChatCount}
+                  </span>
+                )}
+              </button>
+            )}
+          </div>
+        )}
 
         {/* 5-Second Sim-to-Snap Transition Buffer Banner */}
         {!isPaused && bufferState && bufferState.until > bufferNow && (

@@ -204,6 +204,11 @@ export interface ScheduleGame {
   weather: WeatherType;
   isPlayoff?: boolean;
   playoffRoundName?: string;
+  isNonConf?: boolean;
+  scheduleContract?: 'HOME_AND_HOME' | 'HOME' | 'AWAY' | 'NEUTRAL';
+  sosBoost?: number;
+  rivalryBoost?: number;
+  contractPayout?: number;
   playerTeamScore?: number;
   opponentScore?: number;
   gameRating?: number;
@@ -416,6 +421,61 @@ export interface CoachObjectiveOutcome {
   promotedRole?: string;
 }
 
+export interface AwardCeremonyItem {
+  id: string;
+  title: string;
+  era: Exclude<CareerEra, 'RETIRED'>;
+  season: number;
+  teamName: string;
+  level:
+    | 'DISTRICT'
+    | 'CONFERENCE'
+    | 'STATE'
+    | 'NATIONAL'
+    | 'PRO'
+    | 'MVP'
+    | 'POSITION'
+    | 'CHAMPIONSHIP';
+  detail: string;
+}
+
+export interface HeismanFinalist {
+  name: string;
+  school: string;
+  position: Position;
+  statLine: string;
+  votesPct: number;
+  isUser: boolean;
+}
+
+export interface SeasonRecapSummary {
+  season: number;
+  era: Exclude<CareerEra, 'RETIRED'>;
+  teamId: string;
+  teamName: string;
+  record: string;
+  finishLabel: string;
+  bracketRounds: Array<{
+    round: string;
+    matchup: string;
+    result: string;
+    won: boolean;
+  }>;
+  championName: string;
+  awards: AwardCeremonyItem[];
+  heismanFinalists?: HeismanFinalist[];
+  recruitingNote?: string;
+  recruitingStars?: number;
+  nextStepLabel: string;
+}
+
+export interface CombineDrillResults {
+  fortyTime: number;
+  shuttleTime: number;
+  positionDrillScore: number;
+  overallCombineScore: number;
+}
+
 export interface CareerSave {
   id: string;
   createdAt: number;
@@ -428,6 +488,7 @@ export interface CareerSave {
   phase:
     | 'REGULAR_SEASON'
     | 'PLAYOFFS'
+    | 'SEASON_RECAP'
     | 'HS_RECRUITING'
     | 'OFFSEASON_RECRUITING'
     | 'COLLEGE_OFFSEASON'
@@ -511,11 +572,15 @@ export interface CareerSave {
   activeObjective?: CoachObjective | null;
   lastObjectiveResult?: CoachObjectiveOutcome | null;
   pendingOffers: OfferOption[];
+  awardHistory?: AwardCeremonyItem[];
+  seasonRecap?: SeasonRecapSummary | null;
   combineScore?: {
     fortyYard: number;
     benchReps: number;
     shuttle: number;
     draftRoundProj: number;
+    positionDrillScore?: number;
+    overallCombineScore?: number;
   };
   draftInfo?: {
     round: number;

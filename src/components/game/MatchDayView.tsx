@@ -7,7 +7,7 @@ import {
   ScheduleGame,
   StatLine,
 } from '../../types/career';
-import { getTeamById } from '../../data/teams';
+import { getTeamByIdForEra } from '../../data/teams';
 import {
   calcMatchXp,
   calcNextLevelXp,
@@ -96,8 +96,14 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
   onOpenOptions,
 }) => {
   const [lockedGame] = useState(() => game);
-  const myTeam = useMemo(() => getTeamById(save.teamId), [save.teamId]);
-  const oppTeam = useMemo(() => getTeamById(lockedGame.opponentId), [lockedGame.opponentId]);
+  const myTeam = useMemo(
+    () => getTeamByIdForEra(save.teamId, save.era, save.selectedState),
+    [save.teamId, save.era, save.selectedState]
+  );
+  const oppTeam = useMemo(
+    () => getTeamByIdForEra(lockedGame.opponentId, save.era, myTeam.state || save.selectedState),
+    [lockedGame.opponentId, save.era, myTeam.state, save.selectedState]
+  );
   const myRank = useMemo(() => getTeamRank(save, save.teamId), [save, save.teamId]);
   const oppRank = useMemo(() => getTeamRank(save, lockedGame.opponentId), [save, lockedGame.opponentId]);
 

@@ -10,7 +10,9 @@ import {
 import {
   COLLEGE_TEAMS,
   getTeamById,
+  getTeamByIdForEra,
   getTeamsForEra,
+  HIGH_SCHOOL_TEAMS,
   NFL_TEAMS,
   resolveNflLogoUrl,
 } from '../data/teams';
@@ -112,10 +114,72 @@ export interface BridgeConfigPayload {
   awayEra?: string;
   homeEra?: string;
   difficultyProfile?: DifficultyProfile;
+  onlineRole?: 'HOST' | 'GUEST';
   autoLaunchMatch: boolean;
   teamsTxt: string;
   uniformsDefaultTxt: string;
   updatedAt: number;
+}
+
+export interface OnlineMatchBallState {
+  x: number;
+  y: number;
+  z: number;
+  state: number;
+  holderId: number;
+}
+
+export interface OnlineMatchPlayerNode {
+  id: number;
+  x: number;
+  y: number;
+  t: 0 | 1;
+  p: number;
+  a: number;
+  f: -1 | 1;
+  h: 0 | 1;
+}
+
+export interface OnlineMatchPlayer2Input {
+  dx: number;
+  dy: number;
+  action: boolean;
+  switchBtn: boolean;
+  seq: number;
+  updatedMs: number;
+}
+
+export interface OnlineMatchChatMessage {
+  id: string;
+  senderUid?: string;
+  senderName: string;
+  text: string;
+  ts: number;
+}
+
+export interface OnlineSyncedMatchState {
+  roomId: string;
+  hostUid: string;
+  guestUid: string;
+  teamAId: string;
+  teamBId: string;
+  difficulty: 'EASY' | 'MEDIUM' | 'HARD' | 'EXTREME';
+  evenTeams: boolean;
+  quarterLength: 2 | 2.5 | 3;
+  status: 'live' | 'final';
+  quarter: number;
+  clock: number;
+  homeScore: number;
+  awayScore: number;
+  possession: 'away' | 'home';
+  down: number;
+  distance: number;
+  yardLine: number;
+  ballState?: OnlineMatchBallState | null;
+  playerPositions?: OnlineMatchPlayerNode[];
+  playOutcome?: string;
+  player2Input?: OnlineMatchPlayer2Input | null;
+  chatMessages?: OnlineMatchChatMessage[];
 }
 
 export interface DecodedGmRosterStats {
@@ -190,20 +254,31 @@ function buildLeague32Teams(
   oppTeam: LeagueTeam,
   era: 'HIGH_SCHOOL' | 'COLLEGE' | 'NFL',
   selectedState?: string,
-  evenTeams?: boolean
+  evenTeams?: boolean,
+  allowCrossTierFiller = false
 ): LeagueTeam[] {
   const sourcePool =
     era === 'HIGH_SCHOOL'
-      ? [...getTeamsForEra('HIGH_SCHOOL', selectedState), ...COLLEGE_TEAMS]
+      ? [
+          ...getTeamsForEra('HIGH_SCHOOL', selectedState || myTeam.state),
+          ...HIGH_SCHOOL_TEAMS.slice(0, 64),
+        ]
       : era === 'COLLEGE'
         ? [
-            ...COLLEGE_TEAMS.filter((t) => t.conference === myTeam.conference),
+            ...COLLEGE_TEAMS.filter(
+              (t) =>
+                t.conference === myTeam.conference &&
+                (t.subdivision ?? 'FBS') === (myTeam.subdivision ?? 'FBS')
+            ),
+            ...COLLEGE_TEAMS.filter(
+              (t) => (t.subdivision ?? 'FBS') === (myTeam.subdivision ?? 'FBS')
+            ),
             ...COLLEGE_TEAMS,
           ]
         : NFL_TEAMS;
 
   const normalizeTeam = (t: LeagueTeam): LeagueTeam =>
-    evenTeams ? { ...t, offense: 7, defense: 7 } : t;
+    evenTeams ? { ...t, ovr: 85, offense: 8, defense: 9 } : t;
 
   const unique: LeagueTeam[] = [normalizeTeam(myTeam)];
   const seen = new Set<string>([myTeam.id]);
@@ -213,16 +288,19 @@ function buildLeague32Teams(
   }
   for (const t of sourcePool) {
     if (unique.length >= 32) break;
+    if (!allowCrossTierFiller && t.era !== era) continue;
     if (!seen.has(t.id)) {
       unique.push(normalizeTeam(t));
       seen.add(t.id);
     }
   }
-  for (const t of NFL_TEAMS) {
-    if (unique.length >= 32) break;
-    if (!seen.has(t.id)) {
-      unique.push(normalizeTeam(t));
-      seen.add(t.id);
+  if (allowCrossTierFiller) {
+    for (const t of [...COLLEGE_TEAMS, ...NFL_TEAMS]) {
+      if (unique.length >= 32) break;
+      if (!seen.has(t.id)) {
+        unique.push(normalizeTeam(t));
+        seen.add(t.id);
+      }
     }
   }
   return unique.slice(0, 32);
@@ -673,9 +751,9 @@ function applyCrossTierTeamScaling(
 ): { team: LeagueTeam; attrScale: number; effectivePower: number } {
   if (evenTeams) {
     return {
-      team: { ...team, offense: 7, defense: 7 },
+      team: { ...team, ovr: 85, offense: 8, defense: 9 },
       attrScale: 1,
-      effectivePower: 70,
+      effectivePower: 85,
     };
   }
   const tierA = getTeamPowerTier(team);
@@ -852,9 +930,9 @@ export function prepareRetroBowlCareerMatch(
   game: ScheduleGame
 ): { config: BridgeConfigPayload; snapshot: RetroBowlSaveSnapshot } {
   const era = save.era === 'RETIRED' ? 'NFL' : save.era;
-  const myTeam = getTeamById(save.teamId);
-  const oppTeam = getTeamById(game.opponentId);
-  const teams32 = buildLeague32Teams(myTeam, oppTeam, era, save.selectedState);
+  const myTeam = getTeamByIdForEra(save.teamId, era, save.selectedState);
+  const oppTeam = getTeamByIdForEra(game.opponentId, era, myTeam.state || save.selectedState);
+  const teams32 = buildLeague32Teams(myTeam, oppTeam, era, myTeam.state || save.selectedState, false, false);
   const uniformsDefaultTxt = buildRetroBowlUniformsTxt(teams32);
   const teamsTxt = buildRetroBowlTeamsTxt(teams32, save.uniformChoice);
 
@@ -1065,6 +1143,7 @@ export function prepareRetroBowlExhibitionMatch(params: {
   playBothSides?: boolean;
   evenTeams?: boolean;
   replaysMode?: 'OFF' | 'BIG_PLAYS' | 'ALL';
+  onlineRole?: 'HOST' | 'GUEST';
   opponentTendencies?: {
     runRate: number;
     passAggression: number;
@@ -1081,7 +1160,7 @@ export function prepareRetroBowlExhibitionMatch(params: {
   const era = teamA.era;
   const uni = params.uniformChoice ?? 'home';
   const isHome = params.isHome ?? true;
-  const teams32 = buildLeague32Teams(teamA, teamB, era, undefined, evenTeams);
+  const teams32 = buildLeague32Teams(teamA, teamB, era, undefined, evenTeams, true);
   const uniformsDefaultTxt = buildRetroBowlUniformsTxt(teams32);
   const teamsTxt = buildRetroBowlTeamsTxt(teams32, uni);
   const gmPos = mapPositionToGm(params.position);
@@ -1096,7 +1175,7 @@ export function prepareRetroBowlExhibitionMatch(params: {
 
   const isCrossTier = !evenTeams && getTeamPowerTier(rawTeamA) !== getTeamPowerTier(rawTeamB);
   const baseAttrVal = evenTeams
-    ? 7
+    ? 8
     : isCrossTier
       ? Math.max(1, Math.min(10, Math.round((teamA.offense + teamA.defense) / 2)))
       : Math.max(5, Math.min(9, Math.round(teamA.offense)));
@@ -1215,6 +1294,7 @@ export function prepareRetroBowlExhibitionMatch(params: {
     awayEra: awayTeamObj.era,
     homeEra: homeTeamObj.era,
     difficultyProfile: diffProfile,
+    onlineRole: params.onlineRole,
     autoLaunchMatch: true,
     teamsTxt,
     uniformsDefaultTxt,

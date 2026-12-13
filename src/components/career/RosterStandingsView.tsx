@@ -1,12 +1,15 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { CareerSave, PlayerAttributes, Position, Teammate } from '../../types/career';
-import { formatDivisionTitle, getTeamById } from '../../data/teams';
+import { formatDivisionTitle, getTeamByIdForEra, isKnownTeamId } from '../../data/teams';
 import {
   calculateStarRating,
+  getEligibleNonConfOpponents,
   getMoraleInfo,
   getNflConferenceSeeds,
   getSkillLabel,
   getTeamRank,
+  negotiateNonConfGame,
+  NonConfContractType,
   POSITION_RATING_CAPS,
   sortCollegeTop25Rows,
   sortStandingsRows,
@@ -23,7 +26,7 @@ import { retroAudio } from '../../audio/retroAudio';
 
 interface RosterStandingsViewProps {
   save: CareerSave;
-  initialView?: 'ROSTER' | 'LEAGUE' | 'SCHEDULE' | 'PLAYOFFS';
+  initialView?: 'ROSTER' | 'LEAGUE' | 'SCHEDULE' | 'PLAYOFFS' | 'NON_CONF';
   onUpdateSave?: (next: CareerSave) => void;
   onBack?: () => void;
 }
@@ -129,7 +132,7 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
   onUpdateSave,
   onBack,
 }) => {
-  const [viewMode, setViewMode] = useState<'ROSTER' | 'LEAGUE' | 'SCHEDULE' | 'PLAYOFFS'>(initialView);
+  const [viewMode, setViewMode] = useState<'ROSTER' | 'LEAGUE' | 'SCHEDULE' | 'PLAYOFFS' | 'NON_CONF'>(initialView);
 
   useEffect(() => {
     setViewMode(initialView);
@@ -145,14 +148,107 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
 
   const [leagueTab, setLeagueTab] = useState<string>(() => {
     if (save.era === 'HIGH_SCHOOL') return 'HS';
-    if (save.era === 'COLLEGE') return getTeamById(save.teamId).subdivision ?? 'FBS';
+    if (save.era === 'COLLEGE') return getTeamByIdForEra(save.teamId, 'COLLEGE').subdivision ?? 'FBS';
     return 'AFC';
   });
   const [leagueClassFilter, setLeagueClassFilter] = useState<string>('ALL');
   const [leagueSearchQuery, setLeagueSearchQuery] = useState<string>('');
 
-  const myTeam = getTeamById(save.teamId);
+  const [nonConfWeek, setNonConfWeek] = useState<number>(() => {
+    const firstOpen = (save.schedule || []).find((g) => g.week <= 3 && !g.played);
+    return firstOpen?.week ?? 1;
+  });
+  const [nonConfSearch, setNonConfSearch] = useState<string>('');
+  const [nonConfFilter, setNonConfFilter] = useState<'ALL' | 'POWER' | 'RIVAL' | 'PAYOUT'>('ALL');
+  const [selectedNonConfOppId, setSelectedNonConfOppId] = useState<string | null>(null);
+  const [nonConfContract, setNonConfContract] = useState<NonConfContractType>('AWAY');
+  const [nonConfMsg, setNonConfMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const eligibleNonConfOpps = useMemo(() => {
+    if (save.era !== 'HIGH_SCHOOL' && save.era !== 'COLLEGE') return [];
+    return getEligibleNonConfOpponents(save);
+  }, [save]);
+
+  const filteredNonConfOpps = useMemo(() => {
+    const q = nonConfSearch.trim().toLowerCase();
+    return eligibleNonConfOpps
+      .filter((o) => {
+        if (nonConfFilter === 'POWER' && o.ovr < 78) return false;
+        if (nonConfFilter === 'RIVAL' && o.rivalryBoost < 5) return false;
+        if (nonConfFilter === 'PAYOUT' && o.payoutByContract.AWAY <= 0) return false;
+        if (q) {
+          return (
+            o.team.name.toLowerCase().includes(q) ||
+            o.team.shortName.toLowerCase().includes(q) ||
+            o.team.conference.toLowerCase().includes(q) ||
+            (o.team.state || '').toLowerCase().includes(q)
+          );
+        }
+        return true;
+      })
+      .slice(0, 36);
+  }, [eligibleNonConfOpps, nonConfSearch, nonConfFilter]);
+
+  const myTeam = getTeamByIdForEra(save.teamId, save.era, save.selectedState);
   const activeUni = myTeam.uniforms[save.uniformChoice];
+
+  const top25Rows = useMemo(() => {
+    if (save.era === 'NFL') return [];
+    const eraRows = Object.values(save.standings).filter(
+      (r) => save.era === 'RETIRED' || (isKnownTeamId(r.teamId) && getTeamByIdForEra(r.teamId, save.era, save.selectedState).era === save.era)
+    );
+    const hsSameStateCount =
+      save.era === 'HIGH_SCHOOL' && save.selectedState
+        ? eraRows.filter((r) => getTeamByIdForEra(r.teamId, 'HIGH_SCHOOL', save.selectedState).state === save.selectedState).length
+        : 0;
+    const rows = eraRows.filter((r) => {
+      if (save.era === 'COLLEGE') {
+        const mySub = myTeam.subdivision ?? 'FBS';
+        const sub = getTeamByIdForEra(r.teamId, 'COLLEGE').subdivision ?? 'FBS';
+        if (leagueTab === 'FBS' || leagueTab === 'FCS' || leagueTab === 'D2') {
+          return sub === leagueTab;
+        }
+        return sub === mySub;
+      }
+      if (save.era === 'HIGH_SCHOOL' && hsSameStateCount >= 8 && save.selectedState) {
+        return getTeamByIdForEra(r.teamId, 'HIGH_SCHOOL', save.selectedState).state === save.selectedState;
+      }
+      return true;
+    });
+    return save.era === 'COLLEGE'
+      ? sortCollegeTop25Rows(rows, save.standings).slice(0, 25)
+      : sortStandingsRows(rows).slice(0, 25);
+  }, [save.standings, save.era, save.selectedState, leagueTab, myTeam.subdivision]);
+
+  const nflPlayoffPicture = useMemo(() => {
+    if (save.era !== 'NFL') return [];
+    return (['AFC', 'NFC'] as const).map((conf) => {
+      const seeds1to7 = getNflConferenceSeeds(save.standings, conf);
+      const seedIds = new Set(seeds1to7.map((t) => t.id));
+      const confRowsAll = sortStandingsRows(
+        Object.values(save.standings).filter((r) => getTeamByIdForEra(r.teamId, 'NFL').conference === conf)
+      );
+      const inTheHunt = confRowsAll.filter((r) => !seedIds.has(r.teamId));
+      return {
+        conf,
+        divLeaders: seeds1to7.slice(0, 4).map((t, i) => ({
+          seed: i + 1,
+          team: t,
+          row: save.standings[t.id] ?? { teamId: t.id, wins: 0, losses: 0, ties: 0, pointsFor: 0, pointsAgainst: 0 },
+        })),
+        wildCards: seeds1to7.slice(4, 7).map((t, i) => ({
+          seed: i + 5,
+          team: t,
+          row: save.standings[t.id] ?? { teamId: t.id, wins: 0, losses: 0, ties: 0, pointsFor: 0, pointsAgainst: 0 },
+        })),
+        inTheHunt: inTheHunt.map((r, i) => ({
+          seed: i + 8,
+          team: getTeamByIdForEra(r.teamId, 'NFL'),
+          row: r,
+        })),
+      };
+    });
+  }, [save.standings, save.era]);
 
   const userPotential = useMemo(
     () => calculateStarRating(save.player.maxAttributes, save.player.position),
@@ -373,17 +469,24 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
     if (save.era !== 'HIGH_SCHOOL') return ['ALL'];
     const divs = new Set<string>();
     Object.keys(save.standings).forEach((id) => {
-      const t = getTeamById(id);
+      const t = getTeamByIdForEra(id, 'HIGH_SCHOOL', save.selectedState);
       if (t.division) divs.add(t.division);
     });
     return ['ALL', ...Array.from(divs)];
-  }, [save.standings, save.era]);
+  }, [save.standings, save.era, save.selectedState]);
 
   // Standings grouped by division/conference for the 2-column LEAGUE wireframe screenshot
   const groupedStandings = useMemo(() => {
     const q = leagueSearchQuery.trim().toLowerCase();
-    const rows = Object.values(save.standings).filter((r) => {
-      const t = getTeamById(r.teamId);
+    const eraRows = Object.values(save.standings).filter(
+      (r) => save.era === 'RETIRED' || (isKnownTeamId(r.teamId) && getTeamByIdForEra(r.teamId, save.era, save.selectedState).era === save.era)
+    );
+    const hsSameStateCount =
+      save.era === 'HIGH_SCHOOL' && save.selectedState
+        ? eraRows.filter((r) => getTeamByIdForEra(r.teamId, 'HIGH_SCHOOL', save.selectedState).state === save.selectedState).length
+        : 0;
+    const rows = eraRows.filter((r) => {
+      const t = getTeamByIdForEra(r.teamId, save.era, save.selectedState);
       if (save.era === 'NFL') {
         if (t.conference.toUpperCase() !== leagueTab) return false;
       } else if (save.era === 'COLLEGE') {
@@ -391,6 +494,7 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
           if ((t.subdivision ?? 'FBS') !== leagueTab) return false;
         }
       } else if (save.era === 'HIGH_SCHOOL') {
+        if (hsSameStateCount >= 8 && save.selectedState && t.state !== save.selectedState) return false;
         if (leagueClassFilter !== 'ALL' && t.division !== leagueClassFilter) return false;
       }
       if (q) {
@@ -404,7 +508,7 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
     });
     const groups = new Map<string, typeof rows>();
     rows.forEach((r) => {
-      const t = getTeamById(r.teamId);
+      const t = getTeamByIdForEra(r.teamId, save.era, save.selectedState);
       const key =
         save.era === 'NFL'
           ? formatDivisionTitle(t.conference, t.division)
@@ -1032,54 +1136,6 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
           ? ['FBS', 'FCS', 'D2', 'TOP 25']
           : ['HS', 'TOP 25'];
 
-    const top25Rows = useMemo(() => {
-      if (save.era === 'NFL') return [];
-      const rows = Object.values(save.standings).filter((r) => {
-        if (save.era === 'COLLEGE') {
-          const mySub = myTeam.subdivision ?? 'FBS';
-          const sub = getTeamById(r.teamId).subdivision ?? 'FBS';
-          if (leagueTab === 'FBS' || leagueTab === 'FCS' || leagueTab === 'D2') {
-            return sub === leagueTab;
-          }
-          return sub === mySub;
-        }
-        return true;
-      });
-      return save.era === 'COLLEGE'
-        ? sortCollegeTop25Rows(rows, save.standings).slice(0, 25)
-        : sortStandingsRows(rows).slice(0, 25);
-    }, [save.standings, save.era, leagueTab, myTeam.subdivision]);
-
-    const nflPlayoffPicture = useMemo(() => {
-      if (save.era !== 'NFL') return [];
-      return (['AFC', 'NFC'] as const).map((conf) => {
-        const seeds1to7 = getNflConferenceSeeds(save.standings, conf);
-        const seedIds = new Set(seeds1to7.map((t) => t.id));
-        const confRowsAll = sortStandingsRows(
-          Object.values(save.standings).filter((r) => getTeamById(r.teamId).conference === conf)
-        );
-        const inTheHunt = confRowsAll.filter((r) => !seedIds.has(r.teamId));
-        return {
-          conf,
-          divLeaders: seeds1to7.slice(0, 4).map((t, i) => ({
-            seed: i + 1,
-            team: t,
-            row: save.standings[t.id] ?? { teamId: t.id, wins: 0, losses: 0, ties: 0, pointsFor: 0, pointsAgainst: 0 },
-          })),
-          wildCards: seeds1to7.slice(4, 7).map((t, i) => ({
-            seed: i + 5,
-            team: t,
-            row: save.standings[t.id] ?? { teamId: t.id, wins: 0, losses: 0, ties: 0, pointsFor: 0, pointsAgainst: 0 },
-          })),
-          inTheHunt: inTheHunt.map((r, i) => ({
-            seed: i + 8,
-            team: getTeamById(r.teamId),
-            row: r,
-          })),
-        };
-      });
-    }, [save.standings, save.era]);
-
     return (
       <div className="flex-1 w-full p-4 sm:p-6 flex flex-col justify-between max-w-[1160px] mx-auto select-none">
         <div className="space-y-4">
@@ -1094,9 +1150,13 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
                   : 'STANDINGS'
                 : viewMode === 'SCHEDULE'
                   ? 'SCHEDULE'
-                  : save.era === 'NFL'
-                    ? 'NFL PLAYOFF PICTURE'
-                    : 'PLAYOFFS'}
+                  : viewMode === 'NON_CONF'
+                    ? save.era === 'HIGH_SCHOOL'
+                      ? 'NON-REGION SCHEDULER'
+                      : 'NON-CONFERENCE SCHEDULER'
+                    : save.era === 'NFL'
+                      ? 'NFL PLAYOFF PICTURE'
+                      : 'PLAYOFFS'}
             </span>
             <span className="text-[#94A3B8]">*</span>
             <span className="text-white">*</span>
@@ -1114,7 +1174,7 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
             >
               <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-1.5 max-h-[540px] overflow-y-auto pr-1">
                 {top25Rows.map((row, idx) => {
-                  const t = getTeamById(row.teamId);
+                  const t = getTeamByIdForEra(row.teamId, save.era, save.selectedState);
                   const isMine = row.teamId === save.teamId;
                   const diff = (Number(row.pointsFor) || 0) - (Number(row.pointsAgainst) || 0);
                   return (
@@ -1191,7 +1251,7 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
                   >
                     <div className="space-y-1.5 max-h-72 overflow-y-auto pr-1">
                       {grp.rows.slice(0, leagueSearchQuery.trim() ? 150 : 80).map((row, rIdx) => {
-                        const t = getTeamById(row.teamId);
+                        const t = getTeamByIdForEra(row.teamId, save.era, save.selectedState);
                         const isMine = row.teamId === save.teamId;
                         const pf = Number(row.pointsFor) || 0;
                         const pa = Number(row.pointsAgainst) || 0;
@@ -1230,48 +1290,357 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
           )}
 
           {viewMode === 'SCHEDULE' && (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              {save.schedule.map((g) => {
-                const opp = getTeamById(g.opponentId);
-                const oppRank = getTeamRank(save, opp.id);
-                const isCurrent = g.week === save.week && !g.played;
-                return (
-                  <div
-                    key={`${g.week}_${g.opponentId}`}
-                    className={`p-3 border-2 flex items-center justify-between gap-2 ${
-                      isCurrent ? 'bg-[#062B66] border-[#E8C14B]' : 'bg-[#062B66]/80 border-white'
-                    }`}
+            <div className="space-y-3">
+              {(save.era === 'HIGH_SCHOOL' || save.era === 'COLLEGE') && (
+                <div className="bg-[#062B66] border-2 border-[#E8C14B] px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-[8px] text-white">
+                    {save.era === 'HIGH_SCHOOL'
+                      ? 'WEEKS 1-3 NON-REGION & OUT-OF-STATE SHOWCASE SLOTS'
+                      : 'WEEKS 1-3 NON-CONFERENCE OPPONENT NEGOTIATION'}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      retroAudio.play('click');
+                      setViewMode('NON_CONF');
+                    }}
+                    className="rb-pixel-btn bg-[#E8C14B] text-black px-3 py-1.5 text-[8px]"
+                    style={{ textShadow: 'none' }}
                   >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <span className="text-[8px] text-[#E8C14B] w-10 shrink-0">
-                        {g.isPlayoff ? 'PO' : `W${g.week}`}
-                      </span>
-                      <TeamLogo team={opp} size="xs" />
-                      <div className="min-w-0">
-                        <div className="text-[9px] text-white truncate">
-                          {g.isHome ? 'VS' : '@'} {opp.name.toUpperCase()}
-                        </div>
-                        <div className="text-[7px] text-white/70 truncate mt-0.5">
-                          {g.playoffRoundName ?? `${oppRank.wins}-${oppRank.losses} · ${g.weather}`}
+                    SCHEDULE NON-CONF ▶
+                  </button>
+                </div>
+              )}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {save.schedule.map((g) => {
+                  const opp = getTeamByIdForEra(g.opponentId, save.era, save.selectedState);
+                  const oppRank = getTeamRank(save, opp.id);
+                  const isCurrent = g.week === save.week && !g.played;
+                  return (
+                    <div
+                      key={`${g.week}_${g.opponentId}`}
+                      className={`p-3 border-2 flex items-center justify-between gap-2 ${
+                        isCurrent ? 'bg-[#062B66] border-[#E8C14B]' : 'bg-[#062B66]/80 border-white'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span className="text-[8px] text-[#E8C14B] w-10 shrink-0">
+                          {g.isPlayoff ? 'PO' : `W${g.week}`}
+                        </span>
+                        <TeamLogo team={opp} size="xs" />
+                        <div className="min-w-0">
+                          <div className="text-[9px] text-white truncate">
+                            {g.isHome ? 'VS' : '@'} {opp.name.toUpperCase()}
+                            {g.isNonConf && !g.isPlayoff && (
+                              <span className="ml-1.5 text-[7px] text-[#38BDF8]">
+                                [{g.scheduleContract ?? 'NON-CONF'}]
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[7px] text-white/70 truncate mt-0.5">
+                            {g.playoffRoundName ?? `${oppRank.wins}-${oppRank.losses} · ${g.weather}`}
+                          </div>
                         </div>
                       </div>
+                      <span className="text-[9px] shrink-0">
+                        {g.played ? (
+                          <span className={(g.playerTeamScore ?? 0) > (g.opponentScore ?? 0) ? 'text-[#4ADE80]' : 'text-[#EF4444]'}>
+                            {(g.playerTeamScore ?? 0) > (g.opponentScore ?? 0) ? 'W' : 'L'} {g.playerTeamScore}-{g.opponentScore}
+                          </span>
+                        ) : isCurrent ? (
+                          <span className="text-[#E8C14B]">NEXT</span>
+                        ) : (
+                          <span className="text-white/50">-</span>
+                        )}
+                      </span>
                     </div>
-                    <span className="text-[9px] shrink-0">
-                      {g.played ? (
-                        <span className={(g.playerTeamScore ?? 0) > (g.opponentScore ?? 0) ? 'text-[#4ADE80]' : 'text-[#EF4444]'}>
-                          {(g.playerTeamScore ?? 0) > (g.opponentScore ?? 0) ? 'W' : 'L'} {g.playerTeamScore}-{g.opponentScore}
-                        </span>
-                      ) : isCurrent ? (
-                        <span className="text-[#E8C14B]">NEXT</span>
-                      ) : (
-                        <span className="text-white/50">-</span>
-                      )}
-                    </span>
-                  </div>
-                );
-              })}
+                  );
+                })}
+              </div>
             </div>
           )}
+
+          {viewMode === 'NON_CONF' && (save.era === 'HIGH_SCHOOL' || save.era === 'COLLEGE') && (() => {
+            const earlySlots = [1, 2, 3].map((wk) => ({
+              week: wk,
+              game: save.schedule.find((g) => g.week === wk),
+            }));
+            const selectedSlot = earlySlots.find((s) => s.week === nonConfWeek)?.game;
+            const slotEditable = Boolean(selectedSlot && !selectedSlot.played && save.phase === 'REGULAR_SEASON');
+            const selectedOpp =
+              eligibleNonConfOpps.find((o) => o.team.id === selectedNonConfOppId) ??
+              filteredNonConfOpps[0] ??
+              null;
+
+            return (
+              <div className="space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  {earlySlots.map(({ week, game }) => {
+                    const opp = game ? getTeamByIdForEra(game.opponentId, save.era, save.selectedState) : null;
+                    const active = nonConfWeek === week;
+                    const locked = !game || game.played || save.phase !== 'REGULAR_SEASON';
+                    return (
+                      <button
+                        key={week}
+                        type="button"
+                        onClick={() => {
+                          retroAudio.play('click');
+                          setNonConfWeek(week);
+                          setNonConfMsg(null);
+                        }}
+                        className={`p-2.5 border-2 text-left transition-colors cursor-pointer ${
+                          active
+                            ? 'bg-[#062B66] border-[#E8C14B]'
+                            : 'bg-[#062B66]/70 border-white/60 hover:border-white'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between text-[8px]">
+                          <span className="text-[#E8C14B]">WEEK {week} SLOT</span>
+                          <span className={locked ? 'text-white/50' : 'text-[#4ADE80]'}>
+                            {locked ? 'PLAYED' : 'OPEN TO BOOK'}
+                          </span>
+                        </div>
+                        {opp && game ? (
+                          <div className="flex items-center gap-2 mt-1.5">
+                            <TeamLogo team={opp} size="xs" />
+                            <div className="min-w-0">
+                              <div className="text-[8px] text-white truncate">
+                                {game.isHome ? 'VS' : '@'} {opp.shortName.toUpperCase()}
+                              </div>
+                              <div className="text-[7px] text-[#38BDF8] truncate">
+                                {game.scheduleContract ?? (game.isHome ? 'HOME' : 'AWAY')} · SOS +{game.sosBoost ?? 4}
+                              </div>
+                            </div>
+                          </div>
+                        ) : null}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {nonConfMsg && (
+                  <div
+                    className={`border-2 px-3 py-2 text-[8px] ${
+                      nonConfMsg.ok
+                        ? 'bg-[#14532D] border-[#4ADE80] text-white'
+                        : 'bg-[#7F1D1D] border-[#EF4444] text-white'
+                    }`}
+                  >
+                    {nonConfMsg.text}
+                  </div>
+                )}
+
+                {!slotEditable && (
+                  <div className="border-2 border-[#E8C14B] bg-[#062B66] px-4 py-3 text-[8px] text-[#E8C14B]">
+                    WEEK {nonConfWeek} IS ALREADY LOCKED OR COMPLETED. SELECT AN UNPLAYED WEEK 1-3 SLOT TO NEGOTIATE A MATCHUP.
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+                  <div className="lg:col-span-7 space-y-2.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <input
+                        type="text"
+                        value={nonConfSearch}
+                        onChange={(e) => setNonConfSearch(e.target.value)}
+                        placeholder={
+                          save.era === 'HIGH_SCHOOL'
+                            ? 'SEARCH HS SCHOOL, STATE...'
+                            : 'SEARCH COLLEGE OR CONF...'
+                        }
+                        className="flex-1 min-w-[160px] bg-[#062B66] border-2 border-white px-2.5 py-1.5 text-[8px] text-white placeholder:text-white/50"
+                      />
+                      {(
+                        [
+                          { id: 'ALL', label: 'ALL' },
+                          { id: 'POWER', label: 'POWER' },
+                          { id: 'RIVAL', label: 'RIVALRY' },
+                          { id: 'PAYOUT', label: 'PAYDAY' },
+                        ] as const
+                      ).map((flt) => (
+                        <button
+                          key={flt.id}
+                          type="button"
+                          onClick={() => setNonConfFilter(flt.id)}
+                          className={`rb-pixel-btn px-2.5 py-1.5 text-[7px] ${
+                            nonConfFilter === flt.id ? 'bg-[#E8C14B] text-black' : 'bg-[#062B66] text-white'
+                          }`}
+                          style={nonConfFilter === flt.id ? { textShadow: 'none' } : undefined}
+                        >
+                          {flt.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    <WireBox
+                      title={`AVAILABLE ${save.era === 'HIGH_SCHOOL' ? 'HIGH SCHOOL' : 'COLLEGE'} OPPONENTS`}
+                      rightLabel="OVR / SOS"
+                    >
+                      <div className="space-y-1.5 max-h-[340px] overflow-y-auto pr-1">
+                        {filteredNonConfOpps.map((o) => {
+                          const isSel = selectedOpp?.team.id === o.team.id;
+                          return (
+                            <button
+                              key={o.team.id}
+                              type="button"
+                              onClick={() => {
+                                retroAudio.play('click');
+                                setSelectedNonConfOppId(o.team.id);
+                                if (!o.allowedContracts.includes(nonConfContract)) {
+                                  setNonConfContract(o.allowedContracts[0] ?? 'AWAY');
+                                }
+                              }}
+                              className={`w-full p-2 border-2 flex items-center justify-between gap-2 text-left cursor-pointer ${
+                                isSel
+                                  ? 'bg-[#2855FF] border-[#E8C14B]'
+                                  : 'bg-[#062B66]/70 border-white/30 hover:border-white'
+                              }`}
+                            >
+                              <div className="flex items-center gap-2 min-w-0">
+                                <TeamLogo team={o.team} size="xs" />
+                                <div className="min-w-0">
+                                  <div className="text-[8px] text-white truncate">
+                                    {o.team.name.toUpperCase()}
+                                  </div>
+                                  <div className="text-[7px] text-white/70 truncate">
+                                    {o.team.conference} · {o.starRating.toFixed(1)}★ · RIV +{o.rivalryBoost}
+                                  </div>
+                                </div>
+                              </div>
+                              <div className="text-right shrink-0">
+                                <div className="text-[8px] text-[#E8C14B] tabular-nums">
+                                  {o.ovr} OVR
+                                </div>
+                                <div className="text-[7px] text-[#4ADE80] tabular-nums">
+                                  SOS +{o.sosBoost}
+                                </div>
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </WireBox>
+                  </div>
+
+                  <div className="lg:col-span-5">
+                    <WireBox title={`NEGOTIATE WEEK ${nonConfWeek} CONTRACT`}>
+                      {selectedOpp ? (
+                        <div className="space-y-3 pt-1">
+                          <div className="flex items-center gap-3 border-b border-white/25 pb-2.5">
+                            <TeamLogo team={selectedOpp.team} size="sm" />
+                            <div className="min-w-0">
+                              <div className="text-[10px] text-white truncate">
+                                {selectedOpp.team.name.toUpperCase()}
+                              </div>
+                              <div className="text-[7px] text-[#E8C14B] mt-0.5">
+                                {selectedOpp.ovr} OVR · {selectedOpp.starRating.toFixed(1)}★ · {selectedOpp.team.conference}
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-2 gap-2 text-[8px]">
+                            <div className="border border-white/35 bg-[#062B66] p-2">
+                              <div className="text-white/70">SOS PRESTIGE BOOST</div>
+                              <div className="text-[#4ADE80] text-[10px] mt-0.5">
+                                +{selectedOpp.sosBoost}
+                              </div>
+                            </div>
+                            <div className="border border-white/35 bg-[#062B66] p-2">
+                              <div className="text-white/70">RIVALRY BOOST</div>
+                              <div className="text-[#38BDF8] text-[10px] mt-0.5">
+                                +{selectedOpp.rivalryBoost}
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="space-y-1.5">
+                            <div className="text-[7px] text-[#E8C14B]">SELECT CONTRACT TERMS:</div>
+                            {(
+                              [
+                                { id: 'HOME_AND_HOME', label: 'HOME-AND-HOME SERIES' },
+                                { id: 'HOME', label: 'HOME GAME (HOST)' },
+                                { id: 'AWAY', label: 'AWAY GAME (ROAD PAYDAY)' },
+                                { id: 'NEUTRAL', label: 'NEUTRAL-SITE SHOWDOWN' },
+                              ] as const
+                            ).map((term) => {
+                              const allowed = selectedOpp.allowedContracts.includes(term.id);
+                              const payout = selectedOpp.payoutByContract[term.id] ?? 0;
+                              const active = nonConfContract === term.id;
+                              return (
+                                <button
+                                  key={term.id}
+                                  type="button"
+                                  disabled={!allowed}
+                                  onClick={() => {
+                                    retroAudio.play('click');
+                                    setNonConfContract(term.id);
+                                  }}
+                                  className={`w-full p-2 border-2 text-left text-[8px] flex items-center justify-between gap-2 disabled:opacity-45 ${
+                                    active && allowed
+                                      ? 'bg-[#2855FF] border-[#E8C14B] text-white'
+                                      : 'bg-[#062B66] border-white/40 text-white'
+                                  }`}
+                                >
+                                  <div className="min-w-0">
+                                    <div>{term.label}</div>
+                                    {!allowed && selectedOpp.lockedReasons[term.id] && (
+                                      <div className="text-[6px] text-[#FCA5A5] mt-0.5">
+                                        {selectedOpp.lockedReasons[term.id]}
+                                      </div>
+                                    )}
+                                  </div>
+                                  <span
+                                    className={`shrink-0 tabular-nums ${
+                                      payout > 0 ? 'text-[#4ADE80]' : payout < 0 ? 'text-[#FCA5A5]' : 'text-[#E8C14B]'
+                                    }`}
+                                  >
+                                    {payout > 0
+                                      ? `+$${payout.toLocaleString()}`
+                                      : payout < 0
+                                        ? `-$${Math.abs(payout).toLocaleString()}`
+                                        : 'SPLIT'}
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
+
+                          <button
+                            type="button"
+                            disabled={!slotEditable || !onUpdateSave}
+                            onClick={() => {
+                              if (!onUpdateSave || !selectedOpp) return;
+                              const res = negotiateNonConfGame(
+                                save,
+                                nonConfWeek,
+                                selectedOpp.team.id,
+                                nonConfContract
+                              );
+                              if (res.ok) {
+                                retroAudio.play('starrating');
+                                onUpdateSave(res.save);
+                                setNonConfMsg({ ok: true, text: res.message });
+                              } else {
+                                retroAudio.play('error');
+                                setNonConfMsg({ ok: false, text: res.message });
+                              }
+                            }}
+                            className="rb-pixel-btn bg-[#39B44A] text-white w-full py-2.5 text-[9px] disabled:opacity-45"
+                          >
+                            SIGN WEEK {nonConfWeek} MATCHUP ▶
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="text-[8px] text-white/75 py-6 text-center">
+                          NO MATCHING SAME-TIER OPPONENTS FOUND.
+                        </div>
+                      )}
+                    </WireBox>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
 
           {viewMode === 'PLAYOFFS' && save.era === 'NFL' && (
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
@@ -1392,7 +1761,7 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
                   <div className="border border-white/40 p-2.5 space-y-1">
                     <div className="text-[#E8C14B] text-[8px]">PROJECTED SEEDED FIELD</div>
                     {top25Rows.slice(0, 12).map((r, i) => {
-                      const t = getTeamById(r.teamId);
+                      const t = getTeamByIdForEra(r.teamId, save.era, save.selectedState);
                       const isMine = t.id === save.teamId;
                       return (
                         <div
@@ -1414,7 +1783,7 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
                   <div className="border border-white/40 p-2.5 space-y-1">
                     <div className="text-[#38BDF8] text-[8px]">NEXT IN LINE (#13–#25)</div>
                     {top25Rows.slice(12, 25).map((r, i) => {
-                      const t = getTeamById(r.teamId);
+                      const t = getTeamByIdForEra(r.teamId, save.era, save.selectedState);
                       const isMine = t.id === save.teamId;
                       return (
                         <div
@@ -1487,6 +1856,17 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
             >
               SCHEDULE
             </button>
+            {(save.era === 'HIGH_SCHOOL' || save.era === 'COLLEGE') && (
+              <button
+                type="button"
+                onClick={() => setViewMode('NON_CONF')}
+                className={`rb-pixel-btn px-4 py-2.5 text-[9px] ${
+                  viewMode === 'NON_CONF' ? 'bg-[#E8C14B] text-black' : 'bg-[#062B66] text-white'
+                }`}
+              >
+                SCHEDULE NON-CONF
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setViewMode('PLAYOFFS')}

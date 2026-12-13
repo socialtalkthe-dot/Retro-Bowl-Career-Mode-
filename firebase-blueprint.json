@@ -413,8 +413,21 @@
         "quarterLength": {
           "type": "number"
         },
+        "difficulty": {
+          "type": "string",
+          "enum": ["EASY", "MEDIUM", "HARD", "EXTREME"]
+        },
         "evenTeams": {
           "type": "boolean"
+        },
+        "player1Ready": {
+          "type": "boolean"
+        },
+        "player2Ready": {
+          "type": "boolean"
+        },
+        "countdownEndsAt": {
+          "type": "integer"
         },
         "homeScore": {
           "type": "integer"
@@ -452,7 +465,11 @@
         "isPublic",
         "mode",
         "quarterLength",
+        "difficulty",
         "evenTeams",
+        "player1Ready",
+        "player2Ready",
+        "countdownEndsAt",
         "homeScore",
         "awayScore",
         "messages",
@@ -462,7 +479,7 @@
     },
     "LiveMatchRecord": {
       "title": "LiveMatchRecord",
-      "description": "Live Online Arena match launch and scoreboard sync document keyed by roomId.",
+      "description": "Live Online Arena match launch, field/player/ball state synchronization, player2Input, and in-game chatMessages keyed by roomId.",
       "type": "object",
       "properties": {
         "roomId": {
@@ -498,6 +515,10 @@
         "quarterLength": {
           "type": "number"
         },
+        "difficulty": {
+          "type": "string",
+          "enum": ["EASY", "MEDIUM", "HARD", "EXTREME"]
+        },
         "evenTeams": {
           "type": "boolean"
         },
@@ -510,6 +531,41 @@
         },
         "awayScore": {
           "type": "integer"
+        },
+        "quarter": {
+          "type": "integer"
+        },
+        "clock": {
+          "type": "integer"
+        },
+        "possession": {
+          "type": "string",
+          "enum": ["away", "home"]
+        },
+        "down": {
+          "type": "integer"
+        },
+        "distance": {
+          "type": "integer"
+        },
+        "yardLine": {
+          "type": "integer"
+        },
+        "ballState": {
+          "type": "object"
+        },
+        "playerPositions": {
+          "type": "array"
+        },
+        "playOutcome": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "player2Input": {
+          "type": "object"
+        },
+        "chatMessages": {
+          "type": "array"
         },
         "createdAt": {
           "type": "string",
@@ -528,10 +584,22 @@
         "teamBId",
         "mode",
         "quarterLength",
+        "difficulty",
         "evenTeams",
         "status",
         "homeScore",
         "awayScore",
+        "quarter",
+        "clock",
+        "possession",
+        "down",
+        "distance",
+        "yardLine",
+        "ballState",
+        "playerPositions",
+        "playOutcome",
+        "player2Input",
+        "chatMessages",
         "createdAt",
         "updatedAt"
       ]

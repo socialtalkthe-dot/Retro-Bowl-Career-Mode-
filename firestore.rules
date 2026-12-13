@@ -165,13 +165,15 @@ service cloud.firestore {
       return data.keys().hasAll([
         'roomId', 'roomCode', 'name', 'hostUid', 'hostName', 'hostElo', 'hostTeam',
         'guestUid', 'guestName', 'guestElo', 'guestTeam', 'status', 'playerCount',
-        'isPublic', 'mode', 'quarterLength', 'evenTeams', 'homeScore', 'awayScore',
+        'isPublic', 'mode', 'quarterLength', 'difficulty', 'evenTeams',
+        'player1Ready', 'player2Ready', 'countdownEndsAt', 'homeScore', 'awayScore',
         'messages', 'createdAt', 'updatedAt'
       ]) &&
       data.keys().hasOnly([
         'roomId', 'roomCode', 'name', 'hostUid', 'hostName', 'hostElo', 'hostTeam',
         'guestUid', 'guestName', 'guestElo', 'guestTeam', 'status', 'playerCount',
-        'isPublic', 'mode', 'quarterLength', 'evenTeams', 'homeScore', 'awayScore',
+        'isPublic', 'mode', 'quarterLength', 'difficulty', 'evenTeams',
+        'player1Ready', 'player2Ready', 'countdownEndsAt', 'homeScore', 'awayScore',
         'messages', 'createdAt', 'updatedAt'
       ]) &&
       isValidRoomCode(data.roomId) &&
@@ -190,7 +192,11 @@ service cloud.firestore {
       data.isPublic is bool &&
       data.mode in ['SOLO', 'COOP'] &&
       data.quarterLength in [2, 2.5, 3] &&
+      data.difficulty in ['EASY', 'MEDIUM', 'HARD', 'EXTREME'] &&
       data.evenTeams is bool &&
+      data.player1Ready is bool &&
+      data.player2Ready is bool &&
+      data.countdownEndsAt is int && data.countdownEndsAt >= 0 &&
       data.homeScore is int && data.homeScore >= 0 && data.homeScore <= 200 &&
       data.awayScore is int && data.awayScore >= 0 && data.awayScore <= 200 &&
       data.messages is list && data.messages.size() <= 100 &&
@@ -214,13 +220,17 @@ service cloud.firestore {
     function isValidLiveMatch(data, roomId) {
       return data.keys().hasAll([
         'roomId', 'hostUid', 'guestUid', 'teamAId', 'teamBId',
-        'mode', 'quarterLength', 'evenTeams', 'status',
-        'homeScore', 'awayScore', 'createdAt', 'updatedAt'
+        'mode', 'quarterLength', 'difficulty', 'evenTeams', 'status',
+        'homeScore', 'awayScore', 'quarter', 'clock', 'possession',
+        'down', 'distance', 'yardLine', 'ballState', 'playerPositions',
+        'playOutcome', 'player2Input', 'chatMessages', 'createdAt', 'updatedAt'
       ]) &&
       data.keys().hasOnly([
         'roomId', 'hostUid', 'guestUid', 'teamAId', 'teamBId',
-        'mode', 'quarterLength', 'evenTeams', 'status',
-        'homeScore', 'awayScore', 'createdAt', 'updatedAt'
+        'mode', 'quarterLength', 'difficulty', 'evenTeams', 'status',
+        'homeScore', 'awayScore', 'quarter', 'clock', 'possession',
+        'down', 'distance', 'yardLine', 'ballState', 'playerPositions',
+        'playOutcome', 'player2Input', 'chatMessages', 'createdAt', 'updatedAt'
       ]) &&
       data.roomId == roomId &&
       isValidId(data.hostUid) &&
@@ -229,10 +239,34 @@ service cloud.firestore {
       data.teamBId is string && data.teamBId.size() >= 1 && data.teamBId.size() <= 64 &&
       data.mode in ['SOLO', 'COOP'] &&
       data.quarterLength in [2, 2.5, 3] &&
+      data.difficulty in ['EASY', 'MEDIUM', 'HARD', 'EXTREME'] &&
       data.evenTeams is bool &&
       data.status in ['live', 'final'] &&
       data.homeScore is int && data.homeScore >= 0 && data.homeScore <= 200 &&
       data.awayScore is int && data.awayScore >= 0 && data.awayScore <= 200 &&
+      data.quarter is int && data.quarter >= 1 && data.quarter <= 6 &&
+      data.clock is int && data.clock >= 0 && data.clock <= 300 &&
+      data.possession in ['away', 'home'] &&
+      data.down is int && data.down >= 1 && data.down <= 4 &&
+      data.distance is int && data.distance >= 1 && data.distance <= 99 &&
+      data.yardLine is int && data.yardLine >= -50 && data.yardLine <= 50 &&
+      data.ballState is map &&
+      data.playerPositions is list && data.playerPositions.size() <= 24 &&
+      data.playOutcome is string && data.playOutcome.size() <= 160 &&
+      data.player2Input is map &&
+      data.chatMessages is list && data.chatMessages.size() <= 100 &&
+      (
+        data.chatMessages.size() == 0 ||
+        (
+          data.chatMessages[0] is map &&
+          data.chatMessages[0].keys().hasAll(['id', 'senderUid', 'senderName', 'text', 'ts']) &&
+          data.chatMessages[0].id is string &&
+          data.chatMessages[0].senderUid is string &&
+          data.chatMessages[0].senderName is string && data.chatMessages[0].senderName.size() <= 40 &&
+          data.chatMessages[0].text is string && data.chatMessages[0].text.size() >= 1 && data.chatMessages[0].text.size() <= 200 &&
+          data.chatMessages[0].ts is int
+        )
+      ) &&
       data.createdAt is timestamp &&
       data.updatedAt is timestamp;
     }
@@ -295,7 +329,7 @@ service cloud.firestore {
       allow delete: if isSignedIn() && isValidId(uid) && (isOwner(uid) || existing().lastSeenMs < 0);
     }
 
-    // 7. Lobbies Collection (Primary Real-Time Multiplayer Matchmaking & Lobby)
+    // 7. Lobbies Collection (Primary Real-Time Multiplayer Matchmaking & Equal Lobby Control)
     match /lobbies/{roomId} {
       allow get: if isSignedIn() && isValidRoomCode(roomId);
       allow list: if isSignedIn() && resource.data.isPublic == true && request.query.limit <= 100;
@@ -307,6 +341,9 @@ service cloud.firestore {
         incoming().status == 'waiting' &&
         incoming().playerCount == 1 &&
         incoming().guestUid == '' &&
+        incoming().player1Ready == false &&
+        incoming().player2Ready == false &&
+        incoming().countdownEndsAt == 0 &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;
       allow update: if isSignedIn() &&
@@ -327,23 +364,63 @@ service cloud.firestore {
             incoming().hostUid != request.auth.uid &&
             incoming().status == 'ready' &&
             incoming().playerCount == 2 &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['guestUid', 'guestName', 'guestElo', 'guestTeam', 'status', 'playerCount', 'updatedAt'])
+            incoming().player2Ready == false &&
+            incoming().countdownEndsAt == 0 &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'guestUid', 'guestName', 'guestElo', 'guestTeam',
+              'player2Ready', 'countdownEndsAt', 'status', 'playerCount', 'updatedAt'
+            ])
           ) ||
-          // Action B: Guest leaves ready/waiting lobby
+          // Action B: Guest leaves waiting/ready lobby
           (
             existing().guestUid == request.auth.uid &&
             existing().status in ['waiting', 'ready'] &&
             incoming().guestUid == '' &&
             incoming().status == 'waiting' &&
             incoming().playerCount == 1 &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['guestUid', 'guestName', 'guestElo', 'guestTeam', 'status', 'playerCount', 'updatedAt'])
+            incoming().player1Ready == false &&
+            incoming().player2Ready == false &&
+            incoming().countdownEndsAt == 0 &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'guestUid', 'guestName', 'guestElo', 'guestTeam',
+              'player1Ready', 'player2Ready', 'countdownEndsAt', 'status', 'playerCount', 'updatedAt'
+            ])
           ) ||
-          // Action C: Host launches live match, updates scores, or finalizes match
+          // Action C1: Either player updates shared settings (difficulty/evenTeams/quarterLength) & resets both ready flags
+          (
+            (existing().hostUid == request.auth.uid || existing().guestUid == request.auth.uid) &&
+            existing().status in ['waiting', 'ready'] &&
+            incoming().player1Ready == false &&
+            incoming().player2Ready == false &&
+            incoming().countdownEndsAt == 0 &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'difficulty', 'evenTeams', 'quarterLength', 'player1Ready', 'player2Ready', 'countdownEndsAt', 'updatedAt'
+            ])
+          ) ||
+          // Action C2: Host updates hostTeam, player1Ready, or countdownEndsAt
           (
             existing().hostUid == request.auth.uid &&
+            existing().status in ['waiting', 'ready'] &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['hostTeam', 'player1Ready', 'countdownEndsAt', 'updatedAt'])
+          ) ||
+          // Action C3: Guest updates guestTeam, player2Ready, or countdownEndsAt
+          (
+            existing().guestUid == request.auth.uid &&
+            existing().status in ['waiting', 'ready'] &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['guestTeam', 'player2Ready', 'countdownEndsAt', 'updatedAt'])
+          ) ||
+          // Action C4: Both players ready -> transition lobby to live match, or Host updates live/final scores
+          (
+            (
+              ((existing().hostUid == request.auth.uid || existing().guestUid == request.auth.uid) &&
+                existing().player1Ready == true &&
+                existing().player2Ready == true &&
+                incoming().status == 'live') ||
+              existing().hostUid == request.auth.uid
+            ) &&
             incoming().diff(existing()).affectedKeys().hasOnly(['status', 'homeScore', 'awayScore', 'updatedAt'])
           ) ||
-          // Action D: Lobby participant appends chat message to messages array
+          // Action D: Lobby participant appends chat message
           (
             (existing().hostUid == request.auth.uid || existing().guestUid == request.auth.uid || existing().isPublic == true) &&
             (!('messages' in existing()) || incoming().messages.size() >= existing().messages.size()) &&
@@ -353,7 +430,7 @@ service cloud.firestore {
       allow delete: if isSignedIn() && isValidRoomCode(roomId) && existing().hostUid == request.auth.uid;
     }
 
-    // 8. Live Matches Sync Collection
+    // 8. Live Matches Sync Collection (Authoritative Host Telemetry + Guest Input + Live Chat)
     match /matches/{roomId} {
       allow get: if isSignedIn() &&
         isValidRoomCode(roomId) &&
@@ -376,8 +453,25 @@ service cloud.firestore {
         incoming().guestUid == existing().guestUid &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
-        existing().hostUid == request.auth.uid &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'homeScore', 'awayScore', 'updatedAt']);
+        (
+          (
+            existing().hostUid == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'homeScore', 'awayScore', 'quarter', 'clock',
+              'possession', 'down', 'distance', 'yardLine',
+              'ballState', 'playerPositions', 'playOutcome', 'updatedAt'
+            ])
+          ) ||
+          (
+            existing().guestUid == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['player2Input', 'updatedAt'])
+          ) ||
+          (
+            (existing().hostUid == request.auth.uid || existing().guestUid == request.auth.uid) &&
+            (!('chatMessages' in existing()) || incoming().chatMessages.size() >= existing().chatMessages.size()) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['chatMessages', 'updatedAt'])
+          )
+        );
       allow delete: if false;
     }
 

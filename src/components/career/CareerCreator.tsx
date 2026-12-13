@@ -18,7 +18,7 @@ import {
   POSITIONS,
   SKIN_TONES,
 } from '../../engine/careerEngine';
-import { getTeamById } from '../../data/teams';
+import { getTeamByIdForEra } from '../../data/teams';
 import { PixelPortrait } from '../shared/PixelPortrait';
 import { PixelJerseyPreview } from '../shared/PixelJerseyPreview';
 import { TeamLogo } from '../shared/TeamLogo';
@@ -286,7 +286,7 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
 
   const activeTeam =
     startEra === 'HIGH_SCHOOL'
-      ? getTeamById(highSchoolId) ?? stateSchools[0]
+      ? getTeamByIdForEra(highSchoolId, 'HIGH_SCHOOL', selectedState) ?? stateSchools[0]
       : startEra === 'COLLEGE'
         ? COLLEGE_TEAMS.find((t) => t.id === collegeTeamId) ?? COLLEGE_TEAMS[0]
         : NFL_TEAMS.find((t) => t.id === nflTeamId) ?? NFL_TEAMS[0];
@@ -1231,7 +1231,7 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
                 </button>
               );
             }
-            const t = getTeamById(s.teamId);
+            const t = getTeamByIdForEra(s.teamId, s.era, s.selectedState);
             const uni = t.uniforms.home;
             const rec = s.standings?.[s.teamId];
             const recWins = Number(rec?.wins) || 0;

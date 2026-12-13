@@ -1,6 +1,6 @@
 import { ChangeEvent, useEffect, useRef, useState } from 'react';
 import { CareerSave, DifficultyMode, ScheduleGame, StatLine } from './types/career';
-import { applyMatchOutcome } from './engine/careerEngine';
+import { applyMatchOutcome, sanitizeCareerSave } from './engine/careerEngine';
 import { CareerCreator } from './components/career/CareerCreator';
 import { CareerHub } from './components/career/CareerHub';
 import { RosterStandingsView } from './components/career/RosterStandingsView';
@@ -19,7 +19,7 @@ import { AppRetroSettings, OptionsModal } from './components/shared/OptionsModal
 import { getStageBgColor } from './components/shared/RetroUi';
 import { OfflineIndicator, PWAInstallButton } from './components/shared/PWAInstallButton';
 import { TeamLogo } from './components/shared/TeamLogo';
-import { getTeamById } from './data/teams';
+import { getTeamByIdForEra } from './data/teams';
 import {
   clearStoredAccountToken,
   createOrLoadGuestAccount,
@@ -50,9 +50,11 @@ type NavTab =
   | 'HUB'
   | 'CLUBHOUSE'
   | 'SCHEDULE'
+  | 'NON_CONF'
   | 'STANDINGS'
   | 'FRONT_OFFICE'
   | 'HALL_OF_FAME'
+  | 'TROPHY_CASE'
   | 'LIFE';
 
 const DEFAULT_SETTINGS: AppRetroSettings = DEFAULT_RETRO_SETTINGS;
@@ -65,7 +67,8 @@ export default function App() {
   const [saves, setSaves] = useState<CareerSave[]>(() => {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
-      return raw ? (JSON.parse(raw) as CareerSave[]) : [];
+      const parsed = raw ? (JSON.parse(raw) as CareerSave[]) : [];
+      return Array.isArray(parsed) ? parsed.map(sanitizeCareerSave) : [];
     } catch {
       return [];
     }
@@ -156,7 +159,9 @@ export default function App() {
       }
       setAccount(acc);
       if (acc.saves && acc.saves.length > 0) {
-        setSaves(acc.saves);
+        const cleanedSaves = acc.saves.map(sanitizeCareerSave);
+        setSaves(cleanedSaves);
+        persistSaves(cleanedSaves);
         let storedActiveId: string | null = null;
         try {
           storedActiveId = localStorage.getItem(ACTIVE_SAVE_STORAGE_KEY);
@@ -186,8 +191,9 @@ export default function App() {
       if (latest) {
         setAccount(latest);
         if (latest.saves && latest.saves.length > 0) {
-          setSaves(latest.saves);
-          persistSaves(latest.saves);
+          const cleanedSaves = latest.saves.map(sanitizeCareerSave);
+          setSaves(cleanedSaves);
+          persistSaves(cleanedSaves);
         }
       }
     };
@@ -216,8 +222,9 @@ export default function App() {
   const handleAccountAuthenticated = (acc: PlayerAccount) => {
     setAccount(acc);
     if (acc.saves && acc.saves.length > 0) {
-      setSaves(acc.saves);
-      persistSaves(acc.saves);
+      const cleanedSaves = acc.saves.map(sanitizeCareerSave);
+      setSaves(cleanedSaves);
+      persistSaves(cleanedSaves);
       let storedActiveId: string | null = null;
       try {
         storedActiveId = localStorage.getItem(ACTIVE_SAVE_STORAGE_KEY);
@@ -293,8 +300,9 @@ export default function App() {
     try {
       const text = await file.text();
       const { saves: importedSaves, importedCount } = importAccountBackupJson(text);
-      const importedIds = new Set(importedSaves.map((s) => s.id));
-      const merged = [...importedSaves, ...saves.filter((s) => !importedIds.has(s.id))];
+      const cleanedImported = importedSaves.map(sanitizeCareerSave);
+      const importedIds = new Set(cleanedImported.map((s) => s.id));
+      const merged = [...cleanedImported, ...saves.filter((s) => !importedIds.has(s.id))];
       setSaves(merged);
       persistSaves(merged);
       if (importedSaves[0]) {
@@ -593,8 +601,9 @@ export default function App() {
           onImportSaveJson={(jsonStr) => {
             try {
               const { saves: importedSaves } = importAccountBackupJson(jsonStr);
-              const importedIds = new Set(importedSaves.map((s) => s.id));
-              const merged = [...importedSaves, ...saves.filter((s) => !importedIds.has(s.id))];
+              const cleanedImported = importedSaves.map(sanitizeCareerSave);
+              const importedIds = new Set(cleanedImported.map((s) => s.id));
+              const merged = [...cleanedImported, ...saves.filter((s) => !importedIds.has(s.id))];
               setSaves(merged);
               persistSaves(merged);
               if (importedSaves[0]) selectActiveSave(importedSaves[0].id);
@@ -649,7 +658,7 @@ export default function App() {
                 ★ RETRO BOWL
               </button>
               {appMode === 'CAREER' && activeSave && (() => {
-                const hudTeam = getTeamById(activeSave.teamId);
+                const hudTeam = getTeamByIdForEra(activeSave.teamId, activeSave.era, activeSave.selectedState);
                 const hudRow = activeSave.standings?.[activeSave.teamId];
                 const w = Number(hudRow?.wins ?? 0) || 0;
                 const l = Number(hudRow?.losses ?? 0) || 0;
@@ -891,6 +900,13 @@ export default function App() {
               onUpdateSave={updateActiveSave}
               onBack={() => setTab('HUB')}
             />
+          ) : tab === 'NON_CONF' ? (
+            <RosterStandingsView
+              save={activeSave}
+              initialView="NON_CONF"
+              onUpdateSave={updateActiveSave}
+              onBack={() => setTab('HUB')}
+            />
           ) : tab === 'STANDINGS' ? (
             <RosterStandingsView
               save={activeSave}
@@ -907,6 +923,14 @@ export default function App() {
           ) : tab === 'HALL_OF_FAME' ? (
             <HallOfFameRecordsView
               save={activeSave}
+              initialTab="RECORDS"
+              onUpdateSave={updateActiveSave}
+              onBack={() => setTab('HUB')}
+            />
+          ) : tab === 'TROPHY_CASE' ? (
+            <HallOfFameRecordsView
+              save={activeSave}
+              initialTab="TROPHY_CASE"
               onUpdateSave={updateActiveSave}
               onBack={() => setTab('HUB')}
             />
@@ -920,6 +944,8 @@ export default function App() {
               onOpenStandings={() => setTab('STANDINGS')}
               onOpenFrontOffice={() => setTab('FRONT_OFFICE')}
               onOpenHallOfFame={() => setTab('HALL_OF_FAME')}
+              onOpenTrophyCase={() => setTab('TROPHY_CASE')}
+              onOpenNonConfScheduler={() => setTab('NON_CONF')}
               onOpenShop={() => setTab('LIFE')}
               onOpenOptions={() => setShowOptions(true)}
               onSaveAndExit={() => handleSaveAndExitCareer('MAIN_MENU')}
@@ -995,8 +1021,9 @@ export default function App() {
         onImportSaveJson={(jsonStr) => {
           try {
             const { saves: importedSaves } = importAccountBackupJson(jsonStr);
-            const importedIds = new Set(importedSaves.map((s) => s.id));
-            const merged = [...importedSaves, ...saves.filter((s) => !importedIds.has(s.id))];
+            const cleanedImported = importedSaves.map(sanitizeCareerSave);
+            const importedIds = new Set(cleanedImported.map((s) => s.id));
+            const merged = [...cleanedImported, ...saves.filter((s) => !importedIds.has(s.id))];
             setSaves(merged);
             persistSaves(merged);
             if (importedSaves[0]) selectActiveSave(importedSaves[0].id);
