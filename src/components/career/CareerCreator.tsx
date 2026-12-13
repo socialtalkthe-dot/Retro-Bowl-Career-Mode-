@@ -57,8 +57,7 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
   onDeleteSave,
   onCreateSave,
 }) => {
-  // Always land on 5-Slot Save Screen; clicking NEW SAVE opens dedicated full-screen New Save Launch Screen
-  const [screen, setScreen] = useState<'SLOTS' | 'NEW_SAVE'>('SLOTS');
+  const [screen, setScreen] = useState<'SLOTS' | 'CHOOSE_TYPE' | 'NEW_SAVE'>('SLOTS');
   const [showTeamPicker, setShowTeamPicker] = useState(false);
   const [showFaceModal, setShowFaceModal] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
@@ -283,7 +282,7 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
     setSlotFullNotice(false);
     setTargetSlotIndex(typeof slotIdx === 'number' ? slotIdx : Math.min(4, saves.length));
     setShowTeamPicker(false);
-    setScreen('NEW_SAVE');
+    setScreen('CHOOSE_TYPE');
   };
 
   const activeTeam =
@@ -504,6 +503,59 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
               </button>
             </div>
           )}
+        </div>
+      </div>
+    );
+  }
+
+  if (screen === 'CHOOSE_TYPE') {
+    return (
+      <div
+        className="w-full flex-1 bg-[#2855FF] text-white p-4 sm:p-8 flex flex-col items-center justify-center gap-6"
+        style={{ ['--rb-stage-bg' as string]: '#2855FF' }}
+      >
+        <div className="max-w-xl w-full bg-[#062B66] border-4 border-white p-6 shadow-[6px_6px_0_#000] space-y-6 text-center">
+          <RetroSectionTitle title="CHOOSE CAREER TYPE" />
+          <div className="text-[9px] text-[#E8C14B]">
+            SELECT WHETHER YOU WANT TO BUILD AN INDIVIDUAL PLAYER OR TAKE THE REINS AS HEAD COACH
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
+            <button
+              type="button"
+              onClick={() => {
+                retroAudio.play('click');
+                setCareerMode('PLAYER');
+                setScreen('NEW_SAVE');
+              }}
+              className="rb-pixel-btn bg-[#2855FF] border-2 border-white p-5 flex flex-col items-center gap-2 hover:bg-[#1D44DB] cursor-pointer"
+            >
+              <div className="text-[11px] text-[#E8C14B] font-bold">PLAYER CAREER</div>
+              <div className="text-[7px] text-white/85 leading-relaxed">
+                PLAY AS A SPECIFIC ROOKIE ON THE FIELD · COMBINE · DEPTH CHART · HEISMAN &amp; DRAFT
+              </div>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                retroAudio.play('click');
+                setCareerMode('COACH');
+                setScreen('NEW_SAVE');
+              }}
+              className="rb-pixel-btn bg-[#14532D] border-2 border-[#E8C14B] p-5 flex flex-col items-center gap-2 hover:bg-[#166534] cursor-pointer"
+            >
+              <div className="text-[11px] text-[#E8C14B] font-bold">COACH CAREER</div>
+              <div className="text-[7px] text-white/85 leading-relaxed">
+                HEAD COACH &amp; GM MENU · FRONT OFFICE · PLAYBOOK SCHEMES · CALL ALL PLAYS
+              </div>
+            </button>
+          </div>
+          <button
+            type="button"
+            onClick={() => setScreen('SLOTS')}
+            className="rb-pixel-btn bg-[#041D48] text-white px-4 py-2 text-[8px]"
+          >
+            ◀ BACK TO SAVES
+          </button>
         </div>
       </div>
     );

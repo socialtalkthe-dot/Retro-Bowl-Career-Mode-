@@ -186,7 +186,7 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
         : `PRO · SEASON YR ${save.eraYear}`;
 
   const qtrLenText =
-    save.quarterLength === 2 ? '2:00' : save.quarterLength === 3 ? '3:00' : '2:30';
+    save.quarterLength === 2.5 ? '2:30' : `${save.quarterLength}:00`;
 
   const handleLaunchPlay = () => {
     retroAudio.play('click');
@@ -336,6 +336,7 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
         skinTone={save.player.skinTone}
         playerAttributes={save.player.attributes}
         quarterMinutes={save.quarterLength}
+        playClockSeconds={save.playClockSeconds ?? 20}
         weatherLabel={weatherMeta.label}
         difficultyLabel={save.difficulty.toUpperCase()}
         quarterLengthLabel={qtrLenText}

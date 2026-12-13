@@ -5,7 +5,9 @@ import {
   CustomFieldConfig,
   CustomOffensivePlay,
   LeagueTeam,
+  PlayClockSeconds,
   Position,
+  QuarterMinutes,
   ScheduleGame,
   StatLine,
   Teammate,
@@ -62,6 +64,8 @@ export interface BridgeConfigPayload {
   qbMode: number;
   difficulty: number;
   matchLength: number;
+  quarterMinutes?: QuarterMinutes;
+  playClockSeconds?: PlayClockSeconds;
   playerFirstName: string;
   playerLastName: string;
   playerJersey: number;
@@ -254,10 +258,11 @@ function sanitizeTeamName(name: string): string {
   return name.replace(/[\t\r\n]/g, ' ').trim().slice(0, 22) || 'Team';
 }
 
-function buildPixelCrestDataUrl(team: LeagueTeam): string {
+function buildPixelCrestDataUrl(team: LeagueTeam): string | undefined {
   const scorebugLogo = resolveNflLogoUrl(team);
   if (scorebugLogo && scorebugLogo.trim().length > 0) return scorebugLogo.trim();
   if (team.logoUrl && team.logoUrl.trim().length > 0) return team.logoUrl.trim();
+  if (team.era === 'HIGH_SCHOOL') return undefined;
   return getTeamPixelCrestDataUrl(team);
 }
 
@@ -431,9 +436,11 @@ export function mapDifficultyToGm(diff: CareerSave['difficulty']): number {
   }
 }
 
-export function mapQuarterLengthToGm(qtr: 2 | 2.5 | 3): number {
+export function mapQuarterLengthToGm(qtr: QuarterMinutes): number {
   if (qtr === 2) return 0;
-  if (qtr === 3) return 2;
+  if (qtr === 2.5 || qtr === 3) return 1;
+  if (qtr === 4) return 2;
+  if (qtr === 5) return 3;
   return 1;
 }
 
@@ -1029,6 +1036,8 @@ export function prepareRetroBowlCareerMatch(
     qbMode,
     difficulty: diffProfile.rbDifficultyLevel,
     matchLength,
+    quarterMinutes: save.quarterLength,
+    playClockSeconds: save.playClockSeconds ?? 20,
     playerFirstName: save.player.firstName,
     playerLastName: save.player.lastName,
     playerJersey: save.player.jersey,
@@ -1186,7 +1195,8 @@ export function prepareRetroBowlExhibitionMatch(params: {
   teamAId: string;
   teamBId: string;
   position: Position;
-  quarterLength: 2 | 2.5 | 3;
+  quarterLength: QuarterMinutes;
+  playClockSeconds?: PlayClockSeconds;
   difficulty?: CareerSave['difficulty'];
   isHome?: boolean;
   uniformChoice?: 'home' | 'away' | 'alt';
@@ -1279,6 +1289,8 @@ export function prepareRetroBowlExhibitionMatch(params: {
     qbMode: controlMode === 'PLAYER_LOCK' && params.position === 'QB' ? 1 : 0,
     difficulty,
     matchLength,
+    quarterMinutes: params.quarterLength,
+    playClockSeconds: params.playClockSeconds ?? 20,
     playerFirstName: 'Player',
     playerLastName: 'One',
     playerJersey: params.playerJersey ?? 1,

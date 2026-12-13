@@ -20,6 +20,7 @@ export interface ScorebugData {
   quarter: number;
   clockSeconds: number;
   playClockSeconds?: number;
+  playClockEnabled?: boolean;
   down: number;
   yardsToGo: number;
   ballOnLabel?: string; // e.g. "OWN 25", "OPP 38"
@@ -371,7 +372,11 @@ export const BroadcastScorebug: React.FC<BroadcastScorebugProps> = ({
   const qtrStr = fmtQtr(data.quarter);
   const ddStr = fmtDownDist(data.down, data.yardsToGo);
   const safeDown = Math.max(1, Math.min(4, Math.round(data.down || 1)));
-  const playClk = Math.max(1, Math.min(40, Math.round(data.playClockSeconds ?? 25)));
+  const playClkEnabled = data.playClockEnabled !== false && data.playClockSeconds !== 0;
+  const playClkVal = Math.max(0, Math.min(40, Math.round(data.playClockSeconds ?? 20)));
+  const playClk = playClkEnabled ? String(playClkVal).padStart(2, '0') : 'OFF';
+  const playClkLabel = playClkEnabled ? `:${playClk}` : 'OFF';
+  const playClkLow = playClkEnabled && playClkVal <= 5;
   const spotStr = data.ballOnLabel || '';
 
   return (
@@ -489,8 +494,11 @@ export const BroadcastScorebug: React.FC<BroadcastScorebugProps> = ({
               </span>
             </div>
             <div className="hidden sm:flex items-center px-2 bg-[#181B22] text-[#C8CDD6]">
-              <span className="text-[12px] leading-none whitespace-nowrap" style={{ transform: 'skewX(16deg)' }}>
-                {spotStr ? `${spotStr} | ` : ''}:{playClk}
+              <span
+                className={`text-[12px] leading-none whitespace-nowrap ${playClkLow ? 'text-[#EF4444]' : ''}`}
+                style={{ transform: 'skewX(16deg)' }}
+              >
+                {spotStr ? `${spotStr} | ` : ''}{playClkLabel}
               </span>
             </div>
           </div>
@@ -674,8 +682,8 @@ export const BroadcastScorebug: React.FC<BroadcastScorebugProps> = ({
             {ddStr}
           </div>
 
-          <div className="flex items-center px-2 border-l border-[#232833] text-[13px] text-[#9CA3AF] leading-none">
-            :{playClk}
+          <div className={`flex items-center px-2 border-l border-[#232833] text-[13px] leading-none ${playClkLow ? 'text-[#EF4444]' : 'text-[#9CA3AF]'}`}>
+            {playClkLabel}
           </div>
 
           <button
@@ -756,8 +764,8 @@ export const BroadcastScorebug: React.FC<BroadcastScorebugProps> = ({
             {ddStr}
           </div>
 
-          <div className="flex items-center px-2 border-l border-[#232833] text-[11px] text-[#94A3AF] leading-none">
-            :{playClk}
+          <div className={`flex items-center px-2 border-l border-[#232833] text-[11px] leading-none ${playClkLow ? 'text-[#EF4444]' : 'text-[#94A3AF]'}`}>
+            {playClkLabel}
           </div>
 
           <button

@@ -4,7 +4,9 @@ import {
   CareerSave,
   CustomFieldConfig,
   LeagueTeam,
+  PlayClockSeconds,
   Position,
+  QuarterMinutes,
   StatLine,
 } from '../../types/career';
 import {
@@ -137,8 +139,11 @@ export const ExhibitionSetupView: React.FC<ExhibitionSetupViewProps> = ({
   const [homeId, setHomeId] = useState<string>(COLLEGE_TEAMS[1].id);
   const [position, setPosition] = useState<Position>('QB');
   const [uniformChoice, setUniformChoice] = useState<'home' | 'away' | 'alt'>('home');
-  const [quarterMinutes, setQuarterMinutes] = useState<2 | 2.5 | 3>(
+  const [quarterMinutes, setQuarterMinutes] = useState<QuarterMinutes>(
     () => loadGlobalRetroSettings().quarterMinutes
+  );
+  const [playClockSeconds, setPlayClockSeconds] = useState<PlayClockSeconds>(
+    () => loadGlobalRetroSettings().playClockSeconds ?? 20
   );
   const [difficulty, setDifficulty] = useState<CareerSave['difficulty']>(() =>
     toSaveDifficulty(loadGlobalRetroSettings().difficulty)
@@ -249,12 +254,14 @@ export const ExhibitionSetupView: React.FC<ExhibitionSetupViewProps> = ({
     saveGlobalRetroSettings({
       difficulty: toSettingsDifficulty(difficulty),
       quarterMinutes,
+      playClockSeconds,
     });
     const prep = prepareRetroBowlExhibitionMatch({
       teamAId: awayTeam.id,
       teamBId: homeTeam.id,
       position,
       quarterLength: quarterMinutes,
+      playClockSeconds,
       difficulty,
       isHome: false,
       uniformChoice,
@@ -293,9 +300,10 @@ export const ExhibitionSetupView: React.FC<ExhibitionSetupViewProps> = ({
         position={position}
         starRating={4.5}
         quarterMinutes={quarterMinutes}
+        playClockSeconds={playClockSeconds}
         weatherLabel={customField.atmosphere}
         difficultyLabel={difficulty.toUpperCase()}
-        quarterLengthLabel={quarterMinutes === 2 ? '2:00' : quarterMinutes === 3 ? '3:00' : '2:30'}
+        quarterLengthLabel={quarterMinutes === 2.5 ? '2:30' : `${quarterMinutes}:00`}
         customField={customField}
         preferredNetwork={preferredNetwork}
         onChangeNetwork={(net) => {
@@ -876,7 +884,7 @@ export const ExhibitionSetupView: React.FC<ExhibitionSetupViewProps> = ({
             <select
               value={quarterMinutes}
               onChange={(e) => {
-                const q = Number(e.target.value) as 2 | 2.5 | 3;
+                const q = Number(e.target.value) as QuarterMinutes;
                 setQuarterMinutes(q);
                 saveGlobalRetroSettings({ quarterMinutes: q });
               }}
@@ -885,6 +893,22 @@ export const ExhibitionSetupView: React.FC<ExhibitionSetupViewProps> = ({
               <option value={2}>2:00 QTRS</option>
               <option value={2.5}>2:30 QTRS</option>
               <option value={3}>3:00 QTRS</option>
+              <option value={4}>4:00 QTRS</option>
+              <option value={5}>5:00 QTRS</option>
+            </select>
+            <select
+              value={playClockSeconds}
+              onChange={(e) => {
+                const pc = Number(e.target.value) as PlayClockSeconds;
+                setPlayClockSeconds(pc);
+                saveGlobalRetroSettings({ playClockSeconds: pc });
+              }}
+              className="w-full sm:w-auto max-w-full min-w-0 truncate bg-[#062B66] border-2 border-white px-3 py-2.5 text-[9px] text-[#E8C14B]"
+            >
+              <option value={20}>20S PLAY CLK</option>
+              <option value={25}>25S PLAY CLK</option>
+              <option value={30}>30S PLAY CLK</option>
+              <option value={0}>PLAY CLK: OFF</option>
             </select>
             <select
               value={preferredNetwork}

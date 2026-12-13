@@ -206,9 +206,13 @@ export const CareerHub: React.FC<CareerHubProps> = ({
     };
   }, [save.standings, save.era, save.selectedState, myTeam.conference, myTeam.division]);
 
-  const hsRecruit = save.era === 'HIGH_SCHOOL' ? evaluateHighSchoolRecruiting(save) : null;
+  const isCoach = save.careerMode === 'COACH';
+  const hsRecruit = !isCoach && save.era === 'HIGH_SCHOOL' ? evaluateHighSchoolRecruiting(save) : null;
 
   const tipText = useMemo(() => {
+    if (isCoach) {
+      return `HEAD COACH & GM · MANAGE ROSTER, DEPTH CHART & CALL PLAYS FOR ${myTeam.name.toUpperCase()}`;
+    }
     if (save.player.skillPoints > 0) {
       return `LEVEL UP READY: SPEND YOUR ${save.player.skillPoints} SKILL POINT TO BOOST RATINGS`;
     }
@@ -221,8 +225,8 @@ export const CareerHub: React.FC<CareerHubProps> = ({
     if (repsLeft > 0 && currentCond >= 20) {
       return `TRAINING (${repsLeft}/${MAX_WEEKLY_TRAINING_REPS} REPS LEFT): BALANCE EXTRA XP VS CONDITION${save.era !== 'NFL' ? ' & GPA' : ''}`;
     }
-    return `LOCKED AT ${save.player.position} #${save.player.jersey} · PRESS CONTINUE TO PLAY NEXT WEEK`;
-  }, [save.player.skillPoints, save.player.condition, save.player.position, save.player.jersey, save.era, fo.stadiumLevel, repsLeft, currentCond]);
+    return `LOCKED AS HEAD COACH · PRESS CONTINUE TO PLAY NEXT WEEK`;
+  }, [isCoach, save.player.skillPoints, save.player.condition, save.player.position, save.player.jersey, save.era, fo.stadiumLevel, repsLeft, currentCond, myTeam.name]);
 
   const handleResolveDilemma = (choice: DilemmaChoice) => {
     retroAudio.play('click');
@@ -763,6 +767,14 @@ export const CareerHub: React.FC<CareerHubProps> = ({
                   </span>
                 </div>
               )}
+              {isCoach && (
+                <div className="mt-3 pt-2 border-t border-white/40 flex items-center justify-between text-[8px]">
+                  <span>HEAD COACH PRESTIGE</span>
+                  <span className="text-[#E8C14B]">
+                    HC RATING {save.player.starRating.toFixed(1)}★ · PRO PRESTIGE
+                  </span>
+                </div>
+              )}
             </WireBox>
           </div>
 
@@ -799,26 +811,32 @@ export const CareerHub: React.FC<CareerHubProps> = ({
             </div>
 
             <div className="grid grid-cols-2 gap-3">
-              <WireBox title={`CONDITION ${clamp100(save.player.condition)}%`}>
+              <WireBox title={isCoach ? 'PROGRAM PREP 100%' : `CONDITION ${clamp100(save.player.condition)}%`}>
                 <div className="flex items-center justify-between gap-2 pt-0.5">
                   <TrackBar
-                    value={Math.round(clamp100(save.player.condition) / 10)}
+                    value={isCoach ? 10 : Math.round(clamp100(save.player.condition) / 10)}
                     max={10}
                     cap={10}
                     fillHex="#38BDF8"
                     heightClass="h-3.5"
                   />
-                  <button
-                    type="button"
-                    onClick={handleDrinkNrg}
-                    className="px-2 py-1 bg-[#F97316] border border-white text-[7px] text-white cursor-pointer shrink-0"
-                  >
-                    NRG({save.player.nrgDrinks})
-                  </button>
+                  {isCoach ? (
+                    <span className="px-2 py-1 bg-[#14532D] border border-white text-[7px] text-[#4ADE80] shrink-0">
+                      CC({fo.cc})
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={handleDrinkNrg}
+                      className="px-2 py-1 bg-[#F97316] border border-white text-[7px] text-white cursor-pointer shrink-0"
+                    >
+                      NRG({save.player.nrgDrinks})
+                    </button>
+                  )}
                 </div>
               </WireBox>
 
-              <WireBox title={`XP LVL ${save.player.level}`}>
+              <WireBox title={isCoach ? `COACH LVL ${save.player.level}` : `XP LVL ${save.player.level}`}>
                 <div className="flex items-center justify-between gap-2 pt-0.5">
                   <TrackBar
                     value={Math.max(

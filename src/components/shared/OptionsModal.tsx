@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { BroadcastNetwork, DifficultyMode, QuarterMinutes } from '../../types/career';
+import { BroadcastNetwork, DifficultyMode, PlayClockSeconds, QuarterMinutes } from '../../types/career';
 import { AppRetroSettings } from '../../engine/globalSettings';
 import { ALL_BROADCAST_NETWORKS } from '../../engine/fieldDesigner';
 
@@ -18,7 +18,8 @@ interface OptionsModalProps {
 const DIFF_ORDER: DifficultyMode[] = ['DYNAMIC', 'EASY', 'MEDIUM', 'HARD', 'EXTREME'];
 const ROSTER_ORDER: Array<10 | 12 | 30> = [10, 12, 30];
 const DIR_ORDER: Array<'RIGHT' | 'LEFT' | 'BOTH'> = ['RIGHT', 'LEFT', 'BOTH'];
-const QTR_ORDER: QuarterMinutes[] = [2, 2.5, 3];
+const QTR_ORDER: QuarterMinutes[] = [2, 2.5, 3, 4, 5];
+const PLAY_CLOCK_ORDER: PlayClockSeconds[] = [20, 25, 30, 0];
 const REPLAY_ORDER: Array<'BIG_PLAYS' | 'ALL' | 'OFF'> = ['BIG_PLAYS', 'ALL', 'OFF'];
 
 export const OptionsModal: React.FC<OptionsModalProps> = ({
@@ -65,6 +66,13 @@ export const OptionsModal: React.FC<OptionsModalProps> = ({
     const idx = REPLAY_ORDER.indexOf(cur);
     const next = REPLAY_ORDER[(idx + 1) % REPLAY_ORDER.length];
     onUpdateSettings({ replaysMode: next });
+  };
+
+  const cyclePlayClock = () => {
+    const cur = settings.playClockSeconds ?? 20;
+    const idx = PLAY_CLOCK_ORDER.indexOf(cur);
+    const next = PLAY_CLOCK_ORDER[(idx + 1) % PLAY_CLOCK_ORDER.length];
+    onUpdateSettings({ playClockSeconds: next });
   };
 
   const handleExport = () => {
@@ -197,7 +205,7 @@ export const OptionsModal: React.FC<OptionsModalProps> = ({
             >
               <span>QUARTERS</span>
               <span className="text-[#E8C14B]">
-                {settings.quarterMinutes === 2.5 ? '2:30' : `${settings.quarterMinutes}M`}
+                {settings.quarterMinutes === 2.5 ? '2:30' : `${settings.quarterMinutes}:00`}
               </span>
             </button>
 
@@ -291,6 +299,17 @@ export const OptionsModal: React.FC<OptionsModalProps> = ({
                 {(settings.replaysMode ?? 'BIG_PLAYS') === 'BIG_PLAYS'
                   ? 'BIG PLAYS'
                   : (settings.replaysMode ?? 'BIG_PLAYS')}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={cyclePlayClock}
+              className="rb-pixel-btn bg-[#2855FF] text-white w-full py-3.5 px-3 text-[11px] sm:text-xs flex items-center justify-between"
+            >
+              <span>PLAY CLOCK</span>
+              <span className="text-[#E8C14B]">
+                {(settings.playClockSeconds ?? 20) === 0 ? 'OFF' : `${settings.playClockSeconds ?? 20}S`}
               </span>
             </button>
 

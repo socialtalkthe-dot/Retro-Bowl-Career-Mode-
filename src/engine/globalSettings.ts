@@ -1,9 +1,10 @@
-import { BroadcastNetwork, CareerSave, DifficultyMode, QuarterMinutes } from '../types/career';
+import { BroadcastNetwork, CareerSave, DifficultyMode, PlayClockSeconds, QuarterMinutes } from '../types/career';
 
 export const OPTIONS_STORAGE_KEY = 'rb_retro_options_v1';
 
 export interface AppRetroSettings {
   quarterMinutes: QuarterMinutes;
+  playClockSeconds: PlayClockSeconds;
   camZoom: 'NORMAL' | 'WIDE';
   scanlines: boolean;
   weatherEnabled: boolean;
@@ -18,6 +19,7 @@ export interface AppRetroSettings {
 
 export const DEFAULT_RETRO_SETTINGS: AppRetroSettings = {
   quarterMinutes: 2.5,
+  playClockSeconds: 20,
   camZoom: 'NORMAL',
   scanlines: false,
   weatherEnabled: true,

@@ -8,8 +8,10 @@ import {
   CustomOffensivePlay,
   CustomPlaybookState,
   LeagueTeam,
+  PlayClockSeconds,
   PlayerAttributes,
   Position,
+  QuarterMinutes,
   StatLine,
 } from '../../types/career';
 import {
@@ -71,7 +73,8 @@ interface RetroBowlEngineFrameProps {
   starRating: number;
   skinTone?: string;
   playerAttributes?: PlayerAttributes;
-  quarterMinutes?: 2 | 2.5 | 3;
+  quarterMinutes?: QuarterMinutes;
+  playClockSeconds?: PlayClockSeconds;
   customField: CustomFieldConfig;
   weatherLabel: string;
   difficultyLabel: string;
@@ -200,6 +203,7 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
   jersey,
   position,
   quarterMinutes = 2.5,
+  playClockSeconds = 20,
   preferredNetwork,
   onChangeNetwork,
   week,
@@ -317,6 +321,11 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
   const [leverage, setLeverage] = useState<'PRESS' | 'OFF'>('OFF');
   const [showDefBar, setShowDefBar] = useState<boolean>(isDefensePos || playBothSides);
   const [showStatsHud, setShowStatsHud] = useState<boolean>(true);
+  const [livePlayClock, setLivePlayClock] = useState<number>(playClockSeconds > 0 ? playClockSeconds : 0);
+  const [isReady, setIsReady] = useState<boolean>(false);
+  const wasLivePlayRef = useRef<boolean>(false);
+  const wasOnDefenseRef = useRef<boolean>(isDefensePos);
+  const playClockExpiredSentRef = useRef<boolean>(false);
   const [bufferState, setBufferState] = useState<{ label: string; until: number } | null>(null);
   const [bufferNow, setBufferNow] = useState<number>(() => Date.now());
 
@@ -370,6 +379,48 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
       longestPlay: 0,
     },
   });
+
+  const playKey = `${liveState.quarter}_${liveState.down}_${liveState.yardsToGo}_${liveState.scrimmage}_${liveState.possession}_${liveState.kicking}`;
+
+  useEffect(() => {
+    if (liveState.isLivePlay) return;
+    setIsReady(false);
+    playClockExpiredSentRef.current = false;
+    setLivePlayClock(playClockSeconds > 0 ? playClockSeconds : 0);
+  }, [playKey, liveState.isLivePlay, playClockSeconds]);
+
+  useEffect(() => {
+    if (liveState.isLivePlay) {
+      wasLivePlayRef.current = true;
+      setShowDefBar(false);
+      return;
+    }
+    const onDefenseActive =
+      isDefensePos || (playBothSides && liveState.possession !== liveState.humanTeam);
+    const flippedToDefense = onDefenseActive && !wasOnDefenseRef.current;
+    wasOnDefenseRef.current = onDefenseActive;
+    if (wasLivePlayRef.current || flippedToDefense) {
+      wasLivePlayRef.current = false;
+      if (
+        practiceMode === 0 &&
+        onDefenseActive &&
+        liveState.down >= 1 &&
+        liveState.down <= 4 &&
+        liveState.kicking === 0
+      ) {
+        setShowDefBar(true);
+      }
+    }
+  }, [
+    liveState.isLivePlay,
+    liveState.possession,
+    liveState.humanTeam,
+    liveState.down,
+    liveState.kicking,
+    isDefensePos,
+    playBothSides,
+    practiceMode,
+  ]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -446,6 +497,44 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
   useEffect(() => {
     sendCommandToEngine({ type: 'RB_SET_PAUSED', paused: shouldFreezeEngine });
   }, [shouldFreezeEngine, sendCommandToEngine]);
+
+  useEffect(() => {
+    if (
+      practiceMode > 0 ||
+      isOnlineGuest ||
+      playClockSeconds <= 0 ||
+      shouldFreezeEngine ||
+      liveState.isLivePlay ||
+      liveState.kicking !== 0 ||
+      liveState.down < 1 ||
+      liveState.down > 4
+    ) {
+      return;
+    }
+    const id = window.setInterval(() => {
+      setLivePlayClock((prev) => {
+        if (prev <= 1) {
+          if (!playClockExpiredSentRef.current) {
+            playClockExpiredSentRef.current = true;
+            setIsReady(true);
+            sendCommandToEngine({ type: 'RB_PLAY_CLOCK_EXPIRED' });
+          }
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [
+    practiceMode,
+    isOnlineGuest,
+    playClockSeconds,
+    shouldFreezeEngine,
+    liveState.isLivePlay,
+    liveState.kicking,
+    liveState.down,
+    sendCommandToEngine,
+  ]);
 
   useEffect(() => {
     const isNavKey = (code: string) =>
@@ -1196,7 +1285,8 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
     homeScore: Math.round(liveState.homeScore),
     quarter: liveState.quarter,
     clockSeconds: liveState.clockSeconds,
-    playClockSeconds: 25,
+    playClockSeconds: playClockSeconds > 0 ? livePlayClock : 0,
+    playClockEnabled: playClockSeconds > 0,
     down: liveState.down === 99 ? 1 : Math.min(4, Math.max(1, liveState.down)),
     yardsToGo: Math.round(liveState.yardsToGo),
     ballOnLabel,
@@ -1687,8 +1777,54 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
           </button>
         )}
 
-        {/* Defensive Play-Call Bar */}
-        {practiceMode === 0 && (isDefensePos || onDefenseNow) && showDefBar && (
+        {/* Bottom-Left Pre-Snap Play Clock & Non-QB SET Button */}
+        {practiceMode === 0 &&
+          !isOnlineGuest &&
+          !liveState.isLivePlay &&
+          liveState.down >= 1 &&
+          liveState.down <= 4 &&
+          liveState.kicking === 0 &&
+          (playClockSeconds > 0 || (!playBothSides && position !== 'QB' && liveState.possession === liveState.humanTeam)) && (
+            <div className="absolute bottom-2 left-3 z-30 flex items-center gap-2">
+              {playClockSeconds > 0 && (
+                <div
+                  className={`bg-[#062B66]/95 border-2 px-2.5 py-1.5 shadow-[3px_3px_0_#000] text-[9px] tabular-nums pointer-events-none ${
+                    livePlayClock <= 5
+                      ? 'border-[#EF4444] text-[#EF4444]'
+                      : 'border-white text-[#E8C14B]'
+                  }`}
+                >
+                  :{String(livePlayClock).padStart(2, '0')}
+                </div>
+              )}
+              {!playBothSides &&
+                position !== 'QB' &&
+                liveState.possession === liveState.humanTeam && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (isReady) return;
+                      setIsReady(true);
+                      sendCommandToEngine({ type: 'RB_OFFENSE_SET_READY' });
+                    }}
+                    className={`border-2 px-3 py-1.5 text-[9px] shadow-[3px_3px_0_#000] cursor-pointer ${
+                      isReady
+                        ? 'bg-[#16A34A] border-white text-white'
+                        : 'bg-[#E8C14B] border-white text-black hover:brightness-110'
+                    }`}
+                  >
+                    {isReady ? 'SET!' : 'SET'}
+                  </button>
+                )}
+            </div>
+          )}
+
+        {/* Defensive Play-Call Bar (strictly pre-snap; auto-hides on snap & reappears next down) */}
+        {practiceMode === 0 &&
+          !liveState.isLivePlay &&
+          liveState.kicking === 0 &&
+          (isDefensePos || onDefenseNow) &&
+          showDefBar && (
           <div className="absolute bottom-2 left-1/2 -translate-x-1/2 z-30 flex flex-col items-center bg-[#062B66]/95 border-2 border-[#E8C14B] shadow-[3px_3px_0_#000] px-1.5 py-1 gap-1 max-w-[96vw]">
             <div className="flex flex-wrap items-center justify-center gap-1">
               {COVERAGE_OPTIONS.map((opt) => {

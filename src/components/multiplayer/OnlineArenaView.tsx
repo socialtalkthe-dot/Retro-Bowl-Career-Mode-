@@ -1549,7 +1549,7 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
       });
     }
     if (searchTimeoutRef.current) window.clearTimeout(searchTimeoutRef.current);
-    const waitMs = wsConnected || httpConnected ? 6500 : 3500;
+    const waitMs = 12000;
     searchTimeoutRef.current = window.setTimeout(() => {
       const joinableFbRoom = fbRooms.find((r) => r.status === 'LOBBY' && r.teamBCount === 0);
       if (joinableFbRoom && db && fbActiveUid) {

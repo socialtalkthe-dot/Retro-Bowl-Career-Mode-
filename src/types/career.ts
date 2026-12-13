@@ -42,7 +42,8 @@ export type Archetype =
   | 'Return Specialist';
 
 export type DifficultyMode = 'DYNAMIC' | 'EASY' | 'MEDIUM' | 'HARD' | 'EXTREME';
-export type QuarterMinutes = 2 | 2.5 | 3;
+export type QuarterMinutes = 2 | 2.5 | 3 | 4 | 5;
+export type PlayClockSeconds = 0 | 20 | 25 | 30;
 
 export type WeatherType =
   | 'SUN'
@@ -695,7 +696,8 @@ export interface CareerSave {
   weeklyMeetingDone: boolean;
   uniformChoice: 'home' | 'away' | 'alt';
   difficulty: 'Dynamic' | 'Easy' | 'Medium' | 'Hard' | 'Extreme';
-  quarterLength: 2 | 2.5 | 3;
+  quarterLength: QuarterMinutes;
+  playClockSeconds?: PlayClockSeconds;
   driveDirection: 'RIGHT' | 'LEFT' | 'BOTH';
   preferredNetwork: BroadcastNetwork;
   useMaxPrepsSpreads?: boolean;

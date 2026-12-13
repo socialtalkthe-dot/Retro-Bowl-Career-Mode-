@@ -352,6 +352,7 @@ export default function App() {
       updateActiveSave({
         ...activeSave,
         quarterLength: merged.quarterMinutes,
+        playClockSeconds: merged.playClockSeconds,
         camZoom: merged.camZoom,
         scanlines: merged.scanlines,
         weatherEnabled: merged.weatherEnabled,
@@ -389,6 +390,7 @@ export default function App() {
     const enriched: CareerSave = {
       ...save,
       quarterLength: save.quarterLength ?? retroSettings.quarterMinutes,
+      playClockSeconds: save.playClockSeconds ?? retroSettings.playClockSeconds,
       camZoom: retroSettings.camZoom,
       scanlines: retroSettings.scanlines,
       weatherEnabled: retroSettings.weatherEnabled,
@@ -482,6 +484,7 @@ export default function App() {
   const effectiveSettings: AppRetroSettings = activeSave
     ? {
         quarterMinutes: activeSave.quarterLength ?? retroSettings.quarterMinutes,
+        playClockSeconds: activeSave.playClockSeconds ?? retroSettings.playClockSeconds,
         camZoom:
           activeSave.camZoom === 'WIDE' || activeSave.camZoom === true
             ? 'WIDE'
