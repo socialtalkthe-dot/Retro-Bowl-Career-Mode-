@@ -2,7 +2,11 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   BroadcastNetwork,
   CareerEra,
+  CareerModeRole,
+  CustomDefensivePlay,
   CustomFieldConfig,
+  CustomOffensivePlay,
+  CustomPlaybookState,
   LeagueTeam,
   PlayerAttributes,
   Position,
@@ -21,6 +25,7 @@ import {
   snapshotRetroBowlSavedata,
 } from '../../engine/retroBowlBridge';
 import { BroadcastScorebug, ScorebugData } from './BroadcastScorebug';
+import { PlaybookView } from '../career/PlaybookView';
 
 interface OnlineMultiplayerFrameConfig {
   role: 'HOST' | 'GUEST';
@@ -93,6 +98,10 @@ interface RetroBowlEngineFrameProps {
   onAbort: () => void;
   onOpenOptions?: () => void;
   onlineMultiplayer?: OnlineMultiplayerFrameConfig;
+  careerMode?: CareerModeRole;
+  playbook?: CustomPlaybookState;
+  stadiumPulse?: number;
+  onUpdatePlaybook?: (next: CustomPlaybookState) => void;
 }
 
 interface LiveEngineState {
@@ -204,6 +213,10 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
   onOpenOptions,
   onlineMultiplayer,
   customField,
+  careerMode: _careerMode,
+  playbook,
+  stadiumPulse = 0,
+  onUpdatePlaybook,
 }) => {
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const guestCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -270,6 +283,27 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
   const [replayAvailable, setReplayAvailable] = useState<{ label: string; yards: number; ts: number } | null>(null);
   const [replayPlaying, setReplayPlaying] = useState<{ label: string } | null>(null);
   const [activeBadgePopup, setActiveBadgePopup] = useState<{ badgeId: string; label: string; detail: string } | null>(null);
+  const [penaltyFlag, setPenaltyFlag] = useState<{
+    penaltyName: string;
+    foulSide: 'OFFENSE' | 'DEFENSE';
+    yards: number;
+    automaticFirstDown: boolean;
+    description: string;
+    canDecline: boolean;
+    userCommitted: boolean;
+    isPreSnap: boolean;
+  } | null>(null);
+  const [showPlaybookDrawer, setShowPlaybookDrawer] = useState(false);
+  const [defenseAdaptedNotice, setDefenseAdaptedNotice] = useState<{
+    level: number;
+    playName: string;
+  } | null>(null);
+  const [liveStadiumPulse, setLiveStadiumPulse] = useState<number>(stadiumPulse);
+  const [defenseAdaptedLevel, setDefenseAdaptedLevel] = useState<number>(0);
+  const liveTelemetryRef = useRef<{ redRouteCompletions: number; redRouteInts: number }>({
+    redRouteCompletions: 0,
+    redRouteInts: 0,
+  });
 
   const isDefensePos =
     position === 'DL' ||
@@ -357,6 +391,12 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
   }, [activeBadgePopup]);
 
   useEffect(() => {
+    if (!defenseAdaptedNotice) return;
+    const t = window.setTimeout(() => setDefenseAdaptedNotice(null), 3500);
+    return () => window.clearTimeout(t);
+  }, [defenseAdaptedNotice]);
+
+  useEffect(() => {
     if (!bufferState) return;
     setBufferNow(Date.now());
     const id = window.setInterval(() => {
@@ -399,7 +439,9 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
     isPaused ||
     Boolean(conversionPrompt) ||
     Boolean(fourthDownPrompt) ||
-    Boolean(practiceCompleteInfo);
+    Boolean(practiceCompleteInfo) ||
+    Boolean(penaltyFlag) ||
+    showPlaybookDrawer;
 
   useEffect(() => {
     sendCommandToEngine({ type: 'RB_SET_PAUSED', paused: shouldFreezeEngine });
@@ -667,9 +709,16 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
             ctx.fillRect(px - 5, py - 13, 10, 8);
             ctx.strokeRect(px - 5, py - 13, 10, 8);
             if (pl.h === 1) {
-              ctx.strokeStyle = '#E8C14B';
-              ctx.lineWidth = 2;
-              ctx.strokeRect(px - 10, py - 15, 20, 24);
+              ctx.strokeStyle = '#7F1D1D';
+              ctx.lineWidth = 4;
+              ctx.beginPath();
+              ctx.ellipse(px, py + 8, 13, 6, 0, 0, Math.PI * 2);
+              ctx.stroke();
+              ctx.strokeStyle = '#EF4444';
+              ctx.lineWidth = 2.5;
+              ctx.beginPath();
+              ctx.ellipse(px, py + 8, 11, 5, 0, 0, Math.PI * 2);
+              ctx.stroke();
             }
           }
 
@@ -753,6 +802,27 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
   const handleSimRemaining = () => {
     setIsPaused(false);
     sendCommandToEngine({ type: 'RB_SIM_REMAINING' });
+  };
+
+  const handleResolvePenalty = (accept: boolean) => {
+    setPenaltyFlag(null);
+    sendCommandToEngine({ type: 'RB_RESOLVE_PENALTY', accept });
+  };
+
+  const handleSelectPlaybookOffense = (play: CustomOffensivePlay) => {
+    if (playbook && onUpdatePlaybook) {
+      onUpdatePlaybook({ ...playbook, activeOffenseId: play.id });
+    }
+    sendCommandToEngine({ type: 'RB_SELECT_OFFENSIVE_PLAY', play });
+    setShowPlaybookDrawer(false);
+  };
+
+  const handleSelectPlaybookDefense = (play: CustomDefensivePlay) => {
+    if (playbook && onUpdatePlaybook) {
+      onUpdatePlaybook({ ...playbook, activeDefenseId: play.id });
+    }
+    sendCommandToEngine({ type: 'RB_SELECT_DEFENSIVE_PLAY', play });
+    setShowPlaybookDrawer(false);
   };
 
   const finalizeMatchResult = useCallback(
@@ -869,6 +939,35 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
           label: raw.label || 'PLAYER BADGE',
           detail: raw.detail || 'ACTIVATED!',
         });
+      } else if (data.type === 'RB_PENALTY_FLAG') {
+        const rawPen = data as unknown as {
+          penaltyName?: string;
+          foulSide?: 'OFFENSE' | 'DEFENSE';
+          yards?: number;
+          automaticFirstDown?: boolean;
+          description?: string;
+          canDecline?: boolean;
+          userCommitted?: boolean;
+          isPreSnap?: boolean;
+        };
+        setPenaltyFlag({
+          penaltyName: rawPen.penaltyName || 'PENALTY',
+          foulSide: rawPen.foulSide === 'DEFENSE' ? 'DEFENSE' : 'OFFENSE',
+          yards: typeof rawPen.yards === 'number' ? rawPen.yards : 5,
+          automaticFirstDown: Boolean(rawPen.automaticFirstDown),
+          description: rawPen.description || 'INFRACTION CALLED ON THE PLAY',
+          canDecline: Boolean(rawPen.canDecline),
+          userCommitted: Boolean(rawPen.userCommitted),
+          isPreSnap: Boolean(rawPen.isPreSnap),
+        });
+      } else if (data.type === 'RB_DEFENSE_ADAPTED') {
+        const rawAd = data as unknown as { level?: number; playName?: string };
+        const lvl = typeof rawAd.level === 'number' ? rawAd.level : 1;
+        setDefenseAdaptedLevel(lvl);
+        setDefenseAdaptedNotice({
+          level: lvl,
+          playName: rawAd.playName || 'CUSTOM PLAY',
+        });
       } else if (data.type === 'RB_CONVERSION_PROMPT') {
         if (practiceMode > 0) return;
         setConversionPrompt({
@@ -933,7 +1032,29 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
           ballState?: OnlineMatchBallState | null;
           playerPositions?: OnlineMatchPlayerNode[] | null;
           playOutcome?: string;
+          defenseAdapted?: number;
+          stadiumPulse?: number;
+          redRouteCompletions?: number;
+          redRouteInts?: number;
         };
+        if (typeof rawOnline.defenseAdapted === 'number') {
+          setDefenseAdaptedLevel(rawOnline.defenseAdapted);
+        }
+        if (typeof rawOnline.stadiumPulse === 'number' && rawOnline.stadiumPulse > 0) {
+          setLiveStadiumPulse(rawOnline.stadiumPulse);
+        }
+        if (typeof rawOnline.redRouteCompletions === 'number') {
+          liveTelemetryRef.current.redRouteCompletions = Math.max(
+            liveTelemetryRef.current.redRouteCompletions,
+            Math.round(rawOnline.redRouteCompletions)
+          );
+        }
+        if (typeof rawOnline.redRouteInts === 'number') {
+          liveTelemetryRef.current.redRouteInts = Math.max(
+            liveTelemetryRef.current.redRouteInts,
+            Math.round(rawOnline.redRouteInts)
+          );
+        }
         if (
           onlineMpRef.current?.role === 'HOST' &&
           onlineMpRef.current.onEmitHostState &&
@@ -1036,6 +1157,8 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
         };
         const mergedTelemetry: LiveMatchTelemetry = {
           ...liveState.playerStats,
+          redRouteCompletions: liveTelemetryRef.current.redRouteCompletions,
+          redRouteInts: liveTelemetryRef.current.redRouteInts,
           ...(data.telemetry ?? {}),
         };
         finalizeMatchResult(data.myScore, data.oppScore, mergedSnap, mergedTelemetry);
@@ -1120,6 +1243,20 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
           {practiceMode === 0 && (isDefensePos || onDefenseNow) && (
             <div className="bg-[#041D48] border-2 border-[#E8C14B] px-2.5 py-0.5">
               <span className="text-[11px] text-[#E8C14B]">{activeCoverage.label}</span>
+            </div>
+          )}
+          {practiceMode === 0 && liveStadiumPulse >= 55 && (
+            <div className="hidden md:flex bg-[#7F1D1D] border-2 border-[#E8C14B] px-2 py-0.5">
+              <span className="text-[9px] text-[#E8C14B]">
+                PULSE {Math.round(liveStadiumPulse)}%
+              </span>
+            </div>
+          )}
+          {practiceMode === 0 && defenseAdaptedLevel >= 1 && (
+            <div className="hidden lg:flex bg-[#92400E] border-2 border-white px-2 py-0.5">
+              <span className="text-[9px] text-[#E8C14B]">
+                CPU KEYED{defenseAdaptedLevel >= 2 ? ' MAX' : ''}
+              </span>
             </div>
           )}
         </div>
@@ -1528,6 +1665,28 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
           </div>
         )}
 
+        {/* Adaptive CPU Defense Notification */}
+        {defenseAdaptedNotice && !isPaused && !penaltyFlag && (
+          <div className="absolute top-12 left-1/2 -translate-x-1/2 z-30 pointer-events-none">
+            <div className="bg-[#92400E] border-2 border-[#E8C14B] px-3 py-1 shadow-[3px_3px_0_#000] text-center">
+              <span className="text-[8px] text-[#E8C14B]">
+                CPU DEFENSE KEYED ON {defenseAdaptedNotice.playName.toUpperCase()} (LVL {defenseAdaptedNotice.level})
+              </span>
+            </div>
+          </div>
+        )}
+
+        {/* Compact Pre-Snap PLAYBOOK Button cleanly beside native AUD/TO (never overlapping CHAT or TO/AUD) */}
+        {practiceMode === 0 && !isOnlineGuest && playbook && onUpdatePlaybook && !liveState.isLivePlay && (
+          <button
+            type="button"
+            onClick={() => setShowPlaybookDrawer(true)}
+            className="absolute bottom-2 right-[142px] sm:right-[160px] z-30 bg-[#062B66] border-2 border-[#E8C14B] shadow-[3px_3px_0_#000] px-2.5 py-1.5 text-[8px] text-[#E8C14B] hover:bg-[#0B3D91] cursor-pointer"
+          >
+            PLAYBOOK
+          </button>
+        )}
+
         {/* Defensive Play-Call Bar */}
         {practiceMode === 0 && (isDefensePos || onDefenseNow) && showDefBar && (
           <div className="absolute bottom-2 left-1/2 -translate-x-1/2 z-30 flex flex-col items-center bg-[#062B66]/95 border-2 border-[#E8C14B] shadow-[3px_3px_0_#000] px-1.5 py-1 gap-1 max-w-[96vw]">
@@ -1720,6 +1879,72 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
             >
               CLAIM REWARDS &amp; RETURN &gt;
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* Physics-Accurate GOLD FLAG Penalty Modal */}
+      {penaltyFlag && (
+        <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
+          <div className="bg-[#062B66] border-2 border-[#E8C14B] shadow-[4px_4px_0_#000] max-w-md w-full p-5 space-y-4 text-center">
+            <div className="inline-block bg-[#E8C14B] border-2 border-white px-4 py-1 text-xs text-black font-bold">
+              FLAG ON THE PLAY
+            </div>
+            <div className="text-sm text-[#E8C14B] rb-shadow">
+              {penaltyFlag.penaltyName.toUpperCase()} ({penaltyFlag.foulSide})
+            </div>
+            <div className="text-[9px] text-white leading-relaxed">
+              {penaltyFlag.description.toUpperCase()}
+            </div>
+            <div className="bg-[#041D48] border border-white/50 p-2.5 text-[8px] text-[#4ADE80]">
+              {penaltyFlag.yards} YARDS
+              {penaltyFlag.automaticFirstDown ? ' · AUTOMATIC FIRST DOWN' : ''}
+              {penaltyFlag.isPreSnap ? ' · DEAD BALL FOUL' : ''}
+            </div>
+            {penaltyFlag.canDecline ? (
+              <div className="grid grid-cols-2 gap-3 pt-1">
+                <button
+                  type="button"
+                  onClick={() => handleResolvePenalty(true)}
+                  className="rb-pixel-btn bg-[#39B44A] text-white py-3 text-[9px]"
+                >
+                  ACCEPT PENALTY
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleResolvePenalty(false)}
+                  className="rb-pixel-btn bg-[#C82323] text-white py-3 text-[9px]"
+                >
+                  DECLINE PENALTY
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => handleResolvePenalty(true)}
+                className="rb-pixel-btn w-full bg-[#E8C14B] text-black py-3 text-[9px]"
+                style={{ textShadow: 'none' }}
+              >
+                ACKNOWLEDGE PENALTY
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Pre-Snap Playbook Drawer */}
+      {showPlaybookDrawer && playbook && onUpdatePlaybook && (
+        <div className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-3 sm:p-5">
+          <div className="w-full max-w-4xl max-h-[92vh] overflow-y-auto bg-[#062B66] border-2 border-[#E8C14B] shadow-[4px_4px_0_#000] p-3 sm:p-4">
+            <PlaybookView
+              embedded
+              playbook={playbook}
+              onUpdatePlaybook={onUpdatePlaybook}
+              onSelectOffensePlay={handleSelectPlaybookOffense}
+              onSelectDefensePlay={handleSelectPlaybookDefense}
+              isDefenseActive={onDefenseNow || isDefensePos}
+              onClose={() => setShowPlaybookDrawer(false)}
+            />
           </div>
         </div>
       )}

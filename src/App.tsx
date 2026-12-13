@@ -8,6 +8,7 @@ import { FrontOfficeView } from './components/career/FrontOfficeView';
 import { HallOfFameRecordsView } from './components/career/HallOfFameRecordsView';
 import { LifeAndLegacyView } from './components/career/LifeAndLegacyView';
 import { OffseasonView } from './components/career/OffseasonView';
+import { PlaybookView } from './components/career/PlaybookView';
 import { MatchDayView } from './components/game/MatchDayView';
 import { ExhibitionSetupView } from './components/game/ExhibitionSetupView';
 import { OnlineArenaView } from './components/multiplayer/OnlineArenaView';
@@ -55,6 +56,7 @@ type NavTab =
   | 'FRONT_OFFICE'
   | 'HALL_OF_FAME'
   | 'TROPHY_CASE'
+  | 'PLAYBOOK'
   | 'LIFE';
 
 const DEFAULT_SETTINGS: AppRetroSettings = DEFAULT_RETRO_SETTINGS;
@@ -432,10 +434,11 @@ export default function App() {
     myScore: number,
     oppScore: number,
     matchStats: StatLine,
-    gameRating: number
+    gameRating: number,
+    matchMeta?: { redRouteCompletions?: number; redRouteInts?: number }
   ) => {
     if (!activeSave) return;
-    const updated = applyMatchOutcome(activeSave, myScore, oppScore, matchStats, gameRating);
+    const updated = applyMatchOutcome(activeSave, myScore, oppScore, matchStats, gameRating, matchMeta);
     const nextSaves = saves.map((s) => (s.id === updated.id ? updated : s));
     setSaves(nextSaves);
     persistSaves(nextSaves);
@@ -458,10 +461,11 @@ export default function App() {
     oppScore: number,
     matchStats: StatLine,
     gameRating: number,
-    alreadySaved = false
+    alreadySaved = false,
+    matchMeta?: { redRouteCompletions?: number; redRouteInts?: number }
   ) => {
     if (activeSave && !alreadySaved) {
-      handleSaveMatchResult(myScore, oppScore, matchStats, gameRating);
+      handleSaveMatchResult(myScore, oppScore, matchStats, gameRating, matchMeta);
     }
     setInMatch(false);
     setActiveMatchGame(null);
@@ -934,6 +938,14 @@ export default function App() {
               onUpdateSave={updateActiveSave}
               onBack={() => setTab('HUB')}
             />
+          ) : tab === 'PLAYBOOK' ? (
+            <PlaybookView
+              playbook={activeSave.customPlaybook}
+              onUpdatePlaybook={(nextPb) =>
+                updateActiveSave({ ...activeSave, customPlaybook: nextPb })
+              }
+              onClose={() => setTab('HUB')}
+            />
           ) : tab === 'LIFE' ? (
             <LifeAndLegacyView save={activeSave} onUpdateSave={updateActiveSave} />
           ) : (
@@ -946,6 +958,7 @@ export default function App() {
               onOpenHallOfFame={() => setTab('HALL_OF_FAME')}
               onOpenTrophyCase={() => setTab('TROPHY_CASE')}
               onOpenNonConfScheduler={() => setTab('NON_CONF')}
+              onOpenPlaybook={() => setTab('PLAYBOOK')}
               onOpenShop={() => setTab('LIFE')}
               onOpenOptions={() => setShowOptions(true)}
               onSaveAndExit={() => handleSaveAndExitCareer('MAIN_MENU')}
@@ -968,6 +981,7 @@ export default function App() {
                 [
                   { id: 'HUB', label: 'HUB' },
                   { id: 'CLUBHOUSE', label: 'ROSTER' },
+                  { id: 'PLAYBOOK', label: 'PLAYBOOK' },
                   { id: 'SCHEDULE', label: 'SCHEDULE' },
                   { id: 'STANDINGS', label: 'STANDINGS' },
                   { id: 'LIFE', label: 'LEGACY' },

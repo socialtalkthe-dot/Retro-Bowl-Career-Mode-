@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   CareerSave,
+  CfpBracketSize,
   DilemmaChoice,
   PlayerAttributes,
   StandingsRow,
@@ -14,6 +15,7 @@ import {
   getDefaultFrontOffice,
   getSkillLabel,
   MAX_WEEKLY_TRAINING_REPS,
+  setCollegeCfpPlayoffTeams,
   sortStandingsRows,
 } from '../../engine/careerEngine';
 import {
@@ -38,6 +40,7 @@ interface CareerHubProps {
   onOpenHallOfFame?: () => void;
   onOpenTrophyCase?: () => void;
   onOpenNonConfScheduler?: () => void;
+  onOpenPlaybook?: () => void;
   onOpenShop?: () => void;
   onOpenOptions?: () => void;
   onSaveAndExit?: () => void;
@@ -113,6 +116,7 @@ export const CareerHub: React.FC<CareerHubProps> = ({
   onOpenHallOfFame,
   onOpenTrophyCase,
   onOpenNonConfScheduler,
+  onOpenPlaybook,
   onOpenShop,
   onOpenOptions,
   onSaveAndExit,
@@ -473,13 +477,20 @@ export const CareerHub: React.FC<CareerHubProps> = ({
           <div className="flex items-center justify-center gap-2 mt-0.5">
             <TeamLogo team={myTeam} size="xs" />
             <div className="text-[8px] text-[#E8C14B]">
-              {myTeam.name.toUpperCase()} ({Number(myRow.wins) || 0}-{Number(myRow.losses) || 0}) · #{save.player.jersey}{' '}
-              {save.player.lastName.toUpperCase()} ({save.player.position})
+              {myTeam.name.toUpperCase()} ({Number(myRow.wins) || 0}-{Number(myRow.losses) || 0}) ·{' '}
+              {save.careerMode === 'COACH'
+                ? `COACH ${save.player.lastName.toUpperCase()}`
+                : `#${save.player.jersey} ${save.player.lastName.toUpperCase()} (${save.player.position})`}
             </div>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <div className="border-2 border-white bg-[#062B66] px-2 py-1 text-[7px] text-[#4ADE80] shadow-[3px_3px_0_#000]">
+            {save.careerMode === 'COACH'
+              ? 'HEAD COACH'
+              : `DEPTH #${save.depthChartString ?? 1} · TRUST ${save.coachTrustGrade ?? 78}%`}
+          </div>
           {save.era !== 'NFL' && (
             <div className="border-2 border-white bg-[#062B66] px-2.5 py-1 text-[8px] text-white shadow-[3px_3px_0_#000]">
               GPA {(Number(save.player.relationships.gpa) || 3.0).toFixed(2)}
@@ -653,6 +664,39 @@ export const CareerHub: React.FC<CareerHubProps> = ({
             >
               OK
             </button>
+          </div>
+        )}
+
+        {save.careerMode !== 'COACH' && (save.depthChartString ?? 1) >= 2 && (
+          <div className="border-2 border-[#EF4444] bg-[#7F1D1D] px-4 py-2 text-[8px] text-white flex items-center justify-between shadow-[3px_3px_0_#000]">
+            <span>
+              BENCHED TO {save.depthChartString === 3 ? '3RD' : '2ND'} STRING (TRUST {save.coachTrustGrade ?? 40}%) — PLAY CLEAN &amp; HIT PRACTICE REPS TO RECLAIM STARTING JOB!
+            </span>
+          </div>
+        )}
+
+        {save.era === 'COLLEGE' && (
+          <div className="border-2 border-white/70 bg-[#062B66] px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[8px]">
+            <span className="text-[#E8C14B]">CFP PLAYOFF BRACKET SIZE:</span>
+            <div className="flex items-center gap-1">
+              {([2, 4, 8, 12, 24] as CfpBracketSize[]).map((cnt) => (
+                <button
+                  key={cnt}
+                  type="button"
+                  onClick={() => {
+                    retroAudio.play('click');
+                    onUpdateSave(setCollegeCfpPlayoffTeams(save, cnt));
+                  }}
+                  className={`px-2 py-0.5 border text-[7px] cursor-pointer ${
+                    (save.cfpPlayoffTeams ?? 12) === cnt
+                      ? 'bg-[#E8C14B] text-black border-white'
+                      : 'bg-[#2855FF] text-white border-white/40'
+                  }`}
+                >
+                  {cnt} TEAMS
+                </button>
+              ))}
+            </div>
           </div>
         )}
 
@@ -874,6 +918,18 @@ export const CareerHub: React.FC<CareerHubProps> = ({
               className="rb-pixel-btn bg-[#062B66] text-[#E8C14B] px-3 py-2.5 text-[9px] leading-tight"
             >
               TROPHY CASE
+            </button>
+          )}
+          {onOpenPlaybook && (
+            <button
+              type="button"
+              onClick={() => {
+                retroAudio.play('click');
+                onOpenPlaybook();
+              }}
+              className="rb-pixel-btn bg-[#2855FF] text-[#4ADE80] px-3 py-2.5 text-[9px] leading-tight"
+            >
+              PLAYBOOK
             </button>
           )}
           {onOpenNonConfScheduler && hasOpenNonConfSlot && (

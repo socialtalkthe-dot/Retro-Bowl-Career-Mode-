@@ -2,10 +2,14 @@ import {
   Archetype,
   AwardCeremonyItem,
   CareerEra,
+  CareerModeRole,
   CareerSave,
+  CfpBracketSize,
   CoachObjective,
   CombineDrillResults,
   Coordinator,
+  DuoChemistryEntry,
+  DuoChemistryTier,
   FrontOfficeState,
   HeismanFinalist,
   LeagueTeam,
@@ -33,6 +37,7 @@ import { generatePlayerDilemma } from '../data/dilemmas';
 import { getLifestylePerks } from '../data/shopping';
 import { REAL_ROSTERS_BY_TEAM } from '../data/realRosters';
 import { evaluateEarnedBadgeIds, getBadgeById, MAX_EQUIPPED_BADGES } from './badges';
+import { getDefaultCustomPlaybook } from './playbookEngine';
 
 export const POSITIONS: {
   id: Position;
@@ -1570,6 +1575,31 @@ export function generateSchedule(
   return { schedule, standings };
 }
 
+export function computeDuoTier(score: number): DuoChemistryTier {
+  if (score >= 85) return 'UNSTOPPABLE';
+  if (score >= 65) return 'SYNCED';
+  if (score >= 35) return 'WARM';
+  return 'COLD';
+}
+
+export function initDuoChemistry(roster: Teammate[]): DuoChemistryEntry[] {
+  const candidates = roster.filter((t) =>
+    ['WR', 'TE', 'RB', 'QB'].includes(t.position)
+  );
+  return candidates.slice(0, 5).map((tm) => ({
+    teammateId: tm.id,
+    teammateName: tm.name,
+    position: tm.position,
+    score: 48,
+    affinity: 48,
+    tier: 'WARM' as const,
+    completions: 0,
+    redRouteCompletions: 0,
+    ints: 0,
+    tds: 0,
+  }));
+}
+
 export interface NewCareerConfig {
   firstName: string;
   lastName: string;
@@ -1588,6 +1618,8 @@ export interface NewCareerConfig {
   quarterLength?: 2 | 2.5 | 3;
   age?: number;
   manualRbControl?: boolean;
+  careerMode?: CareerModeRole;
+  cfpPlayoffTeams?: CfpBracketSize;
   customBuild?: {
     attrs: PlayerAttributes;
     max: PlayerAttributes;
@@ -1751,6 +1783,16 @@ export function createNewCareer(config: NewCareerConfig): CareerSave {
     manualRbControl: config.manualRbControl ?? true,
     frontOffice: getDefaultFrontOffice(era),
     playerRecords: getDefaultPlayerRecords(),
+    careerMode: config.careerMode ?? 'PLAYER',
+    cfpPlayoffTeams: config.cfpPlayoffTeams ?? 12,
+    customPlaybook: getDefaultCustomPlaybook(),
+    depthChartString: 1,
+    coachTrustGrade: 78,
+    isCutFreeAgent: false,
+    coachFired: false,
+    coachOfTheYearCount: 0,
+    duoChemistry: initDuoChemistry(roster),
+    timeOfDayPreference: undefined,
   };
 
   return save;
@@ -2149,7 +2191,11 @@ export function applyMatchOutcome(
   playerScore: number,
   oppScore: number,
   matchStats: Partial<StatLine>,
-  gameRating: number
+  gameRating: number,
+  matchMeta?: {
+    redRouteCompletions?: number;
+    redRouteInts?: number;
+  }
 ): CareerSave {
   const next: CareerSave = JSON.parse(JSON.stringify(save));
   const gameIndex = next.schedule.findIndex((g) => g.week === next.week && !g.played);
@@ -2409,7 +2455,130 @@ export function applyMatchOutcome(
   if ((matchStats.sacks ?? 0) >= 2 && !next.achievements.includes('Sack Artist (2+ Sacks)')) next.achievements.push('Sack Artist (2+ Sacks)');
   if ((matchStats.fgLong ?? 0) >= 50 && !next.achievements.includes('50+ Yard Bomb')) next.achievements.push('50+ Yard Bomb');
 
-  // Helper to compute FBS College CFP 12-team field (Major conf champs + top FBS at-large)
+  // Duo Chemistry & Locker Room Morale updates (Red Route completions build UNSTOPPABLE duos; forced INTs/neglect spark trade demands)
+  const baseDuo = Array.isArray(next.duoChemistry) && next.duoChemistry.length > 0
+    ? [...next.duoChemistry]
+    : initDuoChemistry(next.roster);
+  const redHits = Math.max(0, Number(matchMeta?.redRouteCompletions) || (won && (matchStats.passTD ?? 0) >= 2 ? 2 : (matchStats.passComp ?? 0) > 6 ? 1 : 0));
+  const redInts = Math.max(0, Number(matchMeta?.redRouteInts) || Math.floor((matchStats.interceptions ?? 0) / 2));
+
+  next.duoChemistry = baseDuo.map((entry, idx) => {
+    const delta =
+      (idx === 0 ? redHits * 6 : Math.floor(redHits * 3)) -
+      redInts * 5 +
+      (won ? 3 : -2);
+    const nextScore = Math.max(10, Math.min(100, entry.score + delta));
+    return {
+      ...entry,
+      score: nextScore,
+      affinity: nextScore,
+      tier: computeDuoTier(nextScore),
+      completions: entry.completions + (idx === 0 ? Math.max(1, redHits + redInts) : 1),
+      redRouteCompletions: (entry.redRouteCompletions ?? 0) + (idx === 0 ? redHits : 0),
+    };
+  });
+
+  // Apply chemistry / forced INT feedback to star receivers & trigger portal/trade demand alerts if neglected
+  const neglectedStar = next.roster.find(
+    (tm) => ['WR', 'TE', 'RB'].includes(tm.position) && tm.morale <= 34
+  );
+  if (neglectedStar && !won) {
+    const actionLabel = next.era === 'NFL' ? 'TRADE REQUEST' : 'TRANSFER PORTAL ALERT';
+    next.newsFeed.unshift({
+      id: `lock_${Date.now()}`,
+      week: next.week,
+      headline: `${actionLabel}: ${neglectedStar.name.toUpperCase()} FRUSTRATED WITH USAGE`,
+      body: `${neglectedStar.position} ${neglectedStar.name} voiced frustration after forced turnovers & low chemistry (${neglectedStar.morale}% morale). Feed the Red Route!`,
+    });
+  }
+
+  // Player Career Depth Chart Benching & Mid-Season Release evaluation
+  if ((next.careerMode ?? 'PLAYER') === 'PLAYER') {
+    const ints = Number(matchStats.interceptions) || 0;
+    const fumbles = Number(matchStats.fumbles) || 0;
+    const prevTrust = Number(next.coachTrustGrade ?? 78);
+    const trustDelta =
+      (safeRating >= 8 ? 7 : safeRating >= 6 ? 3 : safeRating <= 4 ? -9 : -3) +
+      (won ? 3 : -2) -
+      ints * 5 -
+      fumbles * 4 +
+      (objectiveAchieved ? 4 : 0);
+    const newTrust = Math.max(5, Math.min(100, prevTrust + trustDelta));
+    next.coachTrustGrade = newTrust;
+
+    const prevStr = next.depthChartString ?? 1;
+    if (newTrust < 28) {
+      next.depthChartString = 3;
+    } else if (newTrust < 44) {
+      next.depthChartString = 2;
+    } else if (newTrust >= 56 && prevStr > 1) {
+      next.depthChartString = 1;
+      next.newsFeed.unshift({
+        id: `start_${Date.now()}`,
+        week: next.week,
+        headline: `PROMOTED BACK TO QB1 / STARTER: ${next.player.lastName.toUpperCase()}`,
+        body: `Coach ${next.coaches.hc.name} restored ${next.player.firstName} ${next.player.lastName} to 1st-string starter after strong play (${newTrust} Trust).`,
+      });
+    } else {
+      next.depthChartString = 1;
+    }
+
+    if ((next.depthChartString ?? 1) > prevStr) {
+      next.newsFeed.unshift({
+        id: `bench_${Date.now()}`,
+        week: next.week,
+        headline: `BENCHED TO ${next.depthChartString === 3 ? '3RD' : '2ND'} STRING: ${next.player.lastName.toUpperCase()}`,
+        body: `Costly turnovers/low efficiency dropped Coach Trust to ${newTrust}. Earn snaps back with crisp practice & clean games or risk release!`,
+      });
+    }
+
+    // Repeated benching + critical trust (<20) triggers mid-season cut / lower-tier offers
+    if (
+      (next.depthChartString ?? 1) >= 2 &&
+      newTrust < 20 &&
+      next.phase === 'REGULAR_SEASON' &&
+      next.week < next.totalWeeks - 1
+    ) {
+      const cutPool = (
+        next.era === 'HIGH_SCHOOL'
+          ? HIGH_SCHOOL_TEAMS.filter((t) => t.era === 'HIGH_SCHOOL' && t.state === (team.state || next.selectedState))
+          : next.era === 'COLLEGE'
+            ? COLLEGE_TEAMS.filter((t) => t.era === 'COLLEGE')
+            : NFL_TEAMS.filter((t) => t.era === 'NFL')
+      ).filter((t) => t.id !== next.teamId && (t.prestige || 2) <= 2);
+      const fallbackPool = (
+        next.era === 'HIGH_SCHOOL'
+          ? HIGH_SCHOOL_TEAMS.filter((t) => t.era === 'HIGH_SCHOOL')
+          : next.era === 'COLLEGE'
+            ? COLLEGE_TEAMS
+            : NFL_TEAMS
+      ).filter((t) => t.id !== next.teamId);
+      const offersPool = shuffleArr(cutPool.length >= 3 ? cutPool : fallbackPool).slice(0, 4);
+      next.isCutFreeAgent = true;
+      next.phase = 'MIDSEASON_CUT_OFFERS';
+      next.pendingOffers = offersPool.map((t, i) => ({
+        id: `cut_off_${t.id}_${i}`,
+        teamId: t.id,
+        type: next.era === 'NFL' ? 'NFL_CONTRACT' : next.era === 'COLLEGE' ? 'TRANSFER_PORTAL' : 'SCHOLARSHIP',
+        pitch: `Mid-Season Second Chance · ${t.division} (${t.prestige}★ Program)`,
+        role: 'Backup',
+        salaryOrNil: next.era === 'HIGH_SCHOOL' ? 0 : next.era === 'COLLEGE' ? 6000 : 850000,
+        years: 1,
+        tdBonus: next.era === 'HIGH_SCHOOL' ? 0 : next.era === 'COLLEGE' ? 250 : 5000,
+      }));
+      next.newsFeed.unshift({
+        id: `cut_${Date.now()}`,
+        week: next.week,
+        headline: `RELEASED MID-SEASON BY ${team.shortName}!`,
+        body: `After falling to the bench (${newTrust} Trust), ${next.player.firstName} ${next.player.lastName} must sign a second-chance deal with a rebuilding team.`,
+      });
+      next.updatedAt = Date.now();
+      return next;
+    }
+  }
+
+  // Helper to compute FBS College CFP field dynamically for 2 | 4 | 8 | 12 | 24 teams
+  const cfpBracketSize: CfpBracketSize = next.cfpPlayoffTeams ?? 12;
   const collegeStandingsRows = Object.values(next.standings).filter(
     (r) => isKnownTeamId(r.teamId) && getTeamByIdForEra(r.teamId, 'COLLEGE').era === 'COLLEGE' && getTeamById(r.teamId).era === 'COLLEGE'
   );
@@ -2425,15 +2594,16 @@ export function applyMatchOutcome(
       const topTeam = natSorted.find((t) => t.conference === cf);
       if (topTeam) confChamps.push(topTeam);
     });
+    const autoBids = cfpBracketSize <= 2 ? 0 : cfpBracketSize <= 4 ? 2 : 5;
     const sortedChamps = sortCollegeTop25Rows(
       confChamps.map((t) => next.standings[t.id] ?? { teamId: t.id, wins: 0, losses: 0, ties: 0, pointsFor: 0, pointsAgainst: 0 }),
       next.standings
     )
-      .slice(0, 5)
+      .slice(0, autoBids)
       .map((r) => getTeamByIdForEra(r.teamId, 'COLLEGE'));
     const champIds = new Set(sortedChamps.map((t) => t.id));
     const atLarge = natSorted.filter((t) => !champIds.has(t.id));
-    return [...sortedChamps, ...atLarge].slice(0, 12);
+    return [...sortedChamps, ...atLarge].slice(0, cfpBracketSize);
   };
 
   // Helper to compute 16-Team FCS Playoffs field
@@ -2607,13 +2777,108 @@ export function applyMatchOutcome(
           }
         }
 
-        // Not in Conference Championship -> Check 12-team CFP vs Bowl Game
+        // Not in Conference Championship -> Check dynamic CFP Bracket (2 | 4 | 8 | 12 | 24 teams) vs Bowl Game
         const cfpField = getCfpField();
         const myCfpSeed = cfpField.findIndex((t) => t.id === team.id) + 1;
-        if (myCfpSeed >= 1 && myCfpSeed <= 12) {
+        if (myCfpSeed >= 1 && myCfpSeed <= cfpBracketSize) {
           next.phase = 'PLAYOFFS';
           next.week += 1;
-          if (myCfpSeed <= 4) {
+          if (cfpBracketSize === 2) {
+            const natOpp = cfpField[myCfpSeed === 1 ? 1 : 0] ?? fbsSorted[1];
+            next.schedule.push({
+              week: next.week,
+              opponentId: natOpp.id,
+              isHome: myCfpSeed === 1,
+              isPlayoff: true,
+              playoffRoundName: 'CFP National Championship',
+              played: false,
+              weather: getWeatherForTeam(team),
+            });
+            next.newsFeed.unshift({
+              id: `po_${Date.now()}`,
+              week: next.week,
+              headline: `#${myCfpSeed} ${team.name} Selected for 2-Team CFP Title Game!`,
+              body: `Top-2 clash for the Crown vs ${natOpp.name}.`,
+            });
+          } else if (cfpBracketSize === 4) {
+            const sfBowls = ['Peach Bowl', 'Fiesta Bowl'];
+            const sfOpp = cfpField[4 - myCfpSeed] ?? cfpField[cfpField.length - 1];
+            const roundName = `CFP Semifinal · ${sfBowls[myCfpSeed % 2]}`;
+            next.schedule.push({
+              week: next.week,
+              opponentId: sfOpp.id,
+              isHome: myCfpSeed <= 2,
+              isPlayoff: true,
+              playoffRoundName: roundName,
+              played: false,
+              weather: getWeatherForTeam(team),
+            });
+            next.newsFeed.unshift({
+              id: `po_${Date.now()}`,
+              week: next.week,
+              headline: `#${myCfpSeed} ${team.name} Selected for 4-Team CFP!`,
+              body: `${roundName} vs #${5 - myCfpSeed} ${sfOpp.name}.`,
+            });
+          } else if (cfpBracketSize === 8) {
+            const qfBowls = ['Rose Bowl', 'Sugar Bowl', 'Orange Bowl', 'Cotton Bowl'];
+            const oppSeed = 9 - myCfpSeed;
+            const qfOpp = cfpField[oppSeed - 1] ?? cfpField[cfpField.length - 1];
+            const roundName = `CFP Quarterfinal · ${qfBowls[(myCfpSeed - 1) % qfBowls.length]}`;
+            next.schedule.push({
+              week: next.week,
+              opponentId: qfOpp.id,
+              isHome: myCfpSeed <= 4,
+              isPlayoff: true,
+              playoffRoundName: roundName,
+              played: false,
+              weather: getWeatherForTeam(myCfpSeed <= 4 ? team : qfOpp),
+            });
+            next.newsFeed.unshift({
+              id: `po_${Date.now()}`,
+              week: next.week,
+              headline: `#${myCfpSeed} ${team.name} Make 8-Team CFP!`,
+              body: `${roundName} vs #${oppSeed} ${qfOpp.name}.`,
+            });
+          } else if (cfpBracketSize === 24) {
+            if (myCfpSeed <= 8) {
+              const oppSeed = 17 - myCfpSeed;
+              const srOpp = cfpField[oppSeed - 1] ?? cfpField[15] ?? cfpField[cfpField.length - 1];
+              next.schedule.push({
+                week: next.week,
+                opponentId: srOpp.id,
+                isHome: true,
+                isPlayoff: true,
+                playoffRoundName: 'CFP Second Round',
+                played: false,
+                weather: getWeatherForTeam(team),
+              });
+              next.newsFeed.unshift({
+                id: `po_${Date.now()}`,
+                week: next.week,
+                headline: `#${myCfpSeed} ${team.name} Earn 24-Team CFP Top-8 Bye!`,
+                body: `Advancing directly to CFP Second Round vs ${srOpp.name}.`,
+              });
+            } else {
+              const oppSeed = 33 - myCfpSeed;
+              const openOpp = cfpField[oppSeed - 1] ?? cfpField[cfpField.length - 1];
+              const isHome = myCfpSeed <= 16;
+              next.schedule.push({
+                week: next.week,
+                opponentId: openOpp.id,
+                isHome,
+                isPlayoff: true,
+                playoffRoundName: 'CFP Opening Round',
+                played: false,
+                weather: getWeatherForTeam(isHome ? team : openOpp),
+              });
+              next.newsFeed.unshift({
+                id: `po_${Date.now()}`,
+                week: next.week,
+                headline: `#${myCfpSeed} ${team.name} Selected for 24-Team CFP!`,
+                body: `CFP Opening Round: ${isHome ? 'Hosting' : '@'} #${oppSeed} ${openOpp.name}.`,
+              });
+            }
+          } else if (myCfpSeed <= 4) {
             const qfBowls = ['Rose Bowl', 'Sugar Bowl', 'Orange Bowl', 'Cotton Bowl'];
             const qfOpp = cfpField[12 - myCfpSeed] ?? cfpField[7];
             const roundName = `CFP Quarterfinal · ${qfBowls[(myCfpSeed - 1) % qfBowls.length]}`;
@@ -2726,31 +2991,45 @@ export function applyMatchOutcome(
     }
 
     if (!won) {
-      // Special College case: losing a Conference Championship while ranked Top 12 still earns an at-large CFP bid!
+      // Special College case: losing a Conference Championship while still ranked inside CFP bracket earns an at-large bid!
       if (next.era === 'COLLEGE' && roundName.endsWith('Championship') && !roundName.includes('National')) {
         const cfpField = getCfpField();
         const atLargeSeed = cfpField.findIndex((t) => t.id === team.id) + 1;
-        if (atLargeSeed >= 5 && atLargeSeed <= 12) {
-          const oppSeed = 17 - atLargeSeed;
+        if (atLargeSeed >= 1 && atLargeSeed <= cfpBracketSize) {
+          const oppSeed = cfpBracketSize + 1 - atLargeSeed;
           const firstOpp =
             cfpField.find((t, i) => i + 1 === oppSeed && !priorPlayoffOppIds.has(t.id)) ??
             cfpField.find((t) => t.id !== team.id && !priorPlayoffOppIds.has(t.id)) ??
             cfpField[cfpField.length - 1];
+          const atLargeRound =
+            cfpBracketSize === 2
+              ? 'CFP National Championship'
+              : cfpBracketSize === 4
+                ? 'CFP Semifinal · Fiesta Bowl'
+                : cfpBracketSize === 8
+                  ? 'CFP Quarterfinal · Rose Bowl'
+                  : cfpBracketSize === 24
+                    ? atLargeSeed <= 8
+                      ? 'CFP Second Round'
+                      : 'CFP Opening Round'
+                    : atLargeSeed <= 4
+                      ? 'CFP Quarterfinal · Rose Bowl'
+                      : 'CFP First Round';
           next.week += 1;
           next.schedule.push({
             week: next.week,
             opponentId: firstOpp.id,
-            isHome: atLargeSeed <= 8,
+            isHome: atLargeSeed <= Math.ceil(cfpBracketSize / 2),
             isPlayoff: true,
-            playoffRoundName: 'CFP First Round',
+            playoffRoundName: atLargeRound,
             played: false,
-            weather: getWeatherForTeam(atLargeSeed <= 8 ? team : firstOpp),
+            weather: getWeatherForTeam(atLargeSeed <= Math.ceil(cfpBracketSize / 2) ? team : firstOpp),
           });
           next.newsFeed.unshift({
             id: `po_${Date.now()}`,
             week: next.week,
             headline: `${team.name} Secure At-Large #${atLargeSeed} CFP Seed`,
-            body: `Despite falling in the ${roundName}, ${team.shortName} enter the CFP First Round vs ${firstOpp.name}.`,
+            body: `Despite falling in the ${roundName}, ${team.shortName} enter ${atLargeRound} vs ${firstOpp.name}.`,
           });
           next.weeklyTrainingDone = false;
           next.weeklyTrainingRepsUsed = 0;
@@ -2887,19 +3166,77 @@ export function applyMatchOutcome(
         const availableCfp = cfpField.filter((t) => t.id !== team.id && !priorPlayoffOppIds.has(t.id));
 
         if (roundName.endsWith('Championship') && !roundName.includes('National')) {
-          const qfBowls = ['Rose Bowl', 'Sugar Bowl', 'Orange Bowl', 'Cotton Bowl'];
-          const effectiveSeed = myCfpSeed >= 1 && myCfpSeed <= 4 ? myCfpSeed : 2;
-          const qfOpp = availableCfp[Math.max(0, availableCfp.length - effectiveSeed)] ?? availableCfp[0];
+          if (cfpBracketSize === 2) {
+            const natOpp = availableCfp[0] ?? cfpField[0];
+            next.schedule.push({
+              week: next.week,
+              opponentId: natOpp.id,
+              isHome: myCfpSeed === 1,
+              isPlayoff: true,
+              playoffRoundName: 'CFP National Championship',
+              played: false,
+              weather: getWeatherForTeam(team),
+            });
+          } else if (cfpBracketSize === 4) {
+            const sfBowls = ['Peach Bowl', 'Fiesta Bowl'];
+            const sfOpp = availableCfp[0] ?? cfpField[0];
+            next.schedule.push({
+              week: next.week,
+              opponentId: sfOpp.id,
+              isHome: myCfpSeed <= 2,
+              isPlayoff: true,
+              playoffRoundName: `CFP Semifinal · ${sfBowls[(myCfpSeed + 1) % 2]}`,
+              played: false,
+              weather: getWeatherForTeam(team),
+            });
+          } else if (cfpBracketSize === 24 && myCfpSeed > 8) {
+            const openOpp = availableCfp[0] ?? cfpField[cfpField.length - 1];
+            next.schedule.push({
+              week: next.week,
+              opponentId: openOpp.id,
+              isHome: myCfpSeed <= 16,
+              isPlayoff: true,
+              playoffRoundName: 'CFP Opening Round',
+              played: false,
+              weather: getWeatherForTeam(team),
+            });
+          } else if (cfpBracketSize === 24) {
+            const srOpp = availableCfp[0] ?? cfpField[0];
+            next.schedule.push({
+              week: next.week,
+              opponentId: srOpp.id,
+              isHome: true,
+              isPlayoff: true,
+              playoffRoundName: 'CFP Second Round',
+              played: false,
+              weather: getWeatherForTeam(team),
+            });
+          } else {
+            const qfBowls = ['Rose Bowl', 'Sugar Bowl', 'Orange Bowl', 'Cotton Bowl'];
+            const effectiveSeed = myCfpSeed >= 1 && myCfpSeed <= 4 ? myCfpSeed : 2;
+            const qfOpp = availableCfp[Math.max(0, availableCfp.length - effectiveSeed)] ?? availableCfp[0];
+            next.schedule.push({
+              week: next.week,
+              opponentId: qfOpp.id,
+              isHome: true,
+              isPlayoff: true,
+              playoffRoundName: `CFP Quarterfinal · ${qfBowls[(effectiveSeed - 1) % qfBowls.length]}`,
+              played: false,
+              weather: getWeatherForTeam(team),
+            });
+          }
+        } else if (roundName === 'CFP Opening Round') {
+          const srOpp = availableCfp[0] ?? cfpField[0];
           next.schedule.push({
             week: next.week,
-            opponentId: qfOpp.id,
-            isHome: true,
+            opponentId: srOpp.id,
+            isHome: false,
             isPlayoff: true,
-            playoffRoundName: `CFP Quarterfinal · ${qfBowls[(effectiveSeed - 1) % qfBowls.length]}`,
+            playoffRoundName: 'CFP Second Round',
             played: false,
-            weather: getWeatherForTeam(team),
+            weather: getWeatherForTeam(srOpp),
           });
-        } else if (roundName === 'CFP First Round') {
+        } else if (roundName === 'CFP First Round' || roundName === 'CFP Second Round') {
           const qfBowls = ['Rose Bowl', 'Sugar Bowl', 'Orange Bowl', 'Cotton Bowl'];
           const qfOpp = availableCfp[0] ?? cfpField[0];
           next.schedule.push({
@@ -3107,6 +3444,26 @@ export function generateSeasonAwardsAndRecap(
       `${team.name} finished ${record} and captured the ${finishLabel}.`,
       false
     );
+  }
+
+  // Coach Career Mode: Coach of the Year awards when coaching a team to big win totals / titles
+  if (save.careerMode === 'COACH' && (winPct >= 0.72 || wonTitle)) {
+    const cotyTitle =
+      targetEra === 'HIGH_SCHOOL'
+        ? `${save.selectedState || team.state || 'State'} HS Coach of the Year`
+        : targetEra === 'COLLEGE'
+          ? winPct >= 0.85 || wonTitle
+            ? 'Eddie Robinson National Coach of the Year'
+            : `${team.conference} Coach of the Year`
+          : 'AP NFL Coach of the Year';
+    pushAward(
+      'coach_coty',
+      cotyTitle,
+      targetEra === 'HIGH_SCHOOL' ? 'STATE' : targetEra === 'COLLEGE' ? 'NATIONAL' : 'PRO',
+      `Led ${team.name} to a ${record} finish calling custom offensive & defensive schemes.`,
+      true
+    );
+    mvpBump += 1;
   }
 
   const statSummary = isDef
@@ -3423,9 +3780,52 @@ export function finishSeason(save: CareerSave, finishLabel: string): CareerSave 
   return next;
 }
 
+export function generateCoachCarouselOffers(save: CareerSave, preferredEra?: Exclude<CareerEra, 'RETIRED'>): OfferOption[] {
+  const era = preferredEra ?? (save.era === 'RETIRED' ? 'NFL' : save.era);
+  const pool = (
+    era === 'HIGH_SCHOOL'
+      ? HIGH_SCHOOL_TEAMS.filter((t) => t.era === 'HIGH_SCHOOL' && t.state === (save.selectedState || t.state))
+      : era === 'COLLEGE'
+        ? COLLEGE_TEAMS.filter((t) => t.era === 'COLLEGE')
+        : NFL_TEAMS.filter((t) => t.era === 'NFL')
+  ).filter((t) => t.id !== save.teamId);
+  const picked = shuffleArr(pool).slice(0, 5);
+  return picked.map((t, i) => ({
+    id: `hc_offer_${t.id}_${i}`,
+    teamId: t.id,
+    type: era === 'NFL' ? 'NFL_CONTRACT' : era === 'COLLEGE' ? 'SCHOLARSHIP' : 'SCHOLARSHIP',
+    pitch: `Head Coaching Contract · ${t.division} (${t.prestige}★ Program)`,
+    role: 'Franchise Star',
+    salaryOrNil: era === 'HIGH_SCHOOL' ? 65000 : era === 'COLLEGE' ? 2400000 : 8500000,
+    years: 3,
+    tdBonus: era === 'HIGH_SCHOOL' ? 1000 : era === 'COLLEGE' ? 25000 : 100000,
+  }));
+}
+
 export function proceedFromSeasonRecap(save: CareerSave): CareerSave {
   const next: CareerSave = JSON.parse(JSON.stringify(save));
   next.seasonRecap = null;
+
+  // Coach Career postseason / firing & carousel evaluation
+  if (next.careerMode === 'COACH' && next.era !== 'RETIRED') {
+    const myRow = next.standings[next.teamId] ?? { wins: 0, losses: 0, ties: 0 };
+    const totalG = Math.max(1, myRow.wins + myRow.losses);
+    const winPct = myRow.wins / totalG;
+    if (winPct < 0.25) {
+      next.coachFired = true;
+      next.phase = 'COACH_CAROUSEL_OFFERS';
+      next.pendingOffers = generateCoachCarouselOffers(next, next.era);
+      next.newsFeed.unshift({
+        id: `fired_${Date.now()}`,
+        week: 1,
+        headline: `FRONT OFFICE MOVE: RELEASED AS HEAD COACH AFTER ${myRow.wins}-${myRow.losses} SEASON`,
+        body: `Select a new Head Coaching job from the Coaching Carousel to continue your career!`,
+      });
+      next.updatedAt = Date.now();
+      return next;
+    }
+    return startNextSeasonSameTeam(next);
+  }
 
   if (next.era === 'HIGH_SCHOOL') {
     // Multi-year HS progression (Freshman 14 -> Sophomore 15 -> Junior 16 -> Senior 17+)
@@ -3455,6 +3855,92 @@ export function proceedFromSeasonRecap(save: CareerSave): CareerSave {
 
   next.updatedAt = Date.now();
   return next;
+}
+
+export function acceptMidseasonCutOffer(save: CareerSave, offer: OfferOption): CareerSave {
+  const targetEra: Exclude<CareerEra, 'RETIRED'> =
+    save.era === 'RETIRED' ? 'NFL' : save.era;
+  const newTeam = getTeamByIdForEra(offer.teamId, targetEra, save.selectedState);
+  const next: CareerSave = JSON.parse(JSON.stringify(save));
+  next.teamId = newTeam.id;
+  next.phase = 'REGULAR_SEASON';
+  next.isCutFreeAgent = false;
+  next.depthChartString = 2;
+  next.coachTrustGrade = 52;
+  next.pendingOffers = [];
+  next.roster = generateRoster(targetEra, next.player.position, newTeam);
+  next.coaches = generateCoaches(targetEra);
+  next.duoChemistry = initDuoChemistry(next.roster);
+  // Swap remaining unplayed schedule games to valid opponents against new team & ensure standings clean
+  const { schedule, standings } = generateSchedule(targetEra, newTeam.id, newTeam.state || next.selectedState);
+  const completedWeeks = (next.schedule || []).filter((g) => g.played);
+  const remWeeks = schedule.slice(completedWeeks.length).map((g, i) => ({
+    ...g,
+    week: completedWeeks.length + i + 1,
+  }));
+  next.schedule = [...completedWeeks, ...remWeeks];
+  next.week = completedWeeks.length + 1;
+  next.totalWeeks = next.schedule.length;
+  next.standings = { ...standings, ...(next.standings || {}) };
+  next.newsFeed.unshift({
+    id: `sign_cut_${Date.now()}`,
+    week: next.week,
+    headline: `SIGNED BY ${newTeam.name.toUpperCase()} FOR SECOND CHANCE`,
+    body: `${next.player.firstName} ${next.player.lastName} joins ${newTeam.shortName} mid-season. Earn back the starting job!`,
+  });
+  next.updatedAt = Date.now();
+  return next;
+}
+
+export function acceptCoachCarouselOffer(save: CareerSave, offer: OfferOption, targetEra?: Exclude<CareerEra, 'RETIRED'>): CareerSave {
+  const era = targetEra ?? (save.era === 'RETIRED' ? 'NFL' : save.era);
+  const updated = startNextSeasonSameTeam(save, offer.teamId, era);
+  updated.careerMode = 'COACH';
+  updated.coachFired = false;
+  updated.pendingOffers = [];
+  updated.phase = 'REGULAR_SEASON';
+  return updated;
+}
+
+export function transitionRetiredPlayerToCoach(
+  save: CareerSave,
+  targetEra: Exclude<CareerEra, 'RETIRED'>,
+  teamId?: string
+): CareerSave {
+  const pool =
+    targetEra === 'HIGH_SCHOOL'
+      ? HIGH_SCHOOL_TEAMS.filter((t) => t.era === 'HIGH_SCHOOL' && (!save.selectedState || t.state === save.selectedState))
+      : targetEra === 'COLLEGE'
+        ? COLLEGE_TEAMS.filter((t) => t.era === 'COLLEGE')
+        : NFL_TEAMS.filter((t) => t.era === 'NFL');
+  const chosen = teamId
+    ? getTeamByIdForEra(teamId, targetEra, save.selectedState)
+    : pool[Math.floor(Math.random() * Math.max(1, pool.length))] ?? NFL_TEAMS[0];
+  const next = startNextSeasonSameTeam(save, chosen.id, targetEra);
+  next.careerMode = 'COACH';
+  next.era = targetEra;
+  next.phase = 'REGULAR_SEASON';
+  next.coachFired = false;
+  next.isCutFreeAgent = false;
+  next.depthChartString = 1;
+  next.coachTrustGrade = 82;
+  next.customPlaybook = save.customPlaybook ?? getDefaultCustomPlaybook();
+  next.newsFeed.unshift({
+    id: `hof_coach_${Date.now()}`,
+    week: 1,
+    headline: `HALL OF FAME LEGEND ${next.player.lastName.toUpperCase()} NAMED HEAD COACH OF ${chosen.name.toUpperCase()}!`,
+    body: `After a legendary playing career, Coach ${next.player.firstName} ${next.player.lastName} takes over on the sidelines calling custom offensive & defensive plays.`,
+  });
+  next.updatedAt = Date.now();
+  return next;
+}
+
+export function setCollegeCfpPlayoffTeams(save: CareerSave, count: CfpBracketSize): CareerSave {
+  return {
+    ...save,
+    cfpPlayoffTeams: count,
+    updatedAt: Date.now(),
+  };
 }
 
 export function signNilDealOption(
@@ -3530,12 +4016,30 @@ export function getEligibleNonConfOpponents(save: CareerSave): NonConfOpponentOp
       ? HIGH_SCHOOL_TEAMS.filter((t) => t.era === 'HIGH_SCHOOL')
       : COLLEGE_TEAMS.filter((t) => t.era === 'COLLEGE');
 
+  const ELITE_HS_IDS = new Set([
+    'img_academy',
+    'mater_dei',
+    'st_john_bosco',
+    'bishop_gorman',
+    'duncanville',
+    'buford',
+    'thompson',
+    'hoover',
+  ]);
+  const isEliteHsPowerhouse = targetEra === 'HIGH_SCHOOL' && (myOvr >= 88 || ELITE_HS_IDS.has(myTeam.id));
+
   const filtered = fullPool.filter((t) => {
     if (t.id === myTeam.id || t.era !== targetEra) return false;
     if (targetEra === 'COLLEGE') {
       return t.conference !== myTeam.conference;
     }
-    return t.division !== myTeam.division || (t.state && t.state !== myTeam.state);
+    const sameState = Boolean(myTeam.state && t.state && t.state === myTeam.state);
+    // HS < 88 OVR strictly restricted to in-state non-region opponents (including lower-class cupcakes);
+    // 88+ OVR powerhouses unlock out-of-state NEUTRAL Kickoff Classics
+    if (!sameState && !isEliteHsPowerhouse) {
+      return false;
+    }
+    return t.division !== myTeam.division || !sameState;
   });
 
   return filtered
@@ -3555,23 +4059,34 @@ export function getEligibleNonConfOpponents(save: CareerSave): NonConfOpponentOp
               ? 4
               : 2;
 
+      const isOutOfStateHs =
+        targetEra === 'HIGH_SCHOOL' && Boolean(myTeam.state && t.state && t.state !== myTeam.state);
       const lockedReasons: Partial<Record<NonConfContractType, string>> = {};
-      const allowedContracts: NonConfContractType[] = ['AWAY', 'NEUTRAL'];
+      const allowedContracts: NonConfContractType[] = isOutOfStateHs
+        ? ['NEUTRAL']
+        : ['AWAY', 'NEUTRAL'];
 
-      // Small/low-prestige programs (e.g. 1A / G6 / FCS) cannot host elite powerhouses at home
-      const refusesStraightHome = prestigeDiff >= 2 || (ovrGap >= 10 && oppPrestige >= 4);
-      const refusesHomeAndHome = prestigeDiff >= 3 || (ovrGap >= 14 && oppPrestige >= 4 && myPrestige <= 2);
-
-      if (refusesStraightHome) {
-        lockedReasons.HOME = `${t.shortName} REFUSES STRAIGHT ROAD GAME VS LOWER PRESTIGE`;
+      if (isOutOfStateHs) {
+        const travelLock = 'OUT-OF-STATE HS MATCHUPS ARE NEUTRAL KICKOFF CLASSICS ONLY (88+ OVR)';
+        lockedReasons.HOME = travelLock;
+        lockedReasons.AWAY = travelLock;
+        lockedReasons.HOME_AND_HOME = travelLock;
       } else {
-        allowedContracts.push('HOME');
-      }
+        // Small/low-prestige programs (e.g. 1A / G6 / FCS) cannot host elite powerhouses at home
+        const refusesStraightHome = prestigeDiff >= 2 || (ovrGap >= 10 && oppPrestige >= 4);
+        const refusesHomeAndHome = prestigeDiff >= 3 || (ovrGap >= 14 && oppPrestige >= 4 && myPrestige <= 2);
 
-      if (refusesHomeAndHome) {
-        lockedReasons.HOME_AND_HOME = `${t.shortName} REQUIRES AWAY OR NEUTRAL SHOWDOWN`;
-      } else {
-        allowedContracts.push('HOME_AND_HOME');
+        if (refusesStraightHome) {
+          lockedReasons.HOME = `${t.shortName} REFUSES STRAIGHT ROAD GAME VS LOWER PRESTIGE`;
+        } else {
+          allowedContracts.push('HOME');
+        }
+
+        if (refusesHomeAndHome) {
+          lockedReasons.HOME_AND_HOME = `${t.shortName} REQUIRES AWAY OR NEUTRAL SHOWDOWN`;
+        } else {
+          allowedContracts.push('HOME_AND_HOME');
+        }
       }
 
       const scaleUnit = targetEra === 'COLLEGE' ? 12000 : 350;
@@ -4172,11 +4687,25 @@ export function sanitizeCareerSave(save: CareerSave): CareerSave {
   const stateMismatch =
     targetEra === 'HIGH_SCHOOL' && Boolean(effectiveState) && save.selectedState !== effectiveState;
 
-  if (!scheduleNeedsRepair && !standingsNeedRepair && !stateMismatch && save.teamId === myTeam.id) {
+  const missingNewFields =
+    !save.careerMode ||
+    !save.cfpPlayoffTeams ||
+    !save.customPlaybook ||
+    !save.duoChemistry ||
+    typeof save.depthChartString !== 'number' ||
+    typeof save.coachTrustGrade !== 'number';
+
+  if (!scheduleNeedsRepair && !standingsNeedRepair && !stateMismatch && save.teamId === myTeam.id && !missingNewFields) {
     return save;
   }
 
   const next: CareerSave = JSON.parse(JSON.stringify(save));
+  if (!next.careerMode) next.careerMode = 'PLAYER';
+  if (!next.cfpPlayoffTeams) next.cfpPlayoffTeams = 12;
+  if (!next.customPlaybook) next.customPlaybook = getDefaultCustomPlaybook();
+  if (!next.duoChemistry || next.duoChemistry.length === 0) next.duoChemistry = initDuoChemistry(next.roster || []);
+  if (typeof next.depthChartString !== 'number') next.depthChartString = 1;
+  if (typeof next.coachTrustGrade !== 'number') next.coachTrustGrade = 78;
   next.teamId = myTeam.id;
   if (effectiveState) {
     next.selectedState = effectiveState;

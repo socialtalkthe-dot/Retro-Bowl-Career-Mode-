@@ -42,6 +42,7 @@ import {
 } from '../shared/RetroUi';
 import { RetroBowlEngineFrame } from './RetroBowlEngineFrame';
 import { FieldDesignerModal } from './FieldDesignerModal';
+import { getDefaultCustomPlaybook } from '../../engine/playbookEngine';
 import { retroAudio } from '../../audio/retroAudio';
 
 interface MatchDayViewProps {
@@ -51,14 +52,16 @@ interface MatchDayViewProps {
     myScore: number,
     oppScore: number,
     matchStats: StatLine,
-    gameRating: number
+    gameRating: number,
+    matchMeta?: { redRouteCompletions?: number; redRouteInts?: number }
   ) => void;
   onFinishGame: (
     myScore: number,
     oppScore: number,
     matchStats: StatLine,
     gameRating: number,
-    alreadySaved?: boolean
+    alreadySaved?: boolean,
+    matchMeta?: { redRouteCompletions?: number; redRouteInts?: number }
   ) => void;
   onAbortMatch: () => void;
   onUpdateSave?: (next: CareerSave) => void;
@@ -193,6 +196,7 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
       preferredNetwork,
       useMaxPrepsSpreads: showHsSpreads,
       customField,
+      customPlaybook: save.customPlaybook ?? getDefaultCustomPlaybook(),
     };
     onUpdateSave?.(updatedSave);
     saveFieldPreset(homeTeam.id, customField);
@@ -224,7 +228,10 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
     }
 
     const built = buildPositionStatsFromMatchScore(save, myScore, oppScore);
-    onSaveMatchResult(myScore, oppScore, built.stats, built.gameRating);
+    onSaveMatchResult(myScore, oppScore, built.stats, built.gameRating, {
+      redRouteCompletions: 0,
+      redRouteInts: 0,
+    });
     setFinalResult({
       myScore,
       oppScore,
@@ -342,6 +349,24 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
           onUpdateSave?.({ ...save, preferredNetwork: net });
         }}
         initialSnapshot={initialSnapshot}
+        careerMode={save.careerMode ?? 'PLAYER'}
+        playBothSides={(save.careerMode ?? 'PLAYER') === 'COACH'}
+        playbook={save.customPlaybook ?? getDefaultCustomPlaybook()}
+        stadiumPulse={
+          lockedGame.isHome
+            ? 15
+            : Math.max(
+                25,
+                Math.min(
+                  100,
+                  Math.round(
+                    oppTeam.defense * 6 +
+                      (lockedGame.isPlayoff ? 32 : isConferenceGame ? 18 : 8)
+                  )
+                )
+              )
+        }
+        onUpdatePlaybook={(nextPb) => onUpdateSave?.({ ...save, customPlaybook: nextPb })}
         onSyncCompletedMatch={handleSyncCompletedMatch}
         onAbort={onAbortMatch}
         onOpenOptions={onOpenOptions}

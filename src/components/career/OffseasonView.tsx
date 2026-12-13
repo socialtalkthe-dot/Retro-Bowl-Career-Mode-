@@ -1,7 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { CareerSave, CombineDrillResults, OfferOption } from '../../types/career';
+import { CareerEra, CareerSave, CombineDrillResults, OfferOption } from '../../types/career';
 import { formatDivisionTitle, getTeamByIdForEra } from '../../data/teams';
 import {
+  acceptCoachCarouselOffer,
+  acceptMidseasonCutOffer,
   DraftBoardPick,
   evaluateCollegeDraftStock,
   evaluateHighSchoolRecruiting,
@@ -11,6 +13,7 @@ import {
   signNilDealOption,
   signNflContractExtension,
   startNextSeasonSameTeam,
+  transitionRetiredPlayerToCoach,
 } from '../../engine/careerEngine';
 import { PixelJerseyPreview } from '../shared/PixelJerseyPreview';
 import { TeamLogo } from '../shared/TeamLogo';
@@ -1238,6 +1241,63 @@ export const OffseasonView: React.FC<OffseasonViewProps> = ({
         );
       })()}
 
+      {(save.phase === 'MIDSEASON_CUT_OFFERS' || save.phase === 'COACH_CAROUSEL_OFFERS') && (
+        <div className="flex flex-col gap-5">
+          <div className="bg-[#062B66] border-2 border-[#EF4444] shadow-[3px_3px_0_#000] p-5">
+            <div className="text-[11px] text-[#EF4444]">
+              {save.phase === 'MIDSEASON_CUT_OFFERS'
+                ? 'MID-SEASON RELEASE · FREE AGENT / TRANSFER SECOND CHANCE'
+                : 'COACHING CAROUSEL · NEW HEAD COACH OFFERS'}
+            </div>
+            <h1 className="text-base sm:text-xl text-white rb-shadow mt-1.5">
+              {save.phase === 'MIDSEASON_CUT_OFFERS'
+                ? `RELEASED BY ${currentTeam.name.toUpperCase()} — CHOOSE NEXT TEAM`
+                : 'SELECT YOUR NEXT HEAD COACHING PROGRAM'}
+            </h1>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {save.pendingOffers.map((off) => {
+              const targetEra: Exclude<CareerEra, 'RETIRED'> =
+                save.era === 'RETIRED' ? 'NFL' : save.era;
+              const t = getTeamByIdForEra(off.teamId, targetEra, save.selectedState);
+              return (
+                <div
+                  key={off.id}
+                  className="bg-[#062B66] border-2 border-white shadow-[3px_3px_0_#000] p-4 flex flex-col justify-between gap-3"
+                >
+                  <div className="flex items-center gap-3">
+                    <TeamLogo team={t} size="sm" />
+                    <div className="min-w-0">
+                      <div className="text-xs text-white truncate">{t.name.toUpperCase()}</div>
+                      <div className="text-[8px] text-[#E8C14B] mt-0.5">
+                        {t.conference} · {t.division} · {t.prestige}★
+                      </div>
+                      <div className="text-[8px] text-white/80 mt-1">{off.pitch.toUpperCase()}</div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      retroAudio.play('starrating');
+                      if (save.phase === 'MIDSEASON_CUT_OFFERS') {
+                        onUpdateSave(acceptMidseasonCutOffer(save, off));
+                      } else {
+                        onUpdateSave(acceptCoachCarouselOffer(save, off, targetEra));
+                      }
+                    }}
+                    className="rb-pixel-btn bg-[#E8C14B] text-black w-full py-2.5 text-[10px]"
+                    style={{ textShadow: 'none' }}
+                  >
+                    {save.phase === 'MIDSEASON_CUT_OFFERS' ? 'SIGN WITH TEAM ▶' : 'ACCEPT HC JOB ▶'}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       {save.phase === 'HALL_OF_FAME' && (
         <div className="bg-[#062B66] border-2 border-[#E8C14B] shadow-[3px_3px_0_#000] p-8 flex flex-col items-center text-center gap-5">
           <div className="text-[11px] text-[#E8C14B]">CAREER RETIREMENT · HALL OF FAME</div>
@@ -1274,11 +1334,51 @@ export const OffseasonView: React.FC<OffseasonViewProps> = ({
               </div>
             </div>
           </div>
+
+          <div className="w-full max-w-xl border-2 border-[#38BDF8] bg-[#041E47] p-4 space-y-2.5">
+            <div className="text-[10px] text-[#38BDF8]">SECOND ACT · STEP ONTO THE SIDELINES</div>
+            <div className="text-[8px] text-white/85">
+              CONTINUE THIS SAVE AS A HEAD COACH — KEEP YOUR TROPHIES &amp; CALL YOUR OWN CUSTOM PLAYBOOK!
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  retroAudio.play('starrating');
+                  onUpdateSave(transitionRetiredPlayerToCoach(save, 'HIGH_SCHOOL'));
+                }}
+                className="rb-pixel-btn bg-[#2855FF] text-white py-2 text-[9px]"
+              >
+                BECOME HS COACH
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  retroAudio.play('starrating');
+                  onUpdateSave(transitionRetiredPlayerToCoach(save, 'COLLEGE'));
+                }}
+                className="rb-pixel-btn bg-[#39B44A] text-white py-2 text-[9px]"
+              >
+                BECOME COLLEGE HC
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  retroAudio.play('starrating');
+                  onUpdateSave(transitionRetiredPlayerToCoach(save, 'NFL'));
+                }}
+                className="rb-pixel-btn bg-[#E8C14B] text-black py-2 text-[9px]"
+                style={{ textShadow: 'none' }}
+              >
+                BECOME NFL HEAD COACH
+              </button>
+            </div>
+          </div>
+
           <button
             type="button"
             onClick={onReturnHome}
-            className="rb-pixel-btn bg-[#E8C14B] text-black px-6 py-3 text-xs"
-            style={{ textShadow: 'none' }}
+            className="rb-pixel-btn bg-[#062B66] border-2 border-white text-white px-6 py-3 text-xs"
           >
             NEW CAREER ▶
           </button>

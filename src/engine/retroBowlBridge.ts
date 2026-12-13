@@ -1,11 +1,16 @@
 import {
+  CareerModeRole,
   CareerSave,
+  CustomDefensivePlay,
   CustomFieldConfig,
+  CustomOffensivePlay,
   LeagueTeam,
   Position,
   ScheduleGame,
   StatLine,
   Teammate,
+  TimeOfDayLighting,
+  WeatherType,
 } from '../types/career';
 import {
   COLLEGE_TEAMS,
@@ -115,6 +120,13 @@ export interface BridgeConfigPayload {
   homeEra?: string;
   difficultyProfile?: DifficultyProfile;
   onlineRole?: 'HOST' | 'GUEST';
+  careerMode?: CareerModeRole;
+  activeOffensivePlay?: CustomOffensivePlay;
+  activeDefensivePlay?: CustomDefensivePlay;
+  timeOfDay?: TimeOfDayLighting;
+  stadiumPulse?: number;
+  duoChemistryBoost?: number;
+  rawWeather?: WeatherType;
   autoLaunchMatch: boolean;
   teamsTxt: string;
   uniformsDefaultTxt: string;
@@ -1083,8 +1095,8 @@ export function prepareRetroBowlCareerMatch(
       passAggression: Math.max(0.25, Math.min(0.85, oppTeam.offense / 10)),
       defAggression: Math.max(0.25, Math.min(0.85, oppTeam.defense / 10)),
     },
-    controlMode: 'PLAYER_LOCK',
-    playBothSides: false,
+    controlMode: (save.careerMode ?? 'PLAYER') === 'COACH' ? 'TEAM_USER' : 'PLAYER_LOCK',
+    playBothSides: (save.careerMode ?? 'PLAYER') === 'COACH',
     manualRbControl: save.manualRbControl ?? true,
     evenTeams: false,
     replaysMode: save.replaysMode ?? 'BIG_PLAYS',
@@ -1093,6 +1105,48 @@ export function prepareRetroBowlCareerMatch(
     awayEra: awayTeamObj.era,
     homeEra: homeTeamObj.era,
     difficultyProfile: diffProfile,
+    careerMode: save.careerMode ?? 'PLAYER',
+    activeOffensivePlay:
+      save.customPlaybook?.offensive?.find(
+        (p) => p.id === save.customPlaybook?.activeOffenseId
+      ) ?? save.customPlaybook?.offensive?.[0],
+    activeDefensivePlay:
+      save.customPlaybook?.defensive?.find(
+        (p) => p.id === save.customPlaybook?.activeDefenseId
+      ) ?? save.customPlaybook?.defensive?.[0],
+    timeOfDay: (() => {
+      const pref = save.timeOfDayPreference;
+      if (pref === 'DAY' || pref === 'SUNSET' || pref === 'NIGHT') return pref;
+      if (game.isPlayoff) return 'NIGHT';
+      if (era === 'HIGH_SCHOOL') {
+        return game.week % 4 === 0 ? 'SUNSET' : 'NIGHT';
+      }
+      if (game.week % 3 === 0) return 'NIGHT';
+      if (game.week % 2 === 0) return 'SUNSET';
+      return 'DAY';
+    })(),
+    stadiumPulse: game.isHome
+      ? 15
+      : Math.max(
+          25,
+          Math.min(
+            100,
+            Math.round(
+              oppTeam.defense * 6 +
+                (game.isPlayoff ? 32 : oppTeam.conference === myTeam.conference ? 18 : 8)
+            )
+          )
+        ),
+    duoChemistryBoost: (() => {
+      const entries = Object.values(save.duoChemistry ?? {});
+      if (entries.length === 0) return 0;
+      const topScore = entries.reduce((mx, e) => Math.max(mx, e.score), 0);
+      if (topScore >= 85) return 0.12;
+      if (topScore >= 60) return 0.08;
+      if (topScore >= 35) return 0.04;
+      return 0;
+    })(),
+    rawWeather: game.weather,
     autoLaunchMatch: true,
     teamsTxt,
     uniformsDefaultTxt,
@@ -1487,6 +1541,8 @@ export interface LiveMatchTelemetry {
   puntIn20?: number;
   retYds?: number;
   longestPlay?: number;
+  redRouteCompletions?: number;
+  redRouteInts?: number;
 }
 
 export function buildStatLineFromTelemetry(

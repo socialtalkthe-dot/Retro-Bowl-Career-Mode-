@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Archetype, CareerSave, PlayerAttributes, Position } from '../../types/career';
+import { Archetype, CareerModeRole, CareerSave, CfpBracketSize, PlayerAttributes, Position } from '../../types/career';
 import {
   COLLEGE_TEAMS,
   formatDivisionTitle,
@@ -81,6 +81,8 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
   const [difficulty, setDifficulty] = useState<CareerSave['difficulty']>('Dynamic');
   const [quarterLength, setQuarterLength] = useState<2 | 2.5 | 3>(2.5);
   const [manualRbControl, setManualRbControl] = useState<boolean>(true);
+  const [careerMode, setCareerMode] = useState<CareerModeRole>('PLAYER');
+  const [cfpPlayoffTeams, setCfpPlayoffTeams] = useState<CfpBracketSize>(12);
 
   const getAgeBounds = (era: 'HIGH_SCHOOL' | 'COLLEGE' | 'NFL'): [number, number] =>
     era === 'HIGH_SCHOOL' ? [14, 18] : era === 'COLLEGE' ? [18, 22] : [21, 38];
@@ -313,6 +315,8 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
       quarterLength,
       age,
       manualRbControl,
+      careerMode,
+      cfpPlayoffTeams,
       customBuild: {
         attrs: buildAttrs,
         max: buildMaxAttrs,
@@ -880,6 +884,35 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
               </div>
             </WireBox>
 
+            <WireBox title="CAREER MODE ROLE" stageBg="#2855FF" className="space-y-2">
+              <div className="grid grid-cols-2 gap-2">
+                {(
+                  [
+                    { id: 'PLAYER', label: 'PLAYER CAREER', sub: 'PROVE YOURSELF · DEPTH CHART · NIL/DRAFT' },
+                    { id: 'COACH', label: 'COACH CAREER', sub: 'HEAD COACH · CALL PLAYS · FULL OFFENSE' },
+                  ] as const
+                ).map((cm) => (
+                  <button
+                    key={cm.id}
+                    type="button"
+                    onClick={() => {
+                      retroAudio.play('click');
+                      setCareerMode(cm.id);
+                    }}
+                    className={`rb-pixel-btn px-2.5 py-2 text-left ${
+                      careerMode === cm.id ? 'bg-[#E8C14B] text-black' : 'bg-[#062B66] text-white'
+                    }`}
+                    style={careerMode === cm.id ? { textShadow: 'none' } : undefined}
+                  >
+                    <div className="text-[8px] font-bold">{cm.label}</div>
+                    <div className={`text-[6px] mt-0.5 ${careerMode === cm.id ? 'text-black/75' : 'text-white/75'}`}>
+                      {cm.sub}
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </WireBox>
+
             <WireBox title="STARTING TIER & SCHOOL / TEAM" stageBg="#2855FF" className="space-y-2.5">
               <div className="grid grid-cols-3 gap-2">
                 {(
@@ -990,6 +1023,31 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
                   ))}
                 </div>
               </div>
+
+              {startEra === 'COLLEGE' && (
+                <div>
+                  <div className="text-[7px] text-white/80 mb-1">CFP PLAYOFF TEAMS</div>
+                  <div className="grid grid-cols-5 gap-1">
+                    {([2, 4, 8, 12, 24] as const).map((cnt) => (
+                      <button
+                        key={cnt}
+                        type="button"
+                        onClick={() => {
+                          retroAudio.play('click');
+                          setCfpPlayoffTeams(cnt);
+                        }}
+                        className={`py-1.5 border-2 text-[8px] cursor-pointer ${
+                          cfpPlayoffTeams === cnt
+                            ? 'bg-[#E8C14B] text-black border-white'
+                            : 'bg-[#062B66] text-white border-white/45'
+                        }`}
+                      >
+                        {cnt}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               <div>
                 <div className="text-[7px] text-white/80 mb-1">RB RUN CONTROL</div>

@@ -476,10 +476,107 @@ export interface CombineDrillResults {
   overallCombineScore: number;
 }
 
+export type CareerModeRole = 'PLAYER' | 'COACH';
+export type CfpBracketSize = 2 | 4 | 8 | 12 | 24;
+export type TimeOfDayLighting = 'DAY' | 'SUNSET' | 'NIGHT';
+
+export type OffensiveFormation =
+  | 'SINGLEBACK'
+  | 'SHOTGUN_SPREAD'
+  | 'I_FORM'
+  | 'EMPTY_5_WIDE'
+  | 'TWIN_TE';
+
+export type PlaybookRoleSlot =
+  | 'QB'
+  | 'RB'
+  | 'WR1'
+  | 'WR2'
+  | 'TE'
+  | 'LT'
+  | 'LG'
+  | 'C'
+  | 'RG'
+  | 'RT'
+  | 'FB_WR3';
+
+export interface RouteWaypoint {
+  dx: number; // Downfield yards (+ is forward)
+  dy: number; // Lateral yards (- is top/left, + is bottom/right)
+}
+
+export interface PlaybookPlayerAssignment {
+  slot: PlaybookRoleSlot;
+  label: string;
+  eligible: boolean;
+  onLos: boolean;
+  xOffYds: number;
+  yOffYds: number;
+  assignment: 'PASS_ROUTE' | 'PASS_BLOCK' | 'RUN_BLOCK' | 'RUN_CARRY' | 'QB_READ';
+  routeWaypoints: RouteWaypoint[];
+  motionOffsetYds?: number;
+  primaryTarget?: boolean;
+}
+
+export interface CustomOffensivePlay {
+  id: string;
+  name: string;
+  formation: OffensiveFormation;
+  playType: 'PASS' | 'RUN';
+  createdAt: number;
+  isStock?: boolean;
+  players: PlaybookPlayerAssignment[];
+}
+
+export type DefenseCoverageShell =
+  | 'COVER_1_MAN'
+  | 'COVER_2_ZONE'
+  | 'COVER_3_SKY'
+  | 'COVER_4_QUARTERS'
+  | 'ZERO_BLITZ'
+  | 'ZONE_BLITZ';
+
+export type DefenseBlitzerId = 'LB1' | 'LB2' | 'CB1' | 'CB2' | 'S1' | 'S2';
+
+export interface CustomDefensivePlay {
+  id: string;
+  name: string;
+  shell: DefenseCoverageShell;
+  blitzers: DefenseBlitzerId[];
+  safetyShade: 'BALANCED' | 'LEFT' | 'RIGHT' | 'DEEP';
+  pressCbs: boolean;
+  isStock?: boolean;
+}
+
+export interface CustomPlaybookState {
+  offensive: CustomOffensivePlay[];
+  defensive: CustomDefensivePlay[];
+  activeOffenseId?: string;
+  activeDefenseId?: string;
+}
+
+export type DuoChemistryTier = 'COLD' | 'WARM' | 'SYNCED' | 'UNSTOPPABLE';
+
+export interface DuoChemistryEntry {
+  teammateId: string;
+  teammateName: string;
+  position: Position;
+  score: number;
+  affinity: number;
+  tier: DuoChemistryTier;
+  completions: number;
+  redRouteCompletions?: number;
+  ints: number;
+  tds: number;
+  demandsTradeOrPortal?: boolean;
+}
+
 export interface CareerSave {
   id: string;
   createdAt: number;
   updatedAt: number;
+  careerMode?: CareerModeRole;
+  cfpPlayoffTeams?: CfpBracketSize;
   era: CareerEra;
   seasonNumber: number;
   eraYear: number;
@@ -497,6 +594,8 @@ export interface CareerSave {
     | 'NFL_DRAFT_DAY'
     | 'NFL_FREE_AGENCY'
     | 'OFFSEASON_FREE_AGENCY'
+    | 'MIDSEASON_CUT_OFFERS'
+    | 'COACH_CAROUSEL_OFFERS'
     | 'HALL_OF_FAME'
     | 'RETIRED';
   selectedState: string;
@@ -611,4 +710,13 @@ export interface CareerSave {
   rosterLimit?: 10 | 12 | 30;
   replaysMode?: 'OFF' | 'BIG_PLAYS' | 'ALL';
   manualRbControl?: boolean;
+  customPlaybook?: CustomPlaybookState;
+  depthChartString?: 1 | 2 | 3;
+  coachTrustGrade?: number;
+  isCutFreeAgent?: boolean;
+  coachFired?: boolean;
+  coachOfTheYearCount?: number;
+  duoChemistry?: DuoChemistryEntry[] | Record<string, DuoChemistryEntry>;
+  timeOfDayPreference?: TimeOfDayLighting;
 }
+

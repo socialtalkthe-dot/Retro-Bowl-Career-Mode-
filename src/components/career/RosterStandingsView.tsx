@@ -660,6 +660,43 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
                     <span>{selectedCard.gpa.toFixed(1)}</span>
                   </div>
                 )}
+                {selectedCard.kind === 'TEAMMATE' && (() => {
+                  const duoList = Array.isArray(save.duoChemistry)
+                    ? save.duoChemistry
+                    : Object.values(save.duoChemistry ?? {});
+                  const duo = duoList.find(
+                    (d) => d.teammateId === selectedCard.id || d.teammateName === selectedCard.fullName
+                  );
+                  return (
+                    <>
+                      {duo && (
+                        <div className="flex justify-between">
+                          <span className="text-white/80">DUO CHEM:</span>
+                          <span
+                            className={
+                              duo.tier === 'UNSTOPPABLE'
+                                ? 'text-[#4ADE80]'
+                                : duo.tier === 'SYNCED'
+                                  ? 'text-[#38BDF8]'
+                                  : duo.tier === 'WARM'
+                                    ? 'text-[#E8C14B]'
+                                    : 'text-[#EF4444]'
+                            }
+                          >
+                            {duo.tier} ({duo.score}%)
+                          </span>
+                        </div>
+                      )}
+                      {selectedCard.morale <= 38 && (
+                        <div className="border border-[#EF4444] bg-[#7F1D1D] px-2 py-1 text-[7px] text-[#FCA5A5]">
+                          {save.era === 'NFL'
+                            ? 'LOW MORALE: TRADE REQUEST RISK — TARGET ON RED ROUTE!'
+                            : 'LOW MORALE: TRANSFER PORTAL RISK — FEED ON RED ROUTE!'}
+                        </div>
+                      )}
+                    </>
+                  );
+                })()}
                 <div className="flex justify-between items-center">
                   <span className="text-white/80">RATING:</span>
                   <PixelStars rating={selectedCard.rating} />
