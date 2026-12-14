@@ -595,7 +595,7 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
     void writePresence();
     heartbeat = window.setInterval(() => {
       void writePresence();
-    }, 4000);
+    }, 60000);
 
     return () => {
       stopped = true;

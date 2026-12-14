@@ -2440,15 +2440,21 @@
     } catch (e) {}
   }
 
+  function safeAssetRef(id) {
+    if (typeof YYASSET_REF === 'function') return YYASSET_REF(id);
+    if (typeof window !== 'undefined' && typeof window.YYASSET_REF === 'function') return window.YYASSET_REF(id);
+    return id;
+  }
+
   function installBridgeHooks() {
-    var RM_MATCH = YYASSET_REF(0x03000011);
-    var OBJ_UNIFORM = YYASSET_REF(0x00000097);
-    var OBJ_CONTROLLER = YYASSET_REF(0x0000002B);
-    var OBJ_MASTER = YYASSET_REF(0x00000056);
-    var OBJ_PLAYER_OF = YYASSET_REF(0x00000074);
-    var OBJ_PLAYER_DF = YYASSET_REF(0x00000073);
-    var OBJ_MSGBG = YYASSET_REF(0x00000066);
-    var OBJ_MSGBOX = YYASSET_REF(0x0000005B);
+    var RM_MATCH = safeAssetRef(0x03000011);
+    var OBJ_UNIFORM = safeAssetRef(0x00000097);
+    var OBJ_CONTROLLER = safeAssetRef(0x0000002B);
+    var OBJ_MASTER = safeAssetRef(0x00000056);
+    var OBJ_PLAYER_OF = safeAssetRef(0x00000074);
+    var OBJ_PLAYER_DF = safeAssetRef(0x00000073);
+    var OBJ_MSGBG = safeAssetRef(0x00000066);
+    var OBJ_MSGBOX = safeAssetRef(0x0000005B);
 
     function hasNativePopupOpen() {
       try {
@@ -5071,10 +5077,11 @@
                           pPrimary = Math.min(0.99, pPrimary + 0.08);
                         }
                       } else {
-                        if (d1 <= 10) pPrimary = 0.16;
-                        else if (d1 < 16) pPrimary = 0.26 + (d1 - 10) * 0.036;
-                        else if (d1 < 24) pPrimary = 0.48 + (d1 - 16) * 0.038;
-                        else pPrimary = Math.min(0.98, 0.78 + (d1 - 24) * 0.01);
+                        var isUnderneathThrow = ((aimX - (Number(_inst.gmlx_scrim) || qb.x)) * driveDir) <= 220;
+                        if (d1 <= 10) pPrimary = isUnderneathThrow ? 0.46 : 0.28;
+                        else if (d1 < 16) pPrimary = (isUnderneathThrow ? 0.62 : 0.44) + (d1 - 10) * 0.032;
+                        else if (d1 < 24) pPrimary = 0.66 + (d1 - 16) * 0.030;
+                        else pPrimary = Math.min(0.98, 0.82 + (d1 - 24) * 0.01);
                       }
 
                       // 3. Multi-defender crowding penalty
@@ -5681,7 +5688,8 @@
               ts: now,
             });
           }
-        } catch (e) {}
+        }
+      } catch (e) {}
 
         bridgeState.keys.upPressed = false;
         bridgeState.keys.downPressed = false;
@@ -6788,17 +6796,23 @@
       window.__RB_ENGINE_STARTED__ = true;
       try {
         installBridgeHooks();
+      } catch (err) {
+        console.warn('[RB Bridge] Hook installation warning:', err);
+      }
+      try {
         GameMaker_Init();
       } catch (err) {
+        console.error('[RB Bridge] GameMaker_Init error:', err);
         postToParent({ type: 'RB_ENGINE_ERROR', error: String((err && err.message) || err) });
       }
       postToParent({ type: 'RB_ENGINE_READY', ts: Date.now() });
     }
   };
 
-  if (document.readyState === 'complete') {
+  if (document.readyState === 'complete' || document.readyState === 'interactive') {
     window.__RB_BOOT_BRIDGE__();
   } else {
+    window.addEventListener('DOMContentLoaded', window.__RB_BOOT_BRIDGE__);
     window.addEventListener('load', window.__RB_BOOT_BRIDGE__);
   }
 })();

@@ -59,8 +59,11 @@
   </div>
   <script type="text/javascript" src="RetroBowl.js"></script>
   <script>
-    if (typeof window.__RB_BOOT_BRIDGE__ === 'function' && document.readyState === 'complete') {
+    if (typeof window.__RB_BOOT_BRIDGE__ === 'function') {
       window.__RB_BOOT_BRIDGE__();
+    } else if (typeof GameMaker_Init === 'function' && !window.__RB_ENGINE_STARTED__) {
+      window.__RB_ENGINE_STARTED__ = true;
+      GameMaker_Init();
     }
   </script>
 </body>
