@@ -26,6 +26,7 @@ import {
   RetroBowlSaveSnapshot,
   snapshotRetroBowlSavedata,
 } from '../../engine/retroBowlBridge';
+import { serializeOffensivePlayForEngine } from '../../engine/playbookEngine';
 import { BroadcastScorebug, ScorebugData } from './BroadcastScorebug';
 import { PlaybookView } from '../career/PlaybookView';
 
@@ -217,7 +218,7 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
   onOpenOptions,
   onlineMultiplayer,
   customField,
-  careerMode: _careerMode,
+  careerMode,
   playbook,
   stadiumPulse = 0,
   onUpdatePlaybook,
@@ -249,7 +250,11 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
   const [isPaused, setIsPaused] = useState(false);
   const [sidelineWatch, setSidelineWatch] = useState(false);
   const [phaseSummary, setPhaseSummary] = useState<string | null>(null);
-  const [conversionPrompt, setConversionPrompt] = useState<{ awayScore: number; homeScore: number } | null>(null);
+  const [conversionPrompt, setConversionPrompt] = useState<{
+    awayScore: number;
+    homeScore: number;
+    autoCpuPoints?: 1 | 2;
+  } | null>(null);
   const [fourthDownPrompt, setFourthDownPrompt] = useState<{
     down: number;
     yardsToGo: number;
@@ -258,6 +263,7 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
     inFgRange: boolean;
     isLateHalfFg: boolean;
     playBothSides: boolean;
+    autoCpuChoice?: 'GO' | 'PUNT' | 'FG';
   } | null>(null);
   const [practiceStatus, setPracticeStatus] = useState<{
     drillMode: number;
@@ -298,6 +304,9 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
     isPreSnap: boolean;
   } | null>(null);
   const [showPlaybookDrawer, setShowPlaybookDrawer] = useState(false);
+  const [showAudBar, setShowAudBar] = useState(false);
+  const [motionActive, setMotionActive] = useState(false);
+  const [motionToast, setMotionToast] = useState<string | null>(null);
   const [defenseAdaptedNotice, setDefenseAdaptedNotice] = useState<{
     level: number;
     playName: string;
@@ -383,8 +392,12 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
   const playKey = `${liveState.quarter}_${liveState.down}_${liveState.yardsToGo}_${liveState.scrimmage}_${liveState.possession}_${liveState.kicking}`;
 
   useEffect(() => {
-    if (liveState.isLivePlay) return;
+    if (liveState.isLivePlay) {
+      setShowAudBar(false);
+      return;
+    }
     setIsReady(false);
+    setMotionActive(false);
     playClockExpiredSentRef.current = false;
     setLivePlayClock(playClockSeconds > 0 ? playClockSeconds : 0);
   }, [playKey, liveState.isLivePlay, playClockSeconds]);
@@ -423,11 +436,18 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
   ]);
 
   useEffect(() => {
-    const timer = window.setTimeout(() => {
+    setGameLoaded(false);
+    const fallbackTimer = window.setTimeout(() => {
       setGameLoaded(true);
-    }, 1000);
-    return () => window.clearTimeout(timer);
+    }, 7500);
+    return () => window.clearTimeout(fallbackTimer);
   }, [reloadNonce]);
+
+  useEffect(() => {
+    if (!motionToast) return;
+    const t = window.setTimeout(() => setMotionToast(null), 1800);
+    return () => window.clearTimeout(t);
+  }, [motionToast]);
 
   useEffect(() => {
     if (!phaseSummary) return;
@@ -499,7 +519,28 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
   }, [shouldFreezeEngine, sendCommandToEngine]);
 
   useEffect(() => {
+    if (!fourthDownPrompt?.autoCpuChoice) return;
+    const choice = fourthDownPrompt.autoCpuChoice;
+    const timer = window.setTimeout(() => {
+      setFourthDownPrompt(null);
+      sendCommandToEngine({ type: 'RB_CHOOSE_4TH_DOWN', choice });
+    }, 1000);
+    return () => window.clearTimeout(timer);
+  }, [fourthDownPrompt, sendCommandToEngine]);
+
+  useEffect(() => {
+    if (!conversionPrompt?.autoCpuPoints) return;
+    const pts = conversionPrompt.autoCpuPoints;
+    const timer = window.setTimeout(() => {
+      setConversionPrompt(null);
+      sendCommandToEngine({ type: 'RB_CHOOSE_CONVERSION', points: pts });
+    }, 1000);
+    return () => window.clearTimeout(timer);
+  }, [conversionPrompt, sendCommandToEngine]);
+
+  useEffect(() => {
     if (
+      !gameLoaded ||
       practiceMode > 0 ||
       isOnlineGuest ||
       playClockSeconds <= 0 ||
@@ -526,6 +567,7 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
     }, 1000);
     return () => window.clearInterval(id);
   }, [
+    gameLoaded,
     practiceMode,
     isOnlineGuest,
     playClockSeconds,
@@ -578,6 +620,13 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
         return;
       }
 
+      if (e.code === 'KeyM' && !isOnlineGuest && practiceMode === 0 && !liveState.isLivePlay) {
+        e.preventDefault();
+        setMotionActive(true);
+        sendCommandToEngine({ type: 'RB_TRIGGER_MOTION' });
+        return;
+      }
+
       if (isNavKey(e.code)) {
         if (e.code.startsWith('Arrow')) e.preventDefault();
         sendCommandToEngine({ type: 'RB_KEY_INPUT', code: e.code, isDown: true });
@@ -605,7 +654,7 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
     };
-  }, [isOnlineGuest, practiceMode, sendCommandToEngine, shouldFreezeEngine]);
+  }, [isOnlineGuest, liveState.isLivePlay, practiceMode, sendCommandToEngine, shouldFreezeEngine]);
 
   // Track unread in-game chat messages cleanly (no preset suggestions)
   useEffect(() => {
@@ -902,17 +951,30 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
     if (playbook && onUpdatePlaybook) {
       onUpdatePlaybook({ ...playbook, activeOffenseId: play.id });
     }
-    sendCommandToEngine({ type: 'RB_SELECT_OFFENSIVE_PLAY', play });
+    sendCommandToEngine({
+      type: 'RB_SELECT_OFFENSIVE_PLAY',
+      play: serializeOffensivePlayForEngine(play),
+    });
     setShowPlaybookDrawer(false);
+    setShowAudBar(false);
   };
 
   const handleSelectPlaybookDefense = (play: CustomDefensivePlay) => {
     if (playbook && onUpdatePlaybook) {
       onUpdatePlaybook({ ...playbook, activeDefenseId: play.id });
     }
-    sendCommandToEngine({ type: 'RB_SELECT_DEFENSIVE_PLAY', play });
+    sendCommandToEngine({
+      type: 'RB_SELECT_DEFENSIVE_PLAY',
+      play: { ...play, pressCoverage: play.pressCbs },
+    });
     setShowPlaybookDrawer(false);
+    setShowAudBar(false);
   };
+
+  const handleTriggerMotion = useCallback(() => {
+    setMotionActive(true);
+    sendCommandToEngine({ type: 'RB_TRIGGER_MOTION' });
+  }, [sendCommandToEngine]);
 
   const finalizeMatchResult = useCallback(
     (
@@ -991,9 +1053,14 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
       } | null;
       if (!data || typeof data !== 'object') return;
 
-      if (data.type === 'RB_ENGINE_READY') {
+      if (data.type === 'RB_ENGINE_READY' || data.type === 'RB_MATCH_INITIALIZED') {
         setGameLoaded(true);
-      } else if (data.type === 'RB_CLEAR_ST_BANNER') {
+      } else if (data.type === 'RB_MOTION_STATUS') {
+        const rawMot = data as unknown as { active?: boolean };
+        if (rawMot.active) {
+          setMotionActive(true);
+          setMotionToast('MOTION IN PROGRESS — WAIT 1S TO SET BEFORE SNAP');
+        }
         setBufferState((prev) => (prev && prev.label === 'SPECIAL TEAMS' ? null : prev));
         setPhaseSummary((prev) =>
           prev && /KICKOFF|PUNT|FIELD GOAL|FG /i.test(prev) ? null : prev
@@ -1059,9 +1126,15 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
         });
       } else if (data.type === 'RB_CONVERSION_PROMPT') {
         if (practiceMode > 0) return;
+        const rawConv = data as unknown as {
+          awayScore?: number;
+          homeScore?: number;
+          autoCpuPoints?: 1 | 2;
+        };
         setConversionPrompt({
-          awayScore: typeof data.awayScore === 'number' ? Math.round(data.awayScore) : liveState.awayScore,
-          homeScore: typeof data.homeScore === 'number' ? Math.round(data.homeScore) : liveState.homeScore,
+          awayScore: typeof rawConv.awayScore === 'number' ? Math.round(rawConv.awayScore) : liveState.awayScore,
+          homeScore: typeof rawConv.homeScore === 'number' ? Math.round(rawConv.homeScore) : liveState.homeScore,
+          autoCpuPoints: rawConv.autoCpuPoints === 1 || rawConv.autoCpuPoints === 2 ? rawConv.autoCpuPoints : undefined,
         });
       } else if (data.type === 'RB_4TH_DOWN_PROMPT') {
         if (practiceMode > 0) return;
@@ -1073,6 +1146,7 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
           inFgRange?: boolean;
           isLateHalfFg?: boolean;
           playBothSides?: boolean;
+          autoCpuChoice?: 'GO' | 'PUNT' | 'FG';
         };
         setFourthDownPrompt({
           down: typeof raw4.down === 'number' ? Math.max(1, Math.min(4, Math.round(raw4.down))) : 4,
@@ -1082,6 +1156,10 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
           inFgRange: Boolean(raw4.inFgRange),
           isLateHalfFg: Boolean(raw4.isLateHalfFg),
           playBothSides: Boolean(raw4.playBothSides),
+          autoCpuChoice:
+            raw4.autoCpuChoice === 'GO' || raw4.autoCpuChoice === 'PUNT' || raw4.autoCpuChoice === 'FG'
+              ? raw4.autoCpuChoice
+              : undefined,
         });
       } else if (data.type === 'RB_PRACTICE_STATUS') {
         const rawP = data as unknown as {
@@ -1108,6 +1186,7 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
           condGain: typeof rawDone.condGain === 'number' ? Math.round(rawDone.condGain) : 4,
         });
       } else if (data.type === 'RB_LIVE_STATE') {
+        setGameLoaded(true);
         const nextAway = typeof data.awayScore === 'number' ? Math.round(data.awayScore) : 0;
         const nextHome = typeof data.homeScore === 'number' ? Math.round(data.homeScore) : 0;
         const myLiveScore = isHome ? nextHome : nextAway;
@@ -1300,6 +1379,7 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
 
   const activeCoverage = COVERAGE_OPTIONS[coverageIdx] ?? COVERAGE_OPTIONS[0];
   const s = liveState.playerStats;
+  const isCoachCareer = careerMode === 'COACH';
   const onDefenseNow = playBothSides && liveState.possession !== liveState.humanTeam;
   const displayCtrlPos = liveState.activePlayerPos || position;
   const hudPos = playBothSides
@@ -1324,7 +1404,9 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
                         ? 'RUSHING'
                         : 'KICKING'
                   }`
-                : `${displayCtrlPos} ${displayCtrlPos === position ? `#${jersey}` : 'CTRL'}`}
+                : isCoachCareer
+                  ? `HC · ${myTeam.shortName}`
+                  : `${displayCtrlPos} ${displayCtrlPos === position ? `#${jersey}` : 'CTRL'}`}
             </span>
             <span className="hidden sm:inline text-[11px] text-white truncate max-w-[140px]">
               {playerName.toUpperCase()}
@@ -1359,40 +1441,47 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
           ) : (
             showStatsHud && (
               <div className="bg-[#041D48] border-2 border-white px-2.5 py-0.5 text-[11px] text-[#E8C14B] pointer-events-none tabular-nums">
-                {hudPos === 'QB' && (
+                {(isCoachCareer || (playBothSides && !['K', 'P', 'KR', 'PR'].includes(hudPos))) ? (
+                  onDefenseNow || hudIsDef ? (
+                    <>TEAM DEF · {Math.round(s.tackles)} TCK · {Math.round(s.sacks)} SCK · {Math.round(s.defInts || s.ints)} INT</>
+                  ) : (
+                    <>TEAM OFF · {Math.round(s.passComp)}/{Math.round(s.passAtt)} {Math.round(s.passYds)} PYD · {Math.round(s.rushYds)} RYD · {Math.round(s.passTd + s.rushTd)} TD</>
+                  )
+                ) : (
                   <>
-                    PASS {Math.round(s.passComp)}/{Math.round(s.passAtt)} {Math.round(s.passYds)}Y · {Math.round(s.passTd)} TD
-                    {s.rushAtt > 0 ? ` · ${Math.round(s.rushYds)} RSH` : ''}
-                    {s.ints > 0 ? ` · ${Math.round(s.ints)} INT` : ''}
+                    {hudPos === 'QB' && (
+                      <>
+                        PASS {Math.round(s.passComp)}/{Math.round(s.passAtt)} {Math.round(s.passYds)}Y · {Math.round(s.passTd)} TD
+                        {s.rushAtt > 0 ? ` · ${Math.round(s.rushYds)} RSH` : ''}
+                        {s.ints > 0 ? ` · ${Math.round(s.ints)} INT` : ''}
+                      </>
+                    )}
+                    {hudPos === 'RB' && (
+                      <>
+                        RUSH {Math.round(s.rushAtt)} CAR {Math.round(s.rushYds)}Y
+                        {s.receptions > 0 || s.targets > 0 ? ` · REC ${Math.round(s.receptions)}/${Math.round(s.targets)} ${Math.round(s.recYds)}Y` : ''}
+                        {` · ${Math.round(s.rushTd + s.recTd || s.tds)} TD`}
+                      </>
+                    )}
+                    {(hudPos === 'WR' || hudPos === 'TE') && (
+                      <>REC {Math.round(s.receptions)}/{Math.round(s.targets)} {Math.round(s.recYds)}Y · {Math.round(s.recTd || s.tds)} TD</>
+                    )}
+                    {hudPos === 'OL' && (
+                      <>BLK {Math.round(s.blocks)} · {myTeam.shortName} {isHome ? Math.round(liveState.homeScore) : Math.round(liveState.awayScore)}</>
+                    )}
+                    {hudIsDef && (
+                      <>{Math.round(s.tackles)} TCK · {Math.round(s.sacks)} SCK · {Math.round(s.defInts || s.ints)} INT</>
+                    )}
+                    {hudPos === 'K' && (
+                      <>FG {Math.round(s.fgMade)}/{Math.round(s.fgAtt)} · PAT {Math.round(s.xpMade)}/{Math.round(s.xpAtt)} · LNG {Math.round(s.fgLong)}Y</>
+                    )}
+                    {hudPos === 'P' && (
+                      <>PUNT {Math.round(s.punts)} · {Math.round(s.puntYds)}Y · {Math.round(s.puntIn20)} I20</>
+                    )}
+                    {(hudPos === 'KR' || hudPos === 'PR') && (
+                      <>RET {Math.round(s.retYds)}Y · {Math.round(s.recTd || s.tds)} TD</>
+                    )}
                   </>
-                )}
-                {hudPos === 'RB' && (
-                  <>
-                    RUSH {Math.round(s.rushAtt)} CAR {Math.round(s.rushYds)}Y
-                    {s.receptions > 0 || s.targets > 0 ? ` · REC ${Math.round(s.receptions)}/${Math.round(s.targets)} ${Math.round(s.recYds)}Y` : ''}
-                    {` · ${Math.round(s.rushTd + s.recTd || s.tds)} TD`}
-                  </>
-                )}
-                {(hudPos === 'WR' || hudPos === 'TE') && (
-                  <>REC {Math.round(s.receptions)}/{Math.round(s.targets)} {Math.round(s.recYds)}Y · {Math.round(s.recTd || s.tds)} TD</>
-                )}
-                {hudPos === 'OL' && (
-                  <>BLK {Math.round(s.blocks)} · {myTeam.shortName} {isHome ? Math.round(liveState.homeScore) : Math.round(liveState.awayScore)}</>
-                )}
-                {hudIsDef && (
-                  <>{Math.round(s.tackles)} TCK · {Math.round(s.sacks)} SCK · {Math.round(s.defInts || s.ints)} INT</>
-                )}
-                {hudPos === 'K' && (
-                  <>FG {Math.round(s.fgMade)}/{Math.round(s.fgAtt)} · PAT {Math.round(s.xpMade)}/{Math.round(s.xpAtt)} · LNG {Math.round(s.fgLong)}Y</>
-                )}
-                {hudPos === 'P' && (
-                  <>PUNT {Math.round(s.punts)} · {Math.round(s.puntYds)}Y · {Math.round(s.puntIn20)} I20</>
-                )}
-                {(hudPos === 'KR' || hudPos === 'PR') && (
-                  <>RET {Math.round(s.retYds)}Y · {Math.round(s.recTd || s.tds)} TD</>
-                )}
-                {playBothSides && !['QB', 'RB', 'WR', 'TE', 'OL', 'K', 'P', 'KR', 'PR'].includes(hudPos) && !hudIsDef && (
-                  <>PASS {Math.round(s.passYds)}Y · RUSH {Math.round(s.rushYds)}Y · TCK {Math.round(s.tackles)}</>
                 )}
               </div>
             )
@@ -1592,7 +1681,6 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
             } catch {
               // Ignore same-origin inspection errors
             }
-            setGameLoaded(true);
             try {
               iframeRef.current?.focus();
               iframeRef.current?.contentWindow?.focus();
@@ -1766,56 +1854,122 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
           </div>
         )}
 
-        {/* Compact Pre-Snap PLAYBOOK Button cleanly beside native AUD/TO (never overlapping CHAT or TO/AUD) */}
-        {practiceMode === 0 && !isOnlineGuest && playbook && onUpdatePlaybook && !liveState.isLivePlay && (
-          <button
-            type="button"
-            onClick={() => setShowPlaybookDrawer(true)}
-            className="absolute bottom-2 right-[142px] sm:right-[160px] z-30 bg-[#062B66] border-2 border-[#E8C14B] shadow-[3px_3px_0_#000] px-2.5 py-1.5 text-[8px] text-[#E8C14B] hover:bg-[#0B3D91] cursor-pointer"
-          >
-            PLAYBOOK
-          </button>
+        {/* Motion Indicator Toast */}
+        {motionToast && !isPaused && !penaltyFlag && (
+          <div className="absolute top-12 left-1/2 -translate-x-1/2 z-30 pointer-events-none">
+            <div className="bg-[#062B66] border-2 border-[#38BDF8] px-3 py-1 shadow-[3px_3px_0_#000]">
+              <span className="text-[8px] text-[#38BDF8]">{motionToast}</span>
+            </div>
+          </div>
         )}
 
-        {/* Bottom-Left Pre-Snap Play Clock & Non-QB SET Button */}
+        {/* Side-Aware Quick Audible Drawer + Compact Pre-Snap AUD / PLAYBOOK Buttons */}
+        {practiceMode === 0 && !isOnlineGuest && playbook && onUpdatePlaybook && !liveState.isLivePlay && (
+          <>
+            {showAudBar && (
+              <div className="absolute bottom-11 right-3 z-40 bg-[#062B66]/95 border-2 border-[#E8C14B] shadow-[4px_4px_0_#000] p-2 max-w-[92vw] sm:max-w-md space-y-1.5">
+                <div className="flex items-center justify-between gap-2 text-[7px] text-[#E8C14B]">
+                  <span>{onDefenseNow || isDefensePos ? 'DEFENSIVE AUDIBLES' : 'OFFENSIVE AUDIBLES'}</span>
+                  <button
+                    type="button"
+                    onClick={() => setShowAudBar(false)}
+                    className="px-1.5 py-0.5 bg-[#C82323] text-white border border-white cursor-pointer"
+                  >
+                    X
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {(onDefenseNow || isDefensePos
+                    ? playbook.defensive.slice(0, 4)
+                    : playbook.offensive.slice(0, 4)
+                  ).map((item) => {
+                    const isDefSide = onDefenseNow || isDefensePos;
+                    const active = isDefSide
+                      ? item.id === playbook.activeDefenseId
+                      : item.id === playbook.activeOffenseId;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() =>
+                          isDefSide
+                            ? handleSelectPlaybookDefense(item as CustomDefensivePlay)
+                            : handleSelectPlaybookOffense(item as CustomOffensivePlay)
+                        }
+                        className={`px-2 py-1.5 border text-[7px] text-left cursor-pointer truncate ${
+                          active
+                            ? 'bg-[#39B44A] border-white text-white'
+                            : 'bg-[#041D48] border-white/60 text-[#E8C14B] hover:bg-[#0B3D91]'
+                        }`}
+                      >
+                        {item.name}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            <div className="absolute bottom-2 right-[142px] sm:right-[160px] z-30 flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setShowAudBar((v) => !v)}
+                className="bg-[#041D48] border-2 border-[#38BDF8] shadow-[3px_3px_0_#000] px-2 py-1.5 text-[8px] text-[#38BDF8] hover:bg-[#0B3D91] cursor-pointer"
+              >
+                AUD
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowAudBar(false);
+                  setShowPlaybookDrawer(true);
+                }}
+                className="bg-[#062B66] border-2 border-[#E8C14B] shadow-[3px_3px_0_#000] px-2.5 py-1.5 text-[8px] text-[#E8C14B] hover:bg-[#0B3D91] cursor-pointer"
+              >
+                PLAYBOOK
+              </button>
+            </div>
+          </>
+        )}
+
+        {/* Bottom-Left Pre-Snap Motion [M] & Non-QB SET Button */}
         {practiceMode === 0 &&
           !isOnlineGuest &&
           !liveState.isLivePlay &&
           liveState.down >= 1 &&
           liveState.down <= 4 &&
           liveState.kicking === 0 &&
-          (playClockSeconds > 0 || (!playBothSides && position !== 'QB' && liveState.possession === liveState.humanTeam)) && (
+          liveState.possession === liveState.humanTeam && (
             <div className="absolute bottom-2 left-3 z-30 flex items-center gap-2">
-              {playClockSeconds > 0 && (
-                <div
-                  className={`bg-[#062B66]/95 border-2 px-2.5 py-1.5 shadow-[3px_3px_0_#000] text-[9px] tabular-nums pointer-events-none ${
-                    livePlayClock <= 5
-                      ? 'border-[#EF4444] text-[#EF4444]'
-                      : 'border-white text-[#E8C14B]'
+              <button
+                type="button"
+                onClick={handleTriggerMotion}
+                disabled={motionActive}
+                className={`border-2 px-2.5 py-1.5 text-[8px] shadow-[3px_3px_0_#000] cursor-pointer disabled:opacity-60 ${
+                  motionActive
+                    ? 'bg-[#1D4ED8] border-white text-white'
+                    : 'bg-[#062B66] border-[#38BDF8] text-[#38BDF8] hover:bg-[#0B3D91]'
+                }`}
+              >
+                {motionActive ? 'IN MOTION' : 'MOTION [M]'}
+              </button>
+              {!playBothSides && position !== 'QB' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (isReady) return;
+                    setIsReady(true);
+                    sendCommandToEngine({ type: 'RB_OFFENSE_SET_READY' });
+                  }}
+                  className={`border-2 px-3 py-1.5 text-[9px] shadow-[3px_3px_0_#000] cursor-pointer ${
+                    isReady
+                      ? 'bg-[#16A34A] border-white text-white'
+                      : 'bg-[#E8C14B] border-white text-black hover:brightness-110'
                   }`}
                 >
-                  :{String(livePlayClock).padStart(2, '0')}
-                </div>
+                  {isReady ? 'SET!' : 'SET'}
+                </button>
               )}
-              {!playBothSides &&
-                position !== 'QB' &&
-                liveState.possession === liveState.humanTeam && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (isReady) return;
-                      setIsReady(true);
-                      sendCommandToEngine({ type: 'RB_OFFENSE_SET_READY' });
-                    }}
-                    className={`border-2 px-3 py-1.5 text-[9px] shadow-[3px_3px_0_#000] cursor-pointer ${
-                      isReady
-                        ? 'bg-[#16A34A] border-white text-white'
-                        : 'bg-[#E8C14B] border-white text-black hover:brightness-110'
-                    }`}
-                  >
-                    {isReady ? 'SET!' : 'SET'}
-                  </button>
-                )}
             </div>
           )}
 

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CustomDefensivePlay,
   CustomOffensivePlay,
@@ -12,6 +12,7 @@ import {
 } from '../../types/career';
 import {
   buildFormationTemplate,
+  clearAllRoutesTemplate,
   DEFENSIVE_SHELL_OPTIONS,
   getDefaultCustomPlaybook,
   OFFENSIVE_FORMATIONS,
@@ -31,10 +32,10 @@ interface PlaybookViewProps {
 }
 
 const EDITABLE_SLOTS: PlaybookRoleSlot[] = ['WR1', 'WR2', 'TE', 'RB', 'FB_WR3', 'LT', 'LG', 'C', 'RG', 'RT'];
+const MOTION_SLOTS: Array<'WR1' | 'WR2' | 'TE' | 'RB'> = ['WR1', 'WR2', 'TE', 'RB'];
 const BLITZER_OPTIONS: DefenseBlitzerId[] = ['LB1', 'LB2', 'CB1', 'CB2', 'S1', 'S2'];
 
 function MiniPlayDiagram({ play }: { play: CustomOffensivePlay }) {
-  // SVG viewBox: width 200 (-25..+25 yds -> 0..200), height 110 (xOff -8..+24 yds)
   const toSvgX = (yYds: number) => 100 + yYds * 3.8;
   const toSvgY = (xYds: number) => 84 - xYds * 2.5;
   const losY = toSvgY(0);
@@ -45,12 +46,10 @@ function MiniPlayDiagram({ play }: { play: CustomOffensivePlay }) {
       className="w-full h-24 bg-[#14532D] border border-white/50 pixelated"
       aria-hidden="true"
     >
-      {/* Yard lines */}
       <line x1="0" y1={losY} x2="200" y2={losY} stroke="#38BDF8" strokeWidth="1.5" strokeDasharray="4 2" />
       <line x1="0" y1={toSvgY(10)} x2="200" y2={toSvgY(10)} stroke="#FFFFFF" strokeOpacity="0.25" strokeWidth="1" />
       <line x1="0" y1={toSvgY(20)} x2="200" y2={toSvgY(20)} stroke="#FFFFFF" strokeOpacity="0.25" strokeWidth="1" />
 
-      {/* Routes */}
       {play.players.map((p) => {
         const sx = toSvgX(p.yOffYds);
         const sy = toSvgY(p.xOffYds);
@@ -62,7 +61,7 @@ function MiniPlayDiagram({ play }: { play: CustomOffensivePlay }) {
           const last = p.routeWaypoints[p.routeWaypoints.length - 1];
           const lx = toSvgX(p.yOffYds + last.dy);
           const ly = toSvgY(p.xOffYds + last.dx);
-          const stroke = p.primaryTarget ? '#EF4444' : '#E8C14B';
+          const stroke = p.primaryTarget ? '#EF4444' : play.isTrick ? '#38BDF8' : '#E8C14B';
           return (
             <g key={`rt_${p.slot}`}>
               <polyline
@@ -94,7 +93,6 @@ function MiniPlayDiagram({ play }: { play: CustomOffensivePlay }) {
         return null;
       })}
 
-      {/* Players */}
       {play.players.map((p) => {
         const cx = toSvgX(p.yOffYds);
         const cy = toSvgY(p.xOffYds);
@@ -128,18 +126,35 @@ export const PlaybookView: React.FC<PlaybookViewProps> = ({
   const safeBook = useMemo<CustomPlaybookState>(() => {
     const def = getDefaultCustomPlaybook();
     if (!playbook) return def;
+    const existingIds = new Set((playbook.offensive ?? []).map((p) => p.id));
+    const missingTricks = def.offensive.filter((p) => p.isTrick && !existingIds.has(p.id));
+    const mergedOff = playbook.offensive?.length
+      ? [...playbook.offensive, ...missingTricks]
+      : def.offensive;
     return {
-      offensive: playbook.offensive?.length ? playbook.offensive : def.offensive,
+      offensive: mergedOff,
       defensive: playbook.defensive?.length ? playbook.defensive : def.defensive,
-      activeOffenseId: playbook.activeOffenseId || def.offensive[0].id,
+      activeOffenseId: playbook.activeOffenseId || mergedOff[0].id,
       activeDefenseId: playbook.activeDefenseId || def.defensive[0].id,
     };
   }, [playbook]);
 
+  const allowedTabs = useMemo<Array<'OFFENSE' | 'DEFENSE' | 'DESIGNER'>>(() => {
+    if (!embedded) return ['OFFENSE', 'DEFENSE', 'DESIGNER'];
+    return isDefenseActive ? ['DEFENSE'] : ['OFFENSE', 'DESIGNER'];
+  }, [embedded, isDefenseActive]);
+
   const [subTab, setSubTab] = useState<'OFFENSE' | 'DEFENSE' | 'DESIGNER'>(
     isDefenseActive ? 'DEFENSE' : 'OFFENSE'
   );
+  const [offFilter, setOffFilter] = useState<'ALL' | 'PASS' | 'RUN' | 'TRICK'>('ALL');
   const [notice, setNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!allowedTabs.includes(subTab)) {
+      setSubTab(allowedTabs[0]);
+    }
+  }, [allowedTabs, subTab]);
 
   // Designer state
   const [draftName, setDraftName] = useState('CUSTOM SLANT FLOOD');
@@ -148,7 +163,9 @@ export const PlaybookView: React.FC<PlaybookViewProps> = ({
   const [draftPlayers, setDraftPlayers] = useState<PlaybookPlayerAssignment[]>(() =>
     buildFormationTemplate('SHOTGUN_SPREAD')
   );
+  const [draftMotionRole, setDraftMotionRole] = useState<'NONE' | 'WR1' | 'WR2' | 'TE' | 'RB'>('NONE');
   const [selectedSlot, setSelectedSlot] = useState<PlaybookRoleSlot>('WR1');
+  const isDraggingRouteRef = useRef(false);
 
   // Defense designer quick state
   const [defDraftName, setDefDraftName] = useState('CUSTOM NICKEL PRESSURE');
@@ -169,37 +186,115 @@ export const PlaybookView: React.FC<PlaybookViewProps> = ({
     setDraftFormation(form);
     setDraftPlayType(form === 'I_FORM' ? 'RUN' : 'PASS');
     setDraftPlayers(buildFormationTemplate(form));
+    setDraftMotionRole('NONE');
     setSelectedSlot('WR1');
+  };
+
+  const handleStartFromScratch = () => {
+    retroAudio.play('click');
+    setDraftName('CUSTOM SCRATCH PLAY');
+    setDraftPlayType('PASS');
+    setDraftMotionRole('NONE');
+    setDraftPlayers(clearAllRoutesTemplate(draftFormation));
+    setSelectedSlot('WR1');
+    setNotice('CLEARED ALL ROUTES — CLICK OR DRAG ON FIELD TO DRAW ROUTES!');
   };
 
   const updateSelectedPlayer = (updater: (p: PlaybookPlayerAssignment) => PlaybookPlayerAssignment) => {
     setDraftPlayers((prev) => prev.map((p) => (p.slot === selectedSlot ? updater(p) : p)));
   };
 
-  const handleFieldGridClick = (e: React.MouseEvent<SVGSVGElement>) => {
-    if (!selectedPlayer || selectedPlayer.slot === 'QB') return;
-    const svg = e.currentTarget;
-    const rect = svg.getBoundingClientRect();
-    if (!rect.width || !rect.height) return;
-    const relX = ((e.clientX - rect.left) / rect.width) * 320;
-    const relY = ((e.clientY - rect.top) / rect.height) * 200;
-
-    // SVG coords: x=160 is yYds=0 (1 px = 1/5.8 yd), y=150 is xOffYds=0 (1 px = 1/4.2 yd)
-    const fieldLatY = Math.round(((relX - 160) / 5.8) * 2) / 2;
-    const fieldDepthX = Math.round(((150 - relY) / 4.2) * 2) / 2;
-
-    const dx = Math.round((fieldDepthX - selectedPlayer.xOffYds) * 2) / 2;
-    const dy = Math.round((fieldLatY - selectedPlayer.yOffYds) * 2) / 2;
-
+  const handleSetMotionRole = (role: 'NONE' | 'WR1' | 'WR2' | 'TE' | 'RB') => {
     retroAudio.play('click');
+    setDraftMotionRole(role);
+    setDraftPlayers((prev) =>
+      prev.map((p) => ({
+        ...p,
+        motionOffsetYds: p.slot === role ? (p.yOffYds < 0 ? 12 : -12) : 0,
+      }))
+    );
+  };
+
+  const computeSnappedWaypoint = (
+    svg: SVGSVGElement,
+    clientX: number,
+    clientY: number,
+    player: PlaybookPlayerAssignment
+  ): RouteWaypoint | null => {
+    const rect = svg.getBoundingClientRect();
+    if (!rect.width || !rect.height) return null;
+    const relX = ((clientX - rect.left) / rect.width) * 320;
+    const relY = ((clientY - rect.top) / rect.height) * 200;
+    const clampedLat = Math.max(-22, Math.min(22, (relX - 160) / 5.8));
+    const clampedDepth = Math.max(-3.5, Math.min(35, (150 - relY) / 4.2));
+    const fieldLatY = Math.round(clampedLat * 2) / 2;
+    const fieldDepthX = Math.round(clampedDepth * 2) / 2;
+    return {
+      dx: Math.round((fieldDepthX - player.xOffYds) * 2) / 2,
+      dy: Math.round((fieldLatY - player.yOffYds) * 2) / 2,
+    };
+  };
+
+  const appendWaypointIfFar = (wp: RouteWaypoint, isDragMove: boolean) => {
+    if (!selectedPlayer || selectedPlayer.slot === 'QB') return;
     updateSelectedPlayer((p) => {
-      const nextWps: RouteWaypoint[] = [...p.routeWaypoints, { dx, dy }].slice(-3);
+      const prevWps = p.routeWaypoints ?? [];
+      if (isDragMove && prevWps.length > 0) {
+        const prevAnchor = prevWps.length >= 2 ? prevWps[prevWps.length - 2] : { dx: 0, dy: 0 };
+        const distFromLast = Math.hypot(wp.dx - prevAnchor.dx, wp.dy - prevAnchor.dy);
+        if (prevWps.length < 3 && distFromLast >= 5.5) {
+          return {
+            ...p,
+            assignment: draftPlayType === 'RUN' && p.slot === 'RB' ? 'RUN_CARRY' : 'PASS_ROUTE',
+            routeWaypoints: [...prevWps, wp].slice(-3),
+          };
+        }
+        const replaced = [...prevWps];
+        replaced[replaced.length - 1] = wp;
+        return {
+          ...p,
+          assignment: draftPlayType === 'RUN' && p.slot === 'RB' ? 'RUN_CARRY' : 'PASS_ROUTE',
+          routeWaypoints: replaced,
+        };
+      }
+      const nextWps: RouteWaypoint[] = [...prevWps, wp].slice(-3);
       return {
         ...p,
         assignment: draftPlayType === 'RUN' && p.slot === 'RB' ? 'RUN_CARRY' : 'PASS_ROUTE',
         routeWaypoints: nextWps,
       };
     });
+  };
+
+  const handleFieldPointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
+    if (!selectedPlayer || selectedPlayer.slot === 'QB') return;
+    const wp = computeSnappedWaypoint(e.currentTarget, e.clientX, e.clientY, selectedPlayer);
+    if (!wp) return;
+    isDraggingRouteRef.current = true;
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore capture errors
+    }
+    retroAudio.play('click');
+    appendWaypointIfFar(wp, false);
+  };
+
+  const handleFieldPointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
+    if (!isDraggingRouteRef.current || !selectedPlayer || selectedPlayer.slot === 'QB') return;
+    const wp = computeSnappedWaypoint(e.currentTarget, e.clientX, e.clientY, selectedPlayer);
+    if (!wp) return;
+    appendWaypointIfFar(wp, true);
+  };
+
+  const handleFieldPointerUp = (e: React.PointerEvent<SVGSVGElement>) => {
+    if (!isDraggingRouteRef.current) return;
+    isDraggingRouteRef.current = false;
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {
+      // Ignore release errors
+    }
   };
 
   const handleSaveCustomOffense = () => {
@@ -217,6 +312,7 @@ export const PlaybookView: React.FC<PlaybookViewProps> = ({
       playType: draftPlayType,
       createdAt: Date.now(),
       isStock: false,
+      motionRole: draftMotionRole === 'NONE' ? undefined : draftMotionRole,
       players: JSON.parse(JSON.stringify(draftPlayers)),
     };
     const nextBook: CustomPlaybookState = {
@@ -272,6 +368,7 @@ export const PlaybookView: React.FC<PlaybookViewProps> = ({
     setDraftFormation(play.formation);
     setDraftPlayType(play.playType);
     setDraftPlayers(JSON.parse(JSON.stringify(play.players)));
+    setDraftMotionRole(play.motionRole ?? 'NONE');
     setSelectedSlot('WR1');
     setSubTab('DESIGNER');
   };
@@ -287,6 +384,15 @@ export const PlaybookView: React.FC<PlaybookViewProps> = ({
     });
   };
 
+  const filteredOffense = useMemo(() => {
+    return safeBook.offensive.filter((p) => {
+      if (offFilter === 'PASS') return p.playType === 'PASS' && !p.isTrick;
+      if (offFilter === 'RUN') return p.playType === 'RUN' && !p.isTrick;
+      if (offFilter === 'TRICK') return Boolean(p.isTrick);
+      return true;
+    });
+  }, [offFilter, safeBook.offensive]);
+
   return (
     <div
       className={`w-full flex flex-col gap-3 select-none ${
@@ -297,14 +403,20 @@ export const PlaybookView: React.FC<PlaybookViewProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-white/40 pb-2">
         <div>
           <div className="text-xs sm:text-sm text-[#E8C14B] rb-shadow">
-            TEAM PLAYBOOK &amp; ROUTE DESIGNER
+            {embedded
+              ? isDefenseActive
+                ? 'DEFENSIVE PLAYBOOK & COVERAGE'
+                : 'OFFENSIVE PLAYBOOK & ROUTE DESIGNER'
+              : 'TEAM PLAYBOOK & ROUTE DESIGNER'}
           </div>
           <div className="text-[7px] text-white/75 mt-0.5">
-            CALL PLAYS BEFORE SNAP · CPU ADAPTS IF SAME PLAY SPAMMED
+            {embedded && isDefenseActive
+              ? 'SIDE-LOCKED TO DEFENSE · SET SHELL, BLITZERS & LEVERAGE'
+              : 'CALL PLAYS OR DRAW ROUTES BEFORE SNAP · M KEY FOR PRE-SNAP MOTION'}
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
-          {(['OFFENSE', 'DEFENSE', 'DESIGNER'] as const).map((t) => (
+          {allowedTabs.map((t) => (
             <button
               key={t}
               type="button"
@@ -346,64 +458,123 @@ export const PlaybookView: React.FC<PlaybookViewProps> = ({
 
       {/* TAB 1: OFFENSE PLAYS */}
       {subTab === 'OFFENSE' && (
-        <div className={`grid gap-3 ${embedded ? 'grid-cols-1 sm:grid-cols-2 max-h-[360px] overflow-y-auto pr-1' : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3'}`}>
-          {safeBook.offensive.map((play) => {
-            const active = play.id === safeBook.activeOffenseId;
-            return (
-              <div
-                key={play.id}
-                className={`border-2 p-2.5 flex flex-col justify-between gap-2 shadow-[3px_3px_0_#000] ${
-                  active ? 'border-[#E8C14B] bg-[#0B3B8C]' : 'border-white/70 bg-[#062B66]'
-                }`}
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="text-[9px] text-[#E8C14B] truncate">{play.name}</div>
-                    <div className="text-[7px] text-white/75 mt-0.5">
-                      {play.formation.replace(/_/g, ' ')} · {play.playType}
-                      {play.isStock ? '' : ' · CUSTOM'}
+        <div className="space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {([
+                { id: 'ALL', label: `ALL (${safeBook.offensive.length})` },
+                { id: 'PASS', label: 'PASS' },
+                { id: 'RUN', label: 'RUN' },
+                { id: 'TRICK', label: 'TRICK PLAYS' },
+              ] as const).map((flt) => (
+                <button
+                  key={flt.id}
+                  type="button"
+                  onClick={() => {
+                    retroAudio.play('click');
+                    setOffFilter(flt.id);
+                  }}
+                  className={`px-2.5 py-1 border-2 text-[7px] cursor-pointer ${
+                    offFilter === flt.id
+                      ? flt.id === 'TRICK'
+                        ? 'bg-[#38BDF8] text-black border-white'
+                        : 'bg-[#E8C14B] text-black border-white'
+                      : 'bg-[#041D48] text-white border-white/40'
+                  }`}
+                >
+                  {flt.label}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                handleStartFromScratch();
+                setSubTab('DESIGNER');
+              }}
+              className="rb-pixel-btn bg-[#2855FF] text-white px-2.5 py-1 text-[7px]"
+            >
+              + NEW SCRATCH PLAY
+            </button>
+          </div>
+
+          <div
+            className={`grid gap-3 ${
+              embedded
+                ? 'grid-cols-1 sm:grid-cols-2 max-h-[340px] overflow-y-auto pr-1'
+                : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3'
+            }`}
+          >
+            {filteredOffense.map((play) => {
+              const active = play.id === safeBook.activeOffenseId;
+              return (
+                <div
+                  key={play.id}
+                  className={`border-2 p-2.5 flex flex-col justify-between gap-2 shadow-[3px_3px_0_#000] ${
+                    active ? 'border-[#E8C14B] bg-[#0B3B8C]' : 'border-white/70 bg-[#062B66]'
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="text-[9px] text-[#E8C14B] truncate">{play.name}</span>
+                        {play.isTrick && (
+                          <span className="px-1.5 py-0.5 bg-[#38BDF8] text-black text-[6px] font-bold border border-white">
+                            TRICK
+                          </span>
+                        )}
+                        {play.motionRole && (
+                          <span className="px-1.5 py-0.5 bg-[#92400E] text-[#E8C14B] text-[6px] border border-white/70">
+                            MOT:{play.motionRole}
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[7px] text-white/75 mt-0.5">
+                        {play.formation.replace(/_/g, ' ')} · {play.playType}
+                        {play.isStock ? '' : ' · CUSTOM'}
+                      </div>
                     </div>
+                    {active && (
+                      <span className="px-1.5 py-0.5 bg-[#39B44A] text-white text-[6px] border border-white shrink-0">
+                        CALLED
+                      </span>
+                    )}
                   </div>
-                  {active && (
-                    <span className="px-1.5 py-0.5 bg-[#39B44A] text-white text-[6px] border border-white shrink-0">
-                      CALLED
-                    </span>
-                  )}
-                </div>
 
-                <MiniPlayDiagram play={play} />
+                  <MiniPlayDiagram play={play} />
 
-                <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                  <button
-                    type="button"
-                    onClick={() => handleSelectOffense(play)}
-                    className={`rb-pixel-btn flex-1 py-1.5 text-[8px] ${
-                      active ? 'bg-[#39B44A] text-white' : 'bg-[#E8C14B] text-black'
-                    }`}
-                    style={!active ? { textShadow: 'none' } : undefined}
-                  >
-                    {active ? 'ACTIVE PLAY ✓' : 'CALL PLAY'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleEditCopy(play)}
-                    className="rb-pixel-btn bg-[#2855FF] text-white px-2 py-1.5 text-[7px]"
-                  >
-                    EDIT
-                  </button>
-                  {!play.isStock && (
+                  <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
                     <button
                       type="button"
-                      onClick={() => handleDeleteCustomOffense(play.id)}
-                      className="rb-pixel-btn bg-[#C82323] text-white px-2 py-1.5 text-[7px]"
+                      onClick={() => handleSelectOffense(play)}
+                      className={`rb-pixel-btn flex-1 py-1.5 text-[8px] ${
+                        active ? 'bg-[#39B44A] text-white' : 'bg-[#E8C14B] text-black'
+                      }`}
+                      style={!active ? { textShadow: 'none' } : undefined}
                     >
-                      DEL
+                      {active ? 'ACTIVE PLAY ✓' : 'CALL PLAY'}
                     </button>
-                  )}
+                    <button
+                      type="button"
+                      onClick={() => handleEditCopy(play)}
+                      className="rb-pixel-btn bg-[#2855FF] text-white px-2 py-1.5 text-[7px]"
+                    >
+                      EDIT
+                    </button>
+                    {!play.isStock && (
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteCustomOffense(play.id)}
+                        className="rb-pixel-btn bg-[#C82323] text-white px-2 py-1.5 text-[7px]"
+                      >
+                        DEL
+                      </button>
+                    )}
+                  </div>
                 </div>
-              </div>
-            );
-          })}
+              );
+            })}
+          </div>
         </div>
       )}
 
@@ -556,7 +727,7 @@ export const PlaybookView: React.FC<PlaybookViewProps> = ({
           <div className="lg:col-span-7 space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2 bg-[#062B66] border-2 border-white px-3 py-2">
               <div className="text-[8px]">
-                <span className="text-[#E8C14B]">CLICK FIELD</span> TO ADD ROUTE WAYPOINT FOR{' '}
+                <span className="text-[#E8C14B]">CLICK OR DRAG</span> TO DRAW ROUTE FOR{' '}
                 <span className="text-[#38BDF8]">{selectedPlayer?.label}</span> (MAX 3 CUTS)
               </div>
               <div
@@ -574,10 +745,12 @@ export const PlaybookView: React.FC<PlaybookViewProps> = ({
 
             <svg
               viewBox="0 0 320 200"
-              onClick={handleFieldGridClick}
-              className="w-full bg-[#166534] border-2 border-white cursor-crosshair pixelated"
+              onPointerDown={handleFieldPointerDown}
+              onPointerMove={handleFieldPointerMove}
+              onPointerUp={handleFieldPointerUp}
+              onPointerCancel={handleFieldPointerUp}
+              className="w-full bg-[#166534] border-2 border-white cursor-crosshair pixelated touch-none"
             >
-              {/* Yard Grid */}
               {[-10, 0, 5, 10, 15, 20, 25, 30].map((xd) => {
                 const y = 150 - xd * 4.2;
                 return (
@@ -600,9 +773,30 @@ export const PlaybookView: React.FC<PlaybookViewProps> = ({
                 );
               })}
 
-              {/* Sidelines */}
               <line x1={160 - 22 * 5.8} y1="0" x2={160 - 22 * 5.8} y2="200" stroke="#EF4444" strokeOpacity="0.6" strokeDasharray="3 3" />
               <line x1={160 + 22 * 5.8} y1="0" x2={160 + 22 * 5.8} y2="200" stroke="#EF4444" strokeOpacity="0.6" strokeDasharray="3 3" />
+
+              {/* Motion Preview Dashed Arrow */}
+              {draftMotionRole !== 'NONE' &&
+                (() => {
+                  const mp = draftPlayers.find((p) => p.slot === draftMotionRole);
+                  if (!mp) return null;
+                  const sx = 160 + mp.yOffYds * 5.8;
+                  const sy = 150 - mp.xOffYds * 4.2;
+                  const targetY = mp.yOffYds < 0 ? 10 : -10;
+                  const tx = 160 + targetY * 5.8;
+                  return (
+                    <line
+                      x1={sx}
+                      y1={sy}
+                      x2={tx}
+                      y2={sy + 2}
+                      stroke="#38BDF8"
+                      strokeWidth="1.8"
+                      strokeDasharray="3 2"
+                    />
+                  );
+                })()}
 
               {/* Routes */}
               {draftPlayers.map((p) => {
@@ -644,7 +838,7 @@ export const PlaybookView: React.FC<PlaybookViewProps> = ({
                 return (
                   <g
                     key={`d_pl_${p.slot}`}
-                    onClick={(ev) => {
+                    onPointerDown={(ev) => {
                       ev.stopPropagation();
                       retroAudio.play('click');
                       setSelectedSlot(p.slot);
@@ -697,15 +891,24 @@ export const PlaybookView: React.FC<PlaybookViewProps> = ({
 
           {/* Right: Play & Assignment Controls */}
           <div className="lg:col-span-5 space-y-2.5 bg-[#062B66] border-2 border-white p-3 text-[8px]">
-            <div className="space-y-1">
-              <div className="text-white/75">PLAY NAME</div>
-              <input
-                type="text"
-                maxLength={28}
-                value={draftName}
-                onChange={(e) => setDraftName(e.target.value)}
-                className="w-full bg-[#041E47] border-2 border-white px-2.5 py-1.5 text-[9px] text-[#E8C14B]"
-              />
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex-1 space-y-1">
+                <div className="text-white/75">PLAY NAME</div>
+                <input
+                  type="text"
+                  maxLength={28}
+                  value={draftName}
+                  onChange={(e) => setDraftName(e.target.value)}
+                  className="w-full bg-[#041E47] border-2 border-white px-2.5 py-1.5 text-[9px] text-[#E8C14B]"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={handleStartFromScratch}
+                className="rb-pixel-btn bg-[#C82323] text-white px-2.5 py-2 text-[7px] self-end shrink-0"
+              >
+                START FROM SCRATCH (CLEAR ALL)
+              </button>
             </div>
 
             <div className="space-y-1">
@@ -728,7 +931,7 @@ export const PlaybookView: React.FC<PlaybookViewProps> = ({
               </div>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <span className="text-white/75">TYPE:</span>
               {(['PASS', 'RUN'] as const).map((pt) => (
                 <button
@@ -744,6 +947,37 @@ export const PlaybookView: React.FC<PlaybookViewProps> = ({
                   {pt}
                 </button>
               ))}
+            </div>
+
+            <div className="border-t border-white/25 pt-2 space-y-1">
+              <div className="text-white/75">PRE-SNAP MOTION (M KEY):</div>
+              <div className="flex flex-wrap gap-1">
+                <button
+                  type="button"
+                  onClick={() => handleSetMotionRole('NONE')}
+                  className={`px-2 py-1 border text-[7px] cursor-pointer ${
+                    draftMotionRole === 'NONE'
+                      ? 'bg-[#E8C14B] text-black border-white'
+                      : 'bg-[#041E47] text-white border-white/40'
+                  }`}
+                >
+                  NONE
+                </button>
+                {MOTION_SLOTS.map((ms) => (
+                  <button
+                    key={ms}
+                    type="button"
+                    onClick={() => handleSetMotionRole(ms)}
+                    className={`px-2 py-1 border text-[7px] cursor-pointer ${
+                      draftMotionRole === ms
+                        ? 'bg-[#38BDF8] text-black border-white'
+                        : 'bg-[#041E47] text-white border-white/40'
+                    }`}
+                  >
+                    {ms}
+                  </button>
+                ))}
+              </div>
             </div>
 
             <div className="border-t border-white/25 pt-2 space-y-1.5">
@@ -827,6 +1061,19 @@ export const PlaybookView: React.FC<PlaybookViewProps> = ({
 
                   <button
                     type="button"
+                    onClick={() =>
+                      updateSelectedPlayer((p) => ({
+                        ...p,
+                        routeWaypoints: p.routeWaypoints.slice(0, -1),
+                      }))
+                    }
+                    className="px-2 py-1 border border-white/60 bg-[#B45309] text-white text-[7px] cursor-pointer"
+                  >
+                    UNDO PT
+                  </button>
+
+                  <button
+                    type="button"
                     onClick={() => updateSelectedPlayer((p) => ({ ...p, routeWaypoints: [] }))}
                     className="px-2 py-1 border border-white/60 bg-[#C82323] text-white text-[7px] cursor-pointer"
                   >
@@ -850,3 +1097,4 @@ export const PlaybookView: React.FC<PlaybookViewProps> = ({
     </div>
   );
 };
+

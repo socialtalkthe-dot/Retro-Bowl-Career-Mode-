@@ -41,6 +41,7 @@ export const LifeAndLegacyView: React.FC<LifeAndLegacyViewProps> = ({
     onUpdateSave(next);
   };
 
+  const isCoach = save.careerMode === 'COACH';
   const playerRank = getPlayerRank(save);
   const myTeamRank = getTeamRank(save, save.teamId);
   const perks = getLifestylePerks(ownedIds);
@@ -50,7 +51,53 @@ export const LifeAndLegacyView: React.FC<LifeAndLegacyViewProps> = ({
   const st = save.careerStats;
   const games = Math.max(1, Number(st.games) || 0);
 
+  const histWins = (save.history ?? []).reduce((sum, h) => {
+    const parts = String(h.record || '').split('-');
+    return sum + (parseInt(parts[0] || '0', 10) || 0);
+  }, 0);
+  const histLosses = (save.history ?? []).reduce((sum, h) => {
+    const parts = String(h.record || '').split('-');
+    return sum + (parseInt(parts[1] || '0', 10) || 0);
+  }, 0);
+  const coachWins = histWins + myTeamRank.wins;
+  const coachLosses = histLosses + myTeamRank.losses;
+  const coachWinPct = coachWins + coachLosses > 0 ? Math.round((coachWins / (coachWins + coachLosses)) * 100) : 0;
+
+  const statMode: 'COACH' | 'QB' | 'RB' | 'REC' | 'OL' | 'SPEC' | 'DEF' = isCoach
+    ? 'COACH'
+    : pos === 'QB'
+      ? 'QB'
+      : pos === 'RB'
+        ? 'RB'
+        : pos === 'WR' || pos === 'TE' || pos === 'KR' || pos === 'PR'
+          ? 'REC'
+          : pos === 'OL'
+            ? 'OL'
+            : pos === 'K' || pos === 'P'
+              ? 'SPEC'
+              : 'DEF';
+
   const summaryCards: { label: string; value: string; sub: string }[] = (() => {
+    if (isCoach) {
+      return [
+        { label: 'CAREER RECORD', value: `${coachWins}-${coachLosses}`, sub: `WIN% ${coachWinPct}%` },
+        {
+          label: 'JOB SECURITY',
+          value: `${Math.round(save.coachSecurity ?? 78)}%`,
+          sub: `${(save.coachScheme ?? 'PRO_STYLE').replace(/_/g, ' ')}`,
+        },
+        {
+          label: 'TEAM OFFENSE YDS',
+          value: `${Math.round((st.passYards || 0) + (st.rushYards || 0)).toLocaleString()}`,
+          sub: `${Math.round((st.passTD || 0) + (st.rushTD || 0))} OFF TDS`,
+        },
+        {
+          label: 'CHAMPIONSHIPS',
+          value: `${save.trophies.length}`,
+          sub: `${save.seasonNumber} SEASONS`,
+        },
+      ];
+    }
     if (pos === 'QB') {
       const compPct = st.passAtt > 0 ? Math.round((st.passComp / st.passAtt) * 100) : 0;
       return [
@@ -95,6 +142,21 @@ export const LifeAndLegacyView: React.FC<LifeAndLegacyViewProps> = ({
     ];
   })();
 
+  const splitHeaders: string[] =
+    statMode === 'COACH'
+      ? ['SPLIT', 'G', 'TEAM PASS', 'TEAM RUSH', 'DEF TCK/SCK/INT', 'FG/ATT', 'YDS/G']
+      : statMode === 'QB'
+        ? ['SPLIT', 'G', 'COMP/ATT', 'PASS YDS', 'PASS TD', 'INT', 'RUSH YD/TD']
+        : statMode === 'RB'
+          ? ['SPLIT', 'G', 'RUSH ATT', 'RUSH YDS', 'RUSH TD', 'REC / YDS', 'FUM']
+          : statMode === 'REC'
+            ? ['SPLIT', 'G', 'REC / TGT', 'REC YDS', 'REC TD', 'LONG', 'AVG']
+            : statMode === 'OL'
+              ? ['SPLIT', 'G', 'BLOCKS', 'PANCAKES', 'SACKS ALW', 'BLK/G']
+              : statMode === 'SPEC'
+                ? ['SPLIT', 'G', 'FG MADE/ATT', 'FG %', 'FG LONG', 'PAT', 'PUNTS/IN20']
+                : ['SPLIT', 'G', 'TACKLES', 'TFL', 'SACKS', 'INT', 'PD'];
+
   return (
     <div className="max-w-[1200px] w-full mx-auto px-4 py-6 flex flex-col gap-5 select-none">
       {/* Header Banner */}
@@ -102,7 +164,9 @@ export const LifeAndLegacyView: React.FC<LifeAndLegacyViewProps> = ({
         <div>
           <div className="text-[11px] text-[#E8C14B]">STATS · LIFESTYLE · TROPHIES</div>
           <h1 className="text-base sm:text-lg text-white rb-shadow mt-1.5">
-            {save.player.firstName.toUpperCase()} {save.player.lastName.toUpperCase()} — #{playerRank.rank} {pos}
+            {isCoach
+              ? `HC ${save.player.firstName.toUpperCase()} ${save.player.lastName.toUpperCase()} — TEAM #${myTeamRank.rank} (${myTeamRank.wins}-${myTeamRank.losses})`
+              : `${save.player.firstName.toUpperCase()} ${save.player.lastName.toUpperCase()} — #${playerRank.rank} ${pos}`}
           </h1>
         </div>
 
@@ -140,26 +204,24 @@ export const LifeAndLegacyView: React.FC<LifeAndLegacyViewProps> = ({
             ))}
           </div>
 
-          <WireBox title="CAREER STAT SPLITS">
+          <WireBox title={isCoach ? 'COACH TEAM STAT SPLITS' : `CAREER STAT SPLITS (${pos})`}>
             <div className="bg-[#062B66] border-2 border-white/60 overflow-x-auto">
               <table className="w-full text-left text-[11px] sm:text-xs">
                 <thead className="border-b-2 border-white text-[#E8C14B] bg-[#062B66]">
                   <tr>
-                    <th className="py-3 px-3">SPLIT</th>
-                    <th className="py-3 px-3 text-right">G</th>
-                    <th className="py-3 px-3 text-right">PASS YD/TD</th>
-                    <th className="py-3 px-3 text-right">RUSH YD/TD</th>
-                    <th className="py-3 px-3 text-right">REC/YD/TD</th>
-                    <th className="py-3 px-3 text-right">TCK/SCK/INT</th>
-                    <th className="py-3 px-3 text-right">FG/LNG</th>
+                    {splitHeaders.map((hdr, idx) => (
+                      <th key={hdr} className={`py-3 px-3 ${idx === 0 ? '' : 'text-right'}`}>
+                        {hdr}
+                      </th>
+                    ))}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-white/20 tabular-nums">
-                  <StatRow label="THIS SEASON" st={save.seasonStats} highlight />
-                  <StatRow label="HIGH SCHOOL" st={save.careerByEra.HIGH_SCHOOL} />
-                  <StatRow label="COLLEGE" st={save.careerByEra.COLLEGE} />
-                  <StatRow label="PRO" st={save.careerByEra.NFL} />
-                  <StatRow label="CAREER TOTAL" st={save.careerStats} highlight />
+                  <StatRow label="THIS SEASON" st={save.seasonStats} mode={statMode} highlight />
+                  <StatRow label="HIGH SCHOOL" st={save.careerByEra.HIGH_SCHOOL} mode={statMode} />
+                  <StatRow label="COLLEGE" st={save.careerByEra.COLLEGE} mode={statMode} />
+                  <StatRow label="PRO" st={save.careerByEra.NFL} mode={statMode} />
+                  <StatRow label="CAREER TOTAL" st={save.careerStats} mode={statMode} highlight />
                 </tbody>
               </table>
             </div>
@@ -452,28 +514,89 @@ export const LifeAndLegacyView: React.FC<LifeAndLegacyViewProps> = ({
   );
 };
 
-const StatRow: React.FC<{ label: string; st: StatLine; highlight?: boolean }> = ({
-  label,
-  st,
-  highlight,
-}) => (
-  <tr className={highlight ? 'bg-[#062B66] text-white' : 'text-white/85'}>
-    <td className="py-2.5 px-3">{label}</td>
-    <td className="py-2.5 px-3 text-right">{Math.round(st.games || 0)}</td>
-    <td className="py-2.5 px-3 text-right">
-      {Math.round(st.passYards || 0)} / {Math.round(st.passTD || 0)}
-    </td>
-    <td className="py-2.5 px-3 text-right">
-      {Math.round(st.rushYards || 0)} / {Math.round(st.rushTD || 0)}
-    </td>
-    <td className="py-2.5 px-3 text-right">
-      {Math.round(st.receptions || 0)}/{Math.round(st.recYards || 0)}/{Math.round(st.recTD || 0)}
-    </td>
-    <td className="py-2.5 px-3 text-right">
-      {Math.round(st.tackles || 0)}/{Math.round(st.sacks || 0)}/{Math.round(st.defInt || 0)}
-    </td>
-    <td className="py-2.5 px-3 text-right">
-      {Math.round(st.fgMade || 0)}-{Math.round(st.fgAtt || 0)}/{Math.round(st.fgLong || 0)}Y
-    </td>
-  </tr>
-);
+const StatRow: React.FC<{
+  label: string;
+  st: StatLine;
+  mode: 'COACH' | 'QB' | 'RB' | 'REC' | 'OL' | 'SPEC' | 'DEF';
+  highlight?: boolean;
+}> = ({ label, st, mode, highlight }) => {
+  const g = Math.max(0, Math.round(st.games || 0));
+  const gDiv = Math.max(1, g);
+  let cells: string[] = [];
+
+  if (mode === 'COACH') {
+    const offYds = Math.round((st.passYards || 0) + (st.rushYards || 0));
+    cells = [
+      `${Math.round(st.passYards || 0)}/${Math.round(st.passTD || 0)}`,
+      `${Math.round(st.rushYards || 0)}/${Math.round(st.rushTD || 0)}`,
+      `${Math.round(st.tackles || 0)}/${Math.round(st.sacks || 0)}/${Math.round(st.defInt || 0)}`,
+      `${Math.round(st.fgMade || 0)}/${Math.round(st.fgAtt || 0)}`,
+      `${Math.round(offYds / gDiv)}`,
+    ];
+  } else if (mode === 'QB') {
+    cells = [
+      `${Math.round(st.passComp || 0)}/${Math.round(st.passAtt || 0)}`,
+      `${Math.round(st.passYards || 0)}`,
+      `${Math.round(st.passTD || 0)}`,
+      `${Math.round(st.interceptions || 0)}`,
+      `${Math.round(st.rushYards || 0)}/${Math.round(st.rushTD || 0)}`,
+    ];
+  } else if (mode === 'RB') {
+    cells = [
+      `${Math.round(st.rushAtt || 0)}`,
+      `${Math.round(st.rushYards || 0)}`,
+      `${Math.round(st.rushTD || 0)}`,
+      `${Math.round(st.receptions || 0)}/${Math.round(st.recYards || 0)}`,
+      `${Math.round(st.fumbles || 0)}`,
+    ];
+  } else if (mode === 'REC') {
+    const rec = Math.round(st.receptions || 0);
+    const yds = Math.round(st.recYards || 0);
+    const avg = rec > 0 ? (yds / rec).toFixed(1) : '0.0';
+    cells = [
+      `${rec}/${Math.round(Math.max(st.targets || 0, rec))}`,
+      `${yds}`,
+      `${Math.round(st.recTD || 0)}`,
+      `${Math.round(st.longestPlay || 0)}Y`,
+      `${avg}`,
+    ];
+  } else if (mode === 'OL') {
+    cells = [
+      `${Math.round(st.blocks || 0)}`,
+      `${Math.round(st.pancakes || 0)}`,
+      `${Math.round(st.sacksAllowed || 0)}`,
+      `${((st.blocks || 0) / gDiv).toFixed(1)}`,
+    ];
+  } else if (mode === 'SPEC') {
+    const fgAtt = Math.round(st.fgAtt || 0);
+    const fgMade = Math.round(st.fgMade || 0);
+    const pct = fgAtt > 0 ? Math.round((fgMade / fgAtt) * 100) : 0;
+    cells = [
+      `${fgMade}/${fgAtt}`,
+      `${pct}%`,
+      `${Math.round(st.fgLong || 0)}Y`,
+      `${Math.round(st.xpMade || 0)}/${Math.round(st.xpAtt || 0)}`,
+      `${Math.round(st.punts || 0)}/${Math.round(st.puntIn20 || 0)}`,
+    ];
+  } else {
+    cells = [
+      `${Math.round(st.tackles || 0)}`,
+      `${Math.round(st.tfl || 0)}`,
+      `${Math.round(st.sacks || 0)}`,
+      `${Math.round(st.defInt || 0)}`,
+      `${Math.round(st.passDeflections || 0)}`,
+    ];
+  }
+
+  return (
+    <tr className={highlight ? 'bg-[#062B66] text-white' : 'text-white/85'}>
+      <td className="py-2.5 px-3">{label}</td>
+      <td className="py-2.5 px-3 text-right">{g}</td>
+      {cells.map((val, idx) => (
+        <td key={`${label}_${idx}`} className="py-2.5 px-3 text-right">
+          {val}
+        </td>
+      ))}
+    </tr>
+  );
+};

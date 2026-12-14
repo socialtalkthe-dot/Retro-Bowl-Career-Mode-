@@ -519,6 +519,12 @@ export interface PlaybookPlayerAssignment {
   primaryTarget?: boolean;
 }
 
+export type TrickPlayType =
+  | 'FLEA_FLICKER'
+  | 'HALFBACK_PASS'
+  | 'DOUBLE_REVERSE_PASS'
+  | 'HOOK_AND_LADDER';
+
 export interface CustomOffensivePlay {
   id: string;
   name: string;
@@ -526,6 +532,9 @@ export interface CustomOffensivePlay {
   playType: 'PASS' | 'RUN';
   createdAt: number;
   isStock?: boolean;
+  isTrick?: boolean;
+  trickType?: TrickPlayType;
+  motionRole?: 'WR1' | 'WR2' | 'TE' | 'RB';
   players: PlaybookPlayerAssignment[];
 }
 
@@ -717,6 +726,8 @@ export interface CareerSave {
   coachTrustGrade?: number;
   isCutFreeAgent?: boolean;
   coachFired?: boolean;
+  coachSecurity?: number;
+  coachScheme?: 'PRO_STYLE' | 'AIR_RAID' | 'SMASHMOUTH' | 'SPREAD_OPTION';
   coachOfTheYearCount?: number;
   duoChemistry?: DuoChemistryEntry[] | Record<string, DuoChemistryEntry>;
   timeOfDayPreference?: TimeOfDayLighting;

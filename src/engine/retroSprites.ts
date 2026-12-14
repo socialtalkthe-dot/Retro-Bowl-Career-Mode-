@@ -646,43 +646,62 @@ export function drawRetroSpriteFast(
   return true;
 }
 
+export const ALL_RETRO_FACE_SHEETS = [
+  'spr_light_001',
+  'spr_light_002',
+  'spr_light_003',
+  'spr_mix_001',
+  'spr_dark_001',
+  'spr_dark_002',
+  'spr_dark_003',
+  'spr_dark_004',
+  'spr_dark_005',
+  'spr_dark_006',
+  'spr_dark_007',
+  'spr_dark_008',
+] as const;
+
+export const ALL_COACH_FACE_SHEETS = [
+  'spr_coaches_01',
+  'spr_coaches_02',
+  'spr_coaches_03',
+  'spr_coaches_04',
+] as const;
+
+export const TOTAL_RETRO_PLAYER_FACES = ALL_RETRO_FACE_SHEETS.length * 8; // 96 faces (8 pages x 12)
+export const TOTAL_RETRO_COACH_FACES = ALL_COACH_FACE_SHEETS.length * 9; // 36 coach faces (3 pages x 12)
+
 /**
- * Maps a player's skinTone + faceStyle onto one of the 12 authentic Retro Bowl portrait sheets
- * (spr_light_001..003, spr_mix_001, spr_dark_001..008) and frame 0..7.
- * Handles up to 192 paginated faces cleanly so every face tile renders distinctly.
+ * Maps faceStyle cleanly across ALL 96 authentic Retro Bowl player faces
+ * (12 sheets x 8 frames = 8 full pages of 12 faces) with NO skin or hair filter.
  */
-export function getRetroPortraitSprite(skinTone: string, faceStyle: number): {
+export function getRetroPortraitSprite(_skinTone: string, faceStyle: number): {
   spriteName: string;
   frame: number;
 } {
-  const hex = (skinTone || '').toLowerCase().trim();
-  let pool: string[];
-  let skinOffset = 0;
+  const raw = Math.round(Number(faceStyle) || 0);
+  const idx = ((raw % TOTAL_RETRO_PLAYER_FACES) + TOTAL_RETRO_PLAYER_FACES) % TOTAL_RETRO_PLAYER_FACES;
+  const sheetIdx = Math.floor(idx / 8);
+  const frame = idx % 8;
+  return {
+    spriteName: ALL_RETRO_FACE_SHEETS[sheetIdx],
+    frame,
+  };
+}
 
-  if (
-    hex.includes('f5d0') ||
-    hex.includes('f1c2') ||
-    hex.includes('ffdb') ||
-    hex.includes('fde0')
-  ) {
-    pool = ['spr_light_001', 'spr_light_002', 'spr_light_003'];
-    skinOffset = 0;
-  } else if (hex.includes('e0ac') || hex.includes('d49a')) {
-    pool = ['spr_light_002', 'spr_light_003', 'spr_light_001'];
-    skinOffset = 2;
-  } else if (hex.includes('c686')) {
-    pool = ['spr_mix_001', 'spr_light_002', 'spr_dark_001'];
-    skinOffset = 4;
-  } else if (hex.includes('8d55')) {
-    pool = ['spr_dark_001', 'spr_dark_002', 'spr_dark_003', 'spr_dark_004'];
-    skinOffset = 1;
-  } else {
-    pool = ['spr_dark_005', 'spr_dark_006', 'spr_dark_007', 'spr_dark_008'];
-    skinOffset = 3;
-  }
-
-  const safeStyle = Math.abs(Math.round(faceStyle) || 0);
-  const spriteName = pool[safeStyle % pool.length];
-  const frame = (safeStyle + skinOffset + Math.floor(safeStyle / pool.length) * 3) % 8;
-  return { spriteName, frame };
+/**
+ * Maps faceStyle cleanly across ALL 36 authentic Retro Bowl coach portraits (4 sheets x 9 frames).
+ */
+export function getRetroCoachSprite(faceStyle: number): {
+  spriteName: string;
+  frame: number;
+} {
+  const raw = Math.round(Number(faceStyle) || 0);
+  const idx = ((raw % TOTAL_RETRO_COACH_FACES) + TOTAL_RETRO_COACH_FACES) % TOTAL_RETRO_COACH_FACES;
+  const sheetIdx = Math.floor(idx / 9);
+  const frame = idx % 9;
+  return {
+    spriteName: ALL_COACH_FACE_SHEETS[sheetIdx],
+    frame,
+  };
 }

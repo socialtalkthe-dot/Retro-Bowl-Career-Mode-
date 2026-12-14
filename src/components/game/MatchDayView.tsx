@@ -424,133 +424,149 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
             </div>
           </div>
 
-          <WireBox title="BOX SCORE STATS" stageBg="#062B66">
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-1">
-              {st.passAtt > 0 && (
-                <>
-                  <StatTile label="PASS" value={`${Math.round(st.passComp)}/${Math.round(st.passAtt)}`} />
-                  <StatTile label="PASS YDS" value={String(Math.round(st.passYards))} />
-                  <StatTile label="PASS TD" value={String(Math.round(st.passTD))} />
-                  <StatTile label="INT" value={String(Math.round(st.interceptions))} />
-                </>
-              )}
-              {st.rushAtt > 0 && (
-                <>
-                  <StatTile label="RUSH ATT" value={String(Math.round(st.rushAtt))} />
-                  <StatTile label="RUSH YDS" value={String(Math.round(st.rushYards))} />
-                  <StatTile label="RUSH TD" value={String(Math.round(st.rushTD))} />
-                  <StatTile label="LONG" value={`${Math.round(st.longestPlay)} YD`} />
-                </>
-              )}
-              {(st.receptions > 0 || st.targets > 0) && (
-                <>
-                  <StatTile
-                    label="REC / TGT"
-                    value={`${Math.round(st.receptions)}/${Math.round(Math.max(st.targets, st.receptions))}`}
-                  />
-                  <StatTile label="REC YDS" value={String(Math.round(st.recYards))} />
-                  <StatTile label="REC TD" value={String(Math.round(st.recTD))} />
-                  <StatTile label="LONG" value={`${Math.round(st.longestPlay)} YD`} />
-                </>
-              )}
-              {st.blocks > 0 && (
-                <>
-                  <StatTile label="BLOCKS" value={String(Math.round(st.blocks))} />
-                  <StatTile label="PANCAKES" value={String(Math.round(st.pancakes))} />
-                </>
-              )}
-              {st.tackles > 0 && (
-                <>
-                  <StatTile label="TACKLES" value={String(Math.round(st.tackles))} />
-                  <StatTile label="TFL" value={String(Math.round(st.tfl))} />
-                  <StatTile label="SACKS" value={String(Math.round(st.sacks))} />
-                  <StatTile label="DEF INT" value={String(Math.round(st.defInt))} />
-                </>
-              )}
-              {(st.fgAtt > 0 || st.xpAtt > 0) && (
-                <>
-                  <StatTile label="FG" value={`${Math.round(st.fgMade)}/${Math.round(st.fgAtt)}`} />
-                  <StatTile label="FG LONG" value={`${Math.round(st.fgLong)} YD`} />
-                  {st.xpAtt > 0 && (
-                    <StatTile label="PAT" value={`${Math.round(st.xpMade)}/${Math.round(st.xpAtt)}`} />
-                  )}
-                </>
-              )}
-              {st.passAtt === 0 &&
-                st.rushAtt === 0 &&
-                st.receptions === 0 &&
-                st.blocks === 0 &&
-                st.tackles === 0 &&
-                st.fgAtt === 0 &&
-                st.xpAtt === 0 && (
-                  <StatTile label="SNAPS" value="PLAYED" />
-                )}
-            </div>
-          </WireBox>
+          {(() => {
+            const isCoach = save.careerMode === 'COACH';
+            const pos = save.player.position;
+            const tiles: Array<{ label: string; value: string }> = [];
 
-          {/* Retro Bowl Post-Game XP LVL Progress Bar */}
-          <WireBox
-            title={`XP LVL ${projLevel}${levelsGained > 0 ? ' · LEVEL UP!' : ''}`}
-            rightLabel={`+${xpGained} XP`}
-            stageBg="#062B66"
-          >
-            <div className="space-y-2 pt-1">
-              <div className="flex items-center gap-3">
-                <div className="flex-1">
-                  <TrackBar
-                    value={xpBarSegments}
-                    max={10}
-                    cap={10}
-                    fillHex="#4ADE80"
-                    heightClass="h-4"
-                  />
-                </div>
-                <span className="text-[8px] text-[#E8C14B] tabular-nums shrink-0">
-                  {Math.round(projXp)}/{Math.round(projToNext)}
-                </span>
-              </div>
-              {levelsGained > 0 && (
-                <div className="text-[8px] text-[#4ADE80]">
-                  +{levelsGained} SKILL POINT{levelsGained > 1 ? 'S' : ''} UNLOCKED FOR HUB UPGRADES!
-                </div>
-              )}
-            </div>
-          </WireBox>
+            if (isCoach) {
+              tiles.push(
+                { label: 'PASS', value: `${Math.round(st.passComp)}/${Math.round(st.passAtt)}` },
+                { label: 'PASS YDS', value: String(Math.round(st.passYards)) },
+                { label: 'PASS TD / INT', value: `${Math.round(st.passTD)} / ${Math.round(st.interceptions)}` },
+                { label: 'RUSH', value: `${Math.round(st.rushAtt)} CAR · ${Math.round(st.rushYards)}Y` },
+                { label: 'RUSH TD', value: String(Math.round(st.rushTD)) },
+                { label: 'DEFENSE', value: `${Math.round(st.tackles)} TCK · ${Math.round(st.sacks)} SCK` },
+                { label: 'KICKING', value: `${Math.round(st.fgMade)}/${Math.round(st.fgAtt)} FG` },
+                { label: 'PAT', value: `${Math.round(st.xpMade)}/${Math.round(st.xpAtt)}` }
+              );
+            } else if (pos === 'QB') {
+              tiles.push(
+                { label: 'COMP / ATT', value: `${Math.round(st.passComp)}/${Math.round(st.passAtt)}` },
+                { label: 'PASS YDS', value: String(Math.round(st.passYards)) },
+                { label: 'PASS TD', value: String(Math.round(st.passTD)) },
+                { label: 'INT', value: String(Math.round(st.interceptions)) },
+                { label: 'RUSH ATT / YDS', value: `${Math.round(st.rushAtt)} / ${Math.round(st.rushYards)}` },
+                { label: 'RUSH TD', value: String(Math.round(st.rushTD)) }
+              );
+            } else if (pos === 'RB' || pos === 'WR' || pos === 'TE' || pos === 'KR' || pos === 'PR') {
+              const touches = Math.round((st.rushAtt || 0) + (st.receptions || 0));
+              const scrim = Math.round((st.rushYards || 0) + (st.recYards || 0));
+              const tds = Math.round((st.rushTD || 0) + (st.recTD || 0));
+              tiles.push(
+                { label: pos === 'RB' ? 'CAR / REC' : 'REC / TGT', value: pos === 'RB' ? `${Math.round(st.rushAtt)} / ${Math.round(st.receptions)}` : `${Math.round(st.receptions)}/${Math.round(Math.max(st.targets, st.receptions))}` },
+                { label: 'SCRIMMAGE YDS', value: String(scrim) },
+                { label: 'AVG / TOUCH', value: touches > 0 ? (scrim / touches).toFixed(1) : '0.0' },
+                { label: 'TOUCHDOWNS', value: String(tds) },
+                { label: 'LONG PLAY', value: `${Math.round(st.longestPlay)} YD` }
+              );
+              if (st.blocks > 0) tiles.push({ label: 'BLOCKS', value: String(Math.round(st.blocks)) });
+            } else if (pos === 'OL') {
+              tiles.push(
+                { label: 'KEY BLOCKS', value: String(Math.round(st.blocks)) },
+                { label: 'PANCAKES', value: String(Math.round(st.pancakes)) },
+                { label: 'SACKS ALLOWED', value: String(Math.round(st.sacksAllowed)) },
+                { label: 'TEAM YDS', value: String(Math.round(st.passYards + st.rushYards)) }
+              );
+            } else if (pos === 'K' || pos === 'P') {
+              tiles.push(
+                { label: 'FG MADE / ATT', value: `${Math.round(st.fgMade)}/${Math.round(st.fgAtt)}` },
+                { label: 'FG LONG', value: `${Math.round(st.fgLong)} YD` },
+                { label: 'PAT MADE / ATT', value: `${Math.round(st.xpMade)}/${Math.round(st.xpAtt)}` },
+                { label: 'PUNTS / IN 20', value: `${Math.round(st.punts || 0)}/${Math.round(st.puntIn20 || 0)}` }
+              );
+            } else {
+              tiles.push(
+                { label: 'TACKLES', value: String(Math.round(st.tackles)) },
+                { label: 'TFL', value: String(Math.round(st.tfl)) },
+                { label: 'SACKS', value: String(Math.round(st.sacks)) },
+                { label: 'DEF INT', value: String(Math.round(st.defInt)) },
+                { label: 'PASS DEFL', value: String(Math.round(st.passDeflections)) }
+              );
+            }
 
-          <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t-2 border-white/25">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-[9px] text-[#4ADE80]">
-                {save.player.position} #{save.player.jersey} · {save.player.lastName.toUpperCase()}
-              </span>
-              {save.player.skillPoints > 0 && onUpdateSave && (
-                <button
-                  type="button"
-                  onClick={() => setShowLevelUpModal(true)}
-                  className="rb-pixel-btn bg-[#E8C14B] text-black px-3 py-2 text-[9px]"
+            return (
+              <>
+                <WireBox title={isCoach ? 'TEAM BOX SCORE' : `${pos} BOX SCORE`} stageBg="#062B66">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-1">
+                    {tiles.map((t) => (
+                      <StatTile key={t.label} label={t.label} value={t.value} />
+                    ))}
+                  </div>
+                </WireBox>
+
+                {/* Retro Bowl Post-Game XP LVL Progress Bar */}
+                <WireBox
+                  title={
+                    isCoach
+                      ? `COACH LVL ${projLevel}${levelsGained > 0 ? ' · LEVEL UP!' : ''}`
+                      : `XP LVL ${projLevel}${levelsGained > 0 ? ' · LEVEL UP!' : ''}`
+                  }
+                  rightLabel={`+${xpGained} XP`}
+                  stageBg="#062B66"
                 >
-                  LEVEL UP! ({save.player.skillPoints})
-                </button>
-              )}
-            </div>
-            <button
-              type="button"
-              onClick={() =>
-                onFinishGame(
-                  finalResult.myScore,
-                  finalResult.oppScore,
-                  finalResult.stats,
-                  finalResult.gameRating,
-                  true
-                )
-              }
-              className="rb-pixel-btn bg-[#39B44A] text-white px-6 py-3 text-xs"
-            >
-              CONTINUE ▶
-            </button>
-          </div>
+                  <div className="space-y-2 pt-1">
+                    <div className="flex items-center gap-3">
+                      <div className="flex-1">
+                        <TrackBar
+                          value={xpBarSegments}
+                          max={10}
+                          cap={10}
+                          fillHex="#4ADE80"
+                          heightClass="h-4"
+                        />
+                      </div>
+                      <span className="text-[8px] text-[#E8C14B] tabular-nums shrink-0">
+                        {Math.round(projXp)}/{Math.round(projToNext)}
+                      </span>
+                    </div>
+                    {!isCoach && levelsGained > 0 && (
+                      <div className="text-[8px] text-[#4ADE80]">
+                        +{levelsGained} SKILL POINT{levelsGained > 1 ? 'S' : ''} UNLOCKED FOR HUB UPGRADES!
+                      </div>
+                    )}
+                  </div>
+                </WireBox>
+
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t-2 border-white/25">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-[9px] text-[#4ADE80]">
+                      {isCoach
+                        ? `HEAD COACH · ${save.player.lastName.toUpperCase()} · SEC ${Math.round(save.coachSecurity ?? 78)}%`
+                        : `${save.player.position} #${save.player.jersey} · ${save.player.lastName.toUpperCase()}`}
+                    </span>
+                    {!isCoach && save.player.skillPoints > 0 && onUpdateSave && (
+                      <button
+                        type="button"
+                        onClick={() => setShowLevelUpModal(true)}
+                        className="rb-pixel-btn bg-[#E8C14B] text-black px-3 py-2 text-[9px]"
+                      >
+                        LEVEL UP! ({save.player.skillPoints})
+                      </button>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onFinishGame(
+                        finalResult.myScore,
+                        finalResult.oppScore,
+                        finalResult.stats,
+                        finalResult.gameRating,
+                        true
+                      )
+                    }
+                    className="rb-pixel-btn bg-[#39B44A] text-white px-6 py-3 text-xs"
+                  >
+                    CONTINUE ▶
+                  </button>
+                </div>
+              </>
+            );
+          })()}
         </div>
 
-        {showLevelUpModal && (
+        {save.careerMode !== 'COACH' && showLevelUpModal && (
           <div className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-4">
             <div className="w-full max-w-lg bg-[#062B66] border-2 border-white shadow-[3px_3px_0_#000] p-5 space-y-4">
               <div className="flex items-center justify-between border-b-2 border-white/30 pb-2">
@@ -739,7 +755,7 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
           <div className="flex flex-wrap items-center justify-center gap-2">
             <DifficultyFlag difficulty={save.difficulty.toUpperCase()} />
             <div className="border-2 border-white bg-[#062B66] px-2.5 py-1 text-[8px] text-[#E8C14B]">
-              {save.player.position} #{save.player.jersey}
+              {save.careerMode === 'COACH' ? `HC · ${myTeam.shortName}` : `${save.player.position} #{save.player.jersey}`}
             </div>
           </div>
 

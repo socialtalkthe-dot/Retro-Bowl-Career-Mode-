@@ -370,7 +370,7 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
       };
     });
 
-    return [userCard, ...tmCards];
+    return save.careerMode === 'COACH' ? tmCards : [userCard, ...tmCards];
   }, [save, userPotential]);
 
   const cardsPerPage = 10;
@@ -1066,12 +1066,50 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
             const tds = Number(tm?.stats?.tds) || 0;
             const tck = Number(tm?.stats?.tackles) || 0;
             const div = Math.max(1, seaGames);
-            rows = [
-              { label: 'GAMES', game: lastPlayed ? '1' : '0', season: String(seaGames), career: String(carGames) },
-              { label: 'YARDS', game: lastPlayed ? String(Math.round(y / div)) : '0', season: String(y), career: String(y) },
-              { label: 'TOUCHDOWNS', game: lastPlayed ? String(Math.round(tds / div)) : '0', season: String(tds), career: String(tds) },
-              { label: 'TACKLES', game: lastPlayed ? String(Math.round(tck / div)) : '0', season: String(tck), career: String(tck) },
-            ];
+            const gY = lastPlayed ? Math.round(y / div) : 0;
+            const gTd = lastPlayed ? Math.round(tds / div) : 0;
+            const gTck = lastPlayed ? Math.round(tck / div) : 0;
+            if (pos === 'QB') {
+              rows = [
+                { label: 'GAMES', game: lastPlayed ? '1' : '0', season: String(seaGames), career: String(carGames) },
+                { label: 'PASS YARDS', game: String(gY), season: String(y), career: String(y) },
+                { label: 'PASS TD', game: String(gTd), season: String(tds), career: String(tds) },
+                { label: 'RATING / COMP%', game: '64%', season: '65%', career: '65%' },
+              ];
+            } else if (pos === 'RB' || pos === 'WR' || pos === 'TE' || pos === 'KR' || pos === 'PR') {
+              rows = [
+                { label: 'GAMES', game: lastPlayed ? '1' : '0', season: String(seaGames), career: String(carGames) },
+                { label: 'SCRIMMAGE YDS', game: String(gY), season: String(y), career: String(y) },
+                { label: 'TOUCHDOWNS', game: String(gTd), season: String(tds), career: String(tds) },
+                { label: 'YDS / GAME', game: String(gY), season: String(Math.round(y / div)), career: String(Math.round(y / div)) },
+              ];
+            } else if (pos === 'OL') {
+              const blks = Math.max(tck, Math.round(seaGames * 6));
+              rows = [
+                { label: 'GAMES', game: lastPlayed ? '1' : '0', season: String(seaGames), career: String(carGames) },
+                { label: 'KEY BLOCKS', game: lastPlayed ? String(Math.round(blks / div)) : '0', season: String(blks), career: String(blks) },
+                { label: 'PANCAKES', game: lastPlayed ? '1' : '0', season: String(Math.round(blks * 0.25)), career: String(Math.round(blks * 0.25)) },
+                { label: 'SACKS ALLOWED', game: '0', season: String(Math.max(0, Math.floor(seaGames * 0.2))), career: String(Math.max(0, Math.floor(seaGames * 0.2))) },
+              ];
+            } else if (pos === 'K' || pos === 'P') {
+              const fgMade = Math.max(tds, Math.floor(y / 38));
+              const fgAtt = Math.max(fgMade, Math.round(fgMade * 1.15));
+              rows = [
+                { label: 'GAMES', game: lastPlayed ? '1' : '0', season: String(seaGames), career: String(carGames) },
+                { label: 'FG MADE / ATT', game: lastPlayed ? '1/1' : '0/0', season: `${fgMade}/${fgAtt}`, career: `${fgMade}/${fgAtt}` },
+                { label: 'FG LONG', game: seaGames > 0 ? '48 YD' : '0 YD', season: seaGames > 0 ? '51 YD' : '0 YD', career: seaGames > 0 ? '51 YD' : '0 YD' },
+                { label: 'SPECIAL TEAMS YDS', game: String(gY), season: String(y), career: String(y) },
+              ];
+            } else {
+              const sck = Math.floor(tck * 0.14);
+              const ints = Math.floor(tds);
+              rows = [
+                { label: 'GAMES', game: lastPlayed ? '1' : '0', season: String(seaGames), career: String(carGames) },
+                { label: 'TACKLES', game: String(gTck), season: String(tck), career: String(tck) },
+                { label: 'SACKS', game: lastPlayed ? String(Math.round(sck / div)) : '0', season: String(sck), career: String(sck) },
+                { label: 'DEF INT', game: lastPlayed ? String(Math.round(ints / div)) : '0', season: String(ints), career: String(ints) },
+              ];
+            }
           }
 
           const trophies = save.trophies ?? [];
@@ -1925,7 +1963,9 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
       {/* Top Row: [CC Pill] | ROSTER (PLAYERS X / CAP) | < 1 / 3 > */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="border-2 border-white bg-black/45 px-3 py-1.5 text-[9px] text-[#E8C14B]">
-          ${(Number(save.player.cash) || 0).toLocaleString()}
+          {save.careerMode === 'COACH'
+            ? `${save.frontOffice?.cc ?? 15} CC · HC ${save.player.lastName.toUpperCase()}`
+            : `$${(Number(save.player.cash) || 0).toLocaleString()}`}
         </div>
 
         <div className="text-center">
@@ -2058,13 +2098,19 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
       {/* Bottom Strip matching Screenshot */}
       <div className="grid grid-cols-1 md:grid-cols-12 gap-3 pt-2">
         <WireBox
-          title={save.era === 'NFL' ? `SALARY CAP · $255M` : `RECRUITING HOURS · 790H`}
+          title={
+            save.era === 'NFL'
+              ? `SALARY CAP · $${save.frontOffice?.salaryCapM ?? 255}M`
+              : save.careerMode === 'COACH'
+                ? 'RECRUITING & NIL BUDGET'
+                : 'RECRUITING HOURS · 790H'
+          }
           className="md:col-span-6"
         >
           <TrackBar value={8} max={10} cap={10} heightClass="h-4" />
         </WireBox>
 
-        <WireBox title="MORALE" className="md:col-span-2">
+        <WireBox title={save.careerMode === 'COACH' ? 'TEAM MORALE' : 'MORALE'} className="md:col-span-2">
           <div className="flex items-center justify-between">
             <span className="text-[10px] text-[#E8C14B]">{Math.round(save.player.morale)}%</span>
             <MoraleFace morale={save.player.morale} size={18} />

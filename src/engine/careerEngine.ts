@@ -1444,15 +1444,28 @@ export function generateSchedule(
       matchups.push({ opp, isHome: matchups.length % 2 === 0, tag: 'NONCONF' });
     }
   } else {
-    // High School: 10-game varsity regular season (unique High School opponents only)
+    // High School: 10-game varsity regular season (unique High School opponents only, prioritizing realistic <= 14 OVR diff)
+    const myOvr = myTeam.ovr ?? Math.round(((myTeam.offense + myTeam.defense) / 2) * 10);
+    const withinOvrCap = (t: LeagueTeam) => {
+      const oppOvr = t.ovr ?? Math.round(((t.offense + t.defense) / 2) * 10);
+      return Math.abs(oppOvr - myOvr) <= 14;
+    };
     const classPrefix = myTeam.division.split(' ')[0];
-    const sameDiv = shuffleArr(others.filter((t) => t.division === myTeam.division));
-    const sameClass = shuffleArr(
-      others.filter((t) => t.division !== myTeam.division && t.division.startsWith(classPrefix))
-    );
-    const otherState = shuffleArr(
-      others.filter((t) => t.division !== myTeam.division && !t.division.startsWith(classPrefix))
-    );
+    const sameDivAll = others.filter((t) => t.division === myTeam.division);
+    const sameDiv = [
+      ...shuffleArr(sameDivAll.filter(withinOvrCap)),
+      ...shuffleArr(sameDivAll.filter((t) => !withinOvrCap(t))),
+    ];
+    const sameClassAll = others.filter((t) => t.division !== myTeam.division && t.division.startsWith(classPrefix));
+    const sameClass = [
+      ...shuffleArr(sameClassAll.filter(withinOvrCap)),
+      ...shuffleArr(sameClassAll.filter((t) => !withinOvrCap(t))),
+    ];
+    const otherStateAll = others.filter((t) => t.division !== myTeam.division && !t.division.startsWith(classPrefix));
+    const otherState = [
+      ...shuffleArr(otherStateAll.filter(withinOvrCap)),
+      ...shuffleArr(otherStateAll.filter((t) => !withinOvrCap(t))),
+    ];
 
     const usedIds = new Set<string>();
     const districtGames: { opp: LeagueTeam; isHome: boolean; tag: string }[] = [];
@@ -1470,7 +1483,6 @@ export function generateSchedule(
     const natHsPool = HIGH_SCHOOL_TEAMS.filter(
       (t) => t.era === 'HIGH_SCHOOL' && t.id !== myTeam.id && t.state !== effectiveState
     );
-    const myOvr = myTeam.ovr ?? Math.round(((myTeam.offense + myTeam.defense) / 2) * 10);
     const showcasePool = shuffleArr(
       natHsPool.filter((t) => {
         const oppOvr = t.ovr ?? Math.round(((t.offense + t.defense) / 2) * 10);
@@ -1620,6 +1632,8 @@ export interface NewCareerConfig {
   manualRbControl?: boolean;
   careerMode?: CareerModeRole;
   cfpPlayoffTeams?: CfpBracketSize;
+  coachScheme?: CareerSave['coachScheme'];
+  playClockSeconds?: CareerSave['playClockSeconds'];
   customBuild?: {
     attrs: PlayerAttributes;
     max: PlayerAttributes;
@@ -1675,6 +1689,28 @@ export function createNewCareer(config: NewCareerConfig): CareerSave {
 
   const eraLabel = `${team.name}${era === 'HIGH_SCHOOL' ? ' Varsity' : ''}`;
 
+  const isCoachCareer = config.careerMode === 'COACH';
+  const coachName = `${config.firstName.trim() || 'Dan'} ${config.lastName.trim() || 'Campbell'}`;
+  const resolvedCoaches = isCoachCareer
+    ? {
+        ...coaches,
+        hc: {
+          name: coachName,
+          role: 'HC' as const,
+          age: Math.max(26, Math.min(72, Math.round(config.age ?? 38))),
+          rating: 3.5,
+          trait:
+            config.coachScheme === 'AIR_RAID'
+              ? 'Pass Guru'
+              : config.coachScheme === 'SMASHMOUTH'
+                ? 'Motivator'
+                : config.coachScheme === 'SPREAD_OPTION'
+                  ? 'RPO Specialist'
+                  : 'Tactician',
+        },
+      }
+    : coaches;
+
   const save: CareerSave = {
     id: `rb_career_${Date.now()}`,
     createdAt: Date.now(),
@@ -1688,14 +1724,18 @@ export function createNewCareer(config: NewCareerConfig): CareerSave {
     selectedState: effectiveState,
     teamId,
     player: {
-      firstName: config.firstName.trim() || 'Marcus',
-      lastName: config.lastName.trim() || 'Vance',
-      jersey: config.jersey,
-      position: config.position,
+      firstName: config.firstName.trim() || (isCoachCareer ? 'Dan' : 'Marcus'),
+      lastName: config.lastName.trim() || (isCoachCareer ? 'Campbell' : 'Vance'),
+      jersey: isCoachCareer ? 0 : config.jersey,
+      position: isCoachCareer ? 'QB' : config.position,
       archetype: config.archetype,
       height: config.position === 'OL' || config.position === 'DL' ? `6'4"` : config.position === 'WR' || config.position === 'QB' ? `6'2"` : `6'0"`,
       weight: config.position === 'OL' ? 305 : config.position === 'DL' ? 280 : config.position === 'TE' || config.position === 'LB' ? 242 : 204,
       age: (() => {
+        if (isCoachCareer) {
+          const rawCoachAge = typeof config.age === 'number' && Number.isFinite(config.age) ? Math.round(config.age) : 38;
+          return Math.max(26, Math.min(72, rawCoachAge));
+        }
         const defaultAge = era === 'HIGH_SCHOOL' ? 16 : era === 'COLLEGE' ? 19 : 22;
         const rawAge = typeof config.age === 'number' && Number.isFinite(config.age) ? Math.round(config.age) : defaultAge;
         if (era === 'HIGH_SCHOOL') return Math.max(14, Math.min(18, rawAge));
@@ -1712,7 +1752,7 @@ export function createNewCareer(config: NewCareerConfig): CareerSave {
       level: 1,
       xp: 0,
       xpToNext: 260,
-      skillPoints: startingSkillPoints,
+      skillPoints: isCoachCareer ? 0 : startingSkillPoints,
       attributes: attrs,
       maxAttributes: max,
       trainingProgress: { speed: 0, strength: 0, stamina: 0, skill: 0, footballIq: 0, clutch: 0 },
@@ -1721,12 +1761,12 @@ export function createNewCareer(config: NewCareerConfig): CareerSave {
       injuryWeeks: 0,
       injuryType: '',
       traits: [],
-      unlockedBadges: evaluateEarnedBadgeIds(config.position, 1, attrs as unknown as Record<string, number>),
-      equippedBadges: evaluateEarnedBadgeIds(config.position, 1, attrs as unknown as Record<string, number>).slice(0, MAX_EQUIPPED_BADGES),
+      unlockedBadges: isCoachCareer ? [] : evaluateEarnedBadgeIds(config.position, 1, attrs as unknown as Record<string, number>),
+      equippedBadges: isCoachCareer ? [] : evaluateEarnedBadgeIds(config.position, 1, attrs as unknown as Record<string, number>).slice(0, MAX_EQUIPPED_BADGES),
       relationships: {
-        coach: 65,
-        teammates: 70,
-        fans: era === 'HIGH_SCHOOL' ? 45 : 55,
+        coach: isCoachCareer ? 80 : 65,
+        teammates: 75,
+        fans: era === 'HIGH_SCHOOL' ? 50 : 60,
         agent: 65,
         gpa: 3.4,
       },
@@ -1734,15 +1774,25 @@ export function createNewCareer(config: NewCareerConfig): CareerSave {
       nrgDrinks: 2,
       ownedItemIds: [],
       contract: {
-        salaryPerYear: era === 'HIGH_SCHOOL' ? 0 : era === 'COLLEGE' ? 25000 : 1400000,
-        tdBonus: era === 'HIGH_SCHOOL' ? 0 : era === 'COLLEGE' ? 500 : 15000,
-        yearsLeft: era === 'HIGH_SCHOOL' ? 2 : era === 'COLLEGE' ? 3 : 4,
-        role: 'Starter',
-        nilDeals: era === 'COLLEGE' ? ['Local Campus Athletics'] : [],
+        salaryPerYear: isCoachCareer
+          ? era === 'HIGH_SCHOOL'
+            ? 65000
+            : era === 'COLLEGE'
+              ? 1850000
+              : 6500000
+          : era === 'HIGH_SCHOOL'
+            ? 0
+            : era === 'COLLEGE'
+              ? 25000
+              : 1400000,
+        tdBonus: isCoachCareer ? 0 : era === 'HIGH_SCHOOL' ? 0 : era === 'COLLEGE' ? 500 : 15000,
+        yearsLeft: era === 'HIGH_SCHOOL' ? 3 : era === 'COLLEGE' ? 4 : 5,
+        role: isCoachCareer ? 'Head Coach' : 'Starter',
+        nilDeals: !isCoachCareer && era === 'COLLEGE' ? ['Local Campus Athletics'] : [],
       },
     },
     roster,
-    coaches,
+    coaches: resolvedCoaches,
     schedule,
     standings,
     seasonStats: emptyStats(),
@@ -1759,16 +1809,22 @@ export function createNewCareer(config: NewCareerConfig): CareerSave {
       {
         id: 'news_init',
         week: 1,
-        headline: `${config.firstName} ${config.lastName} Named Starting ${config.position} for ${eraLabel}`,
-        body: `Out of ${config.state}, ${config.firstName} ${config.lastName} (#${config.jersey}) steps onto the field as a ${config.archetype}. Coaches expect big things this season.`,
+        headline: isCoachCareer
+          ? `Head Coach ${config.firstName} ${config.lastName} Hired at ${eraLabel}`
+          : `${config.firstName} ${config.lastName} Named Starting ${config.position} for ${eraLabel}`,
+        body: isCoachCareer
+          ? `Taking full command of operations, recruiting/roster moves, and play-calling (${(config.coachScheme ?? 'PRO_STYLE').replace(/_/g, ' ')}) for ${eraLabel}.`
+          : `Out of ${config.state}, ${config.firstName} ${config.lastName} (#${config.jersey}) steps onto the field as a ${config.archetype}. Coaches expect big things this season.`,
       },
     ],
     pendingDilemma: null,
-    activeObjective: generateCoachObjective({
-      era,
-      week: 1,
-      player: { position: config.position, starRating },
-    }),
+    activeObjective: isCoachCareer
+      ? null
+      : generateCoachObjective({
+          era,
+          week: 1,
+          player: { position: config.position, starRating },
+        }),
     lastObjectiveResult: null,
     pendingOffers: [],
     weeklyTrainingDone: false,
@@ -1777,6 +1833,7 @@ export function createNewCareer(config: NewCareerConfig): CareerSave {
     uniformChoice: 'home',
     difficulty: config.difficulty ?? 'Dynamic',
     quarterLength: config.quarterLength ?? 2.5,
+    playClockSeconds: config.playClockSeconds ?? 25,
     driveDirection: 'BOTH',
     preferredNetwork: 'AUTO',
     useMaxPrepsSpreads: era !== 'HIGH_SCHOOL',
@@ -1790,6 +1847,8 @@ export function createNewCareer(config: NewCareerConfig): CareerSave {
     coachTrustGrade: 78,
     isCutFreeAgent: false,
     coachFired: false,
+    coachSecurity: isCoachCareer ? 78 : undefined,
+    coachScheme: isCoachCareer ? config.coachScheme ?? 'PRO_STYLE' : undefined,
     coachOfTheYearCount: 0,
     duoChemistry: initDuoChemistry(roster),
     timeOfDayPreference: undefined,
@@ -2328,77 +2387,95 @@ export function applyMatchOutcome(
     next.frontOffice = fo;
   }
 
+  const isCoachCareer = next.careerMode === 'COACH';
   const earnedXP = calcMatchXp(safeRating, won, perks.xpBonusPct + facilityXpPct) + objXpBonus;
   next.player.xp += earnedXP;
   while (next.player.xp >= next.player.xpToNext) {
     next.player.xp -= next.player.xpToNext;
     next.player.level += 1;
-    next.player.skillPoints += 1;
+    if (!isCoachCareer) {
+      next.player.skillPoints += 1;
+    }
     next.player.xpToNext = calcNextLevelXp(next.player.xpToNext);
-    if (next.player.level === 4 && next.player.traits.length === 0) {
+    if (!isCoachCareer && next.player.level === 4 && next.player.traits.length === 0) {
       next.player.traits.push(pick(PLAYER_TRAITS));
     }
   }
 
-  // Evaluate newly earned player badges from level & cumulative stats
-  const prevUnlocked = new Set<string>(next.player.unlockedBadges ?? []);
-  const prevEquipped = Array.isArray(next.player.equippedBadges) ? [...next.player.equippedBadges] : [];
-  const earnedIds = evaluateEarnedBadgeIds(
-    next.player.position,
-    next.player.level,
-    next.player.attributes as unknown as Record<string, number>,
-    next.careerStats
-  );
-  const newlyEarned: string[] = [];
-  for (const id of earnedIds) {
-    if (!prevUnlocked.has(id)) {
-      prevUnlocked.add(id);
-      newlyEarned.push(id);
-      if (prevEquipped.length < MAX_EQUIPPED_BADGES && !prevEquipped.includes(id)) {
-        prevEquipped.push(id);
+  // Evaluate newly earned player badges from level & cumulative stats (Player Career only)
+  if (!isCoachCareer) {
+    const prevUnlocked = new Set<string>(next.player.unlockedBadges ?? []);
+    const prevEquipped = Array.isArray(next.player.equippedBadges) ? [...next.player.equippedBadges] : [];
+    const earnedIds = evaluateEarnedBadgeIds(
+      next.player.position,
+      next.player.level,
+      next.player.attributes as unknown as Record<string, number>,
+      next.careerStats
+    );
+    const newlyEarned: string[] = [];
+    for (const id of earnedIds) {
+      if (!prevUnlocked.has(id)) {
+        prevUnlocked.add(id);
+        newlyEarned.push(id);
+        if (prevEquipped.length < MAX_EQUIPPED_BADGES && !prevEquipped.includes(id)) {
+          prevEquipped.push(id);
+        }
       }
     }
-  }
-  next.player.unlockedBadges = Array.from(prevUnlocked);
-  next.player.equippedBadges = prevEquipped.slice(0, MAX_EQUIPPED_BADGES);
-  if (newlyEarned.length > 0) {
-    const names = newlyEarned.map((id) => getBadgeById(id)?.name ?? id).join(', ');
-    next.newsFeed.unshift({
-      id: `bdg_${Date.now()}`,
-      week: next.week,
-      headline: `BADGE UNLOCKED: ${names}!`,
-      body: `${next.player.firstName} ${next.player.lastName} earned new ${next.player.position} badge${newlyEarned.length > 1 ? 's' : ''}: ${names}. Equip up to 3 in Roster!`,
-    });
+    next.player.unlockedBadges = Array.from(prevUnlocked);
+    next.player.equippedBadges = prevEquipped.slice(0, MAX_EQUIPPED_BADGES);
+    if (newlyEarned.length > 0) {
+      const names = newlyEarned.map((id) => getBadgeById(id)?.name ?? id).join(', ');
+      next.newsFeed.unshift({
+        id: `bdg_${Date.now()}`,
+        week: next.week,
+        headline: `BADGE UNLOCKED: ${names}!`,
+        body: `${next.player.firstName} ${next.player.lastName} earned new ${next.player.position} badge${newlyEarned.length > 1 ? 's' : ''}: ${names}. Equip up to 3 in Roster!`,
+      });
+    }
   }
 
-  // Condition, Morale, Relationships, Payday (with Lifestyle Recovery & Front Office Perks)
-  const staminaFactor = Math.max(0.5, 1.15 - (next.player.attributes.stamina + perks.attrBoost.stamina) * 0.05);
-  const condDrain = Math.max(3, Math.round(12 * staminaFactor - (perks.conditionRegenBonus + facilityRehabBonus) * 0.45));
-  next.player.condition = Math.max(35, Math.min(100, next.player.condition - condDrain));
-  next.player.morale = Math.min(100, Math.max(15, next.player.morale + (won ? 5 : -4) + (safeRating >= 7 ? 3 : -2)));
-  next.player.relationships.coach = Math.min(
-    100,
-    Math.max(
-      10,
-      next.player.relationships.coach +
-        (safeRating >= 7 ? 4 : -2) +
-        (won ? 2 : -1) +
-        (objectiveAchieved ? 5 : 0) +
-        Math.round(perks.coachBonus * 0.5)
-    )
-  );
-  next.player.relationships.fans = Math.min(100, Math.max(10, next.player.relationships.fans + (won ? 4 : -3) + (safeRating >= 8 ? 4 : 0) + Math.round(perks.fansBonus * 0.5) + facilityFansBonus));
-  next.player.relationships.agent = Math.min(100, Math.max(10, next.player.relationships.agent + Math.round(perks.agentBonus * 0.5)));
-  next.player.relationships.gpa = Number(Math.min(4.0, Math.max(1.5, next.player.relationships.gpa + perks.gpaBonus * 0.35)).toFixed(2));
+  // Condition, Morale, Relationships, Payday (Coach vs Player aware)
+  if (isCoachCareer) {
+    next.player.condition = 100;
+    next.player.morale = Math.min(100, Math.max(20, next.player.morale + (won ? 5 : -4) + (safeRating >= 7 ? 3 : -1)));
+    next.coachSecurity = Math.max(
+      5,
+      Math.min(100, (Number(next.coachSecurity ?? 78) || 78) + (won ? 4 : -6) + (safeRating >= 8 ? 3 : 0))
+    );
+    next.player.relationships.coach = next.coachSecurity;
+    next.player.relationships.fans = Math.min(100, Math.max(10, next.player.relationships.fans + (won ? 5 : -4) + facilityFansBonus));
+  } else {
+    const staminaFactor = Math.max(0.5, 1.15 - (next.player.attributes.stamina + perks.attrBoost.stamina) * 0.05);
+    const condDrain = Math.max(3, Math.round(12 * staminaFactor - (perks.conditionRegenBonus + facilityRehabBonus) * 0.45));
+    next.player.condition = Math.max(35, Math.min(100, next.player.condition - condDrain));
+    next.player.morale = Math.min(100, Math.max(15, next.player.morale + (won ? 5 : -4) + (safeRating >= 7 ? 3 : -2)));
+    next.player.relationships.coach = Math.min(
+      100,
+      Math.max(
+        10,
+        next.player.relationships.coach +
+          (safeRating >= 7 ? 4 : -2) +
+          (won ? 2 : -1) +
+          (objectiveAchieved ? 5 : 0) +
+          Math.round(perks.coachBonus * 0.5)
+      )
+    );
+    next.player.relationships.fans = Math.min(100, Math.max(10, next.player.relationships.fans + (won ? 4 : -3) + (safeRating >= 8 ? 4 : 0) + Math.round(perks.fansBonus * 0.5) + facilityFansBonus));
+    next.player.relationships.agent = Math.min(100, Math.max(10, next.player.relationships.agent + Math.round(perks.agentBonus * 0.5)));
+    next.player.relationships.gpa = Number(Math.min(4.0, Math.max(1.5, next.player.relationships.gpa + perks.gpaBonus * 0.35)).toFixed(2));
+  }
 
-  // Role promotion based on coach trust & star rating
+  // Role promotion based on coach trust & star rating (Player Career only)
   const prevRole = next.player.contract.role;
-  if (next.player.relationships.coach >= 85 && next.player.starRating >= 4) {
-    next.player.contract.role = 'Franchise Star';
-  } else if (next.player.relationships.coach >= 75 && prevRole !== 'Franchise Star') {
-    next.player.contract.role = 'Captain';
+  if (!isCoachCareer) {
+    if (next.player.relationships.coach >= 85 && next.player.starRating >= 4) {
+      next.player.contract.role = 'Franchise Star';
+    } else if (next.player.relationships.coach >= 75 && prevRole !== 'Franchise Star') {
+      next.player.contract.role = 'Captain';
+    }
   }
-  const promotedRole = next.player.contract.role !== prevRole ? next.player.contract.role : undefined;
+  const promotedRole = !isCoachCareer && next.player.contract.role !== prevRole ? next.player.contract.role : undefined;
 
   next.lastObjectiveResult = {
     label: activeObj.label,
@@ -2414,8 +2491,8 @@ export function applyMatchOutcome(
     player: next.player,
   });
 
-  // Recruiting star growth in HS driven dynamically by actual on-field production, record & GPA
-  if (next.era === 'HIGH_SCHOOL') {
+  // Recruiting star growth in HS driven dynamically by actual on-field production, record & GPA (Player Career only)
+  if (next.era === 'HIGH_SCHOOL' && !isCoachCareer) {
     const prevStars = next.player.recruitingStars;
     const evalRes = evaluateHighSchoolRecruiting(next);
     next.player.recruitingStars = evalRes.stars;
@@ -2431,8 +2508,9 @@ export function applyMatchOutcome(
 
   // Cash payout (NIL / NFL Game Check + TD Bonus + Outside-Life Passive Income / Upkeep)
   const gameTds = (matchStats.passTD ?? 0) + (matchStats.rushTD ?? 0) + (matchStats.recTD ?? 0);
-  const gamePay =
-    next.era === 'HIGH_SCHOOL'
+  const gamePay = isCoachCareer
+    ? Math.round((Number(next.player.contract.salaryPerYear) || 65000) / Math.max(1, next.totalWeeks))
+    : next.era === 'HIGH_SCHOOL'
       ? 50
       : Math.round(next.player.contract.salaryPerYear / next.totalWeeks) +
         gameTds * next.player.contract.tdBonus;
@@ -2444,7 +2522,9 @@ export function applyMatchOutcome(
     id: `n_${Date.now()}`,
     week: next.week,
     headline: `${team.shortName} ${won ? 'Defeats' : 'Falls to'} ${opp.shortName} (${playerScore}-${oppScore})`,
-    body: `${next.player.firstName} ${next.player.lastName} earned a ${gameRating.toFixed(1)}/10 game grade (+${earnedXP} XP${gamePay > 0 ? `, +$${gamePay.toLocaleString()}` : ''}${outsideLifeNet > 0 ? `, +$${outsideLifeNet.toLocaleString()} passive` : ''}).`,
+    body: isCoachCareer
+      ? `Coach ${next.player.lastName} guided ${team.shortName} to a ${gameRating.toFixed(1)}/10 team grade (+${earnedXP} Coach XP).`
+      : `${next.player.firstName} ${next.player.lastName} earned a ${gameRating.toFixed(1)}/10 game grade (+${earnedXP} XP${gamePay > 0 ? `, +$${gamePay.toLocaleString()}` : ''}${outsideLifeNet > 0 ? `, +$${outsideLifeNet.toLocaleString()} passive` : ''}).`,
   });
   next.newsFeed = next.newsFeed.slice(0, 20);
 
@@ -3476,6 +3556,7 @@ export function generateSeasonAwardsAndRecap(
 
   let heismanFinalists: HeismanFinalist[] | undefined;
 
+  if (save.careerMode !== 'COACH') {
   if (targetEra === 'HIGH_SCHOOL') {
     const stName = save.selectedState || team.state || 'State';
     if (perfScore >= 42) {
@@ -3657,6 +3738,7 @@ export function generateSeasonAwardsAndRecap(
       mvpBump += 1;
     }
   }
+  }
 
   // Build postseason path bracket recap from played playoff games
   const bracketRounds = (save.schedule || [])
@@ -3691,22 +3773,24 @@ export function generateSeasonAwardsAndRecap(
 
   let recruitingNote: string | undefined;
   let recruitingStars: number | undefined;
-  if (targetEra === 'HIGH_SCHOOL') {
+  if (targetEra === 'HIGH_SCHOOL' && save.careerMode !== 'COACH') {
     const recEval = evaluateHighSchoolRecruiting(save);
     recruitingNote = recEval.productionNote;
     recruitingStars = recEval.stars;
   }
 
   const nextStepLabel =
-    targetEra === 'HIGH_SCHOOL'
-      ? save.eraYear < 4 && save.player.age < 17
-        ? 'ADVANCE TO NEXT HIGH SCHOOL GRADE'
-        : 'PROCEED TO NATIONAL SIGNING DAY'
-      : targetEra === 'COLLEGE'
-        ? 'ENTER COLLEGE OFFSEASON HUB (NIL / PORTAL / DRAFT)'
-        : save.player.age >= 38
-          ? 'ENTER HALL OF FAME CEREMONY'
-          : 'ENTER PRO OFFSEASON HUB';
+    save.careerMode === 'COACH'
+      ? 'ENTER HEAD COACH OFFSEASON HUB'
+      : targetEra === 'HIGH_SCHOOL'
+        ? save.eraYear < 4 && save.player.age < 17
+          ? 'ADVANCE TO NEXT HIGH SCHOOL GRADE'
+          : 'PROCEED TO NATIONAL SIGNING DAY'
+        : targetEra === 'COLLEGE'
+          ? 'ENTER COLLEGE OFFSEASON HUB (NIL / PORTAL / DRAFT)'
+          : save.player.age >= 38
+            ? 'ENTER HALL OF FAME CEREMONY'
+            : 'ENTER PRO OFFSEASON HUB';
 
   return {
     recap: {
@@ -3769,7 +3853,7 @@ export function finishSeason(save: CareerSave, finishLabel: string): CareerSave 
     awards: awardTitles,
   });
 
-  if (targetEra === 'HIGH_SCHOOL') {
+  if (targetEra === 'HIGH_SCHOOL' && next.careerMode !== 'COACH') {
     const evalRes = evaluateHighSchoolRecruiting(next);
     next.player.recruitingStars = evalRes.stars;
   }
@@ -3806,12 +3890,13 @@ export function proceedFromSeasonRecap(save: CareerSave): CareerSave {
   const next: CareerSave = JSON.parse(JSON.stringify(save));
   next.seasonRecap = null;
 
-  // Coach Career postseason / firing & carousel evaluation
+  // Coach Career postseason / firing & offseason hub evaluation
   if (next.careerMode === 'COACH' && next.era !== 'RETIRED') {
     const myRow = next.standings[next.teamId] ?? { wins: 0, losses: 0, ties: 0 };
     const totalG = Math.max(1, myRow.wins + myRow.losses);
     const winPct = myRow.wins / totalG;
-    if (winPct < 0.25) {
+    const sec = Number(next.coachSecurity ?? 78);
+    if (winPct < 0.25 || sec < 25) {
       next.coachFired = true;
       next.phase = 'COACH_CAROUSEL_OFFERS';
       next.pendingOffers = generateCoachCarouselOffers(next, next.era);
@@ -3824,7 +3909,15 @@ export function proceedFromSeasonRecap(save: CareerSave): CareerSave {
       next.updatedAt = Date.now();
       return next;
     }
-    return startNextSeasonSameTeam(next);
+    next.phase =
+      next.era === 'HIGH_SCHOOL'
+        ? 'OFFSEASON_RECRUITING'
+        : next.era === 'COLLEGE'
+          ? 'OFFSEASON_PORTAL_OR_DRAFT'
+          : 'OFFSEASON_FREE_AGENCY';
+    next.pendingOffers = generateCoachCarouselOffers(next, next.era);
+    next.updatedAt = Date.now();
+    return next;
   }
 
   if (next.era === 'HIGH_SCHOOL') {

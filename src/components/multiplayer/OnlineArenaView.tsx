@@ -595,7 +595,7 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
     void writePresence();
     heartbeat = window.setInterval(() => {
       void writePresence();
-    }, 60000);
+    }, 15000);
 
     return () => {
       stopped = true;
@@ -630,7 +630,7 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
           lastSeenMs?: number;
         };
         if (!d.uid) return;
-        if (typeof d.lastSeenMs !== 'number' || now - d.lastSeenMs > 15000) {
+        if (typeof d.lastSeenMs !== 'number' || now - d.lastSeenMs > 65000) {
           return;
         }
         nextPlayers.push({
@@ -698,7 +698,7 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
     }
   }, [fbActiveUid]);
 
-  // Real-time Firebase Firestore subscriptions & 15s automatic stale-player cleanup
+  // Real-time Firebase Firestore subscriptions & 65s automatic stale-player cleanup
   useEffect(() => {
     if (!db || !fbActiveUid || fbRulesMissing) {
       setFbConnected(false);
@@ -728,7 +728,7 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
             lastSeenMs?: number;
           };
           if (!d.uid) return;
-          if (typeof d.lastSeenMs !== 'number' || now - d.lastSeenMs > 15000) {
+          if (typeof d.lastSeenMs !== 'number' || now - d.lastSeenMs > 65000) {
             return;
           }
           next.push({
@@ -761,7 +761,7 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
     );
 
     const staleSweep = window.setInterval(() => {
-      const cutoff = Date.now() - 15000;
+      const cutoff = Date.now() - 65000;
       setFbPlayers((prev) => {
         const fresh = prev.filter((p) => (p.lastSeenMs ?? 0) >= cutoff);
         return fresh.length === prev.length ? prev : fresh;

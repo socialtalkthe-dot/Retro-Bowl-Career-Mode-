@@ -225,7 +225,7 @@ export const CareerHub: React.FC<CareerHubProps> = ({
     if (repsLeft > 0 && currentCond >= 20) {
       return `TRAINING (${repsLeft}/${MAX_WEEKLY_TRAINING_REPS} REPS LEFT): BALANCE EXTRA XP VS CONDITION${save.era !== 'NFL' ? ' & GPA' : ''}`;
     }
-    return `LOCKED AS HEAD COACH · PRESS CONTINUE TO PLAY NEXT WEEK`;
+    return `LOCKED AT ${save.player.position} #${save.player.jersey} · PRESS CONTINUE TO PLAY NEXT WEEK`;
   }, [isCoach, save.player.skillPoints, save.player.condition, save.player.position, save.player.jersey, save.era, fo.stadiumLevel, repsLeft, currentCond, myTeam.name]);
 
   const handleResolveDilemma = (choice: DilemmaChoice) => {
@@ -290,20 +290,20 @@ export const CareerHub: React.FC<CareerHubProps> = ({
   const getEffectiveCondCost = (baseCost: number) => Math.max(5, baseCost - rehabReduction);
 
   const launchLivePractice = (drill: (typeof PRACTICE_DRILLS)[number]) => {
-    const condCost = getEffectiveCondCost(drill.condCost);
-    const gpaCost = save.era !== 'NFL' ? drill.gpaCost : 0;
+    const condCost = isCoach ? 0 : getEffectiveCondCost(drill.condCost);
+    const gpaCost = !isCoach && save.era !== 'NFL' ? drill.gpaCost : 0;
 
     if (repsLeft <= 0) {
       retroAudio.play('error');
       setDrillBanner(`WEEKLY PRACTICE CAP REACHED (${MAX_WEEKLY_TRAINING_REPS}/${MAX_WEEKLY_TRAINING_REPS} REPS). PLAY THIS WEEK TO RESET.`);
       return;
     }
-    if (currentCond < condCost || currentCond < 15) {
+    if (!isCoach && (currentCond < condCost || currentCond < 15)) {
       retroAudio.play('error');
       setDrillBanner(`TOO FATIGUED (${currentCond}% COND). USE NRG OR ADVANCE WEEK FIRST.`);
       return;
     }
-    if (hasAcademicBlock) {
+    if (!isCoach && hasAcademicBlock) {
       retroAudio.play('error');
       setDrillBanner(`GPA TOO LOW (${currentGpa.toFixed(2)}). PROTECT ACADEMICS BEFORE EXTRA REPS!`);
       return;
@@ -367,21 +367,25 @@ export const CareerHub: React.FC<CareerHubProps> = ({
     next.weeklyTrainingRepsUsed = nextReps;
     next.weeklyTrainingDone = nextReps >= MAX_WEEKLY_TRAINING_REPS;
     next.player.morale = clamp100(next.player.morale + 2);
-    next.player.condition = clamp100(next.player.condition - condCost);
-    if (next.era !== 'NFL' && gpaCost > 0) {
-      next.player.relationships.gpa =
-        Math.round(
-          Math.max(1.5, Math.min(4.0, (Number(next.player.relationships.gpa) || 3.0) - gpaCost)) *
-            100
-        ) / 100;
+    if (!isCoach) {
+      next.player.condition = clamp100(next.player.condition - condCost);
+      if (next.era !== 'NFL' && gpaCost > 0) {
+        next.player.relationships.gpa =
+          Math.round(
+            Math.max(1.5, Math.min(4.0, (Number(next.player.relationships.gpa) || 3.0) - gpaCost)) *
+              100
+          ) / 100;
+      }
     }
     next.player.xp += finalXp;
     let gainedSp = 0;
     while (next.player.xp >= next.player.xpToNext) {
       next.player.xp -= next.player.xpToNext;
       next.player.level += 1;
-      next.player.skillPoints += 1;
-      gainedSp += 1;
+      if (!isCoach) {
+        next.player.skillPoints += 1;
+        gainedSp += 1;
+      }
       next.player.xpToNext = calcNextLevelXp(next.player.xpToNext);
     }
     onUpdateSave(next);
@@ -389,7 +393,9 @@ export const CareerHub: React.FC<CareerHubProps> = ({
     const rem = Math.max(0, MAX_WEEKLY_TRAINING_REPS - nextReps);
     const gpaMsg = gpaCost > 0 ? `, -${gpaCost.toFixed(2)} GPA` : '';
     setDrillBanner(
-      `${payload.sequence === 'ALL' ? 'FULL TUTORIAL' : payload.sequence + ' DRILL'} REP ${nextReps}/${MAX_WEEKLY_TRAINING_REPS}: +${finalXp} XP (-${condCost} COND${gpaMsg}) · ${rem} REPS LEFT${gainedSp > 0 ? ` · +${gainedSp} SP!` : ''}`
+      isCoach
+        ? `TEAM PRACTICE REP ${nextReps}/${MAX_WEEKLY_TRAINING_REPS}: +${finalXp} COACH XP · +2% MORALE · ${rem} REPS LEFT`
+        : `${payload.sequence === 'ALL' ? 'FULL TUTORIAL' : payload.sequence + ' DRILL'} REP ${nextReps}/${MAX_WEEKLY_TRAINING_REPS}: +${finalXp} XP (-${condCost} COND${gpaMsg}) · ${rem} REPS LEFT${gainedSp > 0 ? ` · +${gainedSp} SP!` : ''}`
     );
   };
 
@@ -491,11 +497,11 @@ export const CareerHub: React.FC<CareerHubProps> = ({
 
         <div className="flex flex-wrap items-center gap-2">
           <div className="border-2 border-white bg-[#062B66] px-2 py-1 text-[7px] text-[#4ADE80] shadow-[3px_3px_0_#000]">
-            {save.careerMode === 'COACH'
-              ? 'HEAD COACH'
+            {isCoach
+              ? `HEAD COACH · SEC ${clamp100(save.coachSecurity ?? 78)}%`
               : `DEPTH #${save.depthChartString ?? 1} · TRUST ${save.coachTrustGrade ?? 78}%`}
           </div>
-          {save.era !== 'NFL' && (
+          {!isCoach && save.era !== 'NFL' && (
             <div className="border-2 border-white bg-[#062B66] px-2.5 py-1 text-[8px] text-white shadow-[3px_3px_0_#000]">
               GPA {(Number(save.player.relationships.gpa) || 3.0).toFixed(2)}
             </div>
@@ -769,9 +775,17 @@ export const CareerHub: React.FC<CareerHubProps> = ({
               )}
               {isCoach && (
                 <div className="mt-3 pt-2 border-t border-white/40 flex items-center justify-between text-[8px]">
-                  <span>HEAD COACH PRESTIGE</span>
-                  <span className="text-[#E8C14B]">
-                    HC RATING {save.player.starRating.toFixed(1)}★ · PRO PRESTIGE
+                  <span>JOB SECURITY &amp; SCHEME</span>
+                  <span
+                    className={
+                      clamp100(save.coachSecurity ?? 78) < 35
+                        ? 'text-[#EF4444]'
+                        : clamp100(save.coachSecurity ?? 78) >= 75
+                          ? 'text-[#4ADE80]'
+                          : 'text-[#E8C14B]'
+                    }
+                  >
+                    SEC {clamp100(save.coachSecurity ?? 78)}% · {(save.coachScheme ?? 'PRO_STYLE').replace(/_/g, ' ')}
                   </span>
                 </div>
               )}
@@ -972,22 +986,32 @@ export const CareerHub: React.FC<CareerHubProps> = ({
               repsLeft > 0 ? 'bg-[#2855FF] text-[#E8C14B]' : 'bg-[#404040] text-white/55'
             }`}
           >
-            {repsLeft > 0
-              ? `TRAINING (${repsLeft}/${MAX_WEEKLY_TRAINING_REPS})`
-              : `TRAINING (0/${MAX_WEEKLY_TRAINING_REPS})`}
+            {isCoach
+              ? repsLeft > 0
+                ? `TEAM PRACTICE (${repsLeft}/${MAX_WEEKLY_TRAINING_REPS})`
+                : `TEAM PRACTICE (0/${MAX_WEEKLY_TRAINING_REPS})`
+              : repsLeft > 0
+                ? `TRAINING (${repsLeft}/${MAX_WEEKLY_TRAINING_REPS})`
+                : `TRAINING (0/${MAX_WEEKLY_TRAINING_REPS})`}
           </button>
-          <button
-            type="button"
-            onClick={() => setShowLevelUpModal(true)}
-            className={`rb-pixel-btn px-3 py-2.5 text-[9px] ${
-              save.player.skillPoints > 0
-                ? 'bg-[#E8C14B] text-black'
-                : 'bg-[#2855FF] text-white'
-            }`}
-            style={save.player.skillPoints > 0 ? { textShadow: 'none' } : undefined}
-          >
-            {save.player.skillPoints > 0 ? `LEVEL UP!(${save.player.skillPoints})` : `LVL ${save.player.level}`}
-          </button>
+          {isCoach ? (
+            <div className="border-2 border-white/80 bg-[#062B66] px-3 py-2.5 text-[9px] text-[#4ADE80]">
+              HC LVL {save.player.level}
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setShowLevelUpModal(true)}
+              className={`rb-pixel-btn px-3 py-2.5 text-[9px] ${
+                save.player.skillPoints > 0
+                  ? 'bg-[#E8C14B] text-black'
+                  : 'bg-[#2855FF] text-white'
+              }`}
+              style={save.player.skillPoints > 0 ? { textShadow: 'none' } : undefined}
+            >
+              {save.player.skillPoints > 0 ? `LEVEL UP!(${save.player.skillPoints})` : `LVL ${save.player.level}`}
+            </button>
+          )}
         </div>
 
         <button
@@ -1000,8 +1024,8 @@ export const CareerHub: React.FC<CareerHubProps> = ({
         </button>
       </div>
 
-      {/* LEVEL UP! Attribute Upgrade Modal */}
-      {showLevelUpModal && (
+      {/* LEVEL UP! Attribute Upgrade Modal (Player Career only) */}
+      {!isCoach && showLevelUpModal && (
         <div className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-4">
           <div className="w-full max-w-lg bg-[#062B66] border-2 border-white shadow-[3px_3px_0_#000] p-5 space-y-4">
             <div className="flex items-center justify-between border-b-2 border-white/30 pb-2">
@@ -1060,7 +1084,9 @@ export const CareerHub: React.FC<CareerHubProps> = ({
         <div className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-4">
           <div className="w-full max-w-xl bg-[#062B66] border-2 border-white shadow-[3px_3px_0_#000] p-5 space-y-4">
             <div className="flex items-center justify-between border-b-2 border-white/30 pb-2">
-              <div className="text-xs text-[#E8C14B]">RETRO BOWL PRACTICE FIELD</div>
+              <div className="text-xs text-[#E8C14B]">
+                {isCoach ? 'TEAM PRACTICE DRILLS' : 'RETRO BOWL PRACTICE FIELD'}
+              </div>
               <button
                 type="button"
                 onClick={() => setShowTrainingModal(false)}
@@ -1077,24 +1103,37 @@ export const CareerHub: React.FC<CareerHubProps> = ({
                   {repsLeft}/{MAX_WEEKLY_TRAINING_REPS} LEFT
                 </span>
               </div>
-              <div className="bg-[#062B66] border-2 border-white/60 px-3 py-2 text-[8px]">
-                <span className="text-white/70 block">CONDITION</span>
-                <span className={currentCond >= 20 ? 'text-[#38BDF8]' : 'text-[#F87171]'}>
-                  {currentCond}%
-                </span>
-              </div>
-              {save.era !== 'NFL' && (
-                <div className="bg-[#062B66] border-2 border-white/60 px-3 py-2 text-[8px] col-span-2 sm:col-span-1">
-                  <span className="text-white/70 block">ACADEMIC GPA</span>
-                  <span className={!hasAcademicBlock ? 'text-[#E8C14B]' : 'text-[#F87171]'}>
-                    {currentGpa.toFixed(2)}
+              {isCoach ? (
+                <div className="bg-[#062B66] border-2 border-white/60 px-3 py-2 text-[8px] col-span-1 sm:col-span-2">
+                  <span className="text-white/70 block">COACH PRESTIGE &amp; MORALE</span>
+                  <span className="text-[#4ADE80]">
+                    HC LVL {save.player.level} · TEAM MORALE {clamp100(save.player.morale)}%
                   </span>
                 </div>
+              ) : (
+                <>
+                  <div className="bg-[#062B66] border-2 border-white/60 px-3 py-2 text-[8px]">
+                    <span className="text-white/70 block">CONDITION</span>
+                    <span className={currentCond >= 20 ? 'text-[#38BDF8]' : 'text-[#F87171]'}>
+                      {currentCond}%
+                    </span>
+                  </div>
+                  {save.era !== 'NFL' && (
+                    <div className="bg-[#062B66] border-2 border-white/60 px-3 py-2 text-[8px] col-span-2 sm:col-span-1">
+                      <span className="text-white/70 block">ACADEMIC GPA</span>
+                      <span className={!hasAcademicBlock ? 'text-[#E8C14B]' : 'text-[#F87171]'}>
+                        {currentGpa.toFixed(2)}
+                      </span>
+                    </div>
+                  )}
+                </>
               )}
             </div>
 
             <div className="bg-[#062B66] border-2 border-white/50 p-3 text-[8px] text-white/85 leading-relaxed">
-              EACH REP SHARPENS GAME SKILLS FOR BONUS XP, BUT DRAINS CONDITIONING{save.era !== 'NFL' ? ' AND STUDY TIME (GPA)' : ''}. MAX {MAX_WEEKLY_TRAINING_REPS} REPS PER WEEK!
+              {isCoach
+                ? `RUN TEAM PRACTICE REPS TO BOOST COACH XP AND TEAM MORALE (+2% PER REP). MAX ${MAX_WEEKLY_TRAINING_REPS} REPS PER WEEK!`
+                : `EACH REP SHARPENS GAME SKILLS FOR BONUS XP, BUT DRAINS CONDITIONING${save.era !== 'NFL' ? ' AND STUDY TIME (GPA)' : ''}. MAX ${MAX_WEEKLY_TRAINING_REPS} REPS PER WEEK!`}
             </div>
 
             {repsLeft <= 0 && (
@@ -1103,7 +1142,7 @@ export const CareerHub: React.FC<CareerHubProps> = ({
               </div>
             )}
 
-            {repsLeft > 0 && hasAcademicBlock && (
+            {!isCoach && repsLeft > 0 && hasAcademicBlock && (
               <div className="border-2 border-[#FF4040] bg-[#C82323] p-3 text-center text-[8px] text-white">
                 ACADEMIC WARNING: GPA BELOW 1.85 ({currentGpa.toFixed(2)}). PLAY GAMES OR HIT STUDY DILEMMAS BEFORE EXTRA PRACTICE!
               </div>
@@ -1117,11 +1156,12 @@ export const CareerHub: React.FC<CareerHubProps> = ({
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {PRACTICE_DRILLS.map((d) => {
-                const effCondCost = getEffectiveCondCost(d.condCost);
-                const tooTired = currentCond < effCondCost || currentCond < 15;
-                const locked = repsLeft <= 0 || tooTired || hasAcademicBlock;
-                const costText =
-                  save.era !== 'NFL'
+                const effCondCost = isCoach ? 0 : getEffectiveCondCost(d.condCost);
+                const tooTired = !isCoach && (currentCond < effCondCost || currentCond < 15);
+                const locked = repsLeft <= 0 || tooTired || (!isCoach && hasAcademicBlock);
+                const costText = isCoach
+                  ? `+${d.xpBase} COACH XP · +2% TEAM MORALE`
+                  : save.era !== 'NFL'
                     ? `+${d.xpBase} XP · -${effCondCost} COND · -${d.gpaCost.toFixed(2)} GPA`
                     : `+${d.xpBase} XP · -${effCondCost} COND`;
                 return (

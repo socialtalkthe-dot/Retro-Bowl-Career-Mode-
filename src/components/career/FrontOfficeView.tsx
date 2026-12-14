@@ -85,22 +85,124 @@ export const FrontOfficeView: React.FC<FrontOfficeViewProps> = ({
   const isNfl = save.era === 'NFL';
   const isHs = save.era === 'HIGH_SCHOOL';
   const isCollege = save.era === 'COLLEGE';
+  const isCoach = save.careerMode === 'COACH';
+  const coachSec = Math.max(0, Math.min(100, Math.round(save.coachSecurity ?? 78)));
+
+  const COACH_RECRUIT_POOL: Array<{
+    id: string;
+    name: string;
+    position: Position;
+    jersey: number;
+    age: number;
+    rating: number;
+    potential: number;
+    costCc: number;
+    stars: number;
+  }> = isHs
+    ? [
+        { id: 'hs_rec_qb', name: 'M. Carter', position: 'QB', jersey: 7, age: 16, rating: 3.5, potential: 4.5, costCc: 8, stars: 4 },
+        { id: 'hs_rec_wr', name: 'T. Brooks', position: 'WR', jersey: 4, age: 16, rating: 3.5, potential: 4.5, costCc: 8, stars: 4 },
+        { id: 'hs_rec_rb', name: 'J. Hayes', position: 'RB', jersey: 22, age: 16, rating: 3.0, potential: 4.0, costCc: 7, stars: 3 },
+        { id: 'hs_rec_dl', name: 'D. Simmons', position: 'DL', jersey: 94, age: 17, rating: 3.5, potential: 4.5, costCc: 8, stars: 4 },
+        { id: 'hs_rec_db', name: 'K. Jenkins', position: 'DB', jersey: 1, age: 16, rating: 3.5, potential: 4.0, costCc: 7, stars: 3 },
+      ]
+    : [
+        { id: 'col_por_qb', name: 'C. Daniels', position: 'QB', jersey: 5, age: 20, rating: 4.0, potential: 5.0, costCc: 10, stars: 4 },
+        { id: 'col_por_wr', name: 'A. Mitchell', position: 'WR', jersey: 11, age: 20, rating: 4.0, potential: 4.5, costCc: 10, stars: 4 },
+        { id: 'col_por_rb', name: 'R. Henderson', position: 'RB', jersey: 32, age: 20, rating: 3.5, potential: 4.5, costCc: 9, stars: 4 },
+        { id: 'col_por_lb', name: 'B. Perkins', position: 'LB', jersey: 40, age: 21, rating: 4.0, potential: 4.5, costCc: 10, stars: 4 },
+        { id: 'col_por_db', name: 'T. Hunter', position: 'DB', jersey: 12, age: 20, rating: 4.5, potential: 5.0, costCc: 12, stars: 5 },
+      ];
+
+  const handleCoachSignProspect = (p: (typeof COACH_RECRUIT_POOL)[number]) => {
+    if (fo.cc < p.costCc) {
+      retroAudio.play('error');
+      setNotice(`NEED ${p.costCc} CC TO SIGN ${p.name.toUpperCase()}`);
+      return;
+    }
+    retroAudio.play('success');
+    const caps = POSITION_RATING_CAPS[p.position];
+    const ratio = Math.min(1, p.rating / 5);
+    const potRatio = Math.min(1, p.potential / 5);
+    const attrs = {
+      speed: Math.max(3, Math.round(caps.speed * ratio)),
+      strength: Math.max(3, Math.round(caps.strength * ratio)),
+      stamina: Math.max(3, Math.round(caps.stamina * ratio)),
+      skill: Math.max(3, Math.round(caps.skill * ratio)),
+      footballIq: Math.max(3, Math.round(caps.footballIq * ratio)),
+      clutch: Math.max(3, Math.round(caps.clutch * ratio)),
+    };
+    const maxAttributes = {
+      speed: Math.max(4, Math.round(caps.speed * potRatio)),
+      strength: Math.max(4, Math.round(caps.strength * potRatio)),
+      stamina: Math.max(4, Math.round(caps.stamina * potRatio)),
+      skill: Math.max(4, Math.round(caps.skill * potRatio)),
+      footballIq: Math.max(4, Math.round(caps.footballIq * potRatio)),
+      clutch: Math.max(4, Math.round(caps.clutch * potRatio)),
+    };
+    const newTeammate: Teammate = {
+      id: `${p.id}_${Date.now()}`,
+      name: p.name,
+      position: p.position,
+      jersey: p.jersey,
+      age: p.age,
+      rating: calculateStarRating(attrs, p.position),
+      potential: p.potential,
+      attributes: attrs,
+      maxAttributes,
+      morale: 88,
+      condition: 98,
+      faceId: Math.floor(Math.random() * 12),
+      skinTone: '#c68642',
+      hairColor: '#18181b',
+      isStar: true,
+      salaryM: 0,
+      contractYears: isHs ? 2 : 3,
+      classYear: isHs ? 'Jr' : 'So',
+      stats: { yards: 0, tds: 0, tackles: 0 },
+    };
+    commitFrontOffice((next, nextFo) => {
+      nextFo.cc -= p.costCc;
+      next.roster.push(newTeammate);
+      next.coachSecurity = Math.min(100, (Number(next.coachSecurity ?? 78) || 78) + 2);
+    });
+    setShowEraMarket(false);
+    setNotice(`SIGNED ${p.stars}★ ${p.position} ${p.name.toUpperCase()} TO ROSTER!`);
+  };
+
+  const handleCoachCultureBoost = () => {
+    const cost = isHs ? 8 : 12;
+    if (fo.cc < cost) {
+      retroAudio.play('error');
+      setNotice(`NEED ${cost} CC FOR PROGRAM BOOST`);
+      return;
+    }
+    retroAudio.play('starrating');
+    commitFrontOffice((next, nextFo) => {
+      nextFo.cc -= cost;
+      next.player.morale = Math.min(100, (next.player.morale || 70) + 6);
+      next.player.relationships.fans = Math.min(100, (next.player.relationships.fans || 70) + 6);
+      next.coachSecurity = Math.min(100, (Number(next.coachSecurity ?? 78) || 78) + 5);
+    });
+    setNotice(isHs ? 'TEAM FILM & CULTURE BOOST (+5% AD SECURITY)!' : 'NIL COLLECTIVE PUSH (+5% AD SECURITY, +6% MORALE)!');
+  };
 
   const usedCapM = useMemo(() => {
     const rosterSalary = save.roster.reduce(
       (sum, tm) => sum + (Number(tm.salaryM) || Math.round((Number(tm.rating) || 2.5) * 4)),
       0
     );
-    const playerM =
-      isNfl
+    const playerM = isCoach
+      ? 0
+      : isNfl
         ? Math.max(2, Math.round((Number(save.player.contract.salaryPerYear) || 1400000) / 1000000))
         : 5;
     return Math.min(fo.salaryCapM, rosterSalary + playerM);
-  }, [save.roster, save.player.contract.salaryPerYear, isNfl, fo.salaryCapM]);
+  }, [save.roster, save.player.contract.salaryPerYear, isNfl, isCoach, fo.salaryCapM]);
 
   const hsRecruiting = useMemo(
-    () => (isHs ? evaluateHighSchoolRecruiting(save) : null),
-    [isHs, save]
+    () => (isHs && !isCoach ? evaluateHighSchoolRecruiting(save) : null),
+    [isHs, isCoach, save]
   );
 
   const hsOffers = useMemo(() => {
@@ -366,7 +468,26 @@ export const FrontOfficeView: React.FC<FrontOfficeViewProps> = ({
         {/* Left Side: Era Top Bar (Cap / GPA / NIL) + 3 Facilities with CC buttons */}
         <div className="lg:col-span-7 flex flex-col gap-3.5 justify-between">
           <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-center">
-            {isNfl ? (
+            {isCoach ? (
+              <WireBox
+                title={
+                  isNfl
+                    ? `SALARY CAP ${usedCapM}M / ${fo.salaryCapM}M · JOB SEC ${coachSec}%`
+                    : isHs
+                      ? `AD JOB SECURITY ${coachSec}% · ${coachSec < 35 ? 'HOT SEAT' : coachSec >= 75 ? 'SAFE' : 'STEADY'}`
+                      : `AD SECURITY ${coachSec}% · NIL & PORTAL OPS`
+                }
+                className="sm:col-span-9"
+              >
+                <TrackBar
+                  value={isNfl ? capPctBars : Math.max(1, Math.min(10, Math.round(coachSec / 10)))}
+                  max={10}
+                  cap={10}
+                  fillHex={coachSec < 35 ? '#EF4444' : coachSec >= 75 ? '#4ADE80' : '#E8C14B'}
+                  heightClass="h-5"
+                />
+              </WireBox>
+            ) : isNfl ? (
               <WireBox
                 title={`SALARY CAP ${usedCapM}M / ${fo.salaryCapM}M`}
                 className="sm:col-span-9"
@@ -563,7 +684,37 @@ export const FrontOfficeView: React.FC<FrontOfficeViewProps> = ({
             </div>
           </WireBox>
 
-          {isNfl ? (
+          {isCoach ? (
+            isNfl ? (
+              <WireBox title={`DRAFT PICKS · OWNER SEC ${coachSec}%`} rightLabel="RD 1-2-3">
+                <div className="text-center text-xs text-[#E8C14B] py-1">
+                  {fo.draftPicks[0]} - {fo.draftPicks[1]} - {fo.draftPicks[2]}
+                </div>
+              </WireBox>
+            ) : isHs ? (
+              <WireBox title="PROGRAM RECRUITING & CULTURE" rightLabel={`SEC ${coachSec}%`}>
+                <div className="space-y-1 py-0.5 text-[7px]">
+                  <div className="text-[#4ADE80]">
+                    HS VARSITY ROSTER: {save.roster.length} · {(save.coachScheme ?? 'PRO_STYLE').replace(/_/g, ' ')}
+                  </div>
+                  <div className="text-white/80">
+                    SCOUT &amp; SIGN HS PROSPECTS OR BOOST TEAM FILM FOR AD TRUST.
+                  </div>
+                </div>
+              </WireBox>
+            ) : (
+              <WireBox title="TEAM PORTAL & RECRUITING CLASS" rightLabel={`SEC ${coachSec}%`}>
+                <div className="space-y-1 py-0.5 text-[7px]">
+                  <div className="text-[#E8C14B]">
+                    SIGN TRANSFERS OR 4★-5★ RECRUITS FOR CC
+                  </div>
+                  <div className="text-white/80">
+                    COLLEGE ROSTER: {save.roster.length} PLAYERS · {(save.coachScheme ?? 'PRO_STYLE').replace(/_/g, ' ')}
+                  </div>
+                </div>
+              </WireBox>
+            )
+          ) : isNfl ? (
             <WireBox title="DRAFT PICKS" rightLabel="RD 1-2-3">
               <div className="text-center text-xs text-[#E8C14B] py-1">
                 {fo.draftPicks[0]} - {fo.draftPicks[1]} - {fo.draftPicks[2]}
@@ -633,6 +784,14 @@ export const FrontOfficeView: React.FC<FrontOfficeViewProps> = ({
             >
               INCREASE SALARY CAP ({capCost} CC)
             </button>
+          ) : isCoach ? (
+            <button
+              type="button"
+              onClick={handleCoachCultureBoost}
+              className="rb-pixel-btn bg-[#2855FF] text-white px-4 py-3 text-[9px] leading-tight"
+            >
+              {isHs ? 'TEAM FILM / BOOST (+MORALE, 8 CC)' : 'NIL COLLECTIVE PUSH (+ROSTER, 12 CC)'}
+            </button>
           ) : isHs ? (
             <button
               type="button"
@@ -667,7 +826,7 @@ export const FrontOfficeView: React.FC<FrontOfficeViewProps> = ({
               onClick={() => setShowEraMarket(true)}
               className="rb-pixel-btn bg-[#2855FF] text-white px-4 py-3 text-[9px]"
             >
-              {isHs ? 'COLLEGE OFFERS' : 'TRANSFER PORTAL'}
+              {isCoach ? (isHs ? 'HS PROSPECT SCOUTING' : 'SIGN TRANSFER PORTAL') : isHs ? 'COLLEGE OFFERS' : 'TRANSFER PORTAL'}
             </button>
           )}
           <button
@@ -686,9 +845,13 @@ export const FrontOfficeView: React.FC<FrontOfficeViewProps> = ({
           <div className="w-full max-w-lg bg-[#062B66] border-2 border-white shadow-[3px_3px_0_#000] p-5 space-y-3">
             <div className="flex items-center justify-between border-b-2 border-white/30 pb-2">
               <span className="text-xs text-[#E8C14B]">
-                {isHs
-                  ? `RECRUITING BOARD (${hsRecruiting?.stars ?? 3}★) · ${fo.cc} CC`
-                  : `NIL & TRANSFER PORTAL · ${fo.cc} CC`}
+                {isCoach
+                  ? isHs
+                    ? `HS PROSPECT SCOUTING · ${fo.cc} CC`
+                    : `SIGN TRANSFER PORTAL & RECRUITS · ${fo.cc} CC`
+                  : isHs
+                    ? `RECRUITING BOARD (${hsRecruiting?.stars ?? 3}★) · ${fo.cc} CC`
+                    : `NIL & TRANSFER PORTAL · ${fo.cc} CC`}
               </span>
               <button
                 type="button"
@@ -698,67 +861,96 @@ export const FrontOfficeView: React.FC<FrontOfficeViewProps> = ({
                 X
               </button>
             </div>
-            {isHs && hsRecruiting && (
-              <div className="bg-black/40 border border-white/40 p-2.5 space-y-1">
-                <div className="text-[8px] text-[#4ADE80]">
-                  {hsRecruiting.tierLabel.toUpperCase()} · SCORE {hsRecruiting.score}/100
-                </div>
-                <div className="text-[7px] text-white/85 leading-relaxed">
-                  {hsRecruiting.productionNote.toUpperCase()}
-                </div>
-                <div className="pt-1">
-                  <button
-                    type="button"
-                    onClick={handleRecruitingExposure}
-                    className="rb-pixel-btn bg-[#39B44A] text-white px-3 py-1.5 text-[8px]"
-                  >
-                    SEND CAMP FILM ({hsExposureCost} CC)
-                  </button>
-                </div>
-              </div>
-            )}
-            {isCollege && (
-              <div className="bg-black/40 border border-white/40 p-2.5 space-y-1">
-                <div className="text-[8px] text-[#E8C14B]">
-                  NIL VALUATION: ${(save.player.contract.salaryPerYear || 35000).toLocaleString()}/YR · COACH TRUST {Math.round(save.player.relationships.coach)}%
-                </div>
-                {collegeDraftProj ? (
-                  <div className="text-[7px] text-[#4ADE80]">
-                    EARLY NFL SCOUTING: PROJ ROUND {collegeDraftProj.round} (PICK #{collegeDraftProj.overall})
-                  </div>
-                ) : (
-                  <div className="text-[7px] text-white/75">
-                    NFL DRAFT PROJECTION UNLOCKS IN SOPHOMORE+ SEASON
-                  </div>
-                )}
-              </div>
-            )}
-            <div className="space-y-2 max-h-[300px] overflow-y-auto">
-              {(isHs ? hsOffers : portalOffers).map((off) => {
-                const tm = getTeamByIdForEra(off.teamId, 'COLLEGE');
-                return (
+            {isCoach ? (
+              <div className="space-y-2 max-h-[340px] overflow-y-auto">
+                {COACH_RECRUIT_POOL.map((p) => (
                   <div
-                    key={off.id}
+                    key={p.id}
                     className="bg-[#062B66] border-2 border-white/50 p-2.5 flex items-center justify-between gap-2"
                   >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <TeamLogo team={tm} size="sm" />
-                      <div className="min-w-0">
-                        <div className="text-[9px] text-white truncate">
-                          {tm.name.toUpperCase()} ({tm.conference})
-                        </div>
-                        <div className="text-[7px] text-[#E8C14B] mt-1 truncate">
-                          {off.role.toUpperCase()} · NIL ${off.salaryOrNil.toLocaleString()}/YR
-                        </div>
+                    <div>
+                      <div className="text-[9px] text-white">
+                        {p.position} #{p.jersey} {p.name.toUpperCase()} ({p.stars}★)
+                      </div>
+                      <div className="text-[7px] text-[#E8C14B] mt-1">
+                        OVR {p.rating.toFixed(1)}★ · POT {p.potential.toFixed(1)}★ · AGE {p.age}
                       </div>
                     </div>
-                    <span className="text-[7px] text-[#4ADE80] shrink-0">
-                      {isHs ? 'OFFERED' : 'INTERESTED'}
-                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleCoachSignProspect(p)}
+                      className="rb-pixel-btn bg-[#39B44A] text-white px-3 py-2 text-[8px]"
+                    >
+                      SIGN ({p.costCc} CC)
+                    </button>
                   </div>
-                );
-              })}
-            </div>
+                ))}
+              </div>
+            ) : (
+              <>
+                {isHs && hsRecruiting && (
+                  <div className="bg-black/40 border border-white/40 p-2.5 space-y-1">
+                    <div className="text-[8px] text-[#4ADE80]">
+                      {hsRecruiting.tierLabel.toUpperCase()} · SCORE {hsRecruiting.score}/100
+                    </div>
+                    <div className="text-[7px] text-white/85 leading-relaxed">
+                      {hsRecruiting.productionNote.toUpperCase()}
+                    </div>
+                    <div className="pt-1">
+                      <button
+                        type="button"
+                        onClick={handleRecruitingExposure}
+                        className="rb-pixel-btn bg-[#39B44A] text-white px-3 py-1.5 text-[8px]"
+                      >
+                        SEND CAMP FILM ({hsExposureCost} CC)
+                      </button>
+                    </div>
+                  </div>
+                )}
+                {isCollege && (
+                  <div className="bg-black/40 border border-white/40 p-2.5 space-y-1">
+                    <div className="text-[8px] text-[#E8C14B]">
+                      NIL VALUATION: ${(save.player.contract.salaryPerYear || 35000).toLocaleString()}/YR · COACH TRUST {Math.round(save.player.relationships.coach)}%
+                    </div>
+                    {collegeDraftProj ? (
+                      <div className="text-[7px] text-[#4ADE80]">
+                        EARLY NFL SCOUTING: PROJ ROUND {collegeDraftProj.round} (PICK #{collegeDraftProj.overall})
+                      </div>
+                    ) : (
+                      <div className="text-[7px] text-white/75">
+                        NFL DRAFT PROJECTION UNLOCKS IN SOPHOMORE+ SEASON
+                      </div>
+                    )}
+                  </div>
+                )}
+                <div className="space-y-2 max-h-[300px] overflow-y-auto">
+                  {(isHs ? hsOffers : portalOffers).map((off) => {
+                    const tm = getTeamByIdForEra(off.teamId, 'COLLEGE');
+                    return (
+                      <div
+                        key={off.id}
+                        className="bg-[#062B66] border-2 border-white/50 p-2.5 flex items-center justify-between gap-2"
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <TeamLogo team={tm} size="sm" />
+                          <div className="min-w-0">
+                            <div className="text-[9px] text-white truncate">
+                              {tm.name.toUpperCase()} ({tm.conference})
+                            </div>
+                            <div className="text-[7px] text-[#E8C14B] mt-1 truncate">
+                              {off.role.toUpperCase()} · NIL ${off.salaryOrNil.toLocaleString()}/YR
+                            </div>
+                          </div>
+                        </div>
+                        <span className="text-[7px] text-[#4ADE80] shrink-0">
+                          {isHs ? 'OFFERED' : 'INTERESTED'}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </>
+            )}
           </div>
         </div>
       )}

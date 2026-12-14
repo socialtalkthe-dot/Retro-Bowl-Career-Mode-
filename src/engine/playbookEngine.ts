@@ -100,6 +100,74 @@ export function buildFormationTemplate(formation: OffensiveFormation): PlaybookP
   }
 }
 
+export function clearAllRoutesTemplate(formation: OffensiveFormation): PlaybookPlayerAssignment[] {
+  return buildFormationTemplate(formation).map((p) => {
+    if (OL_SLOTS.has(p.slot)) {
+      return { ...p, assignment: 'PASS_BLOCK', routeWaypoints: [], primaryTarget: false };
+    }
+    if (p.slot === 'QB') {
+      return { ...p, assignment: 'QB_READ', routeWaypoints: [], primaryTarget: false };
+    }
+    return {
+      ...p,
+      assignment: p.slot === 'RB' ? 'PASS_BLOCK' : 'PASS_ROUTE',
+      routeWaypoints: [],
+      primaryTarget: false,
+    };
+  });
+}
+
+export interface EnginePlayAssignment {
+  role: 'WR1' | 'WR2' | 'TE' | 'RB';
+  isPrimary: boolean;
+  lineY: number;
+  blockAssignment: boolean;
+  waypoints: Array<{ dxYds: number; dyYds: number }>;
+}
+
+export interface SerializedOffensivePlay extends CustomOffensivePlay {
+  assignments: EnginePlayAssignment[];
+}
+
+export function serializeOffensivePlayForEngine(play: CustomOffensivePlay): SerializedOffensivePlay {
+  const targetRoles: Array<'WR1' | 'WR2' | 'TE' | 'RB'> = ['WR1', 'WR2', 'TE', 'RB'];
+  const assignments: EnginePlayAssignment[] = [];
+  for (const role of targetRoles) {
+    const p = play.players.find((pl) => pl.slot === role);
+    if (!p) continue;
+    const rawLineY = Math.round(300 + p.yOffYds * 8.5);
+    const lineY = Math.max(152, Math.min(448, rawLineY));
+    const invSign = lineY > 300 ? -1 : 1;
+    const isBlock = p.assignment === 'PASS_BLOCK' || p.assignment === 'RUN_BLOCK';
+    assignments.push({
+      role,
+      isPrimary: Boolean(p.primaryTarget),
+      lineY,
+      blockAssignment: isBlock,
+      waypoints: (p.routeWaypoints ?? []).map((wp) => ({
+        dxYds: wp.dx,
+        dyYds: wp.dy * invSign,
+      })),
+    });
+  }
+  const motionPlayer = play.players.find((p) => Math.abs(p.motionOffsetYds ?? 0) > 0.1);
+  const inferredMotionRole =
+    play.motionRole ??
+    (motionPlayer &&
+    (motionPlayer.slot === 'WR1' ||
+      motionPlayer.slot === 'WR2' ||
+      motionPlayer.slot === 'TE' ||
+      motionPlayer.slot === 'RB')
+      ? motionPlayer.slot
+      : undefined);
+
+  return {
+    ...play,
+    motionRole: inferredMotionRole,
+    assignments,
+  };
+}
+
 export interface PlayLegalityResult {
   valid: boolean;
   onLosCount: number;
@@ -207,6 +275,39 @@ export function getDefaultStockOffensivePlays(): CustomOffensivePlay[] {
   const emptyQuick = buildFormationTemplate('EMPTY_5_WIDE');
   const twinTePost = buildFormationTemplate('TWIN_TE');
 
+  // 4 Signature Trick Plays
+  const fleaFlicker = buildFormationTemplate('SINGLEBACK').map((p) => {
+    if (p.slot === 'WR1') return { ...p, routeWaypoints: [{ dx: 9, dy: 0 }, { dx: 26, dy: 3 }], primaryTarget: true };
+    if (p.slot === 'WR2') return { ...p, routeWaypoints: [{ dx: 12, dy: 0 }, { dx: 24, dy: -6 }] };
+    if (p.slot === 'TE') return { ...p, routeWaypoints: [{ dx: 7, dy: 0 }, { dx: 14, dy: -5 }] };
+    if (p.slot === 'RB') return { ...p, assignment: 'RUN_CARRY' as const, routeWaypoints: [{ dx: -2, dy: 2 }, { dx: 2, dy: 6 }] };
+    return p;
+  });
+
+  const halfbackPass = buildFormationTemplate('I_FORM').map((p) => {
+    if (p.slot === 'WR1') return { ...p, assignment: 'PASS_ROUTE' as const, routeWaypoints: [{ dx: 10, dy: 0 }, { dx: 24, dy: 2 }], primaryTarget: true };
+    if (p.slot === 'WR2') return { ...p, assignment: 'PASS_ROUTE' as const, routeWaypoints: [{ dx: 8, dy: 0 }, { dx: 18, dy: -6 }] };
+    if (p.slot === 'TE') return { ...p, assignment: 'PASS_ROUTE' as const, routeWaypoints: [{ dx: 6, dy: 0 }, { dx: 11, dy: -3 }] };
+    if (p.slot === 'RB') return { ...p, assignment: 'PASS_ROUTE' as const, routeWaypoints: [{ dx: 0, dy: 7 }, { dx: 2, dy: 9 }] };
+    return p;
+  });
+
+  const doubleReversePass = buildFormationTemplate('SHOTGUN_SPREAD').map((p) => {
+    if (p.slot === 'WR2') return { ...p, assignment: 'PASS_ROUTE' as const, routeWaypoints: [{ dx: 8, dy: -2 }, { dx: 22, dy: -4 }], primaryTarget: true };
+    if (p.slot === 'WR1') return { ...p, assignment: 'PASS_ROUTE' as const, routeWaypoints: [{ dx: 2, dy: 10 }, { dx: 16, dy: 12 }] };
+    if (p.slot === 'TE') return { ...p, assignment: 'PASS_ROUTE' as const, routeWaypoints: [{ dx: 10, dy: 0 }, { dx: 20, dy: 5 }] };
+    if (p.slot === 'RB') return { ...p, assignment: 'RUN_BLOCK' as const, routeWaypoints: [] };
+    return p;
+  });
+
+  const hookAndLadder = buildFormationTemplate('SHOTGUN_SPREAD').map((p) => {
+    if (p.slot === 'WR1') return { ...p, routeWaypoints: [{ dx: 9, dy: 0 }, { dx: 8, dy: 4 }], primaryTarget: true };
+    if (p.slot === 'TE') return { ...p, routeWaypoints: [{ dx: 5, dy: -2 }, { dx: 9, dy: -7 }, { dx: 22, dy: -9 }] };
+    if (p.slot === 'WR2') return { ...p, routeWaypoints: [{ dx: 14, dy: 0 }, { dx: 22, dy: 2 }] };
+    if (p.slot === 'FB_WR3') return { ...p, routeWaypoints: [{ dx: 8, dy: 0 }, { dx: 16, dy: -6 }] };
+    return p;
+  });
+
   return [
     {
       id: 'stock_sb_slant_corner',
@@ -261,6 +362,50 @@ export function getDefaultStockOffensivePlays(): CustomOffensivePlay[] {
       createdAt: 6,
       isStock: true,
       players: twinTePost,
+    },
+    {
+      id: 'trick_flea_flicker',
+      name: 'FLEA FLICKER',
+      formation: 'SINGLEBACK',
+      playType: 'PASS',
+      createdAt: 7,
+      isStock: true,
+      isTrick: true,
+      trickType: 'FLEA_FLICKER',
+      players: fleaFlicker,
+    },
+    {
+      id: 'trick_halfback_pass',
+      name: 'HALFBACK PASS',
+      formation: 'I_FORM',
+      playType: 'PASS',
+      createdAt: 8,
+      isStock: true,
+      isTrick: true,
+      trickType: 'HALFBACK_PASS',
+      players: halfbackPass,
+    },
+    {
+      id: 'trick_double_reverse_pass',
+      name: 'DOUBLE REVERSE PASS',
+      formation: 'SHOTGUN_SPREAD',
+      playType: 'PASS',
+      createdAt: 9,
+      isStock: true,
+      isTrick: true,
+      trickType: 'DOUBLE_REVERSE_PASS',
+      players: doubleReversePass,
+    },
+    {
+      id: 'trick_hook_and_ladder',
+      name: 'HOOK & LADDER',
+      formation: 'SHOTGUN_SPREAD',
+      playType: 'PASS',
+      createdAt: 10,
+      isStock: true,
+      isTrick: true,
+      trickType: 'HOOK_AND_LADDER',
+      players: hookAndLadder,
     },
   ];
 }

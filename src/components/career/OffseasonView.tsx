@@ -1,14 +1,17 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { CareerEra, CareerSave, CombineDrillResults, OfferOption } from '../../types/career';
+import { CareerEra, CareerSave, CombineDrillResults, OfferOption, Position, Teammate } from '../../types/career';
 import { formatDivisionTitle, getTeamByIdForEra } from '../../data/teams';
 import {
   acceptCoachCarouselOffer,
   acceptMidseasonCutOffer,
+  calculateStarRating,
   DraftBoardPick,
   evaluateCollegeDraftStock,
   evaluateHighSchoolRecruiting,
   generateDraftOrderBoard,
   generateSeasonAwardsAndRecap,
+  getDefaultFrontOffice,
+  POSITION_RATING_CAPS,
   proceedFromSeasonRecap,
   signNilDealOption,
   signNflContractExtension,
@@ -84,6 +87,14 @@ export const OffseasonView: React.FC<OffseasonViewProps> = ({
   }, [save.phase, save.seasonNumber]);
 
   const currentTeam = getTeamByIdForEra(save.teamId, save.era, save.selectedState);
+  const isCoach = save.careerMode === 'COACH';
+  const [coachSignedIds, setCoachSignedIds] = useState<string[]>([]);
+  const [coachHubNotice, setCoachHubNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    setCoachSignedIds([]);
+    setCoachHubNotice(null);
+  }, [save.phase, save.seasonNumber]);
 
   const activeRecap = useMemo(() => {
     if (save.phase !== 'SEASON_RECAP') return null;
@@ -491,58 +502,96 @@ export const OffseasonView: React.FC<OffseasonViewProps> = ({
           )}
 
           {recapStep === 3 && (
-            <WireBox title="GRADE, ROSTER & NEXT-STEP PROGRESSION">
+            <WireBox title={isCoach ? 'HEAD COACH & PROGRAM EVALUATION' : 'GRADE, ROSTER & NEXT-STEP PROGRESSION'}>
               <div className="space-y-4 pt-1">
-                {activeRecap.era === 'HIGH_SCHOOL' && (
+                {isCoach ? (
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                     <div className="border-2 border-white bg-[#062B66] p-4 space-y-1.5">
-                      <div className="text-[8px] text-[#38BDF8]">CLASS &amp; AGE PROGRESSION</div>
+                      <div className="text-[8px] text-[#38BDF8]">COACHING RECORD &amp; SCHEME</div>
                       <div className="text-xs text-[#E8C14B]">
-                        {save.eraYear < 4 && save.player.age < 17
-                          ? `${hsCurrentGrade} (AGE ${save.player.age}) -> ${hsNextGrade} (AGE ${save.player.age + 1})`
-                          : `${hsCurrentGrade} GRADUATING -> NATIONAL SIGNING DAY`}
+                        {activeRecap.teamName.toUpperCase()} ({activeRecap.record})
                       </div>
-                      <div className="text-[8px] text-white/80">
-                        GPA: {(Number(save.player.relationships.gpa) || 3.2).toFixed(2)} · RATING:{' '}
-                        {save.player.starRating.toFixed(1)}★
+                      <div className="text-[8px] text-white/85">
+                        SCHEME: {(save.coachScheme ?? 'PRO_STYLE').replace(/_/g, ' ')} · HC LVL {save.player.level}
                       </div>
                     </div>
                     <div className="border-2 border-[#E8C14B] bg-[#062B66] p-4 space-y-1.5">
-                      <div className="text-[8px] text-[#E8C14B]">COLLEGE RECRUITING STOCK</div>
-                      <div className="text-xs text-[#4ADE80]">
-                        {activeRecap.recruitingStars ?? save.player.recruitingStars}★ PROSPECT
+                      <div className="text-[8px] text-[#E8C14B]">AD / OWNER JOB SECURITY</div>
+                      <div
+                        className={`text-xs ${
+                          (save.coachSecurity ?? 78) < 25
+                            ? 'text-[#EF4444]'
+                            : (save.coachSecurity ?? 78) >= 75
+                              ? 'text-[#4ADE80]'
+                              : 'text-[#E8C14B]'
+                        }`}
+                      >
+                        {Math.round(save.coachSecurity ?? 78)}%{' '}
+                        {(save.coachSecurity ?? 78) < 25 ? '· HOT SEAT / FIRING RISK' : '· PROGRAM BACKING'}
                       </div>
                       <div className="text-[8px] text-white/85 leading-relaxed">
-                        {activeRecap.recruitingNote}
+                        {activeRecap.era === 'HIGH_SCHOOL'
+                          ? 'RECRUIT VARSITY CLASS & REVIEW CAROUSEL OFFERS IN THE COACH OFFSEASON HUB.'
+                          : activeRecap.era === 'COLLEGE'
+                            ? 'SIGN TRANSFER PORTAL & RECRUITS OR REVIEW COACHING CAROUSEL OFFERS.'
+                            : 'DRAFT ROOKIES, SIGN FREE AGENTS & MANAGE SALARY CAP IN THE COACH OFFSEASON HUB.'}
                       </div>
                     </div>
                   </div>
-                )}
+                ) : (
+                  <>
+                    {activeRecap.era === 'HIGH_SCHOOL' && (
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        <div className="border-2 border-white bg-[#062B66] p-4 space-y-1.5">
+                          <div className="text-[8px] text-[#38BDF8]">CLASS &amp; AGE PROGRESSION</div>
+                          <div className="text-xs text-[#E8C14B]">
+                            {save.eraYear < 4 && save.player.age < 17
+                              ? `${hsCurrentGrade} (AGE ${save.player.age}) -> ${hsNextGrade} (AGE ${save.player.age + 1})`
+                              : `${hsCurrentGrade} GRADUATING -> NATIONAL SIGNING DAY`}
+                          </div>
+                          <div className="text-[8px] text-white/80">
+                            GPA: {(Number(save.player.relationships.gpa) || 3.2).toFixed(2)} · RATING:{' '}
+                            {save.player.starRating.toFixed(1)}★
+                          </div>
+                        </div>
+                        <div className="border-2 border-[#E8C14B] bg-[#062B66] p-4 space-y-1.5">
+                          <div className="text-[8px] text-[#E8C14B]">COLLEGE RECRUITING STOCK</div>
+                          <div className="text-xs text-[#4ADE80]">
+                            {activeRecap.recruitingStars ?? save.player.recruitingStars}★ PROSPECT
+                          </div>
+                          <div className="text-[8px] text-white/85 leading-relaxed">
+                            {activeRecap.recruitingNote}
+                          </div>
+                        </div>
+                      </div>
+                    )}
 
-                {activeRecap.era === 'COLLEGE' && (
-                  <div className="border-2 border-white bg-[#062B66] p-4 space-y-2 text-[9px]">
-                    <div className="text-[#E8C14B]">COLLEGE OFFSEASON STATUS (YEAR {save.eraYear})</div>
-                    <div className="text-white/90">
-                      {save.eraYear >= 4
-                        ? 'SENIOR SEASON COMPLETE — READY FOR THE NFL SCOUTING COMBINE & DRAFT.'
-                        : save.eraYear >= 2
-                          ? 'ELIGIBLE TO DECLARE EARLY FOR THE NFL DRAFT, SIGN NEW NIL DEALS, OR ENTER THE TRANSFER PORTAL.'
-                          : 'OFFSEASON HUB UNLOCKED — SIGN NIL SPONSOR DEALS OR EXPLORE THE TRANSFER PORTAL.'}
-                    </div>
-                  </div>
-                )}
+                    {activeRecap.era === 'COLLEGE' && (
+                      <div className="border-2 border-white bg-[#062B66] p-4 space-y-2 text-[9px]">
+                        <div className="text-[#E8C14B]">COLLEGE OFFSEASON STATUS (YEAR {save.eraYear})</div>
+                        <div className="text-white/90">
+                          {save.eraYear >= 4
+                            ? 'SENIOR SEASON COMPLETE — READY FOR THE NFL SCOUTING COMBINE & DRAFT.'
+                            : save.eraYear >= 2
+                              ? 'ELIGIBLE TO DECLARE EARLY FOR THE NFL DRAFT, SIGN NEW NIL DEALS, OR ENTER THE TRANSFER PORTAL.'
+                              : 'OFFSEASON HUB UNLOCKED — SIGN NIL SPONSOR DEALS OR EXPLORE THE TRANSFER PORTAL.'}
+                        </div>
+                      </div>
+                    )}
 
-                {activeRecap.era === 'NFL' && (
-                  <div className="border-2 border-white bg-[#062B66] p-4 space-y-2 text-[9px]">
-                    <div className="text-[#E8C14B]">PRO STATUS · AGE {save.player.age}</div>
-                    <div className="text-white/90">
-                      {save.player.age >= 38
-                        ? 'HALL OF FAME RETIREMENT CEREMONY AWAITS.'
-                        : save.player.contract.yearsLeft <= 1
-                          ? 'CONTRACT EXPIRING — NEGOTIATE RE-SIGNING OR FREE AGENCY OFFERS IN THE PRO OFFSEASON HUB.'
-                          : `${save.player.contract.yearsLeft - 1} YEAR(S) REMAINING — REVIEW EXTENSIONS & ROSTER PROGRESSION IN THE PRO OFFSEASON HUB.`}
-                    </div>
-                  </div>
+                    {activeRecap.era === 'NFL' && (
+                      <div className="border-2 border-white bg-[#062B66] p-4 space-y-2 text-[9px]">
+                        <div className="text-[#E8C14B]">PRO STATUS · AGE {save.player.age}</div>
+                        <div className="text-white/90">
+                          {save.player.age >= 38
+                            ? 'HALL OF FAME RETIREMENT CEREMONY AWAITS.'
+                            : save.player.contract.yearsLeft <= 1
+                              ? 'CONTRACT EXPIRING — NEGOTIATE RE-SIGNING OR FREE AGENCY OFFERS IN THE PRO OFFSEASON HUB.'
+                              : `${save.player.contract.yearsLeft - 1} YEAR(S) REMAINING — REVIEW EXTENSIONS & ROSTER PROGRESSION IN THE PRO OFFSEASON HUB.`}
+                        </div>
+                      </div>
+                    )}
+                  </>
                 )}
 
                 <div className="flex items-center justify-between gap-3">
@@ -570,7 +619,234 @@ export const OffseasonView: React.FC<OffseasonViewProps> = ({
         </div>
       )}
 
-      {save.phase === 'OFFSEASON_RECRUITING' &&
+      {isCoach &&
+        (save.phase === 'OFFSEASON_RECRUITING' ||
+          save.phase === 'OFFSEASON_PORTAL_OR_DRAFT' ||
+          save.phase === 'OFFSEASON_FREE_AGENCY') &&
+        (() => {
+          const fo = save.frontOffice
+            ? { ...getDefaultFrontOffice(save.era), ...save.frontOffice }
+            : getDefaultFrontOffice(save.era);
+          const targetEra: Exclude<CareerEra, 'RETIRED'> =
+            save.era === 'RETIRED' ? 'NFL' : save.era;
+          const coachTitle =
+            targetEra === 'HIGH_SCHOOL'
+              ? 'HS HEAD COACH OFFSEASON HUB'
+              : targetEra === 'COLLEGE'
+                ? 'COLLEGE HC RECRUITING & PORTAL HUB'
+                : 'NFL COACH DRAFT & FREE AGENCY HUB';
+          const prospects: Array<{
+            id: string;
+            name: string;
+            position: Position;
+            jersey: number;
+            age: number;
+            rating: number;
+            potential: number;
+            costCc: number;
+            tag: string;
+          }> =
+            targetEra === 'HIGH_SCHOOL'
+              ? [
+                  { id: 'off_hs_1', name: 'D. Morales', position: 'QB', jersey: 9, age: 15, rating: 3.5, potential: 4.5, costCc: 6, tag: '4★ FRESHMAN QB' },
+                  { id: 'off_hs_2', name: 'J. Vance', position: 'WR', jersey: 13, age: 16, rating: 3.5, potential: 4.5, costCc: 6, tag: '4★ SPEED WR' },
+                  { id: 'off_hs_3', name: 'K. Bell', position: 'RB', jersey: 24, age: 16, rating: 3.0, potential: 4.0, costCc: 5, tag: '3★ WORKHORSE RB' },
+                  { id: 'off_hs_4', name: 'T. Mack', position: 'LB', jersey: 52, age: 16, rating: 3.5, potential: 4.5, costCc: 6, tag: '4★ MIKE LB' },
+                ]
+              : targetEra === 'COLLEGE'
+                ? [
+                    { id: 'off_col_1', name: 'M. Penix', position: 'QB', jersey: 9, age: 21, rating: 4.0, potential: 5.0, costCc: 8, tag: '4★ PORTAL QB' },
+                    { id: 'off_col_2', name: 'L. Burden', position: 'WR', jersey: 3, age: 19, rating: 4.5, potential: 5.0, costCc: 10, tag: '5★ PREP RECRUIT' },
+                    { id: 'off_col_3', name: 'O. Gordon', position: 'RB', jersey: 0, age: 20, rating: 4.0, potential: 4.5, costCc: 8, tag: '4★ PORTAL RB' },
+                    { id: 'off_col_4', name: 'C. Downs', position: 'DB', jersey: 2, age: 19, rating: 4.5, potential: 5.0, costCc: 9, tag: '5★ PORTAL DB' },
+                  ]
+                : [
+                    { id: 'off_nfl_1', name: 'M. Harrison', position: 'WR', jersey: 18, age: 22, rating: 4.5, potential: 5.0, costCc: 10, tag: '1ST RD DRAFT WR' },
+                    { id: 'off_nfl_2', name: 'J. Verse', position: 'DL', jersey: 8, age: 23, rating: 4.0, potential: 4.5, costCc: 9, tag: '1ST RD EDGE' },
+                    { id: 'off_nfl_3', name: 'S. Barkley', position: 'RB', jersey: 26, age: 26, rating: 4.5, potential: 4.5, costCc: 11, tag: 'MARQUEE FA RB' },
+                    { id: 'off_nfl_4', name: 'C. DeJean', position: 'DB', jersey: 33, age: 22, rating: 4.0, potential: 4.5, costCc: 8, tag: '2ND RD DRAFT DB' },
+                  ];
+
+          const signCoachOffseasonProspect = (p: (typeof prospects)[number]) => {
+            if (coachSignedIds.includes(p.id)) return;
+            if (fo.cc < p.costCc) {
+              retroAudio.play('error');
+              setCoachHubNotice(`NEED ${p.costCc} CC TO SIGN ${p.name.toUpperCase()}`);
+              return;
+            }
+            retroAudio.play('starrating');
+            const caps = POSITION_RATING_CAPS[p.position];
+            const ratio = Math.min(1, p.rating / 5);
+            const potRatio = Math.min(1, p.potential / 5);
+            const attrs = {
+              speed: Math.max(3, Math.round(caps.speed * ratio)),
+              strength: Math.max(3, Math.round(caps.strength * ratio)),
+              stamina: Math.max(3, Math.round(caps.stamina * ratio)),
+              skill: Math.max(3, Math.round(caps.skill * ratio)),
+              footballIq: Math.max(3, Math.round(caps.footballIq * ratio)),
+              clutch: Math.max(3, Math.round(caps.clutch * ratio)),
+            };
+            const maxAttributes = {
+              speed: Math.max(4, Math.round(caps.speed * potRatio)),
+              strength: Math.max(4, Math.round(caps.strength * potRatio)),
+              stamina: Math.max(4, Math.round(caps.stamina * potRatio)),
+              skill: Math.max(4, Math.round(caps.skill * potRatio)),
+              footballIq: Math.max(4, Math.round(caps.footballIq * potRatio)),
+              clutch: Math.max(4, Math.round(caps.clutch * potRatio)),
+            };
+            const tm: Teammate = {
+              id: `${p.id}_${Date.now()}`,
+              name: p.name,
+              position: p.position,
+              jersey: p.jersey,
+              age: p.age,
+              rating: calculateStarRating(attrs, p.position),
+              potential: p.potential,
+              attributes: attrs,
+              maxAttributes,
+              morale: 88,
+              condition: 98,
+              faceId: Math.floor(Math.random() * 12),
+              skinTone: '#c68642',
+              hairColor: '#18181b',
+              isStar: true,
+              salaryM: targetEra === 'NFL' ? 6 : 0,
+              contractYears: 3,
+              classYear: targetEra === 'HIGH_SCHOOL' ? 'So' : targetEra === 'COLLEGE' ? 'Fr' : undefined,
+              stats: { yards: 0, tds: 0, tackles: 0 },
+            };
+            const next: CareerSave = JSON.parse(JSON.stringify(save));
+            const nextFo = next.frontOffice
+              ? { ...getDefaultFrontOffice(next.era), ...next.frontOffice }
+              : getDefaultFrontOffice(next.era);
+            nextFo.cc -= p.costCc;
+            next.frontOffice = nextFo;
+            next.roster.push(tm);
+            next.coachSecurity = Math.min(100, (Number(next.coachSecurity ?? 78) || 78) + 2);
+            onUpdateSave(next);
+            setCoachSignedIds((prev) => [...prev, p.id]);
+            setCoachHubNotice(`ADDED ${p.position} ${p.name.toUpperCase()} TO ${currentTeam.shortName} ROSTER!`);
+          };
+
+          return (
+            <div className="flex flex-col gap-5">
+              <div className="bg-[#062B66] border-2 border-white shadow-[3px_3px_0_#000] p-4 flex flex-wrap items-center justify-between gap-4">
+                <div>
+                  <div className="text-[11px] text-[#E8C14B]">
+                    {coachTitle} · {fo.cc} CC AVAILABLE · SEC {Math.round(save.coachSecurity ?? 78)}%
+                  </div>
+                  <h1 className="text-base sm:text-lg text-white rb-shadow mt-1.5">
+                    {currentTeam.name.toUpperCase()} ({save.roster.length} ROSTER PLAYERS)
+                  </h1>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      retroAudio.play('starrating');
+                      onUpdateSave(startNextSeasonSameTeam(save));
+                    }}
+                    className="rb-pixel-btn bg-[#39B44A] text-white px-5 py-2.5 text-[10px] sm:text-xs"
+                  >
+                    CONTINUE WITH {currentTeam.shortName} ▶
+                  </button>
+                  <button
+                    type="button"
+                    onClick={retireToHallOfFame}
+                    className="rb-pixel-btn bg-[#062B66] text-[#E8C14B] px-4 py-2.5 text-[10px] sm:text-xs"
+                  >
+                    RETIRE TO HALL OF FAME
+                  </button>
+                </div>
+              </div>
+
+              {coachHubNotice && (
+                <div className="border-2 border-[#4ADE80] bg-[#14532D] px-4 py-2 text-[9px] text-white">
+                  {coachHubNotice}
+                </div>
+              )}
+
+              <WireBox
+                title={
+                  targetEra === 'HIGH_SCHOOL'
+                    ? 'INCOMING VARSITY CLASS & SCOUTING TARGETS'
+                    : targetEra === 'COLLEGE'
+                      ? 'TRANSFER PORTAL & RECRUITING CLASS'
+                      : 'NFL DRAFT PROSPECTS & FREE AGENCY TARGETS'
+                }
+              >
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
+                  {prospects.map((p) => {
+                    const signed = coachSignedIds.includes(p.id);
+                    return (
+                      <div
+                        key={p.id}
+                        className="bg-[#062B66] border-2 border-white/60 p-3 flex items-center justify-between gap-3"
+                      >
+                        <div>
+                          <div className="text-[9px] text-[#38BDF8]">{p.tag}</div>
+                          <div className="text-xs text-white mt-1">
+                            {p.position} #{p.jersey} {p.name.toUpperCase()}
+                          </div>
+                          <div className="text-[8px] text-[#E8C14B] mt-1">
+                            OVR {p.rating.toFixed(1)}★ · POT {p.potential.toFixed(1)}★
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={signed}
+                          onClick={() => signCoachOffseasonProspect(p)}
+                          className={`rb-pixel-btn px-3 py-2 text-[9px] ${
+                            signed ? 'bg-[#14532D] text-[#4ADE80]' : 'bg-[#E8C14B] text-black'
+                          }`}
+                          style={signed ? undefined : { textShadow: 'none' }}
+                        >
+                          {signed ? 'SIGNED ✓' : `SIGN (${p.costCc} CC)`}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </WireBox>
+
+              <WireBox title="COACHING CAROUSEL OFFERS (SWITCH PROGRAMS)">
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 pt-1">
+                  {save.pendingOffers.map((off) => {
+                    const t = getTeamByIdForEra(off.teamId, targetEra, save.selectedState);
+                    return (
+                      <div
+                        key={off.id}
+                        className="bg-[#062B66] border-2 border-white/60 p-3 flex flex-col justify-between gap-2.5"
+                      >
+                        <div className="flex items-center gap-2.5">
+                          <TeamLogo team={t} size="sm" />
+                          <div className="min-w-0">
+                            <div className="text-[10px] text-white truncate">{t.name.toUpperCase()}</div>
+                            <div className="text-[8px] text-[#E8C14B] mt-0.5">
+                              {t.conference} · {t.prestige}★
+                            </div>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            retroAudio.play('starrating');
+                            onUpdateSave(acceptCoachCarouselOffer(save, off, targetEra));
+                          }}
+                          className="rb-pixel-btn bg-[#2855FF] text-white w-full py-2 text-[9px]"
+                        >
+                          ACCEPT HC JOB ▶
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </WireBox>
+            </div>
+          );
+        })()}
+
+      {!isCoach && save.phase === 'OFFSEASON_RECRUITING' &&
         (() => {
           const hsEval = evaluateHighSchoolRecruiting(save);
           return (
@@ -656,7 +932,7 @@ export const OffseasonView: React.FC<OffseasonViewProps> = ({
           );
         })()}
 
-      {save.phase === 'OFFSEASON_PORTAL_OR_DRAFT' && (
+      {!isCoach && save.phase === 'OFFSEASON_PORTAL_OR_DRAFT' && (
         <div className="flex flex-col gap-5">
           {draftPromptOpen && save.eraYear === 3 && (
             <div className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-4">
@@ -1053,7 +1329,7 @@ export const OffseasonView: React.FC<OffseasonViewProps> = ({
         </div>
       )}
 
-      {save.phase === 'OFFSEASON_FREE_AGENCY' && (() => {
+      {!isCoach && save.phase === 'OFFSEASON_FREE_AGENCY' && (() => {
         const isExpiring = (Number(save.player.contract.yearsLeft) || 0) <= 0;
         const proposedExtSalary = Math.max(
           2500000,
@@ -1300,9 +1576,13 @@ export const OffseasonView: React.FC<OffseasonViewProps> = ({
 
       {save.phase === 'HALL_OF_FAME' && (
         <div className="bg-[#062B66] border-2 border-[#E8C14B] shadow-[3px_3px_0_#000] p-8 flex flex-col items-center text-center gap-5">
-          <div className="text-[11px] text-[#E8C14B]">CAREER RETIREMENT · HALL OF FAME</div>
+          <div className="text-[11px] text-[#E8C14B]">
+            {isCoach ? 'HEAD COACH RETIREMENT · HALL OF FAME' : 'CAREER RETIREMENT · HALL OF FAME'}
+          </div>
           <h1 className="text-lg sm:text-2xl text-white rb-shadow">
-            {save.player.firstName.toUpperCase()} {save.player.lastName.toUpperCase()} (#{save.player.jersey})
+            {isCoach
+              ? `COACH ${save.player.firstName.toUpperCase()} ${save.player.lastName.toUpperCase()}`
+              : `${save.player.firstName.toUpperCase()} ${save.player.lastName.toUpperCase()} (#${save.player.jersey})`}
           </h1>
           <p className="text-[11px] sm:text-xs text-white/85 max-w-lg leading-relaxed">
             {save.seasonNumber} SEASONS · {save.trophies.length} CHAMPIONSHIP
@@ -1314,17 +1594,17 @@ export const OffseasonView: React.FC<OffseasonViewProps> = ({
               <div className="text-base text-white mt-1 tabular-nums">{save.careerStats.games}</div>
             </div>
             <div className="bg-[#062B66] border-2 border-white/60 p-3">
-              <div className="text-[10px] text-white/75">TOTAL YDS</div>
+              <div className="text-[10px] text-white/75">{isCoach ? 'TEAM OFF YDS' : 'TOTAL YDS'}</div>
               <div className="text-base text-white mt-1 tabular-nums">
                 {Math.round(
-                  save.careerStats.passYards + save.careerStats.rushYards + save.careerStats.recYards
+                  save.careerStats.passYards + save.careerStats.rushYards + (isCoach ? 0 : save.careerStats.recYards)
                 )}
               </div>
             </div>
             <div className="bg-[#062B66] border-2 border-white/60 p-3">
-              <div className="text-[10px] text-white/75">TOTAL TDS</div>
+              <div className="text-[10px] text-white/75">{isCoach ? 'TEAM OFF TDS' : 'TOTAL TDS'}</div>
               <div className="text-base text-[#E8C14B] mt-1 tabular-nums">
-                {save.careerStats.passTD + save.careerStats.rushTD + save.careerStats.recTD}
+                {save.careerStats.passTD + save.careerStats.rushTD + (isCoach ? 0 : save.careerStats.recTD)}
               </div>
             </div>
             <div className="bg-[#062B66] border-2 border-white/60 p-3">
@@ -1335,45 +1615,47 @@ export const OffseasonView: React.FC<OffseasonViewProps> = ({
             </div>
           </div>
 
-          <div className="w-full max-w-xl border-2 border-[#38BDF8] bg-[#041E47] p-4 space-y-2.5">
-            <div className="text-[10px] text-[#38BDF8]">SECOND ACT · STEP ONTO THE SIDELINES</div>
-            <div className="text-[8px] text-white/85">
-              CONTINUE THIS SAVE AS A HEAD COACH — KEEP YOUR TROPHIES &amp; CALL YOUR OWN CUSTOM PLAYBOOK!
+          {!isCoach && (
+            <div className="w-full max-w-xl border-2 border-[#38BDF8] bg-[#041E47] p-4 space-y-2.5">
+              <div className="text-[10px] text-[#38BDF8]">SECOND ACT · STEP ONTO THE SIDELINES</div>
+              <div className="text-[8px] text-white/85">
+                CONTINUE THIS SAVE AS A HEAD COACH — KEEP YOUR TROPHIES &amp; CALL YOUR OWN CUSTOM PLAYBOOK!
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    retroAudio.play('starrating');
+                    onUpdateSave(transitionRetiredPlayerToCoach(save, 'HIGH_SCHOOL'));
+                  }}
+                  className="rb-pixel-btn bg-[#2855FF] text-white py-2 text-[9px]"
+                >
+                  BECOME HS COACH
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    retroAudio.play('starrating');
+                    onUpdateSave(transitionRetiredPlayerToCoach(save, 'COLLEGE'));
+                  }}
+                  className="rb-pixel-btn bg-[#39B44A] text-white py-2 text-[9px]"
+                >
+                  BECOME COLLEGE HC
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    retroAudio.play('starrating');
+                    onUpdateSave(transitionRetiredPlayerToCoach(save, 'NFL'));
+                  }}
+                  className="rb-pixel-btn bg-[#E8C14B] text-black py-2 text-[9px]"
+                  style={{ textShadow: 'none' }}
+                >
+                  BECOME NFL HEAD COACH
+                </button>
+              </div>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  retroAudio.play('starrating');
-                  onUpdateSave(transitionRetiredPlayerToCoach(save, 'HIGH_SCHOOL'));
-                }}
-                className="rb-pixel-btn bg-[#2855FF] text-white py-2 text-[9px]"
-              >
-                BECOME HS COACH
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  retroAudio.play('starrating');
-                  onUpdateSave(transitionRetiredPlayerToCoach(save, 'COLLEGE'));
-                }}
-                className="rb-pixel-btn bg-[#39B44A] text-white py-2 text-[9px]"
-              >
-                BECOME COLLEGE HC
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  retroAudio.play('starrating');
-                  onUpdateSave(transitionRetiredPlayerToCoach(save, 'NFL'));
-                }}
-                className="rb-pixel-btn bg-[#E8C14B] text-black py-2 text-[9px]"
-                style={{ textShadow: 'none' }}
-              >
-                BECOME NFL HEAD COACH
-              </button>
-            </div>
-          </div>
+          )}
 
           <button
             type="button"

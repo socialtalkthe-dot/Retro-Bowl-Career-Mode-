@@ -31,6 +31,7 @@ import {
 } from '../data/collegeFieldAssets';
 import { getTeamPixelCrestDataUrl } from './pixelCrests';
 import { emptyStats } from './careerEngine';
+import { serializeOffensivePlayForEngine } from './playbookEngine';
 import { DifficultyProfile, getBadgeIdsForPlayer, getDifficultyProfile } from './badges';
 
 export const GM_SAVE_INI_KEY = 'RetroBowl.0.savedata.ini';
@@ -1115,10 +1116,13 @@ export function prepareRetroBowlCareerMatch(
     homeEra: homeTeamObj.era,
     difficultyProfile: diffProfile,
     careerMode: save.careerMode ?? 'PLAYER',
-    activeOffensivePlay:
-      save.customPlaybook?.offensive?.find(
-        (p) => p.id === save.customPlaybook?.activeOffenseId
-      ) ?? save.customPlaybook?.offensive?.[0],
+    activeOffensivePlay: (() => {
+      const selectedOff =
+        save.customPlaybook?.offensive?.find(
+          (p) => p.id === save.customPlaybook?.activeOffenseId
+        ) ?? save.customPlaybook?.offensive?.[0];
+      return selectedOff ? serializeOffensivePlayForEngine(selectedOff) : undefined;
+    })(),
     activeDefensivePlay:
       save.customPlaybook?.defensive?.find(
         (p) => p.id === save.customPlaybook?.activeDefenseId

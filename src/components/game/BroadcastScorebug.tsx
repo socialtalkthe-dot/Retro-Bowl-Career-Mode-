@@ -594,10 +594,13 @@ export const BroadcastScorebug: React.FC<BroadcastScorebugProps> = ({
             </div>
           </div>
 
-          {/* Smoked Glass Quarter & Clock */}
+          {/* Smoked Glass Quarter, Game Clock & Play Clock */}
           <div className="flex items-baseline gap-1.5 pl-2 border-l border-white/25 text-[12px] leading-none">
             <span className="text-white/75">{qtrStr}</span>
             <span className="text-white">{clockStr}</span>
+            <span className={`pl-1 border-l border-white/20 ${playClkLow ? 'text-[#EF4444]' : 'text-white/75'}`}>
+              {playClkLabel}
+            </span>
           </div>
 
           {/* High-Contrast #FACC15 Pill */}
@@ -832,6 +835,9 @@ export const BroadcastScorebug: React.FC<BroadcastScorebugProps> = ({
           <div className="flex items-center gap-2 px-2.5 bg-[#080A0E] border-r border-[#2A2F3D] text-[14px] leading-none">
             <span className="text-[#D4AF37]">{qtrStr}</span>
             <span className="text-white">{clockStr}</span>
+            <span className={`pl-1.5 border-l border-[#2A2F3D] text-[12px] ${playClkLow ? 'text-[#EF4444]' : 'text-[#9CA3AF]'}`}>
+              {playClkLabel}
+            </span>
           </div>
 
           {/* Gold Down & Distance Box */}
@@ -930,6 +936,9 @@ export const BroadcastScorebug: React.FC<BroadcastScorebugProps> = ({
           <div className="flex items-center gap-1.5 px-2.5 bg-[#0F172A] border-r border-[#334155] text-[13px] leading-none">
             <span className="text-[#CBD5E1]">{qtrStr}</span>
             <span className="text-white">{clockStr}</span>
+            <span className={`pl-1.5 border-l border-[#334155] text-[12px] ${playClkLow ? 'text-[#EF4444]' : 'text-[#94A3B8]'}`}>
+              {playClkLabel}
+            </span>
           </div>
 
           {/* Bright Gold Down & Distance Box */}
@@ -1003,6 +1012,9 @@ export const BroadcastScorebug: React.FC<BroadcastScorebugProps> = ({
           <div className="flex items-center gap-1.5 px-2.5 bg-[#091126] text-[12px] leading-none">
             <span className="text-[#CBD5E1]">{qtrStr}</span>
             <span className="text-white">{clockStr}</span>
+            <span className={`pl-1.5 border-l border-white/15 ${playClkLow ? 'text-[#EF4444]' : 'text-[#94A3B8]'}`}>
+              {playClkLabel}
+            </span>
           </div>
           <div className="flex items-center px-2.5 bg-[#FBBF24] text-[#091126] text-[12px] leading-none whitespace-nowrap">
             {ddStr}
@@ -1087,6 +1099,9 @@ export const BroadcastScorebug: React.FC<BroadcastScorebugProps> = ({
           <div className="flex items-center gap-1.5 px-2.5 pt-[2px] bg-[#07090D] text-[12px] leading-none">
             <span className="text-white/75">{qtrStr}</span>
             <span className="text-white">{clockStr}</span>
+            <span className={`pl-1.5 border-l border-white/20 ${playClkLow ? 'text-[#EF4444]' : 'text-white/70'}`}>
+              {playClkLabel}
+            </span>
           </div>
           <div className="flex items-center px-2.5 pt-[2px] bg-[#FACC15] text-[#07090D] text-[12px] leading-none whitespace-nowrap">
             {ddStr}
@@ -1164,6 +1179,9 @@ export const BroadcastScorebug: React.FC<BroadcastScorebugProps> = ({
           <div className="flex items-center gap-1.5 px-2.5 border-l border-white/25 bg-[#08090C] text-[13px] leading-none">
             <span className="text-white/75">{qtrStr}</span>
             <span className="text-white">{clockStr}</span>
+            <span className={`pl-1.5 border-l border-white/20 text-[12px] ${playClkLow ? 'text-[#EF4444]' : 'text-white/70'}`}>
+              {playClkLabel}
+            </span>
           </div>
 
           {/* Electric Orange Down & Distance Box */}
@@ -1235,6 +1253,9 @@ export const BroadcastScorebug: React.FC<BroadcastScorebugProps> = ({
           <div className="flex items-center gap-1.5 px-2.5 bg-[#0F172A] border-r border-white/30 text-[13px] leading-none">
             <span className="text-[#93C5FD]">QTR {Math.max(1, data.quarter)}</span>
             <span className="text-white">{clockStr}</span>
+            <span className={`pl-1.5 border-l border-white/25 text-[12px] ${playClkLow ? 'text-[#EF4444]' : 'text-[#93C5FD]'}`}>
+              {playClkLabel}
+            </span>
           </div>
 
           {/* Gold Down & Distance Box */}

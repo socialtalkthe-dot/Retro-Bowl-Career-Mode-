@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import {
   drawRetroSprite,
+  getRetroCoachSprite,
   getRetroPortraitSprite,
   PortraitColors,
   useRetroAtlasReady,
@@ -29,16 +30,15 @@ export const PixelPortrait: React.FC<PixelPortraitProps> = ({
   jerseyNumber,
   size = 64,
   isCoach = false,
-  coachIndex = 0,
+  coachIndex,
 }) => {
   const ready = useRetroAtlasReady();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   const portraitChoice = isCoach
-    ? {
-        spriteName: `spr_coaches_0${(Math.abs(coachIndex) % 4) + 1}`,
-        frame: Math.abs(faceStyle) % 8,
-      }
+    ? getRetroCoachSprite(
+        coachIndex !== undefined ? coachIndex * 9 + Math.abs(Math.round(faceStyle) || 0) : faceStyle
+      )
     : getRetroPortraitSprite(skinTone, faceStyle);
 
   useEffect(() => {

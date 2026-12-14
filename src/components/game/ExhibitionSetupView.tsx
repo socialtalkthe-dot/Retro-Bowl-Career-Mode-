@@ -382,39 +382,66 @@ export const ExhibitionSetupView: React.FC<ExhibitionSetupViewProps> = ({
       </div>
 
       <div className="max-w-5xl w-full mx-auto my-auto py-4 space-y-5">
-        {lastBoxScore && (
-          <WireBox
-            title={`FINAL: ${awayTeam.shortName} ${lastBoxScore.myScore} - ${lastBoxScore.oppScore} ${homeTeam.shortName}`}
-            stageBg="#2855FF"
-          >
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1 text-center">
-              <div className="bg-[#062B66] border border-white/60 p-2">
-                <div className="text-[7px] text-white/75">PASSING</div>
-                <div className="text-[10px] text-[#E8C14B] mt-1 tabular-nums">
-                  {lastBoxScore.stats.passComp}/{lastBoxScore.stats.passAtt} · {lastBoxScore.stats.passYards}Y · {lastBoxScore.stats.passTD}TD
-                </div>
+        {lastBoxScore && (() => {
+          const st = lastBoxScore.stats;
+          const isTeamView = controlMode === 'CPU_VS_CPU' || controlMode === 'HUMAN_VS_HUMAN';
+          const tiles = isTeamView
+            ? [
+                { label: 'PASSING', value: `${st.passComp}/${st.passAtt} · ${st.passYards}Y · ${st.passTD}TD` },
+                { label: 'RUSHING', value: `${st.rushAtt} CAR · ${st.rushYards}Y · ${st.rushTD}TD` },
+                { label: 'RECEIVING', value: `${st.receptions}/${st.targets} REC · ${st.recYards}Y · ${st.recTD}TD` },
+                { label: 'DEF / ST', value: `${st.tackles} TCK · ${st.sacks} SCK · FG ${st.fgMade}/${st.fgAtt}` },
+              ]
+            : position === 'QB'
+              ? [
+                  { label: 'PASSING', value: `${st.passComp}/${st.passAtt} · ${st.passYards}Y` },
+                  { label: 'PASS TD / INT', value: `${st.passTD} TD · ${st.interceptions} INT` },
+                  { label: 'RUSHING', value: `${st.rushAtt} CAR · ${st.rushYards}Y · ${st.rushTD}TD` },
+                  { label: 'COMP %', value: st.passAtt > 0 ? `${Math.round((st.passComp / st.passAtt) * 100)}%` : '0%' },
+                ]
+              : position === 'RB' || position === 'WR' || position === 'TE' || position === 'KR' || position === 'PR'
+                ? [
+                    { label: position === 'RB' ? 'CAR / REC' : 'REC / TGT', value: position === 'RB' ? `${st.rushAtt} / ${st.receptions}` : `${st.receptions}/${Math.max(st.targets, st.receptions)}` },
+                    { label: 'SCRIMMAGE YDS', value: `${Math.round((st.rushYards || 0) + (st.recYards || 0))} YDS` },
+                    { label: 'TOUCHDOWNS', value: `${Math.round((st.rushTD || 0) + (st.recTD || 0))} TD` },
+                    { label: 'LONG PLAY', value: `${Math.round(st.longestPlay || 0)} YD` },
+                  ]
+                : position === 'OL'
+                  ? [
+                      { label: 'KEY BLOCKS', value: `${Math.round(st.blocks || 0)}` },
+                      { label: 'PANCAKES', value: `${Math.round(st.pancakes || 0)}` },
+                      { label: 'SACKS ALLOWED', value: `${Math.round(st.sacksAllowed || 0)}` },
+                      { label: 'TEAM OFFENSE', value: `${Math.round((st.passYards || 0) + (st.rushYards || 0))} YDS` },
+                    ]
+                  : position === 'K' || position === 'P'
+                    ? [
+                        { label: 'FG MADE / ATT', value: `${st.fgMade}/${st.fgAtt}` },
+                        { label: 'FG LONG', value: `${st.fgLong} YD` },
+                        { label: 'PAT MADE / ATT', value: `${st.xpMade}/${st.xpAtt}` },
+                        { label: 'PUNTS / IN 20', value: `${st.punts || 0}/${st.puntIn20 || 0}` },
+                      ]
+                    : [
+                        { label: 'TACKLES', value: `${st.tackles} (${st.tfl} TFL)` },
+                        { label: 'SACKS', value: `${st.sacks}` },
+                        { label: 'DEF INT', value: `${st.defInt}` },
+                        { label: 'PASS DEFL', value: `${st.passDeflections}` },
+                      ];
+          return (
+            <WireBox
+              title={`FINAL: ${awayTeam.shortName} ${lastBoxScore.myScore} - ${lastBoxScore.oppScore} ${homeTeam.shortName}`}
+              stageBg="#2855FF"
+            >
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1 text-center">
+                {tiles.map((t) => (
+                  <div key={t.label} className="bg-[#062B66] border border-white/60 p-2">
+                    <div className="text-[7px] text-white/75">{t.label}</div>
+                    <div className="text-[10px] text-[#E8C14B] mt-1 tabular-nums">{t.value}</div>
+                  </div>
+                ))}
               </div>
-              <div className="bg-[#062B66] border border-white/60 p-2">
-                <div className="text-[7px] text-white/75">RUSHING</div>
-                <div className="text-[10px] text-[#E8C14B] mt-1 tabular-nums">
-                  {lastBoxScore.stats.rushAtt} CAR · {lastBoxScore.stats.rushYards}Y · {lastBoxScore.stats.rushTD}TD
-                </div>
-              </div>
-              <div className="bg-[#062B66] border border-white/60 p-2">
-                <div className="text-[7px] text-white/75">RECEIVING</div>
-                <div className="text-[10px] text-[#E8C14B] mt-1 tabular-nums">
-                  {lastBoxScore.stats.receptions}/{lastBoxScore.stats.targets} REC · {lastBoxScore.stats.recYards}Y · {lastBoxScore.stats.recTD}TD
-                </div>
-              </div>
-              <div className="bg-[#062B66] border border-white/60 p-2">
-                <div className="text-[7px] text-white/75">DEF / ST</div>
-                <div className="text-[10px] text-[#E8C14B] mt-1 tabular-nums">
-                  {lastBoxScore.stats.tackles} TCK · {lastBoxScore.stats.sacks} SCK · FG {lastBoxScore.stats.fgMade}/{lastBoxScore.stats.fgAtt}
-                </div>
-              </div>
-            </div>
-          </WireBox>
-        )}
+            </WireBox>
+          );
+        })()}
 
         {/* Team Pickers + Independent Cross-Mode Filters + Sprites + Star Ratings */}
         <WireBox
@@ -839,7 +866,7 @@ export const ExhibitionSetupView: React.FC<ExhibitionSetupViewProps> = ({
             </div>
           </WireBox>
 
-          <WireBox title="DIFFICULTY (GLOBAL SYNC)" stageBg="#2855FF">
+          <WireBox title="DIFFICULTY" stageBg="#2855FF">
             <div className="grid grid-cols-5 gap-1.5 pt-1">
               {DIFFICULTIES.map((diff) => (
                 <button
