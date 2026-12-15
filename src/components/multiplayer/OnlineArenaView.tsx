@@ -628,9 +628,13 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
           status?: GlobalOnlinePlayer['status'];
           roomCode?: string;
           lastSeenMs?: number;
+          updatedAt?: { toMillis?: () => number };
         };
         if (!d.uid) return;
-        if (typeof d.lastSeenMs !== 'number' || now - d.lastSeenMs > 65000) {
+        const serverTs = typeof d.updatedAt?.toMillis === 'function' ? d.updatedAt.toMillis() : 0;
+        const clientTs = typeof d.lastSeenMs === 'number' ? d.lastSeenMs : 0;
+        const effectiveTs = serverTs > 0 ? serverTs : clientTs;
+        if (!effectiveTs || (Math.abs(now - effectiveTs) > 180000 && Math.abs(now - clientTs) > 180000)) {
           return;
         }
         nextPlayers.push({
@@ -641,7 +645,7 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
           teamId: d.teamId || 'nfl_kc',
           status: d.status || 'ONLINE',
           roomCode: d.roomCode || null,
-          lastSeenMs: d.lastSeenMs,
+          lastSeenMs: effectiveTs,
         });
       });
       setFbPlayers(nextPlayers);
@@ -726,9 +730,13 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
             status?: GlobalOnlinePlayer['status'];
             roomCode?: string;
             lastSeenMs?: number;
+            updatedAt?: { toMillis?: () => number };
           };
           if (!d.uid) return;
-          if (typeof d.lastSeenMs !== 'number' || now - d.lastSeenMs > 65000) {
+          const serverTs = typeof d.updatedAt?.toMillis === 'function' ? d.updatedAt.toMillis() : 0;
+          const clientTs = typeof d.lastSeenMs === 'number' ? d.lastSeenMs : 0;
+          const effectiveTs = serverTs > 0 ? serverTs : clientTs;
+          if (!effectiveTs || (Math.abs(now - effectiveTs) > 180000 && Math.abs(now - clientTs) > 180000)) {
             return;
           }
           next.push({
@@ -739,7 +747,7 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
             teamId: d.teamId || 'nfl_kc',
             status: d.status || 'ONLINE',
             roomCode: d.roomCode || null,
-            lastSeenMs: d.lastSeenMs,
+            lastSeenMs: effectiveTs,
           });
         });
         setFbPlayers(next);
@@ -761,9 +769,9 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
     );
 
     const staleSweep = window.setInterval(() => {
-      const cutoff = Date.now() - 65000;
+      const nowMs = Date.now();
       setFbPlayers((prev) => {
-        const fresh = prev.filter((p) => (p.lastSeenMs ?? 0) >= cutoff);
+        const fresh = prev.filter((p) => Math.abs(nowMs - (p.lastSeenMs ?? 0)) <= 180000);
         return fresh.length === prev.length ? prev : fresh;
       });
     }, 3000);
@@ -1162,15 +1170,21 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
     [mergedOnlinePlayers, isDistinctMember]
   );
 
-  const createHostedRoom = (privateFlag: boolean, title?: string) => {
+  const createHostedRoom = async (privateFlag: boolean, title?: string) => {
     setEloBanner(null);
     setNoOpponentModal(false);
     setLobbyErrorMsg(null);
     const cleanTitle = (title || roomNameInput).trim().slice(0, 48) || `${selectedFormat} ARENA`;
     const oppTeam = teamBId === teamAId ? 'nfl_dal' : teamBId;
 
+    let uidNow = fbActiveUid;
+    if (db && !uidNow && !fbRulesMissing) {
+      const user = await ensureFirebaseAnonymousSession().catch(() => null);
+      uidNow = user?.uid || '';
+    }
+
     // Canonical Firebase Lobby path so Host & Guest always share the exact same `lobbies/{roomId}` doc
-    if (db && fbActiveUid) {
+    if (db && uidNow && !fbRulesMissing) {
       const fbCode = Math.random()
         .toString(36)
         .toUpperCase()
@@ -1193,15 +1207,15 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
         player2Ready: false,
         countdownEndsAt: 0,
         weather: 'SUN',
-        hostClientId: `fb_${fbActiveUid}`,
+        hostClientId: `fb_${uidNow}`,
         myScore: 0,
         oppScore: 0,
         playSeed: Date.now(),
         latestPlay: 'LOBBY OPENED ON GLOBAL SERVER',
         members: [
           {
-            clientId: `fb_${fbActiveUid}`,
-            uid: fbActiveUid,
+            clientId: `fb_${uidNow}`,
+            uid: uidNow,
             name: resolvedPlayerName,
             elo: myElo,
             side: 'MY',
@@ -1219,49 +1233,48 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
           },
         ],
       };
-      setFbChatMessages([]);
-      setFbGuestTeamId('');
-      setActiveRoom(lobbyPayload);
-      void setDoc(doc(db, 'lobbies', fbCode), {
-        roomId: fbCode,
-        roomCode: fbCode,
-        name: cleanTitle,
-        hostUid: fbActiveUid,
-        hostName: resolvedPlayerName.slice(0, 40),
-        hostElo: Math.max(100, Math.min(4000, Math.round(myElo))),
-        hostTeam: teamAId.slice(0, 64),
-        guestUid: '',
-        guestName: '',
-        guestElo: 1000,
-        guestTeam: oppTeam.slice(0, 64),
-        status: 'waiting',
-        playerCount: 1,
-        isPublic: !privateFlag,
-        mode: selectedFormat === '1v1' ? 'SOLO' : 'COOP',
-        quarterLength,
-        difficulty: sharedDifficulty,
-        evenTeams,
-        player1Ready: false,
-        player2Ready: false,
-        countdownEndsAt: 0,
-        homeScore: 0,
-        awayScore: 0,
-        messages: [],
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      })
-        .then(() => {
-          setLobbyErrorMsg(null);
-        })
-        .catch((err) => {
-          setLobbyErrorMsg('FIREBASE LOBBY SYNC ERROR — RETRYING...');
-          try {
-            handleFirestoreError(err, OperationType.WRITE, `lobbies/${fbCode}`);
-          } catch {
-            // Non-fatal fallback
-          }
+      try {
+        await setDoc(doc(db, 'lobbies', fbCode), {
+          roomId: fbCode,
+          roomCode: fbCode,
+          name: cleanTitle,
+          hostUid: uidNow,
+          hostName: resolvedPlayerName.slice(0, 40),
+          hostElo: Math.max(100, Math.min(4000, Math.round(myElo))),
+          hostTeam: teamAId.slice(0, 64),
+          guestUid: '',
+          guestName: '',
+          guestElo: 1000,
+          guestTeam: oppTeam.slice(0, 64),
+          status: 'waiting',
+          playerCount: 1,
+          isPublic: !privateFlag,
+          mode: selectedFormat === '1v1' ? 'SOLO' : 'COOP',
+          quarterLength,
+          difficulty: sharedDifficulty,
+          evenTeams,
+          player1Ready: false,
+          player2Ready: false,
+          countdownEndsAt: 0,
+          homeScore: 0,
+          awayScore: 0,
+          messages: [],
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
         });
-      return;
+        setFbChatMessages([]);
+        setFbGuestTeamId('');
+        setActiveRoom(lobbyPayload);
+        setLobbyErrorMsg(null);
+        return;
+      } catch (err) {
+        setLobbyErrorMsg('FIREBASE LOBBY SYNC ERROR — FALLING BACK TO SERVER...');
+        try {
+          handleFirestoreError(err, OperationType.WRITE, `lobbies/${fbCode}`);
+        } catch {
+          // Non-fatal fallback
+        }
+      }
     }
 
     const createPayload = {
@@ -1284,32 +1297,33 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
       ...createPayload,
     });
     if (!sent) {
-      void postOnlineApi<{ room?: ServerRoomRecord; rooms?: ServerRoomSummary[] }>(
+      const res = await postOnlineApi<{ room?: ServerRoomRecord; rooms?: ServerRoomSummary[] }>(
         '/api/online/rooms/create',
         createPayload
-      ).then((res) => {
-        if (res?.room) setActiveRoom(res.room);
-        if (Array.isArray(res?.rooms)) setPublicRooms(res.rooms);
-      });
+      );
+      if (res?.room) setActiveRoom(res.room);
+      if (Array.isArray(res?.rooms)) setPublicRooms(res.rooms);
     }
   };
 
   const handleJoinRoom = useCallback(
-    (targetCode: string) => {
+    async (targetCode: string) => {
       const clean = targetCode.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
       if (!clean) return;
       setEloBanner(null);
       setLobbyErrorMsg(null);
 
-      if (db && fbActiveUid) {
-        void (async () => {
-          try {
-            const roomRef = doc(db, 'lobbies', clean);
-            const snap = await getDoc(roomRef);
-            if (!snap.exists()) {
-              setEloBanner(`ROOM ${clean} NOT FOUND.`);
-              return;
-            }
+      let uidNow = fbActiveUid;
+      if (db && !uidNow && !fbRulesMissing) {
+        const user = await ensureFirebaseAnonymousSession().catch(() => null);
+        uidNow = user?.uid || '';
+      }
+
+      if (db && uidNow && !fbRulesMissing) {
+        try {
+          const roomRef = doc(db, 'lobbies', clean);
+          const snap = await getDoc(roomRef);
+          if (snap.exists()) {
             const d = snap.data() as {
               roomId: string;
               roomCode: string;
@@ -1346,15 +1360,15 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
               setEloBanner('ROOM MATCH ALREADY IN PROGRESS OR FINISHED.');
               return;
             }
-            if (d.guestUid && d.guestUid !== fbActiveUid) {
+            if (d.guestUid && d.guestUid !== uidNow) {
               setEloBanner('ROOM IS ALREADY FULL.');
               return;
             }
             const chosenGuestTeam =
               teamAId && teamAId !== d.hostTeam ? teamAId : d.guestTeam || 'nfl_phi';
-            if (d.hostUid !== fbActiveUid && d.guestUid !== fbActiveUid) {
+            if (d.hostUid !== uidNow && d.guestUid !== uidNow) {
               await updateDoc(roomRef, {
-                guestUid: fbActiveUid,
+                guestUid: uidNow,
                 guestName: resolvedPlayerName.slice(0, 40),
                 guestElo: Math.max(100, Math.min(4000, Math.round(myElo))),
                 guestTeam: chosenGuestTeam.slice(0, 64),
@@ -1401,11 +1415,11 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
                   side: 'MY',
                   position: lockedPos,
                 },
-                ...(d.hostUid !== fbActiveUid
+                ...(d.hostUid !== uidNow
                   ? [
                       {
-                        clientId: `fb_${fbActiveUid}`,
-                        uid: fbActiveUid,
+                        clientId: `fb_${uidNow}`,
+                        uid: uidNow,
                         name: resolvedPlayerName,
                         elo: myElo,
                         side: 'OPP' as const,
@@ -1425,16 +1439,16 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
                 },
               ],
             });
-          } catch (err) {
-            setLobbyErrorMsg('UNABLE TO JOIN LOBBY — CHECK ROOM CODE.');
-            try {
-              handleFirestoreError(err, OperationType.WRITE, `lobbies/${clean}`);
-            } catch {
-              // Non-fatal fallback
-            }
+            return;
           }
-        })();
-        return;
+        } catch (err) {
+          setLobbyErrorMsg('UNABLE TO CHECK GLOBAL ROOM — TRYING SERVER...');
+          try {
+            handleFirestoreError(err, OperationType.WRITE, `lobbies/${clean}`);
+          } catch {
+            // Non-fatal fallback
+          }
+        }
       }
 
       const joinPayload = {
@@ -1450,21 +1464,22 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
         ...joinPayload,
       });
       if (!sent) {
-        void postOnlineApi<{ room?: ServerRoomRecord; rooms?: ServerRoomSummary[]; error?: string }>(
+        const res = await postOnlineApi<{ room?: ServerRoomRecord; rooms?: ServerRoomSummary[]; error?: string }>(
           '/api/online/rooms/join',
           joinPayload
-        ).then((res) => {
-          if (res?.room) {
-            setActiveRoom(res.room);
-            launchLiveRoomMatch(res.room);
-          } else if (res?.error) {
-            setEloBanner(res.error.toUpperCase());
-          }
-          if (Array.isArray(res?.rooms)) setPublicRooms(res.rooms);
-        });
+        );
+        if (res?.room) {
+          setActiveRoom(res.room);
+          launchLiveRoomMatch(res.room);
+        } else if (res?.error) {
+          setEloBanner(res.error.toUpperCase());
+        } else {
+          setEloBanner(`ROOM ${clean} NOT FOUND.`);
+        }
+        if (Array.isArray(res?.rooms)) setPublicRooms(res.rooms);
       }
     },
-    [fbActiveUid, launchLiveRoomMatch, lockedPos, myElo, myUid, postOnlineApi, resolvedPlayerName, sendWs, teamAId]
+    [fbActiveUid, fbRulesMissing, launchLiveRoomMatch, lockedPos, myElo, myUid, postOnlineApi, resolvedPlayerName, sendWs, teamAId]
   );
 
   // Auto-join open Firebase room immediately if matchmaking search detects one
@@ -2506,6 +2521,12 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
       {eloBanner && (
         <div className="rb-wire-box p-3 text-[9px] text-[#E8C14B]">
           {eloBanner}
+        </div>
+      )}
+
+      {lobbyErrorMsg && (
+        <div className="rb-wire-box bg-[#C82323] border-2 border-white p-3 text-[9px] text-white">
+          {lobbyErrorMsg}
         </div>
       )}
 

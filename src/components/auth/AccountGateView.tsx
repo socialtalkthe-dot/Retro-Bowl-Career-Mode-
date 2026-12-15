@@ -257,11 +257,11 @@ export const ModeSelectView: React.FC<ModeSelectViewProps> = ({
 
   return (
     <div
-      className="w-screen h-screen overflow-y-auto bg-[#2855FF] text-white flex flex-col justify-between p-4 sm:p-6 select-none"
-      style={{ ['--rb-stage-bg' as string]: '#2855FF' }}
+      className="w-screen h-screen overflow-y-auto bg-[#062B66] text-white flex flex-col justify-between select-none"
+      style={{ ['--rb-stage-bg' as string]: '#062B66' }}
     >
-      {/* Classic Retro Bowl Top Strip */}
-      <div className="w-full flex flex-wrap items-center justify-between gap-2 pb-3 border-b-2 border-white">
+      {/* Slim Retro Bowl Utility Strip */}
+      <div className="w-full px-4 sm:px-6 pt-3 pb-2 flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
           {editingName ? (
             <form onSubmit={commitNameEdit} className="flex items-center gap-1.5">
@@ -271,7 +271,7 @@ export const ModeSelectView: React.FC<ModeSelectViewProps> = ({
                 value={nameDraft}
                 onChange={(e) => setNameDraft(e.target.value)}
                 autoFocus
-                className="bg-[#062B66] border-2 border-[#E8C14B] px-2 py-1 text-[9px] text-white w-36 focus:outline-none"
+                className="bg-[#041D48] border-2 border-[#E8C14B] px-2 py-1 text-[9px] text-white w-36 focus:outline-none"
               />
               <button
                 type="submit"
@@ -293,7 +293,7 @@ export const ModeSelectView: React.FC<ModeSelectViewProps> = ({
             </form>
           ) : (
             <>
-              <span className="bg-[#E8C14B] text-black px-2.5 py-1.5 border-2 border-white text-[9px]">
+              <span className="bg-[#E8C14B] text-black px-2.5 py-1 border-2 border-white text-[9px]">
                 {(account.displayName || account.username).toUpperCase()}
               </span>
               {onUpdateDisplayName && (
@@ -304,25 +304,25 @@ export const ModeSelectView: React.FC<ModeSelectViewProps> = ({
                     setNameDraft(account.displayName || account.username);
                     setEditingName(true);
                   }}
-                  className="rb-pixel-btn bg-[#062B66] text-[#E8C14B] px-2.5 py-1.5 text-[8px]"
+                  className="rb-pixel-btn bg-[#2855FF] text-white px-2 py-1 text-[8px]"
                 >
-                  EDIT NAME ✎
+                  ✎
                 </button>
               )}
             </>
           )}
-          <span className="bg-[#062B66] text-white px-2.5 py-1.5 border-2 border-white text-[9px]">
+          <span className="bg-[#041D48] text-[#E8C14B] px-2.5 py-1 border-2 border-white text-[9px]">
             {account.onlineElo} ELO
           </span>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 text-[8px]">
-          <PWAInstallButton />
+        <div className="flex flex-wrap items-center gap-1.5 text-[8px]">
+          <PWAInstallButton compact />
           {onExportBackup && (
             <button
               type="button"
               onClick={onExportBackup}
-              className="rb-pixel-btn bg-[#2855FF] text-white px-3 py-1.5"
+              className="rb-pixel-btn bg-[#2855FF] text-white px-2.5 py-1"
             >
               BACKUP
             </button>
@@ -331,7 +331,7 @@ export const ModeSelectView: React.FC<ModeSelectViewProps> = ({
             <button
               type="button"
               onClick={onImportBackup}
-              className="rb-pixel-btn bg-[#2855FF] text-white px-3 py-1.5"
+              className="rb-pixel-btn bg-[#2855FF] text-white px-2.5 py-1"
             >
               RESTORE
             </button>
@@ -339,20 +339,18 @@ export const ModeSelectView: React.FC<ModeSelectViewProps> = ({
           <button
             type="button"
             onClick={onSignOut}
-            className="rb-pixel-btn bg-[#C82323] text-white px-3 py-1.5"
+            className="rb-pixel-btn bg-[#C82323] text-white px-2.5 py-1"
           >
-            SWITCH USER
+            EXIT
           </button>
         </div>
       </div>
 
       {backupNotice && (
-        <div className="w-full mt-3">
+        <div className="max-w-[560px] w-full mx-auto px-4">
           <div
-            className={`px-4 py-2 border-2 border-white text-[9px] ${
-              backupNotice.kind === 'ok'
-                ? 'bg-[#39B44A] text-white'
-                : 'bg-[#C82323] text-white'
+            className={`px-3 py-1.5 border-2 border-white text-[8px] ${
+              backupNotice.kind === 'ok' ? 'bg-[#39B44A] text-white' : 'bg-[#C82323] text-white'
             }`}
           >
             {backupNotice.text}
@@ -360,97 +358,111 @@ export const ModeSelectView: React.FC<ModeSelectViewProps> = ({
         </div>
       )}
 
-      {/* Authentic Retro Bowl Stacked Menu Buttons */}
-      <div className="max-w-[560px] w-full mx-auto my-auto py-4 space-y-4">
-        <div className="text-center space-y-2">
-          <div className="text-lg sm:text-2xl text-[#E8C14B] rb-shadow tracking-wider">
-            RETRO BOWL CAREER
+      {/* Authentic Retro Bowl Turf-Accented Title Stage */}
+      <div className="w-full my-auto py-3 space-y-5">
+        <div
+          className="w-full border-y-4 border-white py-5 px-4 text-center shadow-[0_6px_0_#000]"
+          style={{
+            background:
+              'repeating-linear-gradient(90deg, #277330 0px, #277330 48px, #22662A 48px, #22662A 96px)',
+          }}
+        >
+          <div className="text-xs sm:text-sm text-white rb-shadow tracking-widest">
+            <span className="text-[#EF4444]">★</span>
+            <span className="text-white mx-1">★</span>
+            <span className="text-[#38BDF8]">★</span>
+            <span className="mx-3 text-[#E8C14B]">RETRO BOWL</span>
+            <span className="text-[#38BDF8]">★</span>
+            <span className="text-white mx-1">★</span>
+            <span className="text-[#EF4444]">★</span>
           </div>
-          <RetroSectionTitle title="MAIN MENU" />
+          <div className="text-xl sm:text-3xl text-white rb-shadow tracking-wider mt-1.5">
+            CAREER EDITION
+          </div>
         </div>
 
-        <WireBox title="SELECT GAME MODE" stageBg="#2855FF" className="p-4 sm:p-5 space-y-2.5">
+        <div className="max-w-[520px] w-full mx-auto px-4 space-y-2.5">
           <button
             type="button"
             onClick={() => {
               retroAudio.play('click');
               onPickCareer();
             }}
-            className="rb-pixel-btn w-full bg-[#39B44A] text-white px-4 py-3.5 flex items-center justify-between gap-3 text-left"
+            className="rb-pixel-btn w-full bg-[#E8C14B] text-black px-5 py-4 flex items-center justify-between gap-3 text-left"
+            style={{ textShadow: 'none' }}
           >
             <div>
-              <div className="text-xs sm:text-sm text-white">CAREER MODE</div>
-              <div className="text-[8px] text-[#E6E682] mt-1">
-                HS / COLLEGE / PRO · {saveCount}/5 SLOTS
+              <div className="text-xs sm:text-sm font-bold">CAREER MODE</div>
+              <div className="text-[8px] text-black/75 mt-1">
+                PLAYER OR HEAD COACH · HS / COLLEGE / PRO ({saveCount}/5 SLOTS)
               </div>
             </div>
-            <PixelPlayArrow color="#E8C14B" size={14} />
+            <PixelPlayArrow color="#000000" size={14} />
           </button>
 
-          <button
-            type="button"
-            onClick={() => {
-              retroAudio.play('click');
-              onPickExhibition();
-            }}
-            className="rb-pixel-btn w-full bg-[#2855FF] text-white px-4 py-3 flex items-center justify-between gap-3 text-left"
-          >
-            <span className="text-[10px] sm:text-xs">EXHIBITION MATCH</span>
-            <PixelPlayArrow color="#E8C14B" size={12} />
-          </button>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <button
+              type="button"
+              onClick={() => {
+                retroAudio.play('click');
+                onPickExhibition();
+              }}
+              className="rb-pixel-btn bg-[#2855FF] text-white px-4 py-3 flex items-center justify-between gap-2 text-left"
+            >
+              <span className="text-[10px]">EXHIBITION</span>
+              <PixelPlayArrow color="#E8C14B" size={11} />
+            </button>
 
-          <button
-            type="button"
-            onClick={() => {
-              retroAudio.play('click');
-              onPickOnline();
-            }}
-            className="rb-pixel-btn w-full bg-[#2855FF] text-white px-4 py-3 flex items-center justify-between gap-3 text-left"
-          >
-            <span className="text-[10px] sm:text-xs">ONLINE ARENA (1V1 - 5V5)</span>
-            <PixelPlayArrow color="#E8C14B" size={12} />
-          </button>
+            <button
+              type="button"
+              onClick={() => {
+                retroAudio.play('click');
+                onPickOnline();
+              }}
+              className="rb-pixel-btn bg-[#39B44A] text-white px-4 py-3 flex items-center justify-between gap-2 text-left"
+            >
+              <span className="text-[10px]">ONLINE ARENA</span>
+              <PixelPlayArrow color="#E8C14B" size={11} />
+            </button>
+          </div>
 
-          <button
-            type="button"
-            onClick={() => {
-              retroAudio.play('click');
-              onPickLeagues();
-            }}
-            className="rb-pixel-btn w-full bg-[#2855FF] text-white px-4 py-3 flex items-center justify-between gap-3 text-left"
-          >
-            <span className="text-[10px] sm:text-xs">LEAGUES &amp; TOURNEYS</span>
-            <PixelPlayArrow color="#E8C14B" size={12} />
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              retroAudio.play('click');
-              onPickCustom();
-            }}
-            className="rb-pixel-btn w-full bg-[#2855FF] text-white px-4 py-3 flex items-center justify-between gap-3 text-left"
-          >
-            <span className="text-[10px] sm:text-xs">CUSTOM TEAMS &amp; LEAGUES</span>
-            <PixelPlayArrow color="#E8C14B" size={12} />
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              retroAudio.play('click');
-              onPickRankings();
-            }}
-            className="rb-pixel-btn w-full bg-[#062B66] text-[#E8C14B] px-4 py-3 flex items-center justify-between gap-3 text-left"
-          >
-            <span className="text-[10px] sm:text-xs">GLOBAL RANKINGS</span>
-            <PixelPlayArrow color="#E8C14B" size={12} />
-          </button>
-        </WireBox>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                retroAudio.play('click');
+                onPickLeagues();
+              }}
+              className="rb-pixel-btn bg-[#041D48] text-white px-3 py-2.5 text-[9px] text-center"
+            >
+              LEAGUES
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                retroAudio.play('click');
+                onPickCustom();
+              }}
+              className="rb-pixel-btn bg-[#041D48] text-white px-3 py-2.5 text-[9px] text-center"
+            >
+              CUSTOM TEAMS
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                retroAudio.play('click');
+                onPickRankings();
+              }}
+              className="rb-pixel-btn bg-[#041D48] text-[#E8C14B] px-3 py-2.5 text-[9px] text-center"
+            >
+              RANKINGS
+            </button>
+          </div>
+        </div>
       </div>
 
-      <div className="w-full text-center text-[8px] text-white/80 pt-1">
-        RETRO BOWL CAREER EDITION
+      <div className="w-full text-center text-[8px] text-white/75 pb-3">
+        TAP ANY MODE TO BEGIN
       </div>
     </div>
   );

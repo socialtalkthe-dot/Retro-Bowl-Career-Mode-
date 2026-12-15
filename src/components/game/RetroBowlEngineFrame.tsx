@@ -29,6 +29,7 @@ import {
 import { serializeOffensivePlayForEngine } from '../../engine/playbookEngine';
 import { BroadcastScorebug, ScorebugData } from './BroadcastScorebug';
 import { PlaybookView } from '../career/PlaybookView';
+import { MoraleFace } from '../shared/RetroUi';
 
 interface OnlineMultiplayerFrameConfig {
   role: 'HOST' | 'GUEST';
@@ -86,10 +87,10 @@ interface RetroBowlEngineFrameProps {
   isPlayoff?: boolean;
   playoffRoundName?: string;
   timeslot?: 'AFTERNOON' | 'SNF' | 'MNF';
-  practiceMode?: 0 | 1 | 2 | 3;
-  practiceSequence?: 'ALL' | 'PASS' | 'RUSH' | 'KICK';
+  practiceMode?: 0 | 1 | 2 | 3 | 4;
+  practiceSequence?: 'ALL' | 'PASS' | 'RUSH' | 'KICK' | 'TWO_MIN';
   practiceSummaryText?: string;
-  onPracticeComplete?: (payload: { sequence: string; xpEarned: number; condGain: number }) => void;
+  onPracticeComplete?: (payload: { sequence: string; xpEarned: number; condGain: number; clutchBonus?: number }) => void;
   initialSnapshot: RetroBowlSaveSnapshot;
   onSyncCompletedMatch: (
     myScore: number,
@@ -277,11 +278,13 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
           rep: 1,
           successCount: 0,
           message:
-            practiceMode === 3
-              ? 'PASSING DRILL: DRAG BACK TO AIM — AVOID RED DEFENDERS'
-              : practiceMode === 2
-                ? 'RUSHING & JUKE DRILL: W / S TO JUKE — D TO DIVE'
-                : 'KICKING DRILL: LOCK AIM & GREEN POWER ZONE',
+            practiceMode === 4
+              ? '2-MINUTE DRILL: Q4 2:00 • 1 TIMEOUT • SCORE TD TO WIN (+1 CLUTCH)'
+              : practiceMode === 3
+                ? 'PASSING DRILL: DRAG BACK TO AIM — AVOID RED DEFENDERS'
+                : practiceMode === 2
+                  ? 'RUSHING & JUKE DRILL: W / S TO JUKE — D TO DIVE'
+                  : 'KICKING DRILL: LOCK AIM & GREEN POWER ZONE',
         }
       : null
   );
@@ -289,6 +292,11 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
     sequence: string;
     xpEarned: number;
     condGain: number;
+    clutchBonus?: number;
+  } | null>(null);
+  const [practiceFailedInfo, setPracticeFailedInfo] = useState<{
+    sequence: string;
+    reason: string;
   } | null>(null);
   const [replayAvailable, setReplayAvailable] = useState<{ label: string; yards: number; ts: number } | null>(null);
   const [replayPlaying, setReplayPlaying] = useState<{ label: string } | null>(null);
@@ -511,6 +519,7 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
     Boolean(conversionPrompt) ||
     Boolean(fourthDownPrompt) ||
     Boolean(practiceCompleteInfo) ||
+    Boolean(practiceFailedInfo) ||
     Boolean(penaltyFlag) ||
     showPlaybookDrawer;
 
@@ -541,7 +550,7 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
   useEffect(() => {
     if (
       !gameLoaded ||
-      practiceMode > 0 ||
+      (practiceMode > 0 && practiceMode !== 4) ||
       isOnlineGuest ||
       playClockSeconds <= 0 ||
       shouldFreezeEngine ||
@@ -1179,11 +1188,22 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
           sequence?: string;
           xpEarned?: number;
           condGain?: number;
+          clutchBonus?: number;
         };
         setPracticeCompleteInfo({
           sequence: typeof rawDone.sequence === 'string' ? rawDone.sequence : practiceSequence || 'ALL',
           xpEarned: typeof rawDone.xpEarned === 'number' ? Math.round(rawDone.xpEarned) : 55,
           condGain: typeof rawDone.condGain === 'number' ? Math.round(rawDone.condGain) : 4,
+          clutchBonus: typeof rawDone.clutchBonus === 'number' ? Math.round(rawDone.clutchBonus) : undefined,
+        });
+      } else if (data.type === 'RB_PRACTICE_FAILED') {
+        const rawFail = data as unknown as {
+          sequence?: string;
+          reason?: string;
+        };
+        setPracticeFailedInfo({
+          sequence: typeof rawFail.sequence === 'string' ? rawFail.sequence : practiceSequence || 'TWO_MIN',
+          reason: typeof rawFail.reason === 'string' && rawFail.reason ? rawFail.reason : 'DRIVE STOPPED!',
         });
       } else if (data.type === 'RB_LIVE_STATE') {
         setGameLoaded(true);
@@ -1387,196 +1407,14 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
     : position;
   const hudIsDef = ['DL', 'LB', 'DB', 'CB', 'S', 'DEF'].includes(hudPos);
   const showSwitchControl =
-    practiceMode === 0 && (playBothSides || isDefensePos || onDefenseNow || liveState.isLivePlay);
+    (practiceMode === 0 || practiceMode === 4) &&
+    (playBothSides || isDefensePos || onDefenseNow || liveState.isLivePlay);
 
   return (
     <div className="fixed inset-0 w-screen h-screen overflow-hidden bg-[#070B14] flex flex-col select-none">
-      {/* Slim Top HUD Strip (outside field canvas so top sidelines are never covered) */}
-      <div className="shrink-0 w-full bg-[#062B66] border-b-2 border-white px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 z-30">
-        <div className="flex items-center gap-2 pointer-events-none">
-          <div className="bg-[#041D48] border-2 border-white px-2.5 py-0.5 flex items-center gap-2">
-            <span className="text-[11px] text-[#E8C14B]">
-              {practiceMode > 0
-                ? `TRAINING · ${
-                    (practiceStatus?.drillMode || practiceMode) === 3
-                      ? 'PASSING'
-                      : (practiceStatus?.drillMode || practiceMode) === 2
-                        ? 'RUSHING'
-                        : 'KICKING'
-                  }`
-                : isCoachCareer
-                  ? `HC · ${myTeam.shortName}`
-                  : `${displayCtrlPos} ${displayCtrlPos === position ? `#${jersey}` : 'CTRL'}`}
-            </span>
-            <span className="hidden sm:inline text-[11px] text-white truncate max-w-[140px]">
-              {playerName.toUpperCase()}
-            </span>
-          </div>
-          {practiceMode === 0 && (isDefensePos || onDefenseNow) && (
-            <div className="bg-[#041D48] border-2 border-[#E8C14B] px-2.5 py-0.5">
-              <span className="text-[11px] text-[#E8C14B]">{activeCoverage.label}</span>
-            </div>
-          )}
-          {practiceMode === 0 && liveStadiumPulse >= 55 && (
-            <div className="hidden md:flex bg-[#7F1D1D] border-2 border-[#E8C14B] px-2 py-0.5">
-              <span className="text-[9px] text-[#E8C14B]">
-                PULSE {Math.round(liveStadiumPulse)}%
-              </span>
-            </div>
-          )}
-          {practiceMode === 0 && defenseAdaptedLevel >= 1 && (
-            <div className="hidden lg:flex bg-[#92400E] border-2 border-white px-2 py-0.5">
-              <span className="text-[9px] text-[#E8C14B]">
-                CPU KEYED{defenseAdaptedLevel >= 2 ? ' MAX' : ''}
-              </span>
-            </div>
-          )}
-        </div>
-
-        <div className="flex items-center gap-1.5 flex-wrap">
-          {practiceMode > 0 ? (
-            <div className="bg-[#041D48] border-2 border-[#4ADE80] px-2.5 py-0.5 text-[11px] text-[#4ADE80] pointer-events-none">
-              REP {practiceStatus?.rep ?? 1} · HITS {practiceStatus?.successCount ?? 0}
-            </div>
-          ) : (
-            showStatsHud && (
-              <div className="bg-[#041D48] border-2 border-white px-2.5 py-0.5 text-[11px] text-[#E8C14B] pointer-events-none tabular-nums">
-                {(isCoachCareer || (playBothSides && !['K', 'P', 'KR', 'PR'].includes(hudPos))) ? (
-                  onDefenseNow || hudIsDef ? (
-                    <>TEAM DEF · {Math.round(s.tackles)} TCK · {Math.round(s.sacks)} SCK · {Math.round(s.defInts || s.ints)} INT</>
-                  ) : (
-                    <>TEAM OFF · {Math.round(s.passComp)}/{Math.round(s.passAtt)} {Math.round(s.passYds)} PYD · {Math.round(s.rushYds)} RYD · {Math.round(s.passTd + s.rushTd)} TD</>
-                  )
-                ) : (
-                  <>
-                    {hudPos === 'QB' && (
-                      <>
-                        PASS {Math.round(s.passComp)}/{Math.round(s.passAtt)} {Math.round(s.passYds)}Y · {Math.round(s.passTd)} TD
-                        {s.rushAtt > 0 ? ` · ${Math.round(s.rushYds)} RSH` : ''}
-                        {s.ints > 0 ? ` · ${Math.round(s.ints)} INT` : ''}
-                      </>
-                    )}
-                    {hudPos === 'RB' && (
-                      <>
-                        RUSH {Math.round(s.rushAtt)} CAR {Math.round(s.rushYds)}Y
-                        {s.receptions > 0 || s.targets > 0 ? ` · REC ${Math.round(s.receptions)}/${Math.round(s.targets)} ${Math.round(s.recYds)}Y` : ''}
-                        {` · ${Math.round(s.rushTd + s.recTd || s.tds)} TD`}
-                      </>
-                    )}
-                    {(hudPos === 'WR' || hudPos === 'TE') && (
-                      <>REC {Math.round(s.receptions)}/{Math.round(s.targets)} {Math.round(s.recYds)}Y · {Math.round(s.recTd || s.tds)} TD</>
-                    )}
-                    {hudPos === 'OL' && (
-                      <>BLK {Math.round(s.blocks)} · {myTeam.shortName} {isHome ? Math.round(liveState.homeScore) : Math.round(liveState.awayScore)}</>
-                    )}
-                    {hudIsDef && (
-                      <>{Math.round(s.tackles)} TCK · {Math.round(s.sacks)} SCK · {Math.round(s.defInts || s.ints)} INT</>
-                    )}
-                    {hudPos === 'K' && (
-                      <>FG {Math.round(s.fgMade)}/{Math.round(s.fgAtt)} · PAT {Math.round(s.xpMade)}/{Math.round(s.xpAtt)} · LNG {Math.round(s.fgLong)}Y</>
-                    )}
-                    {hudPos === 'P' && (
-                      <>PUNT {Math.round(s.punts)} · {Math.round(s.puntYds)}Y · {Math.round(s.puntIn20)} I20</>
-                    )}
-                    {(hudPos === 'KR' || hudPos === 'PR') && (
-                      <>RET {Math.round(s.retYds)}Y · {Math.round(s.recTd || s.tds)} TD</>
-                    )}
-                  </>
-                )}
-              </div>
-            )
-          )}
-
-          {showSwitchControl && (
-            <button
-              type="button"
-              onClick={handleSwitchPlayer}
-              title="Switch controlled player (Spacebar)"
-              className="px-2.5 py-0.5 bg-[#E8C14B] border-2 border-white text-[10px] text-black cursor-pointer hover:brightness-110"
-            >
-              SWITCH [SPC]
-            </button>
-          )}
-
-          {practiceMode === 0 && replaysMode !== 'OFF' && (replayPlaying ? (
-            <button
-              type="button"
-              onClick={handleStopReplay}
-              className="px-2.5 py-0.5 bg-[#DC2626] border-2 border-white text-[10px] text-white cursor-pointer"
-            >
-              SKIP REPLAY
-            </button>
-          ) : replayAvailable ? (
-            <button
-              type="button"
-              onClick={handleTriggerReplay}
-              className="px-2.5 py-0.5 bg-[#16A34A] border-2 border-[#E8C14B] text-[10px] text-[#E8C14B] cursor-pointer"
-            >
-              REPLAY ({replayAvailable.label})
-            </button>
-          ) : null)}
-
-          {practiceMode === 0 && (
-            <button
-              type="button"
-              onClick={() => setShowStatsHud((v) => !v)}
-              className={`px-2.5 py-0.5 border-2 text-[10px] cursor-pointer ${
-                showStatsHud
-                  ? 'bg-[#E8C14B] border-white text-black'
-                  : 'bg-[#041D48] border-white text-[#E8C14B]'
-              }`}
-            >
-              STATS
-            </button>
-          )}
-
-          {practiceMode === 0 && (
-            <button
-              type="button"
-              onClick={handleToggleSidelineWatch}
-              className={`px-2.5 py-0.5 border-2 text-[10px] cursor-pointer ${
-                sidelineWatch
-                  ? 'bg-[#2855FF] border-[#E8C14B] text-[#E8C14B]'
-                  : 'bg-[#041D48] border-white text-white'
-              }`}
-            >
-              SIM:{sidelineWatch ? 'WATCH' : 'AUTO'}
-            </button>
-          )}
-
-          {practiceMode === 0 && (isDefensePos || playBothSides) && (
-            <button
-              type="button"
-              onClick={() => setShowDefBar((v) => !v)}
-              className="px-2.5 py-0.5 bg-[#041D48] border-2 border-[#E8C14B] text-[10px] text-[#E8C14B] cursor-pointer"
-            >
-              COV
-            </button>
-          )}
-
-          {onOpenOptions && practiceMode === 0 && (
-            <button
-              type="button"
-              onClick={onOpenOptions}
-              className="px-2.5 py-0.5 bg-[#2855FF] border-2 border-white text-[10px] text-white cursor-pointer"
-            >
-              OPT
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={() => setIsPaused(true)}
-            className="px-2.5 py-0.5 bg-[#041D48] border-2 border-white text-[10px] text-white cursor-pointer"
-          >
-            PAUSE
-          </button>
-        </div>
-      </div>
-
-      {/* Unobstructed Engine Field Stage */}
+      {/* Unobstructed Full-Bleed Stadium Field Stage with Floating Stands Overlay */}
       <div
-        className="flex-1 min-h-0 relative w-full bg-[#142f18] overflow-hidden"
+        className="flex-1 min-h-0 relative w-full bg-[#090D16] overflow-hidden"
         onMouseDown={() => {
           try {
             iframeRef.current?.focus();
@@ -1586,6 +1424,169 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
           }
         }}
       >
+        {/* Clean Floating Retro Bowl Stands HUD (Top-Left Player/Team Statline + Top-Right Controls) */}
+        <div className="absolute top-1.5 inset-x-2.5 sm:inset-x-4 z-30 flex items-start justify-between gap-2 pointer-events-none">
+          <div className="flex items-center gap-2 bg-[#040812]/72 border border-white/25 px-2.5 py-1 shadow-[0_2px_0_rgba(0,0,0,0.85)] min-w-0">
+            <MoraleFace morale={85} size={18} />
+            <div className="flex items-center gap-2 min-w-0 text-[10px] sm:text-[11px] tabular-nums">
+              <span className="text-white rb-shadow truncate max-w-[140px]">
+                {practiceMode > 0 && practiceMode !== 4
+                  ? `${
+                      (practiceStatus?.drillMode || practiceMode) === 3
+                        ? 'PASSING'
+                        : (practiceStatus?.drillMode || practiceMode) === 2
+                          ? 'RUSHING'
+                          : 'KICKING'
+                    }`
+                  : practiceMode === 4
+                    ? '2-MIN DRILL'
+                    : isCoachCareer
+                      ? `HC ${playerName.split(' ').pop()?.toUpperCase() || myTeam.shortName}`
+                      : `${playerName.toUpperCase()}`}
+              </span>
+              {practiceMode > 0 && practiceMode !== 4 ? (
+                <span className="text-[#4ADE80] rb-shadow">
+                  REP {practiceStatus?.rep ?? 1} · HITS {practiceStatus?.successCount ?? 0}
+                </span>
+              ) : (
+                showStatsHud && (
+                  <span className="text-[#E8C14B] rb-shadow truncate">
+                    {(isCoachCareer || (playBothSides && !['K', 'P', 'KR', 'PR'].includes(hudPos))) ? (
+                      onDefenseNow || hudIsDef ? (
+                        <>{Math.round(s.tackles)} TCK {Math.round(s.sacks)} SCK {Math.round(s.defInts || s.ints)} INT</>
+                      ) : (
+                        <>{Math.round(s.passComp)}/{Math.round(s.passAtt)} {Math.round(s.passYds)} PYD {Math.round(s.rushYds)} RYD {Math.round(s.passTd + s.rushTd)} TD</>
+                      )
+                    ) : (
+                      <>
+                        {hudPos === 'QB' && (
+                          <>
+                            {Math.round(s.passComp)}/{Math.round(s.passAtt)} {Math.round(s.passYds)} YDS {Math.round(s.passTd)} TD {Math.round(s.ints)} INT
+                          </>
+                        )}
+                        {hudPos === 'RB' && (
+                          <>
+                            {Math.round(s.rushAtt)} CAR {Math.round(s.rushYds)} YDS {Math.round(s.rushTd + s.recTd || s.tds)} TD
+                          </>
+                        )}
+                        {(hudPos === 'WR' || hudPos === 'TE') && (
+                          <>{Math.round(s.receptions)}/{Math.round(s.targets)} {Math.round(s.recYds)} YDS {Math.round(s.recTd || s.tds)} TD</>
+                        )}
+                        {hudPos === 'OL' && (
+                          <>{Math.round(s.blocks)} BLK · {myTeam.shortName}</>
+                        )}
+                        {hudIsDef && (
+                          <>{Math.round(s.tackles)} TCK {Math.round(s.sacks)} SCK {Math.round(s.defInts || s.ints)} INT</>
+                        )}
+                        {hudPos === 'K' && (
+                          <>FG {Math.round(s.fgMade)}/{Math.round(s.fgAtt)} PAT {Math.round(s.xpMade)}/{Math.round(s.xpAtt)}</>
+                        )}
+                        {hudPos === 'P' && (
+                          <>{Math.round(s.punts)} P · {Math.round(s.puntYds)} YDS</>
+                        )}
+                        {(hudPos === 'KR' || hudPos === 'PR') && (
+                          <>{Math.round(s.retYds)} RET YDS · {Math.round(s.recTd || s.tds)} TD</>
+                        )}
+                      </>
+                    )}
+                  </span>
+                )
+              )}
+              {practiceMode === 0 && (isDefensePos || onDefenseNow) && (
+                <span className="px-1.5 py-0.5 bg-[#062B66] border border-[#E8C14B] text-[9px] text-[#E8C14B]">
+                  {activeCoverage.label}
+                </span>
+              )}
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1 pointer-events-auto flex-wrap justify-end">
+            {showSwitchControl && (
+              <button
+                type="button"
+                onClick={handleSwitchPlayer}
+                title="Switch controlled player (Spacebar)"
+                className="px-2 py-0.5 bg-[#E8C14B] border border-white text-[9px] text-black font-bold cursor-pointer"
+              >
+                SW
+              </button>
+            )}
+
+            {practiceMode === 0 && replaysMode !== 'OFF' && (replayPlaying ? (
+              <button
+                type="button"
+                onClick={handleStopReplay}
+                className="px-2 py-0.5 bg-[#DC2626] border border-white text-[9px] text-white cursor-pointer"
+              >
+                SKIP
+              </button>
+            ) : replayAvailable ? (
+              <button
+                type="button"
+                onClick={handleTriggerReplay}
+                className="px-2 py-0.5 bg-[#16A34A] border border-[#E8C14B] text-[9px] text-[#E8C14B] cursor-pointer"
+              >
+                REPLAY
+              </button>
+            ) : null)}
+
+            {(practiceMode === 0 || practiceMode === 4) && (
+              <button
+                type="button"
+                onClick={() => setShowStatsHud((v) => !v)}
+                className={`px-2 py-0.5 border text-[9px] cursor-pointer ${
+                  showStatsHud
+                    ? 'bg-[#E8C14B] border-white text-black font-bold'
+                    : 'bg-[#040812]/80 border-white/70 text-[#E8C14B]'
+                }`}
+              >
+                STATS
+              </button>
+            )}
+
+            {practiceMode === 0 && (
+              <button
+                type="button"
+                onClick={handleToggleSidelineWatch}
+                className={`px-2 py-0.5 border text-[9px] cursor-pointer ${
+                  sidelineWatch
+                    ? 'bg-[#2855FF] border-[#E8C14B] text-[#E8C14B]'
+                    : 'bg-[#040812]/80 border-white/70 text-white'
+                }`}
+              >
+                {sidelineWatch ? 'WATCH' : 'SIM'}
+              </button>
+            )}
+
+            {practiceMode === 0 && (isDefensePos || playBothSides) && (
+              <button
+                type="button"
+                onClick={() => setShowDefBar((v) => !v)}
+                className="px-2 py-0.5 bg-[#040812]/80 border border-[#E8C14B] text-[9px] text-[#E8C14B] cursor-pointer"
+              >
+                COV
+              </button>
+            )}
+
+            {onOpenOptions && practiceMode === 0 && (
+              <button
+                type="button"
+                onClick={onOpenOptions}
+                className="px-2 py-0.5 bg-[#2855FF] border border-white text-[9px] text-white cursor-pointer"
+              >
+                OPT
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setIsPaused(true)}
+              className="px-2 py-0.5 bg-[#040812]/80 border border-white/80 text-[9px] text-white cursor-pointer"
+            >
+              II
+            </button>
+          </div>
+        </div>
         {!gameLoaded && (
           <div className="absolute inset-0 z-20 bg-[#2855FF] flex flex-col items-center justify-center gap-3 pointer-events-none">
             <div className="text-sm text-[#E8C14B] rb-shadow">
@@ -1834,8 +1835,8 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
 
         {/* Live Practice Instruction Banner */}
         {practiceMode > 0 && practiceStatus && !shouldFreezeEngine && (
-          <div className="absolute top-2 left-1/2 -translate-x-1/2 z-30 pointer-events-none max-w-[92vw]">
-            <div className="bg-[#062B66]/95 border-2 border-[#E8C14B] px-4 py-1.5 shadow-[3px_3px_0_#000] text-center">
+          <div className="absolute top-10 left-1/2 -translate-x-1/2 z-30 pointer-events-none max-w-[92vw]">
+            <div className="bg-[#040812]/85 border-2 border-[#E8C14B] px-3 py-1 shadow-[3px_3px_0_#000] text-center">
               <span className="text-[8px] sm:text-[9px] text-[#E8C14B]">
                 {practiceStatus.message.toUpperCase()}
               </span>
@@ -2145,10 +2146,11 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
         <div className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-4">
           <div className="bg-[#062B66] border-2 border-[#E8C14B] shadow-[3px_3px_0_#000] max-w-md w-full p-6 space-y-4 text-center">
             <div className="text-sm text-[#E8C14B] rb-shadow">
-              TRAINING COMPLETE!
+              {practiceCompleteInfo.sequence === 'TWO_MIN' ? '2-MINUTE DRILL WON!' : 'TRAINING COMPLETE!'}
             </div>
             <div className="text-[10px] text-[#4ADE80]">
               +{practiceCompleteInfo.xpEarned} BASE XP EARNED
+              {practiceCompleteInfo.clutchBonus ? ` · +${practiceCompleteInfo.clutchBonus} CLUTCH` : ''}
             </div>
             <div className="text-[8px] text-white/85 leading-relaxed">
               {practiceSummaryText ||
@@ -2169,6 +2171,40 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
             >
               CLAIM REWARDS &amp; RETURN &gt;
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* 2-MINUTE DRILL FAILED / RETRY MODAL */}
+      {practiceFailedInfo && (
+        <div className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-4">
+          <div className="bg-[#062B66] border-2 border-[#EF4444] shadow-[3px_3px_0_#000] max-w-md w-full p-6 space-y-4 text-center">
+            <div className="text-sm text-[#EF4444] rb-shadow">2-MINUTE DRILL FAILED</div>
+            <div className="text-[9px] text-white leading-relaxed">{practiceFailedInfo.reason}</div>
+            <div className="grid grid-cols-2 gap-3 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setPracticeFailedInfo(null);
+                  setGameLoaded(false);
+                  setReloadNonce((n) => n + 1);
+                }}
+                className="rb-pixel-btn py-3 bg-[#E8C14B] text-black text-[9px]"
+                style={{ textShadow: 'none' }}
+              >
+                RETRY DRILL
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setPracticeFailedInfo(null);
+                  onAbort();
+                }}
+                className="rb-pixel-btn py-3 bg-[#C82323] text-white text-[9px]"
+              >
+                RETURN TO HUB
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -2240,7 +2276,7 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
       )}
 
       {/* Docked Broadcast Scorebug Below the Field (Compact 36px-42px Bottom-Center) */}
-      {practiceMode === 0 && (
+      {(practiceMode === 0 || practiceMode === 4) && (
         <div className="shrink-0 w-full bg-[#070B14] border-t-2 border-white py-1.5 px-2 flex items-center justify-center z-30">
           <div className="scale-[0.88] md:scale-100 origin-center max-w-full">
             <BroadcastScorebug

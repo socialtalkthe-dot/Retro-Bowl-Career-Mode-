@@ -55,8 +55,8 @@ function clamp100(v: number): number {
 
 /* Authentic Retro Bowl On-Field Practice Drill Launcher Helpers */
 const PRACTICE_DRILLS: Array<{
-  sequence: 'ALL' | 'PASS' | 'RUSH' | 'KICK';
-  drillType: 1 | 2 | 3;
+  sequence: 'ALL' | 'PASS' | 'RUSH' | 'KICK' | 'TWO_MIN';
+  drillType: 1 | 2 | 3 | 4;
   title: string;
   subtitle: string;
   xpBase: number;
@@ -104,6 +104,16 @@ const PRACTICE_DRILLS: Array<{
     gpaCost: 0.05,
     btnBg: 'bg-[#062B66] text-[#E8C14B]',
   },
+  {
+    sequence: 'TWO_MIN',
+    drillType: 4,
+    title: '2-MINUTE DRILL',
+    subtitle: 'OWN 25 · Q4 2:00 · DOWN 17-21 · 1 TO · TD WINS +1 CLUTCH',
+    xpBase: 65,
+    condCost: 10,
+    gpaCost: 0.05,
+    btnBg: 'bg-[#B91C1C] text-white',
+  },
 ];
 
 export const CareerHub: React.FC<CareerHubProps> = ({
@@ -134,8 +144,8 @@ export const CareerHub: React.FC<CareerHubProps> = ({
   const [showLevelUpModal, setShowLevelUpModal] = useState(false);
   const [showTrainingModal, setShowTrainingModal] = useState(false);
   const [livePracticeSession, setLivePracticeSession] = useState<{
-    drillType: 1 | 2 | 3;
-    sequence: 'ALL' | 'PASS' | 'RUSH' | 'KICK';
+    drillType: 1 | 2 | 3 | 4;
+    sequence: 'ALL' | 'PASS' | 'RUSH' | 'KICK' | 'TWO_MIN';
     snapshot: RetroBowlSaveSnapshot;
     config: BridgeConfigPayload;
     title: string;
@@ -349,10 +359,13 @@ export const CareerHub: React.FC<CareerHubProps> = ({
     sequence: string;
     xpEarned: number;
     condGain: number;
+    clutchBonus?: number;
   }) => {
     retroAudio.play('starrating');
     const mult = 1 + drillXpBonusPct / 100;
-    const finalXp = Math.round(payload.xpEarned * mult);
+    const isTwoMinWin = payload.sequence === 'TWO_MIN' || Boolean(payload.clutchBonus);
+    const bonusCoachXp = isCoach && isTwoMinWin ? 25 : 0;
+    const finalXp = Math.round(payload.xpEarned * mult) + bonusCoachXp;
     const condCost = livePracticeSession?.condCost ?? 8;
     const gpaCost = livePracticeSession?.gpaCost ?? 0;
 
@@ -367,6 +380,7 @@ export const CareerHub: React.FC<CareerHubProps> = ({
     next.weeklyTrainingRepsUsed = nextReps;
     next.weeklyTrainingDone = nextReps >= MAX_WEEKLY_TRAINING_REPS;
     next.player.morale = clamp100(next.player.morale + 2);
+    let clutchMsg = '';
     if (!isCoach) {
       next.player.condition = clamp100(next.player.condition - condCost);
       if (next.era !== 'NFL' && gpaCost > 0) {
@@ -375,6 +389,17 @@ export const CareerHub: React.FC<CareerHubProps> = ({
             Math.max(1.5, Math.min(4.0, (Number(next.player.relationships.gpa) || 3.0) - gpaCost)) *
               100
           ) / 100;
+      }
+      if (isTwoMinWin) {
+        const capClutch = next.player.maxAttributes.clutch ?? 10;
+        const prevClutch = next.player.attributes.clutch ?? 5;
+        if (prevClutch < capClutch) {
+          next.player.attributes.clutch = Math.min(capClutch, prevClutch + (payload.clutchBonus ?? 1));
+          next.player.starRating = calculateStarRating(next.player.attributes, next.player.position);
+          clutchMsg = ' · +1 CLUTCH!';
+        } else {
+          clutchMsg = ' · CLUTCH MAXED!';
+        }
       }
     }
     next.player.xp += finalXp;
@@ -392,10 +417,16 @@ export const CareerHub: React.FC<CareerHubProps> = ({
     setLivePracticeSession(null);
     const rem = Math.max(0, MAX_WEEKLY_TRAINING_REPS - nextReps);
     const gpaMsg = gpaCost > 0 ? `, -${gpaCost.toFixed(2)} GPA` : '';
+    const drillLabel =
+      payload.sequence === 'ALL'
+        ? 'FULL TUTORIAL'
+        : payload.sequence === 'TWO_MIN'
+          ? '2-MINUTE DRILL'
+          : `${payload.sequence} DRILL`;
     setDrillBanner(
       isCoach
         ? `TEAM PRACTICE REP ${nextReps}/${MAX_WEEKLY_TRAINING_REPS}: +${finalXp} COACH XP · +2% MORALE · ${rem} REPS LEFT`
-        : `${payload.sequence === 'ALL' ? 'FULL TUTORIAL' : payload.sequence + ' DRILL'} REP ${nextReps}/${MAX_WEEKLY_TRAINING_REPS}: +${finalXp} XP (-${condCost} COND${gpaMsg}) · ${rem} REPS LEFT${gainedSp > 0 ? ` · +${gainedSp} SP!` : ''}`
+        : `${drillLabel} REP ${nextReps}/${MAX_WEEKLY_TRAINING_REPS}: +${finalXp} XP${clutchMsg} (-${condCost} COND${gpaMsg}) · ${rem} REPS LEFT${gainedSp > 0 ? ` · +${gainedSp} SP!` : ''}`
     );
   };
 
@@ -445,21 +476,14 @@ export const CareerHub: React.FC<CareerHubProps> = ({
     );
   }
 
-  const eraHeader =
-    save.era === 'HIGH_SCHOOL'
-      ? 'HIGH SCHOOL'
-      : save.era === 'COLLEGE'
-        ? 'RETRO BOWL COLLEGE'
-        : 'RETRO BOWL';
-
   return (
     <div className="flex-1 w-full flex flex-col justify-between select-none pb-2">
-      {/* Top Header Strip */}
-      <div className="w-full mx-auto px-4 sm:px-6 pt-2.5 pb-2 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <div className="border-2 border-white bg-[#062B66] px-2.5 py-1 flex items-center gap-2 text-[9px] shadow-[3px_3px_0_#000]">
+      {/* Authentic Uncluttered Retro Bowl Top Header Strip */}
+      <div className="w-full mx-auto px-4 sm:px-6 pt-2 pb-1.5 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 shrink-0">
+          <div className="border-2 border-white bg-[#062B66] px-2.5 py-1 flex items-center gap-1.5 text-[10px] shadow-[2px_2px_0_#000]">
             <span className="text-white tabular-nums">{fo.cc}</span>
-            <span className="inline-flex w-4 h-4 bg-[#E8C14B] border border-black text-black text-[6px] items-center justify-center">
+            <span className="inline-flex px-1 py-0.5 bg-[#E8C14B] border border-black text-black text-[6px]">
               CC
             </span>
           </div>
@@ -469,44 +493,28 @@ export const CareerHub: React.FC<CareerHubProps> = ({
               onClick={onOpenShop}
               className="rb-pixel-btn bg-[#062B66] px-2.5 py-1 text-[8px] text-[#E8C14B]"
             >
-              ${(Number(save.player.cash) || 0).toLocaleString()} · SHOP
+              ${(Number(save.player.cash) || 0).toLocaleString()}
             </button>
           )}
         </div>
 
-        <div className="text-center">
-          <div className="text-xs sm:text-sm text-white rb-shadow">
-            <span className="text-[#EF4444]">*</span>
-            <span className="text-white">*</span>
-            <span className="text-[#94A3B8]">*</span>
-            <span className="mx-3">{eraHeader}</span>
-            <span className="text-[#94A3B8]">*</span>
-            <span className="text-white">*</span>
-            <span className="text-[#EF4444]">*</span>
-          </div>
-          <div className="flex items-center justify-center gap-2 mt-0.5">
+        <div className="flex flex-col items-center min-w-0">
+          <div className="flex items-center justify-center gap-2 min-w-0">
             <TeamLogo team={myTeam} size="xs" />
-            <div className="text-[8px] text-[#E8C14B]">
-              {myTeam.name.toUpperCase()} ({Number(myRow.wins) || 0}-{Number(myRow.losses) || 0}) ·{' '}
-              {save.careerMode === 'COACH'
-                ? `COACH ${save.player.lastName.toUpperCase()}`
-                : `#${save.player.jersey} ${save.player.lastName.toUpperCase()} (${save.player.position})`}
-            </div>
+            <span className="text-xs sm:text-sm text-white rb-shadow truncate">
+              {myTeam.name.toUpperCase()} ({Number(myRow.wins) || 0}-{Number(myRow.losses) || 0})
+            </span>
+            <TeamLogo team={myTeam} size="xs" />
+          </div>
+          <div className="text-[7px] text-[#E8C14B] tracking-wide truncate">
+            {isCoach
+              ? `HC ${save.player.lastName.toUpperCase()} · SEC ${clamp100(save.coachSecurity ?? 78)}%`
+              : `#${save.player.jersey} ${save.player.lastName.toUpperCase()} (${save.player.position}) · DEPTH #${save.depthChartString ?? 1}${save.era !== 'NFL' ? ` · GPA ${(Number(save.player.relationships.gpa) || 3.0).toFixed(2)}` : ''}`}
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="border-2 border-white bg-[#062B66] px-2 py-1 text-[7px] text-[#4ADE80] shadow-[3px_3px_0_#000]">
-            {isCoach
-              ? `HEAD COACH · SEC ${clamp100(save.coachSecurity ?? 78)}%`
-              : `DEPTH #${save.depthChartString ?? 1} · TRUST ${save.coachTrustGrade ?? 78}%`}
-          </div>
-          {!isCoach && save.era !== 'NFL' && (
-            <div className="border-2 border-white bg-[#062B66] px-2.5 py-1 text-[8px] text-white shadow-[3px_3px_0_#000]">
-              GPA {(Number(save.player.relationships.gpa) || 3.0).toFixed(2)}
-            </div>
-          )}
-          <div className="border-2 border-white bg-[#062B66] px-2.5 py-1 text-[9px] text-white shadow-[3px_3px_0_#000]">
+        <div className="flex items-center gap-1.5 shrink-0">
+          <div className="border-2 border-white bg-[#062B66] px-2 py-1 text-[9px] text-white shadow-[2px_2px_0_#000]">
             Y{save.seasonNumber}
           </div>
           {onOpenSaveSlots && (
@@ -516,7 +524,7 @@ export const CareerHub: React.FC<CareerHubProps> = ({
                 retroAudio.play('click');
                 onOpenSaveSlots();
               }}
-              className="rb-pixel-btn bg-[#2855FF] text-[#E8C14B] px-2.5 py-1 text-[8px]"
+              className="rb-pixel-btn bg-[#062B66] text-[#E8C14B] px-2 py-1 text-[8px]"
             >
               SLOTS
             </button>
@@ -528,9 +536,9 @@ export const CareerHub: React.FC<CareerHubProps> = ({
                 retroAudio.play('click');
                 onSaveAndExit();
               }}
-              className="rb-pixel-btn bg-[#C82323] text-white px-2.5 py-1 text-[8px]"
+              className="rb-pixel-btn bg-[#C82323] text-white px-2 py-1 text-[8px]"
             >
-              SAVE &amp; EXIT
+              EXIT
             </button>
           )}
         </div>

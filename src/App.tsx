@@ -648,7 +648,8 @@ export default function App() {
         className="rb-viewport-frame w-full h-full flex-1 min-h-0 flex flex-col overflow-hidden"
         style={{ ['--rb-stage-bg' as string]: stageBg }}
       >
-        {/* Crisp Retro Bowl Top Header Strip */}
+        {/* Crisp Retro Bowl Top Header Strip (hidden in Career mode so Hub/Creator headers are never clipped) */}
+        {appMode !== 'CAREER' && (
         <header className="border-b-2 border-white bg-[#062B66] shrink-0 z-30">
           <div className="px-3 h-11 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 shrink-0">
@@ -664,60 +665,44 @@ export default function App() {
               >
                 ★ RETRO BOWL
               </button>
-              {appMode === 'CAREER' && activeSave && (() => {
-                const hudTeam = getTeamByIdForEra(activeSave.teamId, activeSave.era, activeSave.selectedState);
-                const hudRow = activeSave.standings?.[activeSave.teamId];
-                const w = Number(hudRow?.wins ?? 0) || 0;
-                const l = Number(hudRow?.losses ?? 0) || 0;
-                return (
-                  <div className="hidden sm:flex items-center gap-1.5 border-2 border-white bg-[#2855FF] px-2 py-0.5">
-                    <TeamLogo team={hudTeam} size="xs" />
-                    <span className="text-[8px] text-white whitespace-nowrap">
-                      {hudTeam.shortName} ({w}-{l})
-                    </span>
-                  </div>
-                );
-              })()}
             </div>
 
-            {appMode !== 'CAREER' && (
-              <nav className="hidden md:flex items-center gap-1.5 text-[8px]">
+            <nav className="hidden md:flex items-center gap-1.5 text-[8px]">
+              <button
+                type="button"
+                onClick={() => {
+                  retroAudio.play('click');
+                  setAppMode('CAREER');
+                }}
+                className="rb-pixel-btn bg-[#2855FF] text-white px-2 py-1"
+              >
+                CAREER
+              </button>
+              {(
+                [
+                  { id: 'ONLINE', label: 'ARENA' },
+                  { id: 'EXHIBITION', label: 'EXHIBITION' },
+                  { id: 'LEAGUES', label: 'LEAGUES' },
+                  { id: 'CUSTOM', label: 'CUSTOM' },
+                  { id: 'RANKINGS', label: 'RANKS' },
+                ] as const
+              ).map((nav) => (
                 <button
+                  key={nav.id}
                   type="button"
                   onClick={() => {
                     retroAudio.play('click');
-                    setAppMode('CAREER');
+                    setAppMode(nav.id);
                   }}
-                  className="rb-pixel-btn bg-[#2855FF] text-white px-2 py-1"
+                  className={`rb-pixel-btn px-2 py-1 ${
+                    appMode === nav.id ? 'bg-[#E8C14B] text-black' : 'bg-[#2855FF] text-white'
+                  }`}
+                  style={appMode === nav.id ? { textShadow: 'none' } : undefined}
                 >
-                  CAREER
+                  {nav.label}
                 </button>
-                {(
-                  [
-                    { id: 'ONLINE', label: 'ARENA' },
-                    { id: 'EXHIBITION', label: 'EXHIBITION' },
-                    { id: 'LEAGUES', label: 'LEAGUES' },
-                    { id: 'CUSTOM', label: 'CUSTOM' },
-                    { id: 'RANKINGS', label: 'RANKS' },
-                  ] as const
-                ).map((nav) => (
-                  <button
-                    key={nav.id}
-                    type="button"
-                    onClick={() => {
-                      retroAudio.play('click');
-                      setAppMode(nav.id);
-                    }}
-                    className={`rb-pixel-btn px-2 py-1 ${
-                      appMode === nav.id ? 'bg-[#E8C14B] text-black' : 'bg-[#2855FF] text-white'
-                    }`}
-                    style={appMode === nav.id ? { textShadow: 'none' } : undefined}
-                  >
-                    {nav.label}
-                  </button>
-                ))}
-              </nav>
-            )}
+              ))}
+            </nav>
 
             <div className="shrink-0 flex items-center gap-1.5 text-[8px]">
               <PWAInstallButton compact />
@@ -742,16 +727,6 @@ export default function App() {
               >
                 MODES
               </button>
-              {appMode === 'CAREER' && activeSave ? (
-                <button
-                  type="button"
-                  onClick={() => handleSaveAndExitCareer('SLOTS')}
-                  className="rb-pixel-btn bg-[#E8C14B] text-black px-2 py-1"
-                  style={{ textShadow: 'none' }}
-                >
-                  SAVES
-                </button>
-              ) : null}
               <button
                 type="button"
                 onClick={handleSignOutAccount}
@@ -762,63 +737,62 @@ export default function App() {
             </div>
           </div>
 
-          {appMode !== 'CAREER' && (
-            <div className="md:hidden border-t border-white/40 px-3 py-1 flex items-center gap-1.5 overflow-x-auto text-[8px]">
-              <button
-                type="button"
-                onClick={() => setAppMode('CAREER')}
-                className="px-2 py-0.5 border-2 border-white whitespace-nowrap bg-[#2855FF] text-white"
-              >
-                CAREER
-              </button>
-              <button
-                type="button"
-                onClick={() => setAppMode('ONLINE')}
-                className={`px-2 py-0.5 border-2 border-white whitespace-nowrap ${
-                  appMode === 'ONLINE' ? 'bg-[#E8C14B] text-black' : 'bg-[#2855FF] text-white'
-                }`}
-              >
-                ARENA
-              </button>
-              <button
-                type="button"
-                onClick={() => setAppMode('EXHIBITION')}
-                className={`px-2 py-0.5 border-2 border-white whitespace-nowrap ${
-                  appMode === 'EXHIBITION' ? 'bg-[#E8C14B] text-black' : 'bg-[#2855FF] text-white'
-                }`}
-              >
-                EXHIBITION
-              </button>
-              <button
-                type="button"
-                onClick={() => setAppMode('LEAGUES')}
-                className={`px-2 py-0.5 border-2 border-white whitespace-nowrap ${
-                  appMode === 'LEAGUES' ? 'bg-[#E8C14B] text-black' : 'bg-[#2855FF] text-white'
-                }`}
-              >
-                LEAGUES
-              </button>
-              <button
-                type="button"
-                onClick={() => setAppMode('CUSTOM')}
-                className={`px-2 py-0.5 border-2 border-white whitespace-nowrap ${
-                  appMode === 'CUSTOM' ? 'bg-[#E8C14B] text-black' : 'bg-[#2855FF] text-white'
-                }`}
-              >
-                CUSTOM
-              </button>
-              <button
-                type="button"
-                onClick={() => setAppMode('RANKINGS')}
-                className={`px-2 py-0.5 border-2 border-white whitespace-nowrap ${
-                  appMode === 'RANKINGS' ? 'bg-[#E8C14B] text-black' : 'bg-[#2855FF] text-white'
-                }`}
-              >
-                RANKS
-              </button>
-            </div>
-          )}
+          <div className="md:hidden border-t border-white/40 px-3 py-1 flex items-center gap-1.5 overflow-x-auto text-[8px]">
+            <button
+              type="button"
+              onClick={() => setAppMode('CAREER')}
+              className="px-2 py-0.5 border-2 border-white whitespace-nowrap bg-[#2855FF] text-white"
+            >
+              CAREER
+            </button>
+            <button
+              type="button"
+              onClick={() => setAppMode('ONLINE')}
+              className={`px-2 py-0.5 border-2 border-white whitespace-nowrap ${
+                appMode === 'ONLINE' ? 'bg-[#E8C14B] text-black' : 'bg-[#2855FF] text-white'
+              }`}
+            >
+              ARENA
+            </button>
+            <button
+              type="button"
+              onClick={() => setAppMode('EXHIBITION')}
+              className={`px-2 py-0.5 border-2 border-white whitespace-nowrap ${
+                appMode === 'EXHIBITION' ? 'bg-[#E8C14B] text-black' : 'bg-[#2855FF] text-white'
+              }`}
+            >
+              EXHIBITION
+            </button>
+            <button
+              type="button"
+              onClick={() => setAppMode('LEAGUES')}
+              className={`px-2 py-0.5 border-2 border-white whitespace-nowrap ${
+                appMode === 'LEAGUES' ? 'bg-[#E8C14B] text-black' : 'bg-[#2855FF] text-white'
+              }`}
+            >
+              LEAGUES
+            </button>
+            <button
+              type="button"
+              onClick={() => setAppMode('CUSTOM')}
+              className={`px-2 py-0.5 border-2 border-white whitespace-nowrap ${
+                appMode === 'CUSTOM' ? 'bg-[#E8C14B] text-black' : 'bg-[#2855FF] text-white'
+              }`}
+            >
+              CUSTOM
+            </button>
+            <button
+              type="button"
+              onClick={() => setAppMode('RANKINGS')}
+              className={`px-2 py-0.5 border-2 border-white whitespace-nowrap ${
+                appMode === 'RANKINGS' ? 'bg-[#E8C14B] text-black' : 'bg-[#2855FF] text-white'
+              }`}
+            >
+              RANKS
+            </button>
+          </div>
         </header>
+        )}
 
         {backupNotice && (
           <div className="px-3 pt-2">
@@ -886,6 +860,8 @@ export default function App() {
               }}
               onDeleteSave={handleDeleteSave}
               onCreateSave={handleCreateSave}
+              onOpenModes={() => setShowModeSelect(true)}
+              onOpenOptions={() => setShowOptions(true)}
             />
           ) : isOffseason ? (
             <OffseasonView
@@ -950,7 +926,11 @@ export default function App() {
               onClose={() => setTab('HUB')}
             />
           ) : tab === 'LIFE' ? (
-            <LifeAndLegacyView save={activeSave} onUpdateSave={updateActiveSave} />
+            <LifeAndLegacyView
+              save={activeSave}
+              onUpdateSave={updateActiveSave}
+              onBack={() => setTab('HUB')}
+            />
           ) : (
             <CareerHub
               save={activeSave}
@@ -975,58 +955,6 @@ export default function App() {
             />
           )}
         </main>
-
-        {/* Fixed Retro Bowl Bottom Navigation Tabs (HUB, ROSTER, SCHEDULE, STANDINGS, LEGACY, PLAY GAME) */}
-        {showCareerBottomNav && (
-          <footer className="border-t-2 border-white bg-[#062B66] px-2.5 py-2 shrink-0 flex flex-wrap items-center justify-between gap-1.5">
-            <nav className="flex flex-wrap items-center gap-1.5 text-[8px]">
-              {(
-                [
-                  { id: 'HUB', label: 'HUB' },
-                  { id: 'CLUBHOUSE', label: 'ROSTER' },
-                  { id: 'PLAYBOOK', label: 'PLAYBOOK' },
-                  { id: 'SCHEDULE', label: 'SCHEDULE' },
-                  { id: 'STANDINGS', label: 'STANDINGS' },
-                  { id: 'LIFE', label: 'LEGACY' },
-                ] as const
-              ).map((nav) => {
-                const active = tab === nav.id;
-                return (
-                  <button
-                    key={nav.id}
-                    type="button"
-                    onClick={() => {
-                      retroAudio.play('click');
-                      setTab(nav.id);
-                    }}
-                    className={`rb-pixel-btn px-2.5 py-1.5 ${
-                      active ? 'bg-[#E8C14B] text-black' : 'bg-[#2855FF] text-white'
-                    }`}
-                    style={active ? { textShadow: 'none' } : undefined}
-                  >
-                    {nav.label}
-                  </button>
-                );
-              })}
-            </nav>
-
-            <button
-              type="button"
-              disabled={!nextGame}
-              onClick={() => {
-                if (nextGame) {
-                  retroAudio.play('click');
-                  setActiveMatchGame(nextGame);
-                  setInMatch(true);
-                }
-              }}
-              className="rb-pixel-btn bg-[#E8C14B] text-black px-4 py-1.5 text-[9px] disabled:opacity-45"
-              style={{ textShadow: 'none' }}
-            >
-              PLAY GAME ▸
-            </button>
-          </footer>
-        )}
       </div>
 
       <OptionsModal

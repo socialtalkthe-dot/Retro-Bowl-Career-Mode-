@@ -11,11 +11,13 @@ import { retroAudio } from '../../audio/retroAudio';
 interface LifeAndLegacyViewProps {
   save: CareerSave;
   onUpdateSave: (next: CareerSave) => void;
+  onBack?: () => void;
 }
 
 export const LifeAndLegacyView: React.FC<LifeAndLegacyViewProps> = ({
   save,
   onUpdateSave,
+  onBack,
 }) => {
   const [tab, setTab] = useState<'STATS' | 'SHOP' | 'LEGACY'>('STATS');
   const [shopCat, setShopCat] = useState<'ITEMS' | 'VEHICLES' | 'PROPERTY'>('ITEMS');
@@ -171,6 +173,18 @@ export const LifeAndLegacyView: React.FC<LifeAndLegacyViewProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
+          {onBack && (
+            <button
+              type="button"
+              onClick={() => {
+                retroAudio.play('click');
+                onBack();
+              }}
+              className="rb-pixel-btn bg-[#2855FF] text-white px-3 py-2 text-[11px] sm:text-xs"
+            >
+              ◀ HUB
+            </button>
+          )}
           {(['STATS', 'SHOP', 'LEGACY'] as const).map((t) => (
             <button
               key={t}

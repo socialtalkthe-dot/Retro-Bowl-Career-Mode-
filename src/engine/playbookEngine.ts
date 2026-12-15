@@ -136,8 +136,7 @@ export function serializeOffensivePlayForEngine(play: CustomOffensivePlay): Seri
     const p = play.players.find((pl) => pl.slot === role);
     if (!p) continue;
     const rawLineY = Math.round(300 + p.yOffYds * 8.5);
-    const lineY = Math.max(152, Math.min(448, rawLineY));
-    const invSign = lineY > 300 ? -1 : 1;
+    const lineY = Math.max(160, Math.min(440, rawLineY));
     const isBlock = p.assignment === 'PASS_BLOCK' || p.assignment === 'RUN_BLOCK';
     assignments.push({
       role,
@@ -146,7 +145,7 @@ export function serializeOffensivePlayForEngine(play: CustomOffensivePlay): Seri
       blockAssignment: isBlock,
       waypoints: (p.routeWaypoints ?? []).map((wp) => ({
         dxYds: wp.dx,
-        dyYds: wp.dy * invSign,
+        dyYds: wp.dy,
       })),
     });
   }

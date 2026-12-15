@@ -225,8 +225,8 @@ export const PlaybookView: React.FC<PlaybookViewProps> = ({
     if (!rect.width || !rect.height) return null;
     const relX = ((clientX - rect.left) / rect.width) * 320;
     const relY = ((clientY - rect.top) / rect.height) * 200;
-    const clampedLat = Math.max(-22, Math.min(22, (relX - 160) / 5.8));
-    const clampedDepth = Math.max(-3.5, Math.min(35, (150 - relY) / 4.2));
+    const clampedLat = Math.max(-16, Math.min(16, (relX - 160) / 5.8));
+    const clampedDepth = Math.max(-3, Math.min(24, (150 - relY) / 4.2));
     const fieldLatY = Math.round(clampedLat * 2) / 2;
     const fieldDepthX = Math.round(clampedDepth * 2) / 2;
     return {

@@ -39,6 +39,8 @@ interface CareerCreatorProps {
   onSelectSave: (saveId: string) => void;
   onDeleteSave: (saveId: string) => void;
   onCreateSave: (save: CareerSave, targetSlotIndex?: number) => void;
+  onOpenModes?: () => void;
+  onOpenOptions?: () => void;
 }
 
 const DIFFICULTY_OPTIONS: Array<{ id: CareerSave['difficulty']; label: string }> = [
@@ -85,9 +87,13 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
   onSelectSave,
   onDeleteSave,
   onCreateSave,
+  onOpenModes,
+  onOpenOptions,
 }) => {
   const [screen, setScreen] = useState<'SLOTS' | 'CHOOSE_TYPE' | 'NEW_SAVE'>('SLOTS');
   const [showTeamPicker, setShowTeamPicker] = useState(false);
+  const [showStateGrid, setShowStateGrid] = useState(false);
+  const [statePage, setStatePage] = useState(0);
   const [showFaceModal, setShowFaceModal] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [targetSlotIndex, setTargetSlotIndex] = useState<number | null>(() =>
@@ -440,46 +446,116 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
           )}
 
           {startEra === 'HIGH_SCHOOL' && (
-            <div className="flex flex-wrap items-center justify-center gap-2">
-              <select
-                value={pickerState}
-                onChange={(e) => handleStateChange(e.target.value)}
-                className="bg-[#062B66] border-2 border-white px-2.5 py-1.5 text-[8px] text-[#E8C14B]"
-              >
-                <option value="ALL">ALL 50 STATES</option>
-                {US_STATES.map((st) => (
-                  <option key={st} value={st}>
-                    {st.toUpperCase()}
-                  </option>
-                ))}
-              </select>
-              <select
-                value={hsDivision}
-                onChange={(e) => {
-                  setHsDivision(e.target.value);
-                  setHsRenderLimit(120);
-                }}
-                className="bg-[#062B66] border-2 border-white px-2.5 py-1.5 text-[8px] text-white"
-              >
-                {stateDivisions.map((d) => (
-                  <option key={d} value={d}>
-                    {d === 'ALL' ? 'ALL CLASSES' : d.toUpperCase()}
-                  </option>
-                ))}
-              </select>
-              <input
-                type="text"
-                value={hsQuery}
-                onChange={(e) => {
-                  setHsQuery(e.target.value);
-                  setHsRenderLimit(120);
-                }}
-                placeholder="SEARCH SCHOOL OR CITY..."
-                className="bg-[#062B66] border-2 border-white px-2.5 py-1.5 text-[8px] text-white placeholder:text-white/50 min-w-[190px]"
-              />
-              <span className="text-[7px] text-white/80">
-                {filteredSchools.length.toLocaleString()} SCHOOLS
-              </span>
+            <div className="space-y-2.5">
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    retroAudio.play('click');
+                    setShowStateGrid((v) => !v);
+                  }}
+                  className={`rb-pixel-btn px-3 py-1.5 text-[8px] ${
+                    showStateGrid ? 'bg-[#E8C14B] text-black' : 'bg-[#062B66] text-[#E8C14B]'
+                  }`}
+                  style={showStateGrid ? { textShadow: 'none' } : undefined}
+                >
+                  {showStateGrid ? 'HIDE STATE GRID' : `STATE GRID (${pickerState === 'ALL' ? 'ALL' : pickerState.toUpperCase()})`}
+                </button>
+                <select
+                  value={pickerState}
+                  onChange={(e) => handleStateChange(e.target.value)}
+                  className="bg-[#062B66] border-2 border-white px-2.5 py-1.5 text-[8px] text-[#E8C14B]"
+                >
+                  <option value="ALL">ALL 50 STATES</option>
+                  {US_STATES.map((st) => (
+                    <option key={st} value={st}>
+                      {st.toUpperCase()}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  value={hsDivision}
+                  onChange={(e) => {
+                    setHsDivision(e.target.value);
+                    setHsRenderLimit(120);
+                  }}
+                  className="bg-[#062B66] border-2 border-white px-2.5 py-1.5 text-[8px] text-white"
+                >
+                  {stateDivisions.map((d) => (
+                    <option key={d} value={d}>
+                      {d === 'ALL' ? 'ALL CLASSES' : d.toUpperCase()}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="text"
+                  value={hsQuery}
+                  onChange={(e) => {
+                    setHsQuery(e.target.value);
+                    setHsRenderLimit(120);
+                  }}
+                  placeholder="SEARCH SCHOOL OR CITY..."
+                  className="bg-white border-2 border-black px-2.5 py-1.5 text-[8px] text-black placeholder:text-black/45 min-w-[190px]"
+                />
+                <span className="text-[7px] text-white/80">
+                  {filteredSchools.length.toLocaleString()} SCHOOLS
+                </span>
+              </div>
+
+              {showStateGrid && (() => {
+                const totalStPages = Math.ceil(US_STATES.length / 16);
+                const pageStates = US_STATES.slice(statePage * 16, (statePage + 1) * 16);
+                return (
+                  <div className="bg-[#062B66] border-2 border-white p-3 space-y-2.5 shadow-[3px_3px_0_#000]">
+                    <div className="flex items-center justify-between text-[8px]">
+                      <span className="text-[#E8C14B]">SELECT STATE ({statePage + 1} / {totalStPages})</span>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            retroAudio.play('click');
+                            setStatePage((p) => (p - 1 + totalStPages) % totalStPages);
+                          }}
+                          className="rb-pixel-btn bg-[#2855FF] text-white px-2 py-0.5 text-[8px]"
+                        >
+                          ◀
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            retroAudio.play('click');
+                            setStatePage((p) => (p + 1) % totalStPages);
+                          }}
+                          className="rb-pixel-btn bg-[#2855FF] text-white px-2 py-0.5 text-[8px]"
+                        >
+                          ▶
+                        </button>
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                      {pageStates.map((st) => {
+                        const isPicked = pickerState === st;
+                        return (
+                          <button
+                            key={st}
+                            type="button"
+                            onClick={() => {
+                              handleStateChange(st);
+                              setShowStateGrid(false);
+                            }}
+                            className={`rb-pixel-btn py-2 px-2 text-[8px] truncate ${
+                              isPicked ? 'bg-[#E8C14B] text-black' : 'bg-[#082252] text-white'
+                            }`}
+                            style={isPicked ? { textShadow: 'none' } : undefined}
+                          >
+                            {st.toUpperCase()}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
           )}
 
@@ -635,7 +711,7 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
         className="w-full flex-1 bg-[#2855FF] text-white p-3 sm:p-5 flex flex-col justify-between gap-3"
         style={{ ['--rb-stage-bg' as string]: '#2855FF' }}
       >
-        {/* Top Bar */}
+        {/* Top Bar matching Retro Bowl Creator */}
         <div className="flex flex-wrap items-center justify-between gap-2">
           <button
             type="button"
@@ -649,73 +725,72 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
           </button>
 
           <RetroSectionTitle
-            title={
-              isCoachMode
-                ? `NEW COACH CAREER · SLOT ${Math.min(5, (targetSlotIndex ?? saves.length) + 1)}`
-                : `NEW PLAYER CAREER · SLOT ${Math.min(5, (targetSlotIndex ?? saves.length) + 1)}`
-            }
+            title={isCoachMode ? 'NEW COACH CAREER' : 'NEW PLAYER CAREER'}
           />
 
           <button
             type="button"
             onClick={handleRandomizeProfile}
-            className="rb-pixel-btn bg-[#062B66] text-[#E8C14B] px-3 py-1.5 text-[9px]"
+            className="rb-pixel-btn bg-[#062B66] text-[#E8C14B] px-3 py-1.5 text-[8px]"
           >
-            🎲 RANDOMIZE ALL
+            RANDOM CHARACTER
           </button>
         </div>
 
-        {/* 2-Column Retro Bowl New Career Layout */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-start">
-          {/* LEFT COLUMN */}
-          <div className="lg:col-span-5 space-y-3 min-w-0">
-            <WireBox
-              title={isCoachMode ? 'HEAD COACH NAME & AGE' : 'YOUR NAME & AGE'}
-              stageBg="#2855FF"
-              className="space-y-2"
-            >
-              <div className="grid grid-cols-6 gap-1.5 items-center">
-                <input
-                  type="text"
-                  maxLength={14}
-                  required
-                  value={firstName}
-                  onChange={(e) => setFirstName(e.target.value)}
-                  placeholder="FIRST"
-                  className="col-span-2 bg-[#062B66] border-2 border-white px-2 py-1.5 text-[9px] text-white"
-                />
-                <input
-                  type="text"
-                  maxLength={14}
-                  required
-                  value={lastName}
-                  onChange={(e) => setLastName(e.target.value)}
-                  placeholder="LAST"
-                  className={`${isCoachMode ? 'col-span-3' : 'col-span-2'} bg-[#062B66] border-2 border-white px-2 py-1.5 text-[9px] text-white`}
-                />
-                {!isCoachMode && (
+        {/* Authentic Retro Bowl Top Strip: White Name Inputs + Bright Green Face Box */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-stretch">
+          <WireBox
+            title={isCoachMode ? 'HEAD COACH NAME & AGE' : 'YOUR NAME'}
+            stageBg="#2855FF"
+            className="lg:col-span-7 flex flex-col justify-between gap-2.5"
+          >
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
+              <input
+                type="text"
+                maxLength={14}
+                required
+                value={firstName}
+                onChange={(e) => setFirstName(e.target.value)}
+                placeholder="FIRST NAME"
+                className="sm:col-span-4 bg-white border-2 border-black px-2.5 py-2 text-[10px] text-black font-bold uppercase shadow-[inset_0_2px_0_rgba(0,0,0,0.18)]"
+              />
+              <input
+                type="text"
+                maxLength={14}
+                required
+                value={lastName}
+                onChange={(e) => setLastName(e.target.value)}
+                placeholder="LAST NAME"
+                className={`${isCoachMode ? 'sm:col-span-6' : 'sm:col-span-4'} bg-white border-2 border-black px-2.5 py-2 text-[10px] text-black font-bold uppercase shadow-[inset_0_2px_0_rgba(0,0,0,0.18)]`}
+              />
+              {!isCoachMode && (
+                <div className="sm:col-span-2 flex items-center bg-white border-2 border-black px-1.5 py-2">
+                  <span className="text-[9px] text-black/60 mr-1">#</span>
                   <input
                     type="number"
                     min={0}
                     max={99}
                     value={jersey}
                     onChange={(e) => setJersey(Number(e.target.value))}
-                    className="bg-[#062B66] border-2 border-white px-1.5 py-1.5 text-[9px] text-[#E8C14B] text-center"
+                    className="w-full bg-transparent text-[10px] text-black font-bold text-center outline-none"
                     title="Jersey #"
                   />
-                )}
-                <button
-                  type="button"
-                  onClick={handleRandomizeName}
-                  title="Randomize Name & Age"
-                  className="rb-pixel-btn bg-[#062B66] text-[#E8C14B] py-1.5 text-[10px] text-center"
-                >
-                  🎲
-                </button>
-              </div>
-              <div className="flex items-center justify-between gap-2 bg-[#062B66] border-2 border-white px-2.5 py-1.5">
-                <span className="text-[7px] text-white/85">
-                  AGE ({ageMin}-{ageMax})
+                </div>
+              )}
+              <button
+                type="button"
+                onClick={handleRandomizeName}
+                title="Randomize Name & Age"
+                className="sm:col-span-2 rb-pixel-btn bg-[#062B66] text-[#E8C14B] py-2 text-[9px] text-center"
+              >
+                RND
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 bg-[#062B66] border-2 border-white px-3 py-1.5">
+              <div className="flex items-center gap-2">
+                <span className="text-[7px] text-[#E8C14B]">
+                  {isCoachMode ? 'COACH AGE' : 'AGE'} ({ageMin}-{ageMax})
                 </span>
                 <div className="flex items-center gap-1.5">
                   <button
@@ -729,9 +804,7 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
                   >
                     -
                   </button>
-                  <span className="text-[9px] text-[#E8C14B] w-7 text-center tabular-nums">
-                    {age}
-                  </span>
+                  <span className="text-[9px] text-white w-7 text-center tabular-nums">{age}</span>
                   <button
                     type="button"
                     onClick={() => {
@@ -745,290 +818,135 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
                   </button>
                 </div>
               </div>
-            </WireBox>
 
-            <WireBox
-              title={isCoachMode ? 'COACH FACE & ATTIRE' : 'FACE & UNIFORM (ALL 96 FACES)'}
-              stageBg="#2855FF"
-              className="space-y-2.5"
-            >
-              <div className="flex items-center gap-3">
-                <div className="flex items-center gap-2 bg-[#062B66] border-2 border-white p-2 shrink-0">
+              <div className="flex items-center gap-1.5">
+                {(['PLAYER', 'COACH'] as const).map((cm) => (
                   <button
+                    key={cm}
                     type="button"
                     onClick={() => {
                       retroAudio.play('click');
-                      setFacePage(Math.floor(faceStyle / FACES_PER_PAGE));
-                      setShowFaceModal(true);
+                      switchCareerMode(cm);
                     }}
-                    className="cursor-pointer hover:brightness-110"
-                    title="Choose Retro Bowl Face"
-                  >
-                    <PixelPortrait
-                      skinTone={skinTone}
-                      hairColor={hairColor}
-                      faceStyle={faceStyle}
-                      jerseyColor={activeTeam.uniforms.home.shirt}
-                      sleeveColor={activeTeam.uniforms.home.sleeve}
-                      helmetColor={activeTeam.uniforms.home.helmet}
-                      jerseyNumber={isCoachMode ? undefined : jersey}
-                      isCoach={isCoachMode}
-                      size={56}
-                    />
-                  </button>
-                  {isCoachMode ? (
-                    <div className="flex flex-col items-center justify-center px-1.5">
-                      <TeamLogo team={activeTeam} size="sm" />
-                      <span className="text-[7px] text-[#E8C14B] mt-1">HC</span>
-                    </div>
-                  ) : (
-                    <PixelJerseyPreview
-                      uniform={activeTeam.uniforms.home}
-                      jerseyNumber={jersey}
-                      skinTone={skinTone}
-                      position={position}
-                      size={50}
-                      animate
-                    />
-                  )}
-                </div>
-
-                <div className="flex-1 space-y-2 min-w-0">
-                  <div className="text-[7px] text-white/85 leading-relaxed">
-                    {isCoachMode
-                      ? `BROWSE ALL ${TOTAL_RETRO_COACH_FACES} RETRO BOWL COACH FACES (${totalFacePages} PAGES)`
-                      : `BROWSE ALL ${TOTAL_RETRO_PLAYER_FACES} RETRO BOWL FACES (${totalFacePages} PAGES · NO FILTERS)`}
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        retroAudio.play('click');
-                        setFacePage(Math.floor(faceStyle / FACES_PER_PAGE));
-                        setShowFaceModal(true);
-                      }}
-                      className="rb-pixel-btn flex-1 bg-[#39B44A] text-white px-2.5 py-2 text-[8px]"
-                    >
-                      CHOOSE FACE ({faceStyle + 1}/{totalFaces}) ▸
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleRandomizeFace}
-                      title="Randomize Face"
-                      className="rb-pixel-btn bg-[#062B66] text-[#E8C14B] px-2.5 py-2 text-[9px]"
-                    >
-                      🎲
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </WireBox>
-
-            {isCoachMode ? (
-              <WireBox title="COACHING PHILOSOPHY / SCHEME" stageBg="#2855FF" className="space-y-2">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                  {COACH_SCHEME_OPTIONS.map((sc) => (
-                    <button
-                      key={sc.id}
-                      type="button"
-                      onClick={() => {
-                        retroAudio.play('click');
-                        setCoachScheme(sc.id);
-                      }}
-                      className={`p-2 border-2 text-left cursor-pointer ${
-                        coachScheme === sc.id
-                          ? 'bg-[#E8C14B] text-black border-white'
-                          : 'bg-[#062B66] text-white border-white/50 hover:border-white'
-                      }`}
-                    >
-                      <div className="text-[8px] font-bold">{sc.label}</div>
-                      <div className={`text-[6px] mt-0.5 ${coachScheme === sc.id ? 'text-black/75' : 'text-white/75'}`}>
-                        {sc.desc}
-                      </div>
-                    </button>
-                  ))}
-                </div>
-              </WireBox>
-            ) : (
-              <WireBox
-                title="ATTRIBUTES & POT"
-                rightLabel={`${bonusPointsLeft} PTS`}
-                stageBg="#2855FF"
-                className="space-y-2"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-1.5">
-                  <div className="flex items-center gap-2 text-[7px]">
-                    <span className="inline-flex items-center gap-1">
-                      OVR <PixelStars rating={currentStarRating} />
-                    </span>
-                    <span className="inline-flex items-center gap-1 text-[#38BDF8]">
-                      POT <PixelStars rating={maxStarRating} color="#38BDF8" />
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-1">
-                    {(
-                      [
-                        { id: '2_5', title: '2-5★' },
-                        { id: '25_45', title: '2.5-4.5★' },
-                        { id: '3_4', title: '3-4★' },
-                      ] as const
-                    ).map((preset) => (
-                      <button
-                        key={preset.id}
-                        type="button"
-                        onClick={() => {
-                          retroAudio.play('click');
-                          setBuildTier(preset.id);
-                          rollBuildPreset(position, archetype, preset.id, startEra);
-                        }}
-                        className={`px-1.5 py-0.5 border text-[7px] cursor-pointer ${
-                          buildTier === preset.id
-                            ? 'bg-[#E8C14B] text-black border-white'
-                            : 'bg-[#062B66] text-white border-white/40'
-                        }`}
-                      >
-                        {preset.title}
-                      </button>
-                    ))}
-                    <button
-                      type="button"
-                      onClick={() => rollBuildPreset(position, archetype, buildTier, startEra)}
-                      className="px-1.5 py-0.5 bg-[#062B66] border border-white text-[#E8C14B] text-[7px] cursor-pointer"
-                    >
-                      ROLL
-                    </button>
-                  </div>
-                </div>
-
-                <div className="space-y-1.5">
-                  {(
-                    [
-                      { key: 'skill', label: getSkillLabel(position).toUpperCase() },
-                      { key: 'speed', label: 'SPEED' },
-                      { key: 'strength', label: 'STRENGTH' },
-                      { key: 'stamina', label: 'STAMINA' },
-                      { key: 'footballIq', label: 'IQ' },
-                      { key: 'clutch', label: 'CLUTCH' },
-                    ] as { key: keyof PlayerAttributes; label: string }[]
-                  ).map((row) => {
-                    const cur = buildAttrs[row.key];
-                    const baseVal = buildBaseAttrs[row.key];
-                    const cap = buildMaxAttrs[row.key];
-                    return (
-                      <div key={row.key} className="flex items-center gap-1.5">
-                        <span className="w-20 shrink-0 text-[7px] text-white truncate">{row.label}</span>
-                        <button
-                          type="button"
-                          onClick={() => adjustBuildAttr(row.key, -1)}
-                          disabled={cur <= baseVal}
-                          className="w-5 h-5 bg-[#062B66] border border-white text-[8px] disabled:opacity-35 cursor-pointer"
-                        >
-                          -
-                        </button>
-                        <div className="flex-1">
-                          <TrackBar value={cur} cap={cap} max={10} heightClass="h-3.5" />
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => adjustBuildAttr(row.key, 1)}
-                          disabled={bonusPointsLeft <= 0 || cur >= cap}
-                          className="w-5 h-5 bg-[#39B44A] border border-white text-[8px] disabled:opacity-35 cursor-pointer"
-                        >
-                          +
-                        </button>
-                        <span className="w-8 text-right text-[7px] text-[#E8C14B] shrink-0">
-                          {cur}/{cap}
-                        </span>
-                      </div>
-                    );
-                  })}
-                </div>
-              </WireBox>
-            )}
-          </div>
-
-          {/* RIGHT COLUMN */}
-          <div className="lg:col-span-7 space-y-3 min-w-0">
-            <WireBox title="CAREER MODE ROLE" stageBg="#2855FF" className="space-y-2">
-              <div className="grid grid-cols-2 gap-2">
-                {(
-                  [
-                    { id: 'PLAYER', label: 'PLAYER CAREER', sub: '1 ATHLETE · DEPTH CHART · NIL/DRAFT' },
-                    { id: 'COACH', label: 'COACH CAREER', sub: 'HEAD COACH · FULL TEAM · JOB SECURITY' },
-                  ] as const
-                ).map((cm) => (
-                  <button
-                    key={cm.id}
-                    type="button"
-                    onClick={() => {
-                      retroAudio.play('click');
-                      switchCareerMode(cm.id);
-                    }}
-                    className={`rb-pixel-btn px-2.5 py-2 text-left ${
-                      careerMode === cm.id ? 'bg-[#E8C14B] text-black' : 'bg-[#062B66] text-white'
+                    className={`px-2 py-1 border border-white text-[7px] cursor-pointer ${
+                      careerMode === cm ? 'bg-[#E8C14B] text-black font-bold' : 'bg-[#2855FF] text-white'
                     }`}
-                    style={careerMode === cm.id ? { textShadow: 'none' } : undefined}
                   >
-                    <div className="text-[8px] font-bold">{cm.label}</div>
-                    <div className={`text-[6px] mt-0.5 ${careerMode === cm.id ? 'text-black/75' : 'text-white/75'}`}>
-                      {cm.sub}
+                    {cm === 'PLAYER' ? 'PLAYER MODE' : 'COACH MODE'}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </WireBox>
+
+          <WireBox
+            title="FACE"
+            stageBg="#2855FF"
+            className="lg:col-span-5 flex items-center justify-between gap-3"
+          >
+            <div className="flex items-center gap-2.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  retroAudio.play('click');
+                  setFacePage(Math.floor(faceStyle / FACES_PER_PAGE));
+                  setShowFaceModal(true);
+                }}
+                className="bg-[#39B44A] border-2 border-white p-1.5 shadow-[3px_3px_0_#000] cursor-pointer hover:brightness-110"
+                title="Choose Retro Bowl Face"
+              >
+                <PixelPortrait
+                  skinTone={skinTone}
+                  hairColor={hairColor}
+                  faceStyle={faceStyle}
+                  jerseyColor={activeTeam.uniforms.home.shirt}
+                  sleeveColor={activeTeam.uniforms.home.sleeve}
+                  helmetColor={activeTeam.uniforms.home.helmet}
+                  jerseyNumber={isCoachMode ? undefined : jersey}
+                  isCoach={isCoachMode}
+                  size={56}
+                />
+              </button>
+              {!isCoachMode ? (
+                <div className="bg-[#062B66] border-2 border-white p-1.5 shadow-[3px_3px_0_#000]">
+                  <PixelJerseyPreview
+                    uniform={activeTeam.uniforms.home}
+                    jerseyNumber={jersey}
+                    skinTone={skinTone}
+                    position={position}
+                    size={52}
+                    animate
+                  />
+                </div>
+              ) : (
+                <div className="bg-[#062B66] border-2 border-white px-2.5 py-2 flex flex-col items-center justify-center shadow-[3px_3px_0_#000]">
+                  <TeamLogo team={activeTeam} size="sm" />
+                  <span className="text-[7px] text-[#E8C14B] mt-1">HEAD COACH</span>
+                </div>
+              )}
+            </div>
+
+            <div className="flex-1 space-y-2 min-w-0">
+              <div className="text-[7px] text-white/90 leading-relaxed">
+                {isCoachMode
+                  ? `${TOTAL_RETRO_COACH_FACES} COACH FACES (${totalFacePages} PAGES)`
+                  : `${TOTAL_RETRO_PLAYER_FACES} FACES (${totalFacePages} PAGES · ALL UNFILTERED)`}
+              </div>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    retroAudio.play('click');
+                    setFacePage(Math.floor(faceStyle / FACES_PER_PAGE));
+                    setShowFaceModal(true);
+                  }}
+                  className="rb-pixel-btn flex-1 bg-[#062B66] text-[#E8C14B] px-2 py-2 text-[8px]"
+                >
+                  FACE #{faceStyle + 1}/{totalFaces} ▸
+                </button>
+                <button
+                  type="button"
+                  onClick={handleRandomizeFace}
+                  title="Randomize Face"
+                  className="rb-pixel-btn bg-[#062B66] text-white px-2.5 py-2 text-[8px]"
+                >
+                  RND
+                </button>
+              </div>
+            </div>
+          </WireBox>
+        </div>
+
+        {/* Lower Section: Strictly Separate Coach vs Player Columns */}
+        {isCoachMode ? (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-start">
+            <WireBox title="COACHING SCHEME" stageBg="#2855FF" className="lg:col-span-4 space-y-2">
+              <div className="grid grid-cols-1 gap-1.5">
+                {COACH_SCHEME_OPTIONS.map((sc) => (
+                  <button
+                    key={sc.id}
+                    type="button"
+                    onClick={() => {
+                      retroAudio.play('click');
+                      setCoachScheme(sc.id);
+                    }}
+                    className={`p-2 border-2 text-left cursor-pointer ${
+                      coachScheme === sc.id
+                        ? 'bg-[#E8C14B] text-black border-white'
+                        : 'bg-[#062B66] text-white border-white/50 hover:border-white'
+                    }`}
+                  >
+                    <div className="text-[8px] font-bold">{sc.label}</div>
+                    <div className={`text-[6px] mt-0.5 ${coachScheme === sc.id ? 'text-black/75' : 'text-white/75'}`}>
+                      {sc.desc}
                     </div>
                   </button>
                 ))}
               </div>
             </WireBox>
 
-            {!isCoachMode && (
-              <WireBox title="POSITION LOCK (12)" stageBg="#2855FF" className="space-y-2">
-                <div className="grid grid-cols-4 sm:grid-cols-6 gap-1.5">
-                  {POSITIONS.map((p) => (
-                    <button
-                      key={p.id}
-                      type="button"
-                      onClick={() => handlePositionChange(p.id)}
-                      className={`py-1.5 border-2 text-center cursor-pointer ${
-                        position === p.id
-                          ? 'bg-[#E8C14B] text-black border-white'
-                          : 'bg-[#062B66] text-white border-white/45 hover:border-white'
-                      }`}
-                    >
-                      <div className="text-[9px]">{p.id}</div>
-                      <div className={`text-[6px] mt-0.5 ${position === p.id ? 'text-black' : 'text-white/70'}`}>
-                        {p.unit === 'OFFENSE' ? 'OFF' : p.unit === 'DEFENSE' ? 'DEF' : 'ST'}
-                      </div>
-                    </button>
-                  ))}
-                </div>
-                <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                  <span className="text-[7px] text-white/75 mr-1">STYLE:</span>
-                  {posMeta.archetypes.map((arch) => (
-                    <button
-                      key={arch}
-                      type="button"
-                      onClick={() => {
-                        retroAudio.play('click');
-                        setArchetype(arch);
-                        rollBuildPreset(position, arch, buildTier, startEra);
-                      }}
-                      className={`px-2 py-1 border-2 text-[7px] cursor-pointer ${
-                        archetype === arch
-                          ? 'bg-white text-black border-black'
-                          : 'bg-[#062B66] text-white border-white/45'
-                      }`}
-                    >
-                      {arch.toUpperCase()}
-                    </button>
-                  ))}
-                </div>
-              </WireBox>
-            )}
-
-            <WireBox
-              title={isCoachMode ? 'STARTING PROGRAM / TEAM' : 'STARTING TIER & SCHOOL / TEAM'}
-              stageBg="#2855FF"
-              className="space-y-2.5"
-            >
-              <div className="grid grid-cols-3 gap-2">
+            <WireBox title="STARTING PROGRAM / TEAM" stageBg="#2855FF" className="lg:col-span-4 space-y-2.5">
+              <div className="grid grid-cols-3 gap-1.5">
                 {(
                   [
                     { id: 'HIGH_SCHOOL', label: 'HS' },
@@ -1042,11 +960,10 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
                     onClick={() => {
                       retroAudio.play('click');
                       setStartEra(era.id);
-                      const [lo, hi] = getAgeBounds(era.id, isCoachMode);
+                      const [lo, hi] = getAgeBounds(era.id, true);
                       setAge((prev) => Math.max(lo, Math.min(hi, prev)));
-                      if (!isCoachMode) rollBuildPreset(position, archetype, buildTier, era.id);
                     }}
-                    className={`rb-pixel-btn py-2 text-[9px] ${
+                    className={`rb-pixel-btn py-2 text-[8px] ${
                       startEra === era.id ? 'bg-[#E8C14B] text-black' : 'bg-[#062B66] text-white'
                     }`}
                     style={startEra === era.id ? { textShadow: 'none' } : undefined}
@@ -1056,42 +973,42 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
                 ))}
               </div>
 
-              <div className="flex items-stretch gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    retroAudio.play('click');
-                    setShowTeamPicker(true);
-                  }}
-                  className="rb-pixel-btn flex-1 bg-[#062B66] px-3 py-2 flex items-center justify-between gap-2 text-left min-w-0"
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <TeamLogo team={activeTeam} size="sm" />
-                    <div className="min-w-0">
-                      <div className="text-[9px] text-white truncate">{activeTeam.name.toUpperCase()}</div>
-                      <div className="text-[7px] text-[#E8C14B] truncate mt-0.5">
-                        {activeTeam.era === 'NFL'
-                          ? formatDivisionTitle(activeTeam.conference, activeTeam.division)
-                          : `${activeTeam.conference.toUpperCase()} · ${activeTeam.division.toUpperCase()}`}
-                      </div>
-                    </div>
+              <div className="bg-[#062B66] border-2 border-white p-3 flex flex-col items-center text-center gap-2">
+                <TeamLogo team={activeTeam} size="md" />
+                <div>
+                  <div className="text-[10px] text-white">{activeTeam.name.toUpperCase()}</div>
+                  <div className="text-[7px] text-[#E8C14B] mt-0.5">
+                    {activeTeam.era === 'NFL'
+                      ? formatDivisionTitle(activeTeam.conference, activeTeam.division)
+                      : `${activeTeam.conference.toUpperCase()} · ${activeTeam.division.toUpperCase()}`}
                   </div>
-                  <span className="px-2 py-1 bg-[#2855FF] border border-white text-[8px] text-[#E8C14B] shrink-0">
-                    CHANGE ▸
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleRandomizeTeam(startEra)}
-                  title="Randomize Team / School"
-                  className="rb-pixel-btn bg-[#062B66] text-[#E8C14B] px-3 py-2 text-[10px] shrink-0"
-                >
-                  🎲
-                </button>
+                </div>
+                <div className="w-full flex items-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      retroAudio.play('click');
+                      setShowTeamPicker(true);
+                    }}
+                    className="rb-pixel-btn flex-1 bg-[#2855FF] text-[#E8C14B] py-2 text-[8px]"
+                  >
+                    CHOOSE TEAM ▸
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleRandomizeTeam(startEra)}
+                    className="rb-pixel-btn bg-[#082252] text-white px-3 py-2 text-[8px]"
+                  >
+                    RND
+                  </button>
+                </div>
+              </div>
+              <div className="text-[7px] text-white/85 leading-relaxed bg-[#062B66]/70 border border-white/30 p-2">
+                HEAD COACH CONTROLS FULL TEAM ON OFFENSE, RECRUITING / PORTAL / DRAFT &amp; AD JOB SECURITY.
               </div>
             </WireBox>
 
-            <WireBox title="GAME OPTIONS" stageBg="#2855FF" className="space-y-2.5">
+            <WireBox title="OPTIONS" stageBg="#2855FF" className="lg:col-span-4 space-y-2.5">
               <div>
                 <div className="text-[7px] text-white/80 mb-1">DIFFICULTY</div>
                 <div className="grid grid-cols-5 gap-1">
@@ -1103,62 +1020,61 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
                         retroAudio.play('click');
                         setDifficulty(d.id);
                       }}
-                      className={`py-1.5 border-2 text-[7px] cursor-pointer ${
+                      className={`py-1.5 border-2 text-[6px] cursor-pointer ${
                         difficulty === d.id
-                          ? 'bg-[#E8C14B] text-black border-white'
+                          ? 'bg-[#E8C14B] text-black border-white font-bold'
                           : 'bg-[#062B66] text-white border-white/45'
                       }`}
                     >
-                      {d.label}
+                      {d.label.slice(0, 5)}
                     </button>
                   ))}
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                <div>
-                  <div className="text-[7px] text-white/80 mb-1">QUARTER LENGTH</div>
-                  <div className="grid grid-cols-3 gap-1">
-                    {QUARTER_OPTIONS.map((q) => (
-                      <button
-                        key={q.value}
-                        type="button"
-                        onClick={() => {
-                          retroAudio.play('click');
-                          setQuarterLength(q.value);
-                        }}
-                        className={`py-1.5 border-2 text-[8px] cursor-pointer ${
-                          quarterLength === q.value
-                            ? 'bg-[#E8C14B] text-black border-white'
-                            : 'bg-[#062B66] text-white border-white/45'
-                        }`}
-                      >
-                        {q.label}
-                      </button>
-                    ))}
-                  </div>
+              <div>
+                <div className="text-[7px] text-white/80 mb-1">QUARTER LENGTH</div>
+                <div className="grid grid-cols-3 gap-1">
+                  {QUARTER_OPTIONS.map((q) => (
+                    <button
+                      key={q.value}
+                      type="button"
+                      onClick={() => {
+                        retroAudio.play('click');
+                        setQuarterLength(q.value);
+                      }}
+                      className={`py-1.5 border-2 text-[8px] cursor-pointer ${
+                        quarterLength === q.value
+                          ? 'bg-[#E8C14B] text-black border-white font-bold'
+                          : 'bg-[#062B66] text-white border-white/45'
+                      }`}
+                    >
+                      {q.label}
+                    </button>
+                  ))}
                 </div>
-                <div>
-                  <div className="text-[7px] text-white/80 mb-1">PLAY CLOCK</div>
-                  <div className="grid grid-cols-4 gap-1">
-                    {PLAY_CLOCK_OPTIONS.map((pc) => (
-                      <button
-                        key={pc.value}
-                        type="button"
-                        onClick={() => {
-                          retroAudio.play('click');
-                          setPlayClockSeconds(pc.value);
-                        }}
-                        className={`py-1.5 border-2 text-[7px] cursor-pointer ${
-                          playClockSeconds === pc.value
-                            ? 'bg-[#E8C14B] text-black border-white'
-                            : 'bg-[#062B66] text-white border-white/45'
-                        }`}
-                      >
-                        {pc.label}
-                      </button>
-                    ))}
-                  </div>
+              </div>
+
+              <div>
+                <div className="text-[7px] text-white/80 mb-1">PLAY CLOCK</div>
+                <div className="grid grid-cols-4 gap-1">
+                  {PLAY_CLOCK_OPTIONS.map((pc) => (
+                    <button
+                      key={pc.value}
+                      type="button"
+                      onClick={() => {
+                        retroAudio.play('click');
+                        setPlayClockSeconds(pc.value);
+                      }}
+                      className={`py-1.5 border-2 text-[7px] cursor-pointer ${
+                        playClockSeconds === pc.value
+                          ? 'bg-[#E8C14B] text-black border-white font-bold'
+                          : 'bg-[#062B66] text-white border-white/45'
+                      }`}
+                    >
+                      {pc.label}
+                    </button>
+                  ))}
                 </div>
               </div>
 
@@ -1176,7 +1092,305 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
                         }}
                         className={`py-1.5 border-2 text-[8px] cursor-pointer ${
                           cfpPlayoffTeams === cnt
-                            ? 'bg-[#E8C14B] text-black border-white'
+                            ? 'bg-[#E8C14B] text-black border-white font-bold'
+                            : 'bg-[#062B66] text-white border-white/45'
+                        }`}
+                      >
+                        {cnt}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </WireBox>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-start">
+            {/* PLAYER COL 1: ATTRIBUTES & POT */}
+            <WireBox
+              title="ATTRIBUTES & POT"
+              rightLabel={`${bonusPointsLeft} PTS`}
+              stageBg="#2855FF"
+              className="lg:col-span-4 space-y-2"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-1.5">
+                <div className="flex items-center gap-2 text-[7px]">
+                  <span className="inline-flex items-center gap-1">
+                    OVR <PixelStars rating={currentStarRating} />
+                  </span>
+                  <span className="inline-flex items-center gap-1 text-[#38BDF8]">
+                    POT <PixelStars rating={maxStarRating} color="#38BDF8" />
+                  </span>
+                </div>
+                <div className="flex items-center gap-1">
+                  {(
+                    [
+                      { id: '2_5', title: '2-5★' },
+                      { id: '25_45', title: '2.5-4.5★' },
+                      { id: '3_4', title: '3-4★' },
+                    ] as const
+                  ).map((preset) => (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => {
+                        retroAudio.play('click');
+                        setBuildTier(preset.id);
+                        rollBuildPreset(position, archetype, preset.id, startEra);
+                      }}
+                      className={`px-1.5 py-0.5 border text-[7px] cursor-pointer ${
+                        buildTier === preset.id
+                          ? 'bg-[#E8C14B] text-black border-white'
+                          : 'bg-[#062B66] text-white border-white/40'
+                      }`}
+                    >
+                      {preset.title}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => rollBuildPreset(position, archetype, buildTier, startEra)}
+                    className="px-1.5 py-0.5 bg-[#062B66] border border-white text-[#E8C14B] text-[7px] cursor-pointer"
+                  >
+                    ROLL
+                  </button>
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                {(
+                  [
+                    { key: 'skill', label: getSkillLabel(position).toUpperCase() },
+                    { key: 'speed', label: 'SPEED' },
+                    { key: 'strength', label: 'STRENGTH' },
+                    { key: 'stamina', label: 'STAMINA' },
+                    { key: 'footballIq', label: 'IQ' },
+                    { key: 'clutch', label: 'CLUTCH' },
+                  ] as { key: keyof PlayerAttributes; label: string }[]
+                ).map((row) => {
+                  const cur = buildAttrs[row.key];
+                  const baseVal = buildBaseAttrs[row.key];
+                  const cap = buildMaxAttrs[row.key];
+                  return (
+                    <div key={row.key} className="flex items-center gap-1.5">
+                      <span className="w-20 shrink-0 text-[7px] text-white truncate">{row.label}</span>
+                      <button
+                        type="button"
+                        onClick={() => adjustBuildAttr(row.key, -1)}
+                        disabled={cur <= baseVal}
+                        className="w-5 h-5 bg-[#062B66] border border-white text-[8px] disabled:opacity-35 cursor-pointer"
+                      >
+                        -
+                      </button>
+                      <div className="flex-1">
+                        <TrackBar value={cur} cap={cap} max={10} heightClass="h-3.5" />
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => adjustBuildAttr(row.key, 1)}
+                        disabled={bonusPointsLeft <= 0 || cur >= cap}
+                        className="w-5 h-5 bg-[#39B44A] border border-white text-[8px] disabled:opacity-35 cursor-pointer"
+                      >
+                        +
+                      </button>
+                      <span className="w-8 text-right text-[7px] text-[#E8C14B] shrink-0">
+                        {cur}/{cap}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </WireBox>
+
+            {/* PLAYER COL 2: POSITION + STARTING SCHOOL/TEAM */}
+            <div className="lg:col-span-4 space-y-3">
+              <WireBox title="POSITION LOCK (12)" stageBg="#2855FF" className="space-y-2">
+                <div className="grid grid-cols-4 gap-1">
+                  {POSITIONS.map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => handlePositionChange(p.id)}
+                      className={`py-1 border-2 text-center cursor-pointer ${
+                        position === p.id
+                          ? 'bg-[#E8C14B] text-black border-white'
+                          : 'bg-[#062B66] text-white border-white/45 hover:border-white'
+                      }`}
+                    >
+                      <div className="text-[8px]">{p.id}</div>
+                    </button>
+                  ))}
+                </div>
+                <div className="flex flex-wrap items-center gap-1">
+                  {posMeta.archetypes.map((arch) => (
+                    <button
+                      key={arch}
+                      type="button"
+                      onClick={() => {
+                        retroAudio.play('click');
+                        setArchetype(arch);
+                        rollBuildPreset(position, arch, buildTier, startEra);
+                      }}
+                      className={`px-1.5 py-0.5 border text-[6px] cursor-pointer ${
+                        archetype === arch
+                          ? 'bg-white text-black border-black font-bold'
+                          : 'bg-[#062B66] text-white border-white/45'
+                      }`}
+                    >
+                      {arch.toUpperCase()}
+                    </button>
+                  ))}
+                </div>
+              </WireBox>
+
+              <WireBox title="STARTING" stageBg="#2855FF" className="space-y-2">
+                <div className="grid grid-cols-3 gap-1">
+                  {(
+                    [
+                      { id: 'HIGH_SCHOOL', label: 'HS' },
+                      { id: 'COLLEGE', label: 'COLLEGE' },
+                      { id: 'NFL', label: 'PRO' },
+                    ] as const
+                  ).map((era) => (
+                    <button
+                      key={era.id}
+                      type="button"
+                      onClick={() => {
+                        retroAudio.play('click');
+                        setStartEra(era.id);
+                        const [lo, hi] = getAgeBounds(era.id, false);
+                        setAge((prev) => Math.max(lo, Math.min(hi, prev)));
+                        rollBuildPreset(position, archetype, buildTier, era.id);
+                      }}
+                      className={`rb-pixel-btn py-1.5 text-[8px] ${
+                        startEra === era.id ? 'bg-[#E8C14B] text-black' : 'bg-[#062B66] text-white'
+                      }`}
+                      style={startEra === era.id ? { textShadow: 'none' } : undefined}
+                    >
+                      {era.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="flex items-stretch gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      retroAudio.play('click');
+                      setShowTeamPicker(true);
+                    }}
+                    className="rb-pixel-btn flex-1 bg-[#062B66] px-2.5 py-2 flex items-center justify-between gap-2 text-left min-w-0"
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <TeamLogo team={activeTeam} size="xs" />
+                      <div className="min-w-0">
+                        <div className="text-[8px] text-white truncate">{activeTeam.name.toUpperCase()}</div>
+                        <div className="text-[6px] text-[#E8C14B] truncate">
+                          {activeTeam.era === 'NFL'
+                            ? formatDivisionTitle(activeTeam.conference, activeTeam.division)
+                            : `${activeTeam.conference.toUpperCase()} · ${activeTeam.division.toUpperCase()}`}
+                        </div>
+                      </div>
+                    </div>
+                    <span className="text-[7px] text-[#E8C14B] shrink-0">▸</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleRandomizeTeam(startEra)}
+                    className="rb-pixel-btn bg-[#062B66] text-[#E8C14B] px-2.5 py-2 text-[8px] shrink-0"
+                  >
+                    RND
+                  </button>
+                </div>
+              </WireBox>
+            </div>
+
+            {/* PLAYER COL 3: OPTIONS */}
+            <WireBox title="OPTIONS" stageBg="#2855FF" className="lg:col-span-4 space-y-2">
+              <div>
+                <div className="text-[7px] text-white/80 mb-1">DIFFICULTY</div>
+                <div className="grid grid-cols-5 gap-1">
+                  {DIFFICULTY_OPTIONS.map((d) => (
+                    <button
+                      key={d.id}
+                      type="button"
+                      onClick={() => {
+                        retroAudio.play('click');
+                        setDifficulty(d.id);
+                      }}
+                      className={`py-1.5 border-2 text-[6px] cursor-pointer ${
+                        difficulty === d.id
+                          ? 'bg-[#E8C14B] text-black border-white font-bold'
+                          : 'bg-[#062B66] text-white border-white/45'
+                      }`}
+                    >
+                      {d.label.slice(0, 5)}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <div className="text-[7px] text-white/80 mb-1">QUARTER LENGTH</div>
+                <div className="grid grid-cols-3 gap-1">
+                  {QUARTER_OPTIONS.map((q) => (
+                    <button
+                      key={q.value}
+                      type="button"
+                      onClick={() => {
+                        retroAudio.play('click');
+                        setQuarterLength(q.value);
+                      }}
+                      className={`py-1.5 border-2 text-[8px] cursor-pointer ${
+                        quarterLength === q.value
+                          ? 'bg-[#E8C14B] text-black border-white font-bold'
+                          : 'bg-[#062B66] text-white border-white/45'
+                      }`}
+                    >
+                      {q.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <div className="text-[7px] text-white/80 mb-1">PLAY CLOCK</div>
+                <div className="grid grid-cols-4 gap-1">
+                  {PLAY_CLOCK_OPTIONS.map((pc) => (
+                    <button
+                      key={pc.value}
+                      type="button"
+                      onClick={() => {
+                        retroAudio.play('click');
+                        setPlayClockSeconds(pc.value);
+                      }}
+                      className={`py-1.5 border-2 text-[7px] cursor-pointer ${
+                        playClockSeconds === pc.value
+                          ? 'bg-[#E8C14B] text-black border-white font-bold'
+                          : 'bg-[#062B66] text-white border-white/45'
+                      }`}
+                    >
+                      {pc.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {startEra === 'COLLEGE' && (
+                <div>
+                  <div className="text-[7px] text-white/80 mb-1">CFP PLAYOFF TEAMS</div>
+                  <div className="grid grid-cols-5 gap-1">
+                    {([2, 4, 8, 12, 24] as const).map((cnt) => (
+                      <button
+                        key={cnt}
+                        type="button"
+                        onClick={() => {
+                          retroAudio.play('click');
+                          setCfpPlayoffTeams(cnt);
+                        }}
+                        className={`py-1.5 border-2 text-[8px] cursor-pointer ${
+                          cfpPlayoffTeams === cnt
+                            ? 'bg-[#E8C14B] text-black border-white font-bold'
                             : 'bg-[#062B66] text-white border-white/45'
                         }`}
                       >
@@ -1198,11 +1412,11 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
                     }}
                     className={`py-1.5 border-2 text-[7px] cursor-pointer ${
                       manualRbControl
-                        ? 'bg-[#E8C14B] text-black border-white'
+                        ? 'bg-[#E8C14B] text-black border-white font-bold'
                         : 'bg-[#062B66] text-white border-white/45'
                     }`}
                   >
-                    MANUAL (JUKE/STIFF-ARM)
+                    MANUAL
                   </button>
                   <button
                     type="button"
@@ -1212,7 +1426,7 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
                     }}
                     className={`py-1.5 border-2 text-[7px] cursor-pointer ${
                       !manualRbControl
-                        ? 'bg-[#E8C14B] text-black border-white'
+                        ? 'bg-[#E8C14B] text-black border-white font-bold'
                         : 'bg-[#062B66] text-white border-white/45'
                     }`}
                   >
@@ -1222,7 +1436,7 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
               </div>
             </WireBox>
           </div>
-        </div>
+        )}
 
         {/* Bottom Anchor: Bold Gold START CAREER Launch Button */}
         <div className="pt-2 border-t-2 border-white/40 flex flex-wrap items-center justify-between gap-3">
@@ -1232,7 +1446,7 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
               retroAudio.play('click');
               setScreen('SLOTS');
             }}
-            className="rb-pixel-btn bg-[#062B66] text-white px-4 py-2.5 text-[9px]"
+            className="rb-pixel-btn bg-[#062B66] text-white px-4 py-2 text-[9px]"
           >
             ◀ SAVE SLOTS
           </button>
@@ -1364,29 +1578,58 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
     );
   }
 
-  // SCREEN C: EXACT 5-SLOT RETRO BOWL SAVE SCREEN
+  // SCREEN C: AUTHENTIC RETRO BOWL 5-SLOT SAVE SCREEN (Centered #2855FF Box on #000000 Frame)
   return (
-    <div
-      className="w-full flex-1 bg-[#2855FF] text-white p-4 sm:p-6 flex flex-col justify-between gap-4"
-      style={{ ['--rb-stage-bg' as string]: '#2855FF' }}
-    >
-      <div className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <RetroSectionTitle title="CAREER SAVES (1 - 5)" />
-          <button
-            type="button"
-            onClick={() => openNewSaveLaunch()}
-            className="rb-pixel-btn bg-[#E8C14B] text-black px-4 py-2 text-[9px] inline-flex items-center gap-2"
-            style={{ textShadow: 'none' }}
-          >
-            <span>+ NEW SAVE</span>
-            <PixelPlayArrow color="#000000" size={9} />
-          </button>
+    <div className="w-full flex-1 bg-black text-white p-3 sm:p-6 flex items-center justify-center">
+      <div
+        className="w-full max-w-4xl bg-[#2855FF] border-4 border-white shadow-[0_0_0_3px_#000] p-4 sm:p-6 flex flex-col justify-between gap-4"
+        style={{ ['--rb-stage-bg' as string]: '#2855FF' }}
+      >
+        <div className="flex items-center justify-between gap-2">
+          {onOpenModes ? (
+            <button
+              type="button"
+              onClick={() => {
+                retroAudio.play('click');
+                onOpenModes();
+              }}
+              className="rb-pixel-btn bg-[#062B66] text-white px-3 py-1.5 text-[9px]"
+            >
+              ◀ MODES
+            </button>
+          ) : (
+            <div className="w-16" />
+          )}
+
+          <div className="text-center text-sm sm:text-base text-white rb-shadow">
+            <span className="text-[#EF4444]">★</span>{' '}
+            <span className="text-white">★</span>{' '}
+            <span className="text-[#E8C14B]">★</span>
+            <span className="mx-3">RETRO BOWL</span>
+            <span className="text-[#E8C14B]">★</span>{' '}
+            <span className="text-white">★</span>{' '}
+            <span className="text-[#EF4444]">★</span>
+          </div>
+
+          {onOpenOptions ? (
+            <button
+              type="button"
+              onClick={() => {
+                retroAudio.play('click');
+                onOpenOptions();
+              }}
+              className="rb-pixel-btn bg-[#062B66] text-white px-3 py-1.5 text-[9px]"
+            >
+              OPT
+            </button>
+          ) : (
+            <div className="w-16" />
+          )}
         </div>
 
         {slotFullNotice && (
-          <div className="bg-[#C82323] border-2 border-[#E8C14B] px-4 py-2.5 flex items-center justify-between gap-3 text-[8px] text-white shadow-[3px_3px_0_#000]">
-            <span>ALL 5 SAVE SLOTS FULL — DELETE AN EXISTING SAVE TO START A NEW SAVE.</span>
+          <div className="bg-[#C82323] border-2 border-[#E8C14B] px-4 py-2 flex items-center justify-between gap-3 text-[8px] text-white shadow-[3px_3px_0_#000]">
+            <span>ALL 5 SAVE SLOTS FULL — DELETE A SAVE TO START NEW.</span>
             <button
               type="button"
               onClick={() => setSlotFullNotice(false)}
@@ -1402,23 +1645,24 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
             const s = saves[slotIdx];
             if (!s) {
               return (
-                <button
+                <div
                   key={`empty_${slotIdx}`}
-                  type="button"
-                  onClick={() => openNewSaveLaunch(slotIdx)}
-                  className="rb-pixel-btn w-full bg-[#062B66] px-4 py-3.5 flex items-center justify-between text-left"
+                  className="bg-[#1B42D8] border-2 border-white px-3 py-2.5 flex items-center justify-between gap-3 shadow-[3px_3px_0_#000]"
                 >
                   <div className="flex items-center gap-3">
-                    <span className="px-2 py-1 bg-[#2855FF] border border-white text-[8px] text-[#E8C14B]">
-                      SLOT {slotIdx + 1}
-                    </span>
-                    <span className="text-[10px] text-white">EMPTY SAVE SLOT</span>
+                    <span className="text-[10px] text-white/85 w-5 text-center">{slotIdx + 1}</span>
+                    <span className="text-[10px] text-white/90">EMPTY</span>
                   </div>
-                  <span className="text-[9px] text-[#E8C14B] inline-flex items-center gap-2">
-                    <span>NEW SAVE</span>
-                    <PixelPlayArrow color="#E8C14B" size={10} />
-                  </span>
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => openNewSaveLaunch(slotIdx)}
+                    className="rb-pixel-btn bg-[#E8C14B] text-black px-4 py-1.5 text-[9px] inline-flex items-center gap-2"
+                    style={{ textShadow: 'none' }}
+                  >
+                    <span>NEW GAME</span>
+                    <PixelPlayArrow color="#000000" size={9} />
+                  </button>
+                </div>
               );
             }
             const t = getTeamByIdForEra(s.teamId, s.era, s.selectedState);
@@ -1428,17 +1672,26 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
             const recLosses = Number(rec?.losses) || 0;
             const confirmingDelete = confirmDeleteId === s.id;
             const stageBadge =
-              s.era === 'HIGH_SCHOOL' ? 'HS' : s.era === 'COLLEGE' ? 'COLLEGE' : 'PRO';
+              s.era === 'HIGH_SCHOOL' ? 'HS' : s.era === 'COLLEGE' ? 'COLL' : 'PRO';
             return (
               <div
                 key={s.id}
-                className="bg-[#062B66] border-2 border-white px-3.5 py-2.5 shadow-[3px_3px_0_#000] flex flex-wrap items-center justify-between gap-3"
+                className="bg-[#062B66] border-2 border-white px-3 py-2 shadow-[3px_3px_0_#000] flex flex-wrap items-center justify-between gap-2.5"
               >
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="flex flex-col items-center gap-1 shrink-0">
-                    <span className="text-[7px] text-[#E8C14B]">SLOT {slotIdx + 1}</span>
-                    <TeamLogo team={t} size="sm" />
-                  </div>
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      retroAudio.play('click');
+                      setConfirmDeleteId(confirmingDelete ? null : s.id);
+                    }}
+                    className="rb-pixel-btn bg-[#C82323] text-white px-2 py-1 text-[8px] shrink-0"
+                    aria-label="Delete career save"
+                    title="Delete Save"
+                  >
+                    ✕
+                  </button>
+                  <TeamLogo team={t} size="xs" />
                   <PixelPortrait
                     skinTone={s.player.skinTone}
                     hairColor={s.player.hairColor}
@@ -1448,23 +1701,23 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
                     helmetColor={uni.helmet}
                     jerseyNumber={s.careerMode === 'COACH' ? undefined : s.player.jersey}
                     isCoach={s.careerMode === 'COACH'}
-                    size={42}
+                    size={36}
                   />
                   <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-[10px] sm:text-xs text-white truncate">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-[9px] sm:text-[10px] text-white truncate">
                         {s.careerMode === 'COACH' ? 'HC ' : ''}
                         {s.player.firstName.toUpperCase()} {s.player.lastName.toUpperCase()}
                       </span>
-                      <span className="px-2 py-0.5 bg-[#E8C14B] text-black border border-black text-[8px]">
-                        {s.careerMode === 'COACH' ? 'HEAD COACH' : `${s.player.position} #${s.player.jersey}`}
+                      <span className="px-1.5 py-0.5 bg-[#E8C14B] text-black border border-black text-[7px]">
+                        {s.careerMode === 'COACH' ? 'COACH' : `${s.player.position} #${s.player.jersey}`}
                       </span>
-                      <span className="px-2 py-0.5 bg-[#2855FF] text-white border border-white text-[7px]">
+                      <span className="px-1.5 py-0.5 bg-[#2855FF] text-white border border-white text-[7px]">
                         {stageBadge}
                       </span>
                     </div>
-                    <div className="text-[8px] text-white/90 mt-1 truncate">
-                      {t.name.toUpperCase()} · Y{s.seasonNumber} WK {s.week} · {recWins}-{recLosses}
+                    <div className="text-[7px] text-[#E8C14B] mt-0.5 truncate">
+                      {t.name.toUpperCase()} · Y{s.seasonNumber} WK {s.week} ({recWins}-{recLosses})
                     </div>
                   </div>
                 </div>
@@ -1496,42 +1749,29 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
                       </button>
                     </div>
                   ) : (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          retroAudio.play('click');
-                          setConfirmDeleteId(null);
-                          onSelectSave(s.id);
-                        }}
-                        className="rb-pixel-btn bg-[#E8C14B] text-black px-4 py-2 text-[9px] inline-flex items-center gap-2"
-                        style={{ textShadow: 'none' }}
-                      >
-                        <span>PLAY</span>
-                        <PixelPlayArrow color="#000000" size={10} />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          retroAudio.play('click');
-                          setConfirmDeleteId(s.id);
-                        }}
-                        className="rb-pixel-btn bg-[#C82323] text-white p-2"
-                        aria-label="Delete career save"
-                      >
-                        <PixelTrashIcon size={14} />
-                      </button>
-                    </>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        retroAudio.play('click');
+                        setConfirmDeleteId(null);
+                        onSelectSave(s.id);
+                      }}
+                      className="rb-pixel-btn bg-[#E8C14B] text-black px-4 py-1.5 text-[9px] inline-flex items-center gap-2"
+                      style={{ textShadow: 'none' }}
+                    >
+                      <span>PLAY</span>
+                      <PixelPlayArrow color="#000000" size={9} />
+                    </button>
                   )}
                 </div>
               </div>
             );
           })}
         </div>
-      </div>
 
-      <div className="text-center text-[8px] text-white/80 pt-2 border-t border-white/25">
-        SELECT A CAREER SLOT TO PLAY OR CLICK NEW SAVE TO CREATE A PLAYER
+        <div className="text-center text-[7px] text-white/85">
+          SELECT A SLOT OR PRESS NEW GAME TO START A PLAYER OR COACH CAREER
+        </div>
       </div>
     </div>
   );

@@ -118,8 +118,8 @@ export interface BridgeConfigPayload {
   manualRbControl?: boolean;
   evenTeams?: boolean;
   replaysMode?: 'OFF' | 'BIG_PLAYS' | 'ALL';
-  practiceMode?: 0 | 1 | 2 | 3;
-  practiceSequence?: 'ALL' | 'PASS' | 'RUSH' | 'KICK';
+  practiceMode?: 0 | 1 | 2 | 3 | 4;
+  practiceSequence?: 'ALL' | 'PASS' | 'RUSH' | 'KICK' | 'TWO_MIN';
   activeBadges?: string[];
   awayEra?: string;
   homeEra?: string;
@@ -1399,8 +1399,8 @@ export function prepareRetroBowlExhibitionMatch(params: {
 export function prepareRetroBowlPracticeDrill(params: {
   teamId: string;
   position: Position;
-  drillType: 1 | 2 | 3;
-  practiceSequence?: 'ALL' | 'PASS' | 'RUSH' | 'KICK';
+  drillType: 1 | 2 | 3 | 4;
+  practiceSequence?: 'ALL' | 'PASS' | 'RUSH' | 'KICK' | 'TWO_MIN';
   customField?: CustomFieldConfig;
   uniformChoice?: 'home' | 'away' | 'alt';
   playerFirstName?: string;
@@ -1430,6 +1430,7 @@ export function prepareRetroBowlPracticeDrill(params: {
   };
   const myKit = myTeam.uniforms[uni];
   const oppKit = oppTeam.uniforms.away;
+  const isTwoMin = params.drillType === 4 || params.practiceSequence === 'TWO_MIN';
 
   const config: BridgeConfigPayload = {
     era: myTeam.era,
@@ -1446,7 +1447,9 @@ export function prepareRetroBowlPracticeDrill(params: {
     gmPos,
     qbMode: 0,
     difficulty: 2,
-    matchLength: 1,
+    matchLength: isTwoMin ? 0 : 1,
+    quarterMinutes: isTwoMin ? 2 : undefined,
+    playClockSeconds: isTwoMin ? 25 : undefined,
     playerFirstName: params.playerFirstName || 'Player',
     playerLastName: params.playerLastName || 'One',
     playerJersey: params.playerJersey ?? 1,
@@ -1493,7 +1496,13 @@ export function prepareRetroBowlPracticeDrill(params: {
     practiceMode: params.drillType,
     practiceSequence:
       params.practiceSequence ??
-      (params.drillType === 3 ? 'PASS' : params.drillType === 2 ? 'RUSH' : 'KICK'),
+      (params.drillType === 4
+        ? 'TWO_MIN'
+        : params.drillType === 3
+          ? 'PASS'
+          : params.drillType === 2
+            ? 'RUSH'
+            : 'KICK'),
     activeBadges: getBadgeIdsForPlayer(params.position, 4, attrs),
     awayEra: oppTeam.era,
     homeEra: myTeam.era,
@@ -1514,7 +1523,7 @@ export function prepareRetroBowlPracticeDrill(params: {
       gamestarts: '2',
       myteam_id: '0',
       op_difficulty: 2,
-      op_matchlength: 1,
+      op_matchlength: isTwoMin ? 0 : 1,
       fname: params.playerFirstName || 'Player',
       lname: params.playerLastName || 'One',
     });
