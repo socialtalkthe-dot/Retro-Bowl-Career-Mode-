@@ -1051,13 +1051,22 @@
     return [b / d, g / d, r / d];
   }
 
-  function applyKitToMasterAndControllers(cfg, master, ctrl) {
-    if (!cfg || !master) return;
+  function prewarmFieldVisualAssets(cfg) {
+    if (!cfg) return;
     try {
+      var eraUpper = String(cfg.homeEra || cfg.era || '').toUpperCase();
+      var isCoField = eraUpper === 'COLLEGE';
+      startTurfAtlasLoad(isCoField);
+      if (isCoField) startConfSheetLoad();
       var preMfUrl = cfg.eventLogoUrl || cfg.homeLogoUrl || '';
       if (preMfUrl) startMidfieldLogoLoad(preMfUrl);
       getMidfieldMonogramSprite(cfg);
-    } catch (ePreMf) {}
+    } catch (ePre) {}
+  }
+
+  function applyKitToMasterAndControllers(cfg, master, ctrl) {
+    if (!cfg || !master) return;
+    prewarmFieldVisualAssets(cfg);
     var awayKit = cfg.awayKit;
     var homeKit = cfg.homeKit;
     if (!awayKit || !homeKit) return;
@@ -1182,6 +1191,60 @@
     return Boolean(isDefensivePosition(cfg.position) || cfg.playBothSides);
   }
 
+  function stripUniformBorderBackdrop(ctx, w, h, tolerance) {
+    try {
+      var imgData = ctx.getImageData(0, 0, w, h);
+      var d = imgData.data;
+      var corners = [
+        0,
+        (w - 1) * 4,
+        ((h - 1) * w) * 4,
+        ((h - 1) * w + (w - 1)) * 4,
+      ];
+      // Only strip if ALL 4 corners are opaque and share essentially the same backdrop color
+      var r0 = d[0], g0 = d[1], b0 = d[2], a0 = d[3];
+      if (a0 < 230) return;
+      for (var ci = 1; ci < corners.length; ci++) {
+        var cIdx = corners[ci];
+        if (d[cIdx + 3] < 230) return;
+        if (Math.abs(d[cIdx] - r0) + Math.abs(d[cIdx + 1] - g0) + Math.abs(d[cIdx + 2] - b0) > 28) return;
+      }
+      var visited = new Uint8Array(w * h);
+      var queue = new Int32Array(w * h);
+      var head = 0, tail = 0;
+      var tol = tolerance || 34;
+      var tryPush = function (x, y) {
+        if (x < 0 || y < 0 || x >= w || y >= h) return;
+        var p = y * w + x;
+        if (visited[p]) return;
+        var idx = p * 4;
+        if (d[idx + 3] < 20) {
+          visited[p] = 1;
+          queue[tail++] = p;
+          return;
+        }
+        var dist = Math.abs(d[idx] - r0) + Math.abs(d[idx + 1] - g0) + Math.abs(d[idx + 2] - b0);
+        if (dist <= tol) {
+          visited[p] = 1;
+          d[idx + 3] = 0;
+          queue[tail++] = p;
+        }
+      };
+      for (var bx = 0; bx < w; bx++) { tryPush(bx, 0); tryPush(bx, h - 1); }
+      for (var by = 0; by < h; by++) { tryPush(0, by); tryPush(w - 1, by); }
+      while (head < tail) {
+        var cur = queue[head++];
+        var cx = cur % w;
+        var cy = (cur - cx) / w;
+        tryPush(cx + 1, cy);
+        tryPush(cx - 1, cy);
+        tryPush(cx, cy + 1);
+        tryPush(cx, cy - 1);
+      }
+      ctx.putImageData(imgData, 0, 0);
+    } catch (eStrip) {}
+  }
+
   function startMidfieldLogoLoad(homeLogoUrl) {
     if (!homeLogoUrl || bridgeState.midfieldLogoLoading[homeLogoUrl] || bridgeState.midfieldLogoCache[homeLogoUrl]) return;
     bridgeState.midfieldLogoLoading[homeLogoUrl] = true;
@@ -1207,6 +1270,7 @@
             var dw = Math.max(1, Math.round(img.naturalWidth * scale));
             var dh = Math.max(1, Math.round(img.naturalHeight * scale));
             ctx.drawImage(img, Math.round((size - dw) * 0.5), Math.round((size - dh) * 0.5), dw, dh);
+            stripUniformBorderBackdrop(ctx, size, size, 32);
             var spr = createSpriteFromCanvas(cvs, 0, 0);
             bridgeState.midfieldLogoCache[homeLogoUrl] = { spr: spr, w: size, h: size, ready: spr >= 0 };
             return;
@@ -1667,16 +1731,17 @@
     });
   }
 
+  // Exact non-overlapping rects in image_bee9dbb4.png (702x652)
   var CONF_SHEET_CELLS = {
-    AAC: { col: 0, row: 0 },
-    ACC: { col: 1, row: 0 },
-    B1G: { col: 2, row: 0 },
-    XII: { col: 0, row: 1 },
-    CUSA: { col: 1, row: 1 },
-    MAC: { col: 2, row: 1 },
-    MW: { col: 0, row: 2 },
-    PAC: { col: 1, row: 2 },
-    SEC: { col: 2, row: 2 },
+    AAC: { sx: 28, sy: 0, sw: 184, sh: 198 },
+    ACC: { sx: 228, sy: 24, sw: 228, sh: 146 },
+    B1G: { sx: 456, sy: 28, sw: 214, sh: 144 },
+    XII: { sx: 6, sy: 230, sw: 224, sh: 176 },
+    CUSA: { sx: 230, sy: 266, sw: 224, sh: 106 },
+    MAC: { sx: 450, sy: 205, sw: 220, sh: 228 },
+    MW: { sx: 22, sy: 432, sw: 190, sh: 220 },
+    PAC: { sx: 254, sy: 432, sw: 168, sh: 220 },
+    SEC: { sx: 448, sy: 432, sw: 228, sh: 220 },
   };
 
   function startConfSheetLoad() {
@@ -1684,7 +1749,6 @@
     bridgeState.confSheetStatus = 'LOADING';
     try {
       var img = new Image();
-      img.crossOrigin = 'anonymous';
       img.onload = function () {
         bridgeState.confSheetImg = img;
         bridgeState.confSheetStatus = 'READY';
@@ -1709,12 +1773,12 @@
     try {
       var sheet = bridgeState.confSheetImg;
       if (!sheet || !sheet.complete || !sheet.naturalWidth || !sheet.naturalHeight) return null;
-      var cellW = Math.floor(sheet.naturalWidth / 3);
-      var cellH = Math.floor(sheet.naturalHeight / 3);
+      var sx = Math.max(0, Math.min(sheet.naturalWidth - 10, cell.sx));
+      var sy = Math.max(0, Math.min(sheet.naturalHeight - 10, cell.sy));
+      var cellW = Math.min(cell.sw, sheet.naturalWidth - sx);
+      var cellH = Math.min(cell.sh, sheet.naturalHeight - sy);
       if (cellW < 10 || cellH < 10) return null;
 
-      var sx = cell.col * cellW;
-      var sy = cell.row * cellH;
       var tmp = document.createElement('canvas');
       tmp.width = cellW;
       tmp.height = cellH;
@@ -1725,20 +1789,44 @@
 
       var imgData = tctx.getImageData(0, 0, cellW, cellH);
       var d = imgData.data;
-      var cr = d[0], cg = d[1], cb = d[2], ca = d[3];
-      var stripBackdrop = ca > 200;
+      var cr = 41, cg = 40, cb = 46;
+      // Edge BFS flood-fill strip so interior black/navy pixels inside B1G, PAC 12, AAC, MAC stay intact
+      var visited = new Uint8Array(cellW * cellH);
+      var queue = new Int32Array(cellW * cellH);
+      var head = 0, tail = 0;
+      var pushBg = function (x, y) {
+        if (x < 0 || y < 0 || x >= cellW || y >= cellH) return;
+        var p = y * cellW + x;
+        if (visited[p]) return;
+        var idx = p * 4;
+        if (d[idx + 3] < 24) {
+          visited[p] = 1;
+          queue[tail++] = p;
+          return;
+        }
+        var dist = Math.abs(d[idx] - cr) + Math.abs(d[idx + 1] - cg) + Math.abs(d[idx + 2] - cb);
+        if (dist <= 36) {
+          visited[p] = 1;
+          d[idx + 3] = 0;
+          queue[tail++] = p;
+        }
+      };
+      for (var bx = 0; bx < cellW; bx++) { pushBg(bx, 0); pushBg(bx, cellH - 1); }
+      for (var by = 0; by < cellH; by++) { pushBg(0, by); pushBg(cellW - 1, by); }
+      while (head < tail) {
+        var cur = queue[head++];
+        var cx = cur % cellW;
+        var cy = (cur - cx) / cellW;
+        pushBg(cx + 1, cy);
+        pushBg(cx - 1, cy);
+        pushBg(cx, cy + 1);
+        pushBg(cx, cy - 1);
+      }
+
       var minX = cellW, minY = cellH, maxX = -1, maxY = -1;
       for (var y = 0; y < cellH; y++) {
         for (var x = 0; x < cellW; x++) {
-          var idx = (y * cellW + x) * 4;
-          var a = d[idx + 3];
-          if (stripBackdrop && a > 200) {
-            var dist = Math.abs(d[idx] - cr) + Math.abs(d[idx + 1] - cg) + Math.abs(d[idx + 2] - cb);
-            if (dist <= 28) {
-              d[idx + 3] = 0;
-              a = 0;
-            }
-          }
+          var a = d[(y * cellW + x) * 4 + 3];
           if (a > 24) {
             if (x < minX) minX = x;
             if (x > maxX) maxX = x;
@@ -1782,16 +1870,21 @@
     var info = normalizeConfBadgeLabel(confInput, cfg.homeEra || cfg.era, cfg.homeSubdivision);
     var sheetSpr = buildSheetConfSprite(info.tag);
     if (sheetSpr) return sheetSpr;
-    var key = 'conf25_' + info.tag + '_' + info.bg + '_' + info.fg;
-    return getOrCreatePixelFieldSprite(key, 56, 32, function (ctx, w, h) {
+    var key = 'conf25_shield_' + info.tag + '_' + info.bg + '_' + info.fg;
+    return getOrCreatePixelFieldSprite(key, 60, 38, function (ctx, w, h) {
       ctx.imageSmoothingEnabled = false;
-      ctx.fillStyle = 'rgba(9,13,22,0.88)';
-      ctx.fillRect(0, 0, w, h);
+      // Crisp 16-bit Conference Shield Seal (for SBC, FCS, D2, IND, etc.)
+      ctx.fillStyle = '#090d16';
+      ctx.fillRect(4, 2, w - 8, h - 10);
+      ctx.fillRect(8, h - 8, w - 16, 4);
+      ctx.fillRect(14, h - 4, w - 28, 3);
       ctx.fillStyle = info.border;
-      ctx.fillRect(2, 2, w - 4, h - 4);
+      ctx.fillRect(6, 4, w - 12, h - 14);
+      ctx.fillRect(10, h - 10, w - 20, 4);
       ctx.fillStyle = info.bg;
-      ctx.fillRect(4, 4, w - 8, h - 8);
-      drawPixelGlyphText(ctx, info.tag, w * 0.5, h * 0.5, 2, info.fg, 'rgba(0,0,0,0.7)');
+      ctx.fillRect(8, 6, w - 16, h - 18);
+      ctx.fillRect(12, h - 12, w - 24, 4);
+      drawPixelGlyphText(ctx, info.tag, w * 0.5, h * 0.44, 2, info.fg, 'rgba(0,0,0,0.75)');
     });
   }
 
@@ -2630,6 +2723,15 @@
     var OBJ_PLAYER_DF = safeAssetRef(0x00000073);
     var OBJ_MSGBG = safeAssetRef(0x00000066);
     var OBJ_MSGBOX = safeAssetRef(0x0000005B);
+
+    // Prewarm turf atlases, 3x3 conference emblem sheet, and active midfield logo at boot
+    try {
+      startTurfAtlasLoad(false);
+      startTurfAtlasLoad(true);
+      startConfSheetLoad();
+      var initCfg = readBridgeConfig();
+      if (initCfg) prewarmFieldVisualAssets(initCfg);
+    } catch (eBootPre) {}
 
     function hasNativePopupOpen() {
       try {

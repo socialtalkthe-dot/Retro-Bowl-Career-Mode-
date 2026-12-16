@@ -30,6 +30,9 @@ import { serializeOffensivePlayForEngine } from '../../engine/playbookEngine';
 import { BroadcastScorebug, ScorebugData } from './BroadcastScorebug';
 import { PlaybookView } from '../career/PlaybookView';
 import { MoraleFace } from '../shared/RetroUi';
+import { getTeamPixelCrestDataUrl } from '../../engine/pixelCrests';
+import { getConferenceEmblemCanvas } from '../../engine/conferenceEmblems';
+import { resolveNormalizedTeamLogoUrl, resolveTeamColors } from '../../data/teams';
 
 interface OnlineMultiplayerFrameConfig {
   role: 'HOST' | 'GUEST';
@@ -751,10 +754,26 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
     }
   }, [isHome, isOnlineGuest, onlineMultiplayer?.remoteMatchState]);
 
-  // GUEST: Render synchronized 16-bit live turf + players + ball from matches/{roomId}
+  // GUEST: Render synchronized 16-bit live turf + midfield/25yd logos + players + ball from peer/room state
   useEffect(() => {
     if (!isOnlineGuest) return;
     let raf = 0;
+    let mfImg: HTMLImageElement | null = null;
+    const resolvedMfUrl =
+      myTeam.era === 'HIGH_SCHOOL'
+        ? ''
+        : resolveNormalizedTeamLogoUrl(myTeam) || getTeamPixelCrestDataUrl(myTeam);
+    if (resolvedMfUrl && typeof Image !== 'undefined') {
+      mfImg = new Image();
+      mfImg.src = resolvedMfUrl;
+    }
+    const homeColors = resolveTeamColors(myTeam);
+    const awayColors = resolveTeamColors(oppTeam);
+    const confEmblemCanvas =
+      myTeam.era === 'COLLEGE'
+        ? getConferenceEmblemCanvas(myTeam.conference, myTeam.era, myTeam.subdivision)
+        : null;
+
     const render = () => {
       const canvas = guestCanvasRef.current;
       if (canvas) {
@@ -768,7 +787,7 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
           const scrimYard = remote?.yardLine ?? 0;
           const scrimX = 1300 + scrimYard * 20;
           const distYards = remote?.distance ?? 10;
-          const focusX = ball ? ball.x : scrimX;
+          const focusX = ball && Number.isFinite(ball.x) ? ball.x : scrimX;
           const camW = 720;
           const camH = 380;
           const camX = Math.max(0, Math.min(2600 - camW, focusX - camW * 0.48));
@@ -793,11 +812,11 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
           // Endzones (Left: Away, Right: Home)
           const leftEzX = sx(100);
           const leftEzW = sx(300) - leftEzX;
-          ctx.fillStyle = oppTeam.uniforms.endzone || oppTeam.uniforms.home.shirt;
+          ctx.fillStyle = awayColors.endzoneColor;
           ctx.fillRect(leftEzX, sy(132), leftEzW, sy(468) - sy(132));
           const rightEzX = sx(2300);
           const rightEzW = sx(2500) - rightEzX;
-          ctx.fillStyle = myTeam.uniforms.endzone || myTeam.uniforms.home.shirt;
+          ctx.fillStyle = homeColors.endzoneColor;
           ctx.fillRect(rightEzX, sy(132), rightEzW, sy(468) - sy(132));
 
           // Sidelines & Yard lines
@@ -820,6 +839,44 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
             }
           }
 
+          // College 25-yard Conference Emblems (College ONLY)
+          if (confEmblemCanvas && confEmblemCanvas.width > 0) {
+            const ew = (60 / camW) * w;
+            const eh = (38 / camH) * h;
+            ctx.save();
+            ctx.globalAlpha = 0.92;
+            ctx.drawImage(confEmblemCanvas, sx(800) - ew * 0.5, sy(210) - eh * 0.5, ew, eh);
+            ctx.drawImage(confEmblemCanvas, sx(1800) - ew * 0.5, sy(390) - eh * 0.5, ew, eh);
+            ctx.restore();
+          }
+
+          // 50-yard Midfield Logo (College/NFL) or HS Varsity Block Letters
+          const mx = sx(1300);
+          const my = sy(300);
+          const logoBox = (104 / camW) * w;
+          if (mfImg && mfImg.complete && mfImg.naturalWidth > 0 && mfImg.naturalHeight > 0) {
+            const aspect = mfImg.naturalWidth / mfImg.naturalHeight;
+            const dw = aspect >= 1 ? logoBox : logoBox * aspect;
+            const dh = aspect >= 1 ? logoBox / aspect : logoBox;
+            ctx.save();
+            ctx.globalAlpha = 0.92;
+            ctx.drawImage(mfImg, mx - dw * 0.5, my - dh * 0.5, dw, dh);
+            ctx.restore();
+          } else {
+            const hsTag = (myTeam.shortName || 'HS').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4) || 'HS';
+            ctx.save();
+            ctx.font = '900 28px Impact, "Arial Black", sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.lineJoin = 'round';
+            ctx.lineWidth = 5;
+            ctx.strokeStyle = homeColors.secondaryColor;
+            ctx.strokeText(hsTag, mx, my);
+            ctx.fillStyle = homeColors.primaryColor;
+            ctx.fillText(hsTag, mx, my);
+            ctx.restore();
+          }
+
           // Line of Scrimmage (Blue) & 1st Down Line (Gold)
           ctx.strokeStyle = '#3B82F6';
           ctx.lineWidth = 3;
@@ -837,8 +894,9 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
           ctx.lineTo(sx(firstDownX), sy(468));
           ctx.stroke();
 
-          // Render Players (Home: t=1, Away: t=0)
+          // Render Players (Home: t=1, Away: t=0) with finite coord guards
           for (const pl of players) {
+            if (!Number.isFinite(pl.x) || !Number.isFinite(pl.y)) continue;
             const px = sx(pl.x);
             const py = sy(pl.y);
             const teamObj = pl.t === 1 ? myTeam : oppTeam;

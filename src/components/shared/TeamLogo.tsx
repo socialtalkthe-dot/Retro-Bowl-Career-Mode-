@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { LeagueTeam } from '../../types/career';
-import { resolveNflLogoUrl } from '../../data/teams';
+import { resolveNormalizedTeamLogoUrl, resolveTeamColors } from '../../data/teams';
 import { getTeamPixelCrestDataUrl } from '../../engine/pixelCrests';
 
 interface TeamLogoProps {
@@ -30,7 +30,7 @@ function getContrastTextColor(hex: string): string {
 
 export const TeamLogo: React.FC<TeamLogoProps> = ({ team, size = 'md', pxSize, className = '' }) => {
   const [imgFailed, setImgFailed] = useState(false);
-  const primaryLogoUrl = resolveNflLogoUrl(team) || team.logoUrl;
+  const primaryLogoUrl = resolveNormalizedTeamLogoUrl(team);
   const resolvedLogoUrl = primaryLogoUrl || getTeamPixelCrestDataUrl(team);
 
   useEffect(() => {
@@ -60,8 +60,7 @@ export const TeamLogo: React.FC<TeamLogoProps> = ({ team, size = 'md', pxSize, c
     );
   }
 
-  const bg = team.uniforms?.home?.shirt || '#102b54';
-  const border = team.uniforms?.home?.stripe || '#ffffff';
+  const { primaryColor: bg, secondaryColor: border } = resolveTeamColors(team);
   const textColor = getContrastTextColor(bg);
   const label = (team.shortName || team.name.slice(0, 3)).replace(/\./g, '').slice(0, 4).toUpperCase();
 

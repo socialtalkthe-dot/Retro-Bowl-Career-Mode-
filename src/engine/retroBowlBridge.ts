@@ -21,7 +21,8 @@ import {
   getTeamsForEra,
   HIGH_SCHOOL_TEAMS,
   NFL_TEAMS,
-  resolveNflLogoUrl,
+  resolveNormalizedTeamLogoUrl,
+  resolveTeamColors,
 } from '../data/teams';
 import { REAL_ROSTERS_BY_TEAM } from '../data/realRosters';
 import {
@@ -260,9 +261,8 @@ function sanitizeTeamName(name: string): string {
 }
 
 function buildPixelCrestDataUrl(team: LeagueTeam): string | undefined {
-  const scorebugLogo = resolveNflLogoUrl(team);
-  if (scorebugLogo && scorebugLogo.trim().length > 0) return scorebugLogo.trim();
-  if (team.logoUrl && team.logoUrl.trim().length > 0) return team.logoUrl.trim();
+  const normalizedLogo = resolveNormalizedTeamLogoUrl(team);
+  if (normalizedLogo && normalizedLogo.trim().length > 0) return normalizedLogo.trim();
   if (team.era === 'HIGH_SCHOOL') return undefined;
   return getTeamPixelCrestDataUrl(team);
 }
@@ -371,7 +371,8 @@ export function buildRetroBowlUniformsTxt(teams32: LeagueTeam[]): string {
     const h = t.uniforms.home;
     const a = t.uniforms.away;
     const al = t.uniforms.alt;
-    const ez = toGmHex(t.uniforms.endzone, h.shirt);
+    const resolvedCol = resolveTeamColors(t);
+    const ez = toGmHex(resolvedCol.endzoneColor, resolvedCol.primaryColor);
     const roof = Math.max(0, Math.min(2, Math.round(t.roof ?? 0)));
     const rain = Math.max(0, Math.min(100, Math.round(t.rainfall ?? 25)));
     const snow = Math.max(0, Math.min(100, Math.round(t.snowfall ?? 0)));
@@ -1055,18 +1056,21 @@ export function prepareRetroBowlCareerMatch(
     customField: mergedCustomField,
     awayKit,
     homeKit,
-    awayEndzoneHex: awayTeamObj.uniforms.endzone || awayKit.shirt,
-    homeEndzoneHex: mergedCustomField?.endzoneBg || collegeTheme.endzoneBg || homeTeamObj.uniforms.endzone || homeKit.shirt,
+    awayEndzoneHex: resolveTeamColors(awayTeamObj).endzoneColor,
+    homeEndzoneHex:
+      mergedCustomField?.endzoneBg ||
+      collegeTheme.endzoneBg ||
+      resolveTeamColors(homeTeamObj).endzoneColor,
     awayEndzoneSecondaryHex:
-      awayKit.stripe && awayKit.stripe !== (awayTeamObj.uniforms.endzone || awayKit.shirt)
+      awayKit.stripe && awayKit.stripe !== resolveTeamColors(awayTeamObj).endzoneColor
         ? awayKit.stripe
-        : awayKit.helmet,
+        : resolveTeamColors(awayTeamObj).secondaryColor,
     homeEndzoneSecondaryHex:
       mergedCustomField?.endzoneBorderColor ||
       collegeTheme.endzoneBorderColor ||
-      (homeKit.stripe && homeKit.stripe !== (homeTeamObj.uniforms.endzone || homeKit.shirt)
+      (homeKit.stripe && homeKit.stripe !== resolveTeamColors(homeTeamObj).endzoneColor
         ? homeKit.stripe
-        : homeKit.helmet),
+        : resolveTeamColors(homeTeamObj).secondaryColor),
     awayEndzoneText: awayEzWord,
     homeEndzoneText: homeEzWord,
     homeConference: homeTeamObj.conference,
@@ -1304,18 +1308,21 @@ export function prepareRetroBowlExhibitionMatch(params: {
     customField: exCustomField,
     awayKit,
     homeKit,
-    awayEndzoneHex: awayTeamObj.uniforms.endzone || awayKit.shirt,
-    homeEndzoneHex: exCustomField?.endzoneBg || homeTeamObj.uniforms.endzone || homeKit.shirt,
+    awayEndzoneHex: resolveTeamColors(awayTeamObj).endzoneColor,
+    homeEndzoneHex:
+      exCustomField?.endzoneBg ||
+      exCollegeTheme.endzoneBg ||
+      resolveTeamColors(homeTeamObj).endzoneColor,
     awayEndzoneSecondaryHex:
-      awayKit.stripe && awayKit.stripe !== (awayTeamObj.uniforms.endzone || awayKit.shirt)
+      awayKit.stripe && awayKit.stripe !== resolveTeamColors(awayTeamObj).endzoneColor
         ? awayKit.stripe
-        : awayKit.helmet,
+        : resolveTeamColors(awayTeamObj).secondaryColor,
     homeEndzoneSecondaryHex:
       exCustomField?.endzoneBorderColor ||
       exCollegeTheme.endzoneBorderColor ||
-      (homeKit.stripe && homeKit.stripe !== (homeTeamObj.uniforms.endzone || homeKit.shirt)
+      (homeKit.stripe && homeKit.stripe !== resolveTeamColors(homeTeamObj).endzoneColor
         ? homeKit.stripe
-        : homeKit.helmet),
+        : resolveTeamColors(homeTeamObj).secondaryColor),
     awayEndzoneText: (awayTeamObj.endzoneText || awayTeamObj.mascot || awayTeamObj.name).toUpperCase().slice(0, 14),
     homeEndzoneText: (exCustomField?.endzoneText || homeTeamObj.endzoneText || homeTeamObj.mascot || homeTeamObj.name)
       .toUpperCase()
@@ -1459,15 +1466,17 @@ export function prepareRetroBowlPracticeDrill(params: {
     customField: params.customField,
     awayKit: oppKit,
     homeKit: myKit,
-    awayEndzoneHex: oppTeam.uniforms.endzone || oppKit.shirt,
-    homeEndzoneHex: params.customField?.endzoneBg || myTeam.uniforms.endzone || myKit.shirt,
-    awayEndzoneSecondaryHex: oppKit.stripe || oppKit.helmet,
-    homeEndzoneSecondaryHex: params.customField?.endzoneBorderColor || myKit.stripe || myKit.helmet,
+    awayEndzoneHex: resolveTeamColors(oppTeam).endzoneColor,
+    homeEndzoneHex: params.customField?.endzoneBg || resolveTeamColors(myTeam).endzoneColor,
+    awayEndzoneSecondaryHex: resolveTeamColors(oppTeam).secondaryColor,
+    homeEndzoneSecondaryHex: params.customField?.endzoneBorderColor || resolveTeamColors(myTeam).secondaryColor,
     awayEndzoneText: (oppTeam.endzoneText || oppTeam.mascot || oppTeam.name).toUpperCase().slice(0, 14),
     homeEndzoneText: (params.customField?.endzoneText || myTeam.endzoneText || myTeam.mascot || myTeam.name).toUpperCase().slice(0, 14),
     homeConference: myTeam.conference,
     awayConference: oppTeam.conference,
     homeSubdivision: myTeam.subdivision,
+    awayEra: oppTeam.era,
+    homeEra: myTeam.era,
     homeTurfPrimary: params.customField?.turfPrimary || '#2f8236',
     homeTurfSecondary: params.customField?.turfSecondary || '#29722f',
     awayShortName: toGmTla(oppTeam.shortName),
@@ -1504,8 +1513,6 @@ export function prepareRetroBowlPracticeDrill(params: {
             ? 'RUSH'
             : 'KICK'),
     activeBadges: getBadgeIdsForPlayer(params.position, 4, attrs),
-    awayEra: oppTeam.era,
-    homeEra: myTeam.era,
     difficultyProfile: getDifficultyProfile('Medium'),
     autoLaunchMatch: true,
     teamsTxt,

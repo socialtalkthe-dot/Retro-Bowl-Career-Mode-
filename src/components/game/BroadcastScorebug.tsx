@@ -7,6 +7,7 @@ import {
 } from '../../engine/fieldDesigner';
 import { loadGlobalRetroSettings } from '../../engine/globalSettings';
 import { TeamLogo } from '../shared/TeamLogo';
+import { resolveTeamColors } from '../../data/teamAssetLogos';
 
 export interface ScorebugData {
   awayTeam: LeagueTeam;
@@ -72,10 +73,9 @@ function isLightHex(hex: string): boolean {
 }
 
 function safeSolidTeamColor(team: LeagueTeam): string {
-  const primary = team.uniforms.home.shirt || '#1E293B';
-  if (!isLightHex(primary)) return primary;
-  const secondary = team.uniforms.home.helmet || team.uniforms.home.sleeve || '#1E293B';
-  if (!isLightHex(secondary)) return secondary;
+  const { primaryColor, secondaryColor } = resolveTeamColors(team);
+  if (!isLightHex(primaryColor)) return primaryColor;
+  if (!isLightHex(secondaryColor)) return secondaryColor;
   return '#1E293B';
 }
 

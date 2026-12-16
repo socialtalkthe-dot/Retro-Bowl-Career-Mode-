@@ -1,10 +1,12 @@
 import { CustomFieldConfig, LeagueTeam } from '../types/career';
+import { resolveTeamColors } from './teamAssetLogos';
 
 export function getCollegeFieldPreset(team: LeagueTeam): Partial<CustomFieldConfig> | null {
   if (!team || team.era !== 'COLLEGE') return null;
 
-  const endzoneBg = team.uniforms.endzone || team.uniforms.home.shirt || '#14532d';
-  const borderColor = team.uniforms.home.stripe || team.uniforms.home.helmet || '#ffffff';
+  const { endzoneColor, secondaryColor } = resolveTeamColors(team);
+  const endzoneBg = endzoneColor || '#14532d';
+  const borderColor = secondaryColor || '#ffffff';
   const idLower = team.id.toLowerCase();
   const nameUpper = team.name.toUpperCase();
 

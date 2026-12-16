@@ -1,4 +1,5 @@
 import { LeagueTeam } from '../types/career';
+import { resolveTeamColors } from '../data/teamAssetLogos';
 
 const CREST_CACHE = new Map<string, string>();
 
@@ -109,13 +110,8 @@ function drawMotifPixels(
 export function getTeamPixelCrestDataUrl(
   team: Pick<LeagueTeam, 'id' | 'name' | 'shortName' | 'mascot' | 'state' | 'era' | 'uniforms'>
 ): string {
-  const primary = team.uniforms?.home?.shirt || '#1d4ed8';
-  const secondary =
-    team.uniforms?.home?.stripe && team.uniforms.home.stripe !== primary
-      ? team.uniforms.home.stripe
-      : team.uniforms?.home?.helmet && team.uniforms.home.helmet !== primary
-        ? team.uniforms.home.helmet
-        : '#E8C14B';
+  const { primaryColor: primary, secondaryColor: resolvedSecondary } = resolveTeamColors(team);
+  const secondary = resolvedSecondary !== primary ? resolvedSecondary : '#E8C14B';
   const trim =
     team.uniforms?.home?.logo && team.uniforms.home.logo !== primary
       ? team.uniforms.home.logo

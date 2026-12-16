@@ -1064,6 +1064,7 @@ export function computeCfpRankingScore(
   rankedWinsBonus = Math.min(24, rankedWinsBonus);
 
   let badLossPenalty = 0;
+  let qualityLossBonus = 0;
   if (oppLostTo.length > 0) {
     const mySub = team.subdivision ?? 'FBS';
     for (const oppId of oppLostTo) {
@@ -1076,15 +1077,23 @@ export function computeCfpRankingScore(
       const oppRank = provisionalRanks?.get(oppId) ?? 999;
 
       if (mySub === 'FBS' && (oppSub === 'FCS' || oppSub === 'D2')) {
-        badLossPenalty += 12;
-      } else if (oppTier <= -4 || (oppTeam.offense + oppTeam.defense < 13 && oppWinPct < 0.5)) {
-        badLossPenalty += 5;
-      } else if (oppRank > 40 || oppWinPct < 0.45) {
-        badLossPenalty += 3;
+        badLossPenalty += 9;
+      } else if (oppRank <= 10) {
+        qualityLossBonus += 1.8;
+      } else if (oppRank <= 25) {
+        qualityLossBonus += 1.0;
+      } else if (oppTier <= -4 && oppWinPct < 0.45) {
+        badLossPenalty += 5.5;
+      } else if (oppTeam.offense + oppTeam.defense < 13 && oppWinPct < 0.45) {
+        badLossPenalty += 4.5;
+      } else if (oppWinPct < 0.42) {
+        badLossPenalty += 4.2;
+      } else if (oppRank > 25 && oppWinPct < 0.62) {
+        badLossPenalty += 3.8;
       }
     }
   } else if (row.losses > 0) {
-    badLossPenalty = conferenceTierBonus <= -1 ? row.losses * 4 : conferenceTierBonus <= 3 ? row.losses * 2 : row.losses * 0.5;
+    badLossPenalty = conferenceTierBonus <= -1 ? row.losses * 2.5 : conferenceTierBonus <= 3 ? row.losses * 1.2 : row.losses * 0.4;
   }
 
   const sub = team.subdivision ?? 'FBS';
@@ -1097,24 +1106,32 @@ export function computeCfpRankingScore(
   if (games >= 1) {
     if (isFbs) {
       if (row.losses === 0) {
-        recordTierBonus = (isPowerOrNd ? 26 : isG6 ? 14 : 6) * seasonScale;
+        recordTierBonus = (isPowerOrNd ? 10 : isG6 ? 5.5 : 3) * seasonScale;
       } else if (row.losses === 1) {
-        recordTierBonus = (isPowerOrNd ? 12 : isG6 ? 4 : 0) * seasonScale;
-      } else if (row.losses === 2 && isPowerOrNd) {
-        recordTierBonus = 3 * seasonScale;
+        recordTierBonus = (isPowerOrNd ? 6.5 : isG6 ? 3 : 1) * seasonScale;
+      } else if (row.losses === 2) {
+        recordTierBonus = (isPowerOrNd ? 3.5 : isG6 ? 1 : 0) * seasonScale;
+      } else if (row.losses === 3 && isPowerOrNd) {
+        recordTierBonus = 1 * seasonScale;
       }
     } else {
       recordTierBonus = -8;
     }
   }
 
+  const rosterInertiaBonus =
+    (team.offense + team.defense - 14) * 0.28 + ((team.prestige ?? 2.5) - 2.5) * 0.55;
+
   return (
-    winPct * 125 -
-    row.losses * 11 +
+    winPct * 68 +
+    row.wins * 3.2 -
+    row.losses * 5.0 +
     recordTierBonus +
-    conferenceTierBonus * 0.7 +
-    strengthOfScheduleBonus * 0.75 +
-    Math.min(18, rankedWinsBonus * 0.75) -
+    conferenceTierBonus * 0.45 +
+    strengthOfScheduleBonus * 0.6 +
+    Math.min(16, rankedWinsBonus * 0.7) +
+    rosterInertiaBonus +
+    Math.min(3.5, qualityLossBonus) -
     badLossPenalty
   );
 }

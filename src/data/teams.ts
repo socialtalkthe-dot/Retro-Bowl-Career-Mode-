@@ -10,24 +10,25 @@ import { NFL_2026_TEAMS } from './nfl2026Data';
 import { REAL_COLLEGE_TEAMS } from './collegeRealData';
 import { getRealRivalryName, REAL_RIVALRIES } from './rivalriesReal';
 import { getCustomTeamById } from '../services/customLeagueService';
+import {
+  isWhiteOrWashedGray,
+  NFL_LOGO_ABBRS,
+  normalizeHexColor,
+  resolveNormalizedTeamLogoUrl,
+  resolveTeamColors,
+} from './teamAssetLogos';
 
-export { HIGH_SCHOOL_TEAMS, US_STATES, getRealRivalryName, REAL_RIVALRIES };
-
-const NFL_LOGO_ABBRS = new Set([
-  'ari', 'atl', 'bal', 'buf', 'car', 'chi', 'cin', 'cle',
-  'dal', 'den', 'det', 'gb', 'hou', 'ind', 'jax', 'kc',
-  'lv', 'lac', 'lar', 'mia', 'min', 'ne', 'no', 'nyg',
-  'nyj', 'phi', 'pit', 'sf', 'sea', 'tb', 'ten', 'was',
-]);
+export {
+  HIGH_SCHOOL_TEAMS,
+  US_STATES,
+  getRealRivalryName,
+  REAL_RIVALRIES,
+  resolveTeamColors,
+  resolveNormalizedTeamLogoUrl,
+};
 
 export function resolveNflLogoUrl(team: Pick<LeagueTeam, 'id' | 'shortName' | 'era' | 'logoUrl'>): string | undefined {
-  if (team.logoUrl) return team.logoUrl;
-  if (team.era !== 'NFL') return undefined;
-  const fromId = (team.id || '').replace(/^nfl_/i, '').toLowerCase();
-  if (NFL_LOGO_ABBRS.has(fromId)) return `/assets/nfl/${fromId}.png`;
-  const fromShort = (team.shortName || '').replace(/\./g, '').toLowerCase();
-  const alias = fromShort === 'wsh' ? 'was' : fromShort === 'la' ? 'lar' : fromShort === 'jac' ? 'jax' : fromShort;
-  return NFL_LOGO_ABBRS.has(alias) ? `/assets/nfl/${alias}.png` : undefined;
+  return resolveNormalizedTeamLogoUrl(team);
 }
 
 export function formatDivisionTitle(conference: string, division: string): string {
@@ -39,10 +40,38 @@ export function formatDivisionTitle(conference: string, division: string): strin
   return `${conf} ${div}`;
 }
 
-export const COLLEGE_TEAMS: LeagueTeam[] = REAL_COLLEGE_TEAMS;
+function hydrateTeamAssetsAndColors(team: LeagueTeam): LeagueTeam {
+  const { primaryColor, endzoneColor } = resolveTeamColors(team);
+  const logoUrl = resolveNormalizedTeamLogoUrl(team) || team.logoUrl;
+  const homeShirt = normalizeHexColor(team.uniforms?.home?.shirt);
+  const awayShirt = normalizeHexColor(team.uniforms?.away?.shirt);
+  const needsHomeColorSwap =
+    Boolean(homeShirt && isWhiteOrWashedGray(homeShirt)) &&
+    (!awayShirt || isWhiteOrWashedGray(awayShirt));
+  const currentEndzone = normalizeHexColor(team.uniforms?.endzone);
+  const needsEndzoneFix = !currentEndzone || isWhiteOrWashedGray(currentEndzone);
+
+  if (!needsHomeColorSwap && !needsEndzoneFix && logoUrl === team.logoUrl) {
+    return team;
+  }
+
+  return {
+    ...team,
+    logoUrl,
+    uniforms: {
+      ...team.uniforms,
+      home: needsHomeColorSwap
+        ? { ...team.uniforms.home, shirt: primaryColor }
+        : team.uniforms.home,
+      endzone: needsEndzoneFix ? endzoneColor : team.uniforms.endzone,
+    },
+  };
+}
+
+export const COLLEGE_TEAMS: LeagueTeam[] = REAL_COLLEGE_TEAMS.map(hydrateTeamAssetsAndColors);
 export const NFL_TEAMS: LeagueTeam[] = NFL_2026_TEAMS.map((t) => {
   const logoUrl = resolveNflLogoUrl(t);
-  return logoUrl ? { ...t, logoUrl } : t;
+  return hydrateTeamAssetsAndColors(logoUrl ? { ...t, logoUrl } : t);
 });
 
 const CUSTOM_HS_STORAGE_KEY = 'rb_custom_high_schools_v1';
