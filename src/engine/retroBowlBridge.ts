@@ -1262,7 +1262,7 @@ export function prepareRetroBowlExhibitionMatch(params: {
   const activeBadges = getBadgeIdsForPlayer(params.position, 4, playerAttrs);
 
   const controlMode = params.controlMode ?? 'TEAM_USER';
-  const playBothSides = params.playBothSides ?? (controlMode === 'TEAM_USER' || controlMode === 'HUMAN_VS_HUMAN');
+  const playBothSides = params.playBothSides ?? controlMode !== 'PLAYER_LOCK';
 
   const exCollegeTheme = homeTeamObj.era === 'COLLEGE'
     ? resolveCollegeSpecialField(homeTeamObj, false)

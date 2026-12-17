@@ -140,10 +140,11 @@ export const PixelTrashIcon: React.FC<{ size?: number }> = ({ size = 14 }) => (
   </svg>
 );
 
-export const PixelStars: React.FC<{ rating: number; max?: number; color?: string }> = ({
+export const PixelStars: React.FC<{ rating: number; max?: number; color?: string; size?: number }> = ({
   rating,
   max = 5,
   color = '#E8C14B',
+  size = 13,
 }) => {
   const safe = Number.isFinite(rating) ? Math.max(0, Math.min(max, rating)) : 2;
   const full = Math.floor(safe);
@@ -157,8 +158,8 @@ export const PixelStars: React.FC<{ rating: number; max?: number; color?: string
         return (
           <svg
             key={idx}
-            width="13"
-            height="13"
+            width={size}
+            height={size}
             viewBox="0 0 12 12"
             shapeRendering="crispEdges"
             className="inline-block shrink-0"
@@ -202,7 +203,15 @@ export const TrackBar: React.FC<{
   cap?: number;
   fillHex?: string;
   heightClass?: string;
-}> = ({ value, max = 10, cap = 10, fillHex = '#E8C14B', heightClass = 'h-5' }) => {
+  segmented?: boolean;
+}> = ({
+  value,
+  max = 10,
+  cap = 10,
+  fillHex = '#E8C14B',
+  heightClass = 'h-5',
+  segmented = true,
+}) => {
   const segments = Math.max(1, Math.min(10, max));
   const safeVal = Math.max(0, Math.min(segments, Math.round(value || 0)));
   const safeCap = Math.max(safeVal, Math.min(segments, Math.round(cap ?? segments)));
@@ -211,33 +220,41 @@ export const TrackBar: React.FC<{
 
   return (
     <div
-      className={`relative w-full ${heightClass} bg-[#061224] border-2 border-black overflow-hidden`}
+      className={`relative w-full ${heightClass} ${
+        segmented ? 'bg-[#061224] border-2 border-black' : 'bg-black border-4 border-black'
+      } overflow-hidden`}
     >
       {/* Potential ceiling band */}
-      <div
-        className="absolute inset-y-0 left-0 bg-[#0A2D6E]"
-        style={{ width: `${capPct}%` }}
-      />
+      {segmented && (
+        <div
+          className="absolute inset-y-0 left-0 bg-[#0A2D6E]"
+          style={{ width: `${capPct}%` }}
+        />
+      )}
       {/* Active solid gold/status bar */}
       <div
         className="absolute inset-y-0 left-0 transition-all duration-150"
         style={{
           width: `${fillPct}%`,
           backgroundColor: fillHex,
-          boxShadow: 'inset 0 2px 0 rgba(255,255,255,0.35), inset 0 -2px 0 rgba(0,0,0,0.25)',
+          boxShadow: segmented
+            ? 'inset 0 2px 0 rgba(255,255,255,0.35), inset 0 -2px 0 rgba(0,0,0,0.25)'
+            : 'inset 0 -3px 0 rgba(0,0,0,0.2)',
         }}
       />
       {/* Crisp subtle vertical segment notches */}
-      <div className="absolute inset-0 grid grid-cols-10 pointer-events-none">
-        {Array.from({ length: segments }).map((_, idx) => (
-          <div
-            key={idx}
-            className="h-full border-r border-black/35 last:border-r-0"
-          />
-        ))}
-      </div>
+      {segmented && (
+        <div className="absolute inset-0 grid grid-cols-10 pointer-events-none">
+          {Array.from({ length: segments }).map((_, idx) => (
+            <div
+              key={idx}
+              className="h-full border-r border-black/35 last:border-r-0"
+            />
+          ))}
+        </div>
+      )}
       {/* Potential ceiling vertical white tick */}
-      {safeCap < segments && (
+      {segmented && safeCap < segments && (
         <div
           className="absolute inset-y-0 w-[2px] bg-white z-10 pointer-events-none"
           style={{ left: `calc(${capPct}% - 1px)` }}
@@ -246,6 +263,25 @@ export const TrackBar: React.FC<{
     </div>
   );
 };
+
+export const PixelFoamFinger: React.FC<{ size?: number }> = ({ size = 28 }) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 12 12"
+    shapeRendering="crispEdges"
+    className="inline-block shrink-0"
+    aria-hidden="true"
+  >
+    <rect x="4" y="0" width="3" height="5" fill="#000000" />
+    <rect x="5" y="1" width="1" height="4" fill="#F59E0B" />
+    <rect x="2" y="4" width="8" height="7" fill="#000000" />
+    <rect x="3" y="5" width="6" height="5" fill="#EA580C" />
+    <rect x="4" y="5" width="3" height="2" fill="#F59E0B" />
+    <rect x="5" y="6" width="1" height="3" fill="#FFFFFF" />
+    <rect x="3" y="10" width="6" height="1" fill="#FDE68A" />
+  </svg>
+);
 
 export const MoraleFace: React.FC<{ morale: number; size?: number }> = ({ morale, size = 18 }) => {
   const val = Number.isFinite(morale) ? morale : 70;

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { CareerSave, PlayerAttributes, Position, Teammate } from '../../types/career';
+import { CareerSave, CfpBracketSize, PlayerAttributes, Position, Teammate } from '../../types/career';
 import { formatDivisionTitle, getTeamByIdForEra, isKnownTeamId } from '../../data/teams';
 import {
   calcNextLevelXp,
@@ -15,6 +15,7 @@ import {
   negotiateNonConfGame,
   NonConfContractType,
   POSITION_RATING_CAPS,
+  setCollegeCfpPlayoffTeams,
   sortCollegeTop25Rows,
   sortStandingsRows,
 } from '../../engine/careerEngine';
@@ -2132,69 +2133,102 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
             </div>
           )}
 
-          {viewMode === 'PLAYOFFS' && save.era !== 'NFL' && (
-            <WireBox
-              title={
-                save.era === 'COLLEGE'
-                  ? `${myTeam.subdivision ?? 'FBS'} PLAYOFF BRACKET & TOP 25`
-                  : `${save.selectedState.toUpperCase()} STATE PLAYOFF PICTURE`
-              }
-            >
-              <div className="space-y-3 text-[9px] text-white">
-                <div className="text-[#E8C14B]">
-                  {save.era === 'COLLEGE'
-                    ? 'TOP 12 FBS CFP · TOP 16 FCS · TOP 8 D2 PLAYOFFS'
-                    : 'TOP 8 STATE TEAMS ADVANCE TO PLAYOFF BRACKET'}
-                </div>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
-                  <div className="border border-white/40 p-2.5 space-y-1">
-                    <div className="text-[#E8C14B] text-[8px]">PROJECTED SEEDED FIELD</div>
-                    {top25Rows.slice(0, 12).map((r, i) => {
-                      const t = getTeamByIdForEra(r.teamId, save.era, save.selectedState);
-                      const isMine = t.id === save.teamId;
-                      return (
-                        <div
-                          key={r.teamId}
-                          className={`flex justify-between text-[8px] ${
-                            isMine ? 'text-[#E8C14B]' : 'text-white'
-                          }`}
-                        >
-                          <span className="truncate pr-2">
-                            #{i + 1} {t.name.toUpperCase()}
-                          </span>
-                          <span className="tabular-nums shrink-0">
-                            {r.wins}-{r.losses}
-                          </span>
-                        </div>
-                      );
-                    })}
+          {viewMode === 'PLAYOFFS' && save.era !== 'NFL' && (() => {
+            const cfpSize: CfpBracketSize = save.cfpPlayoffTeams ?? 12;
+            const fieldCut = save.era === 'COLLEGE' ? cfpSize : 8;
+            return (
+              <WireBox
+                title={
+                  save.era === 'COLLEGE'
+                    ? `${myTeam.subdivision ?? 'FBS'} PLAYOFF BRACKET & TOP 25`
+                    : `${save.selectedState.toUpperCase()} STATE PLAYOFF PICTURE`
+                }
+              >
+                <div className="space-y-3 text-[9px] text-white">
+                  {save.era === 'COLLEGE' && onUpdateSave && (
+                    <div className="border-2 border-white/70 bg-[#062B66] px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[8px]">
+                      <span className="text-[#E8C14B]">CFP PLAYOFF BRACKET SIZE:</span>
+                      <div className="flex flex-wrap items-center gap-1">
+                        {([2, 4, 8, 12, 24] as CfpBracketSize[]).map((cnt) => (
+                          <button
+                            key={cnt}
+                            type="button"
+                            onClick={() => {
+                              retroAudio.play('click');
+                              onUpdateSave(setCollegeCfpPlayoffTeams(save, cnt));
+                            }}
+                            className={`px-2 py-0.5 border text-[7px] cursor-pointer ${
+                              cfpSize === cnt
+                                ? 'bg-[#E8C14B] text-black border-white'
+                                : 'bg-[#2855FF] text-white border-white/40'
+                            }`}
+                          >
+                            {cnt} TEAMS
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                  <div className="text-[#E8C14B]">
+                    {save.era === 'COLLEGE'
+                      ? `TOP ${cfpSize} FBS CFP · TOP 16 FCS · TOP 8 D2 PLAYOFFS`
+                      : 'TOP 8 STATE TEAMS ADVANCE TO PLAYOFF BRACKET'}
                   </div>
-                  <div className="border border-white/40 p-2.5 space-y-1">
-                    <div className="text-[#38BDF8] text-[8px]">NEXT IN LINE (#13–#25)</div>
-                    {top25Rows.slice(12, 25).map((r, i) => {
-                      const t = getTeamByIdForEra(r.teamId, save.era, save.selectedState);
-                      const isMine = t.id === save.teamId;
-                      return (
-                        <div
-                          key={r.teamId}
-                          className={`flex justify-between text-[8px] ${
-                            isMine ? 'text-[#E8C14B]' : 'text-white/85'
-                          }`}
-                        >
-                          <span className="truncate pr-2">
-                            #{i + 13} {t.name.toUpperCase()}
-                          </span>
-                          <span className="tabular-nums shrink-0">
-                            {r.wins}-{r.losses}
-                          </span>
-                        </div>
-                      );
-                    })}
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
+                    <div className="border border-white/40 p-2.5 space-y-1">
+                      <div className="text-[#E8C14B] text-[8px]">
+                        PROJECTED SEEDED FIELD (TOP {fieldCut})
+                      </div>
+                      {top25Rows.slice(0, fieldCut).map((r, i) => {
+                        const t = getTeamByIdForEra(r.teamId, save.era, save.selectedState);
+                        const isMine = t.id === save.teamId;
+                        return (
+                          <div
+                            key={r.teamId}
+                            className={`flex justify-between text-[8px] ${
+                              isMine ? 'text-[#E8C14B]' : 'text-white'
+                            }`}
+                          >
+                            <span className="truncate pr-2">
+                              #{i + 1} {t.name.toUpperCase()}
+                            </span>
+                            <span className="tabular-nums shrink-0">
+                              {r.wins}-{r.losses}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                    <div className="border border-white/40 p-2.5 space-y-1">
+                      <div className="text-[#38BDF8] text-[8px]">
+                        {fieldCut < 25 ? `NEXT IN LINE (#${fieldCut + 1}–#25)` : 'TOP 25 CONTENDERS'}
+                      </div>
+                      {top25Rows.slice(fieldCut < 25 ? fieldCut : 0, 25).map((r, i) => {
+                        const t = getTeamByIdForEra(r.teamId, save.era, save.selectedState);
+                        const isMine = t.id === save.teamId;
+                        const rankNum = (fieldCut < 25 ? fieldCut : 0) + i + 1;
+                        return (
+                          <div
+                            key={r.teamId}
+                            className={`flex justify-between text-[8px] ${
+                              isMine ? 'text-[#E8C14B]' : 'text-white/85'
+                            }`}
+                          >
+                            <span className="truncate pr-2">
+                              #{rankNum} {t.name.toUpperCase()}
+                            </span>
+                            <span className="tabular-nums shrink-0">
+                              {r.wins}-{r.losses}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
                   </div>
                 </div>
-              </div>
-            </WireBox>
-          )}
+              </WireBox>
+            );
+          })()}
         </div>
 
         {/* Bottom Switcher Bar matching AFC | NFC | SCHEDULE | PLAYOFFS */}

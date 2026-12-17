@@ -70,6 +70,7 @@ interface RetroBowlEngineFrameProps {
   homeRecord?: string;
   isHome?: boolean;
   uniformChoice?: 'home' | 'away' | 'alt';
+  controlMode?: 'PLAYER_LOCK' | 'TEAM_USER' | 'HUMAN_VS_HUMAN' | 'CPU_VS_CPU';
   playBothSides?: boolean;
   replaysMode?: 'OFF' | 'BIG_PLAYS' | 'ALL';
   playerName: string;
@@ -198,6 +199,7 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
   awayRecord,
   homeRecord,
   isHome = true,
+  controlMode,
   playBothSides = false,
   replaysMode = 'BIG_PLAYS',
   practiceMode = 0,
@@ -329,6 +331,7 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
     redRouteInts: 0,
   });
 
+  const isCpuVsCpu = controlMode === 'CPU_VS_CPU';
   const isDefensePos =
     position === 'DL' ||
     position === 'LB' ||
@@ -339,7 +342,7 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
   const [coverageIdx, setCoverageIdx] = useState<number>(0);
   const [disguiseShell, setDisguiseShell] = useState<DisguiseShell>('BASE');
   const [leverage, setLeverage] = useState<'PRESS' | 'OFF'>('OFF');
-  const [showDefBar, setShowDefBar] = useState<boolean>(isDefensePos || playBothSides);
+  const [showDefBar, setShowDefBar] = useState<boolean>(!isCpuVsCpu && (isDefensePos || playBothSides));
   const [showStatsHud, setShowStatsHud] = useState<boolean>(true);
   const [livePlayClock, setLivePlayClock] = useState<number>(playClockSeconds > 0 ? playClockSeconds : 0);
   const [isReady, setIsReady] = useState<boolean>(false);
@@ -426,6 +429,7 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
     if (wasLivePlayRef.current || flippedToDefense) {
       wasLivePlayRef.current = false;
       if (
+        !isCpuVsCpu &&
         practiceMode === 0 &&
         onDefenseActive &&
         liveState.down >= 1 &&
@@ -436,6 +440,7 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
       }
     }
   }, [
+    isCpuVsCpu,
     liveState.isLivePlay,
     liveState.possession,
     liveState.humanTeam,
@@ -604,7 +609,7 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
       code === 'ShiftRight';
 
     const onKeyDown = (e: KeyboardEvent) => {
-      if (shouldFreezeEngine) return;
+      if (shouldFreezeEngine || isCpuVsCpu) return;
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
       if (e.code === 'Space' && tag === 'BUTTON') return;
@@ -646,6 +651,7 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
     };
 
     const onKeyUp = (e: KeyboardEvent) => {
+      if (isCpuVsCpu) return;
       if (isOnlineGuest) {
         if (e.code === 'KeyW' || e.code === 'ArrowUp') guestKeysRef.current.up = false;
         if (e.code === 'KeyS' || e.code === 'ArrowDown') guestKeysRef.current.down = false;
@@ -666,7 +672,7 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
     };
-  }, [isOnlineGuest, liveState.isLivePlay, practiceMode, sendCommandToEngine, shouldFreezeEngine]);
+  }, [isCpuVsCpu, isOnlineGuest, liveState.isLivePlay, practiceMode, sendCommandToEngine, shouldFreezeEngine]);
 
   // Track unread in-game chat messages cleanly (no preset suggestions)
   useEffect(() => {
@@ -1465,8 +1471,11 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
     : position;
   const hudIsDef = ['DL', 'LB', 'DB', 'CB', 'S', 'DEF'].includes(hudPos);
   const showSwitchControl =
+    !isCpuVsCpu &&
     (practiceMode === 0 || practiceMode === 4) &&
     (playBothSides || isDefensePos || onDefenseNow || liveState.isLivePlay);
+  const possessingShortName =
+    liveState.possession === 'home' ? homeTeam.shortName : awayTeam.shortName;
 
   return (
     <div className="fixed inset-0 w-screen h-screen overflow-hidden bg-[#070B14] flex flex-col select-none">
@@ -1498,9 +1507,11 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
                     }`
                   : practiceMode === 4
                     ? '2-MIN DRILL'
-                    : isCoachCareer
-                      ? `HC ${playerName.split(' ').pop()?.toUpperCase() || myTeam.shortName}`
-                      : `${playerName.toUpperCase()}`}
+                    : isCpuVsCpu
+                      ? `${possessingShortName} CPU`
+                      : isCoachCareer
+                        ? `HC ${playerName.split(' ').pop()?.toUpperCase() || myTeam.shortName}`
+                        : `${playerName.toUpperCase()}`}
               </span>
               {practiceMode > 0 && practiceMode !== 4 ? (
                 <span className="text-[#4ADE80] rb-shadow">
@@ -1509,8 +1520,8 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
               ) : (
                 showStatsHud && (
                   <span className="text-[#E8C14B] rb-shadow truncate">
-                    {(isCoachCareer || (playBothSides && !['K', 'P', 'KR', 'PR'].includes(hudPos))) ? (
-                      onDefenseNow || hudIsDef ? (
+                    {(isCpuVsCpu || isCoachCareer || (playBothSides && !['K', 'P', 'KR', 'PR'].includes(hudPos))) ? (
+                      (!isCpuVsCpu && (onDefenseNow || hudIsDef)) ? (
                         <>{Math.round(s.tackles)} TCK {Math.round(s.sacks)} SCK {Math.round(s.defInts || s.ints)} INT</>
                       ) : (
                         <>{Math.round(s.passComp)}/{Math.round(s.passAtt)} {Math.round(s.passYds)} PYD {Math.round(s.rushYds)} RYD {Math.round(s.passTd + s.rushTd)} TD</>
@@ -1550,7 +1561,7 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
                   </span>
                 )
               )}
-              {practiceMode === 0 && (isDefensePos || onDefenseNow) && (
+              {!isCpuVsCpu && practiceMode === 0 && (isDefensePos || onDefenseNow) && (
                 <span className="px-1.5 py-0.5 bg-[#062B66] border border-[#E8C14B] text-[9px] text-[#E8C14B]">
                   {activeCoverage.label}
                 </span>
@@ -1602,7 +1613,7 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
               </button>
             )}
 
-            {practiceMode === 0 && (
+            {!isCpuVsCpu && practiceMode === 0 && (
               <button
                 type="button"
                 onClick={handleToggleSidelineWatch}
@@ -1616,7 +1627,7 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
               </button>
             )}
 
-            {practiceMode === 0 && (isDefensePos || playBothSides) && (
+            {!isCpuVsCpu && practiceMode === 0 && (isDefensePos || playBothSides) && (
               <button
                 type="button"
                 onClick={() => setShowDefBar((v) => !v)}
@@ -1923,7 +1934,7 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
         )}
 
         {/* Side-Aware Quick Audible Drawer + Compact Pre-Snap AUD / PLAYBOOK Buttons */}
-        {practiceMode === 0 && !isOnlineGuest && playbook && onUpdatePlaybook && !liveState.isLivePlay && (
+        {!isCpuVsCpu && practiceMode === 0 && !isOnlineGuest && playbook && onUpdatePlaybook && !liveState.isLivePlay && (
           <>
             {showAudBar && (
               <div className="absolute bottom-11 right-3 z-40 bg-[#062B66]/95 border-2 border-[#E8C14B] shadow-[4px_4px_0_#000] p-2 max-w-[92vw] sm:max-w-md space-y-1.5">
@@ -1992,7 +2003,8 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
         )}
 
         {/* Bottom-Left Pre-Snap Motion [M] & Non-QB SET Button */}
-        {practiceMode === 0 &&
+        {!isCpuVsCpu &&
+          practiceMode === 0 &&
           !isOnlineGuest &&
           !liveState.isLivePlay &&
           liveState.down >= 1 &&
@@ -2033,7 +2045,8 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
           )}
 
         {/* Defensive Play-Call Bar (strictly pre-snap; auto-hides on snap & reappears next down) */}
-        {practiceMode === 0 &&
+        {!isCpuVsCpu &&
+          practiceMode === 0 &&
           !liveState.isLivePlay &&
           liveState.kicking === 0 &&
           (isDefensePos || onDefenseNow) &&
@@ -2099,8 +2112,24 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
         )}
       </div>
 
-      {/* 3RD / 4TH DOWN DECISION MODAL (Frozen Engine until user selects PLAY, PUNT, or FIELD GOAL) */}
+      {/* 3RD / 4TH DOWN DECISION MODAL (Interactive for User; Non-Clickable Readout for CPU vs CPU) */}
       {fourthDownPrompt && (
+        isCpuVsCpu || fourthDownPrompt.autoCpuChoice ? (
+          <div className="fixed inset-x-0 top-16 z-40 flex justify-center px-4 pointer-events-none">
+            <div className="bg-[#062B66]/95 border-2 border-[#E8C14B] shadow-[3px_3px_0_#000] px-4 py-2.5 text-center space-y-1">
+              <div className="text-[9px] text-[#E8C14B]">
+                {possessingShortName} CPU CALL · {fourthDownPrompt.down === 3 ? '3RD' : '4TH'} &amp; {fourthDownPrompt.yardsToGo}
+              </div>
+              <div className="text-[10px] text-white font-bold">
+                {fourthDownPrompt.autoCpuChoice === 'FG'
+                  ? `FIELD GOAL ATTEMPT (${fourthDownPrompt.fgDist} YDS)`
+                  : fourthDownPrompt.autoCpuChoice === 'PUNT'
+                    ? 'PUNT UNIT TAKING THE FIELD'
+                    : 'GOING FOR IT — OFFENSE STAYING ON FIELD'}
+              </div>
+            </div>
+          </div>
+        ) : (
         <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
           <div className="bg-[#062B66] border-2 border-white shadow-[3px_3px_0_#000] max-w-lg w-full p-5 space-y-4 text-center">
             <div className="text-xs text-[#E8C14B]">
@@ -2164,10 +2193,21 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
             </div>
           </div>
         </div>
+        )
       )}
 
       {/* 1-PT vs 2-PT CONVERSION MODAL */}
       {conversionPrompt && (
+        isCpuVsCpu || conversionPrompt.autoCpuPoints ? (
+          <div className="fixed inset-x-0 top-16 z-40 flex justify-center px-4 pointer-events-none">
+            <div className="bg-[#062B66]/95 border-2 border-[#E8C14B] shadow-[3px_3px_0_#000] px-4 py-2.5 text-center space-y-1">
+              <div className="text-[9px] text-[#E8C14B]">TOUCHDOWN · {possessingShortName} CPU CALL</div>
+              <div className="text-[10px] text-white font-bold">
+                {conversionPrompt.autoCpuPoints === 2 ? 'GOING FOR 2-PT CONVERSION' : 'KICKING 1-PT EXTRA POINT'}
+              </div>
+            </div>
+          </div>
+        ) : (
         <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
           <div className="bg-[#062B66] border-2 border-white shadow-[3px_3px_0_#000] max-w-md w-full p-5 space-y-4 text-center">
             <div className="text-xs text-[#E8C14B]">TOUCHDOWN! CHOOSE CONVERSION</div>
@@ -2197,6 +2237,7 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
             </div>
           </div>
         </div>
+        )
       )}
 
       {/* PRACTICE COMPLETE REWARD MODAL */}

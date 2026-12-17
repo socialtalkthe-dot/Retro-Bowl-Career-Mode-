@@ -8,7 +8,6 @@ import {
   Position,
   QuarterMinutes,
   StatLine,
-  TimeOfDayLighting,
 } from '../../types/career';
 import {
   COLLEGE_TEAMS,
@@ -18,7 +17,7 @@ import {
   US_STATES,
 } from '../../data/teams';
 import { loadCustomTeams } from '../../services/customLeagueService';
-import { getWeatherForTeam, POSITIONS } from '../../engine/careerEngine';
+import { POSITIONS } from '../../engine/careerEngine';
 import {
   buildDefaultFieldConfig,
   getNetworksForEra,
@@ -35,7 +34,6 @@ import {
   prepareRetroBowlExhibitionMatch,
   RetroBowlSaveSnapshot,
 } from '../../engine/retroBowlBridge';
-import { getWeatherMeta } from '../../engine/weatherEngine';
 import { RetroSprite } from '../shared/RetroSprite';
 import { TeamLogo } from '../shared/TeamLogo';
 import { ConferenceEmblem } from '../shared/ConferenceEmblem';
@@ -59,7 +57,7 @@ interface ExhibitionSetupViewProps {
 
 type EraFilter = 'HIGH_SCHOOL' | 'COLLEGE' | 'NFL';
 type CollegeSubFilter = 'ALL' | 'FBS' | 'FCS' | 'D2';
-type ExhibitionControlMode = 'TEAM_USER' | 'HUMAN_VS_HUMAN' | 'CPU_VS_CPU';
+type ExhibitionControlMode = 'TEAM_USER' | 'PLAYER_LOCK' | 'HUMAN_VS_HUMAN' | 'CPU_VS_CPU';
 
 const DIFFICULTIES: CareerSave['difficulty'][] = ['Dynamic', 'Easy', 'Medium', 'Hard', 'Extreme'];
 
@@ -155,7 +153,6 @@ export const ExhibitionSetupView: React.FC<ExhibitionSetupViewProps> = ({
   const [preferredNetwork, setPreferredNetwork] = useState<BroadcastNetwork>(
     () => loadGlobalRetroSettings().broadcastNetwork ?? 'AUTO'
   );
-  const [timeOfDay, setTimeOfDay] = useState<TimeOfDayLighting>('DAY');
   const [showDesigner, setShowDesigner] = useState(false);
 
   const awayHsClasses = useMemo(() => {
@@ -223,16 +220,15 @@ export const ExhibitionSetupView: React.FC<ExhibitionSetupViewProps> = ({
   // Strictly keep whichever team is currently selected without resetting when browsing filters
   const awayTeam = getTeamById(awayId);
   const homeTeam = getTeamById(homeId);
-  const weather = useMemo(() => getWeatherForTeam(homeTeam), [homeTeam]);
   const awayInPool = awayPool.some((t) => t.id === awayTeam.id);
   const homeInPool = homePool.some((t) => t.id === homeTeam.id);
 
   const [customField, setCustomField] = useState<CustomFieldConfig>(
-    () => loadSavedFieldPreset(homeTeam.id) ?? buildDefaultFieldConfig(homeTeam, weather)
+    () => loadSavedFieldPreset(homeTeam.id) ?? buildDefaultFieldConfig(homeTeam, 'SUN')
   );
   useEffect(() => {
-    setCustomField(loadSavedFieldPreset(homeTeam.id) ?? buildDefaultFieldConfig(homeTeam, weather));
-  }, [homeTeam, weather]);
+    setCustomField(loadSavedFieldPreset(homeTeam.id) ?? buildDefaultFieldConfig(homeTeam, 'SUN'));
+  }, [homeTeam.id]);
   const [liveSnapshot, setLiveSnapshot] = useState<RetroBowlSaveSnapshot | null>(null);
   const [playing, setPlaying] = useState(false);
   const [lastBoxScore, setLastBoxScore] = useState<{
@@ -269,11 +265,9 @@ export const ExhibitionSetupView: React.FC<ExhibitionSetupViewProps> = ({
       difficulty,
       isHome: false,
       uniformChoice,
-      rawWeather: weather,
-      timeOfDay,
       customField,
       controlMode,
-      playBothSides: controlMode !== 'CPU_VS_CPU',
+      playBothSides: controlMode !== 'PLAYER_LOCK',
       evenTeams,
       replaysMode,
     });
@@ -294,21 +288,23 @@ export const ExhibitionSetupView: React.FC<ExhibitionSetupViewProps> = ({
         isHome={false}
         uniformChoice={uniformChoice}
         controlMode={controlMode}
-        playBothSides={controlMode !== 'CPU_VS_CPU'}
+        playBothSides={controlMode !== 'PLAYER_LOCK'}
         replaysMode={replaysMode}
         playerName={
           controlMode === 'CPU_VS_CPU'
             ? 'CPU Coach'
             : controlMode === 'HUMAN_VS_HUMAN'
               ? 'P1 / P2 Arena'
-              : 'Exhibition Star'
+              : controlMode === 'TEAM_USER'
+                ? `${awayTeam.shortName} Coach`
+                : 'Exhibition Star'
         }
         jersey={7}
         position={position}
         starRating={4.5}
         quarterMinutes={quarterMinutes}
         playClockSeconds={playClockSeconds}
-        weatherLabel={`${getWeatherMeta(weather, homeTeam.roof === 1).label} · ${timeOfDay}`}
+        weatherLabel={customField.atmosphere}
         difficultyLabel={difficulty.toUpperCase()}
         quarterLengthLabel={quarterMinutes === 2.5 ? '2:30' : `${quarterMinutes}:00`}
         customField={customField}
@@ -391,7 +387,10 @@ export const ExhibitionSetupView: React.FC<ExhibitionSetupViewProps> = ({
       <div className="max-w-5xl w-full mx-auto my-auto py-4 space-y-5">
         {lastBoxScore && (() => {
           const st = lastBoxScore.stats;
-          const isTeamView = controlMode === 'CPU_VS_CPU' || controlMode === 'HUMAN_VS_HUMAN';
+          const isTeamView =
+            controlMode === 'TEAM_USER' ||
+            controlMode === 'CPU_VS_CPU' ||
+            controlMode === 'HUMAN_VS_HUMAN';
           const tiles = isTeamView
             ? [
                 { label: 'PASSING', value: `${st.passComp}/${st.passAtt} · ${st.passYards}Y · ${st.passTD}TD` },
@@ -848,10 +847,11 @@ export const ExhibitionSetupView: React.FC<ExhibitionSetupViewProps> = ({
         {/* Control Mode + Difficulty Selector */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           <WireBox title="CONTROL MODE" stageBg="#2855FF">
-            <div className="grid grid-cols-3 gap-2 pt-1">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
               {(
                 [
-                  { id: 'TEAM_USER', label: 'HUMAN VS CPU' },
+                  { id: 'TEAM_USER', label: 'TEAM VS CPU' },
+                  { id: 'PLAYER_LOCK', label: 'PLAYER LOCK' },
                   { id: 'HUMAN_VS_HUMAN', label: 'HUMAN VS HUMAN' },
                   { id: 'CPU_VS_CPU', label: 'CPU VS CPU' },
                 ] as const
@@ -892,7 +892,11 @@ export const ExhibitionSetupView: React.FC<ExhibitionSetupViewProps> = ({
         </div>
 
         {/* 12 Position Lock Selector */}
-        <WireBox title="POSITION LOCK (12)" stageBg="#2855FF">
+        <WireBox
+          title="POSITION LOCK (12)"
+          rightLabel={controlMode === 'PLAYER_LOCK' ? `LOCKED: ${position}` : 'CLICK POS FOR PLAYER LOCK'}
+          stageBg="#2855FF"
+        >
           <div className="grid grid-cols-4 sm:grid-cols-6 md:grid-cols-12 gap-1.5 pt-1">
             {POSITIONS.map((p) => (
               <button
@@ -901,9 +905,16 @@ export const ExhibitionSetupView: React.FC<ExhibitionSetupViewProps> = ({
                 onClick={() => {
                   retroAudio.play('click');
                   setPosition(p.id);
+                  if (controlMode !== 'PLAYER_LOCK') {
+                    setControlMode('PLAYER_LOCK');
+                  }
                 }}
                 className={`rb-pixel-btn py-2 text-[9px] ${
-                  position === p.id ? 'bg-[#E8C14B] text-black' : 'bg-[#062B66] text-white'
+                  controlMode === 'PLAYER_LOCK' && position === p.id
+                    ? 'bg-[#E8C14B] text-black'
+                    : controlMode !== 'PLAYER_LOCK' && position === p.id
+                      ? 'bg-[#062B66] text-[#E8C14B] opacity-75'
+                      : 'bg-[#062B66] text-white'
                 }`}
               >
                 {p.id}
@@ -958,22 +969,6 @@ export const ExhibitionSetupView: React.FC<ExhibitionSetupViewProps> = ({
                   {n.label}
                 </option>
               ))}
-            </select>
-            <div
-              title="Weather is automatically decided from home stadium climate"
-              className="w-full sm:w-auto max-w-full min-w-0 truncate bg-[#041E47] border-2 border-white/70 px-3 py-2.5 text-[9px] text-white"
-            >
-              AUTO WX: {getWeatherMeta(weather, homeTeam.roof === 1).label}
-            </div>
-            <select
-              value={timeOfDay}
-              onChange={(e) => setTimeOfDay(e.target.value as TimeOfDayLighting)}
-              aria-label="Time of Day"
-              className="w-full sm:w-auto max-w-full min-w-0 truncate bg-[#062B66] border-2 border-white px-3 py-2.5 text-[9px] text-[#E8C14B]"
-            >
-              <option value="DAY">TIME: DAY</option>
-              <option value="SUNSET">TIME: SUNSET</option>
-              <option value="NIGHT">TIME: NIGHT</option>
             </select>
             <button
               type="button"

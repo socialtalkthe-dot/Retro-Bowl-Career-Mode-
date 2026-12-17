@@ -69,7 +69,10 @@
     twoMinSnapSeen: false,
     suppressBufferOnce: false,
     midfieldLogoCache: {},
+    midfieldLogoImgCache: {},
     midfieldLogoLoading: {},
+    gmGraphicsReady: false,
+    _preReadyCachesCleared: false,
     confSheetStatus: 'IDLE',
     confSheetImg: null,
     confSheetCache: {},
@@ -588,7 +591,7 @@
                 }
                 resetBridgeInputs(500);
               } else if (fChoice === 'PUNT') {
-                if (pos4 === 'P' && typeof gml_Script_s_set_up_fieldgoal === 'function') {
+                if (cfg4 && cfg4.controlMode !== 'CPU_VS_CPU' && !cfg4.playBothSides && pos4 === 'P' && typeof gml_Script_s_set_up_fieldgoal === 'function') {
                   bridgeState.suppressBufferOnce = true;
                   bridgeState.customPuntActive = true;
                   bridgeState.customKickDriveDir = Number(c4.gmldrivedir) || 1;
@@ -1060,7 +1063,6 @@
       if (isCoField) startConfSheetLoad();
       var preMfUrl = cfg.eventLogoUrl || cfg.homeLogoUrl || '';
       if (preMfUrl) startMidfieldLogoLoad(preMfUrl);
-      getMidfieldMonogramSprite(cfg);
     } catch (ePre) {}
   }
 
@@ -1185,7 +1187,7 @@
   }
 
   function isDefenseLiveMode(cfg, ctrl) {
-    if (!cfg || !ctrl) return false;
+    if (!cfg || !ctrl || cfg.controlMode === 'CPU_VS_CPU') return false;
     var humanOffense = Number(ctrl.gmlpossession) === Number(ctrl.gmlhuman_team);
     if (humanOffense) return false;
     return Boolean(isDefensivePosition(cfg.position) || cfg.playBothSides);
@@ -1245,8 +1247,136 @@
     } catch (eStrip) {}
   }
 
+  function isGmlGraphicsReady() {
+    if (!bridgeState.gmGraphicsReady) return false;
+    if (typeof _53 === 'undefined' || !Array.isArray(_53)) return false;
+    if (typeof _34 === 'undefined' || typeof _34._44 !== 'function') return false;
+    if (typeof draw_sprite_ext !== 'function') return false;
+    if (typeof _I6 !== 'undefined' && _I6) return true;
+    if (typeof _v8 !== 'undefined' && _v8) return true;
+    return false;
+  }
+
+  function isCachedSpriteValid(sprId) {
+    if (!isGmlGraphicsReady() || typeof sprId !== 'number' || sprId < 0) return false;
+    try {
+      var sprObj = _34._44(sprId);
+      if (!sprObj || !Array.isArray(sprObj._23) || !sprObj._23[0]) return false;
+      var tpe = sprObj._23[0];
+      if (!tpe.texture || _53[tpe.tp] !== tpe.texture || tpe.texture.complete !== true) return false;
+      if (typeof _I6 !== 'undefined' && _I6 && !tpe.texture._g7 && typeof _f7 === 'function') {
+        try {
+          if (tpe.texture._DP1 === undefined) tpe.texture._DP1 = 0;
+          _f7(tpe);
+        } catch (eUp) {}
+      }
+      if (typeof _I6 !== 'undefined' && _I6 && !tpe.texture._g7) return false;
+      return true;
+    } catch (eVal) {
+      return false;
+    }
+  }
+
+  function markGmlGraphicsReady() {
+    if (
+      typeof _53 === 'undefined' ||
+      !Array.isArray(_53) ||
+      typeof _34 === 'undefined' ||
+      typeof _34._44 !== 'function' ||
+      typeof draw_sprite_ext !== 'function'
+    ) {
+      return false;
+    }
+    var hasContext = (typeof _I6 !== 'undefined' && Boolean(_I6)) || (typeof _v8 !== 'undefined' && Boolean(_v8));
+    if (!hasContext) return false;
+    bridgeState.gmGraphicsReady = true;
+    if (!bridgeState._preReadyCachesCleared) {
+      bridgeState._preReadyCachesCleared = true;
+      var kPF;
+      if (bridgeState.pixelFieldCache) {
+        for (kPF in bridgeState.pixelFieldCache) {
+          if (Object.prototype.hasOwnProperty.call(bridgeState.pixelFieldCache, kPF)) {
+            if (!isCachedSpriteValid(bridgeState.pixelFieldCache[kPF] && bridgeState.pixelFieldCache[kPF].spr)) {
+              delete bridgeState.pixelFieldCache[kPF];
+            }
+          }
+        }
+      }
+      if (bridgeState.confSheetCache) {
+        for (kPF in bridgeState.confSheetCache) {
+          if (Object.prototype.hasOwnProperty.call(bridgeState.confSheetCache, kPF)) {
+            if (!isCachedSpriteValid(bridgeState.confSheetCache[kPF] && bridgeState.confSheetCache[kPF].spr)) {
+              delete bridgeState.confSheetCache[kPF];
+            }
+          }
+        }
+      }
+      if (bridgeState.midfieldLogoCache) {
+        for (kPF in bridgeState.midfieldLogoCache) {
+          if (Object.prototype.hasOwnProperty.call(bridgeState.midfieldLogoCache, kPF)) {
+            if (!isCachedSpriteValid(bridgeState.midfieldLogoCache[kPF] && bridgeState.midfieldLogoCache[kPF].spr)) {
+              delete bridgeState.midfieldLogoCache[kPF];
+            }
+          }
+        }
+      }
+    }
+    return true;
+  }
+
+  function buildMidfieldLogoSpriteFromImg(homeLogoUrl, img) {
+    if (!homeLogoUrl || !img || !img.complete || !img.naturalWidth || !img.naturalHeight) return null;
+    if (!isGmlGraphicsReady()) return null;
+    try {
+      var size = 112;
+      var cvs = document.createElement('canvas');
+      cvs.width = size;
+      cvs.height = size;
+      var ctx = cvs.getContext('2d');
+      if (!ctx) return null;
+      ctx.imageSmoothingEnabled = false;
+      var scale = (size - 8) / Math.max(img.naturalWidth, img.naturalHeight);
+      var dw = Math.max(1, Math.round(img.naturalWidth * scale));
+      var dh = Math.max(1, Math.round(img.naturalHeight * scale));
+      ctx.drawImage(img, Math.round((size - dw) * 0.5), Math.round((size - dh) * 0.5), dw, dh);
+      stripUniformBorderBackdrop(ctx, size, size, 32);
+      var spr = createSpriteFromCanvas(cvs, 0, 0);
+      if (spr < 0 || !isCachedSpriteValid(spr)) return null;
+      var entry = { spr: spr, w: size, h: size, ready: true };
+      bridgeState.midfieldLogoCache[homeLogoUrl] = entry;
+      return entry;
+    } catch (eBuildMf) {
+      return null;
+    }
+  }
+
+  function ensureMidfieldLogoSprite(homeLogoUrl) {
+    if (!homeLogoUrl) return null;
+    var cached = bridgeState.midfieldLogoCache[homeLogoUrl];
+    if (cached && cached.ready && isCachedSpriteValid(cached.spr)) {
+      return cached;
+    }
+    if (cached && cached.ready && !isCachedSpriteValid(cached.spr)) {
+      delete bridgeState.midfieldLogoCache[homeLogoUrl];
+    }
+    var loadedImg = bridgeState.midfieldLogoImgCache && bridgeState.midfieldLogoImgCache[homeLogoUrl];
+    if (loadedImg && isGmlGraphicsReady()) {
+      return buildMidfieldLogoSpriteFromImg(homeLogoUrl, loadedImg);
+    }
+    startMidfieldLogoLoad(homeLogoUrl);
+    return null;
+  }
+
   function startMidfieldLogoLoad(homeLogoUrl) {
-    if (!homeLogoUrl || bridgeState.midfieldLogoLoading[homeLogoUrl] || bridgeState.midfieldLogoCache[homeLogoUrl]) return;
+    if (!homeLogoUrl) return;
+    if (!bridgeState.midfieldLogoImgCache) bridgeState.midfieldLogoImgCache = {};
+    if (bridgeState.midfieldLogoImgCache[homeLogoUrl]) {
+      if (isGmlGraphicsReady()) {
+        buildMidfieldLogoSpriteFromImg(homeLogoUrl, bridgeState.midfieldLogoImgCache[homeLogoUrl]);
+      }
+      return;
+    }
+    if (bridgeState.midfieldLogoLoading[homeLogoUrl]) return;
     bridgeState.midfieldLogoLoading[homeLogoUrl] = true;
     try {
       var resolvedUrl = homeLogoUrl;
@@ -1258,38 +1388,20 @@
         img.crossOrigin = 'anonymous';
       }
       img.onload = function () {
-        try {
-          var size = 112;
-          var cvs = document.createElement('canvas');
-          cvs.width = size;
-          cvs.height = size;
-          var ctx = cvs.getContext('2d');
-          if (ctx && img.complete && img.naturalWidth > 0 && img.naturalHeight > 0) {
-            ctx.imageSmoothingEnabled = false;
-            var scale = (size - 8) / Math.max(img.naturalWidth, img.naturalHeight);
-            var dw = Math.max(1, Math.round(img.naturalWidth * scale));
-            var dh = Math.max(1, Math.round(img.naturalHeight * scale));
-            ctx.drawImage(img, Math.round((size - dw) * 0.5), Math.round((size - dh) * 0.5), dw, dh);
-            stripUniformBorderBackdrop(ctx, size, size, 32);
-            var spr = createSpriteFromCanvas(cvs, 0, 0);
-            bridgeState.midfieldLogoCache[homeLogoUrl] = { spr: spr, w: size, h: size, ready: spr >= 0 };
-            return;
+        bridgeState.midfieldLogoLoading[homeLogoUrl] = false;
+        if (img.complete && img.naturalWidth > 0 && img.naturalHeight > 0) {
+          bridgeState.midfieldLogoImgCache[homeLogoUrl] = img;
+          if (isGmlGraphicsReady()) {
+            buildMidfieldLogoSpriteFromImg(homeLogoUrl, img);
           }
-          bridgeState.midfieldLogoLoading[homeLogoUrl] = false;
-          bridgeState.midfieldLogoCache[homeLogoUrl] = { spr: -1, ready: false };
-        } catch (e) {
-          bridgeState.midfieldLogoLoading[homeLogoUrl] = false;
-          bridgeState.midfieldLogoCache[homeLogoUrl] = { spr: -1, ready: false };
         }
       };
       img.onerror = function () {
         bridgeState.midfieldLogoLoading[homeLogoUrl] = false;
-        bridgeState.midfieldLogoCache[homeLogoUrl] = { spr: -1, ready: false };
       };
       img.src = resolvedUrl;
     } catch (e) {
       bridgeState.midfieldLogoLoading[homeLogoUrl] = false;
-      bridgeState.midfieldLogoCache[homeLogoUrl] = { spr: -1, ready: false };
     }
   }
 
@@ -1366,8 +1478,10 @@
 
   function createSpriteFromCanvas(cvs, xOrig, yOrig) {
     if (!cvs || !cvs.width || !cvs.height) return -1;
+    if (!isGmlGraphicsReady()) return -1;
     try {
       cvs.complete = true;
+      cvs._DP1 = 0;
       if (
         typeof _34 !== 'undefined' &&
         typeof _j71 === 'function' &&
@@ -1417,6 +1531,7 @@
         tpe.texture = _53[tpe.tp];
         if (tpe.texture) {
           tpe.texture.complete = true;
+          tpe.texture._DP1 = 0;
           tpe.texture.texture = tpe.texture;
           tpe.texture.width = cvs.width;
           tpe.texture.height = cvs.height;
@@ -1445,6 +1560,7 @@
           tpe.texture.texture = tpe.texture;
           tpe.texture._b71 = cvs;
           tpe.texture.complete = true;
+          tpe.texture._DP1 = 0;
         }
         tpe._b71 = cvs;
         if (typeof _I6 !== 'undefined' && _I6 && typeof _f7 === 'function') {
@@ -1460,9 +1576,11 @@
   }
 
   function getOrCreatePixelFieldSprite(cacheKey, w, h, drawFn) {
+    if (!isGmlGraphicsReady()) return null;
     if (!bridgeState.pixelFieldCache) bridgeState.pixelFieldCache = {};
     var hit = bridgeState.pixelFieldCache[cacheKey];
-    if (hit && hit.spr >= 0) return hit;
+    if (hit && hit.spr >= 0 && isCachedSpriteValid(hit.spr)) return hit;
+    if (hit) delete bridgeState.pixelFieldCache[cacheKey];
     try {
       var cvs = document.createElement('canvas');
       cvs.width = w;
@@ -1472,7 +1590,7 @@
       ctx.imageSmoothingEnabled = false;
       drawFn(ctx, w, h);
       var spr = createSpriteFromCanvas(cvs, 0, 0);
-      if (spr < 0) return null;
+      if (spr < 0 || !isCachedSpriteValid(spr)) return null;
       var entry = { spr: spr, w: w, h: h };
       bridgeState.pixelFieldCache[cacheKey] = entry;
       return entry;
@@ -1763,12 +1881,15 @@
   }
 
   function buildSheetConfSprite(tag) {
+    if (!isGmlGraphicsReady()) return null;
     var cell = CONF_SHEET_CELLS[tag];
     if (!cell) return null;
     startConfSheetLoad();
     if (bridgeState.confSheetStatus !== 'READY' || !bridgeState.confSheetImg) return null;
     if (!bridgeState.confSheetCache) bridgeState.confSheetCache = {};
-    if (bridgeState.confSheetCache[tag]) return bridgeState.confSheetCache[tag];
+    var hitConf = bridgeState.confSheetCache[tag];
+    if (hitConf && isCachedSpriteValid(hitConf.spr)) return hitConf;
+    if (hitConf) delete bridgeState.confSheetCache[tag];
 
     try {
       var sheet = bridgeState.confSheetImg;
@@ -2569,7 +2690,7 @@
   }
 
   function findLockedUserInstance(cfg, ctrl) {
-    if (!cfg || !ctrl) return null;
+    if (!cfg || !ctrl || cfg.controlMode === 'CPU_VS_CPU') return null;
     var pos = cfg.position || 'QB';
     var onUserOffense = Number(ctrl.gmlpossession) === Number(ctrl.gmlhuman_team);
 
@@ -2757,6 +2878,7 @@
 
     hookGmlScript('gml_Script_s_startup_browser', 'kgml_Script_s_startup_browser', function (origStartupBrowser) {
       return function (_inst, _other) {
+        markGmlGraphicsReady();
         var cfg = readBridgeConfig();
         if (!cfg || !cfg.autoLaunchMatch) {
           return origStartupBrowser.apply(this, arguments);
@@ -2975,6 +3097,7 @@
           objDef.CreateEvent = function (_inst, _other) {
             origCtrlCreate.apply(this, arguments);
             try {
+              markGmlGraphicsReady();
               var cfg = readBridgeConfig();
               var master = yyInst(_inst, _other, OBJ_MASTER);
               applyKitToMasterAndControllers(cfg, master, _inst);
@@ -3400,9 +3523,7 @@
             cfg.controlMode !== 'CPU_VS_CPU' &&
             isHumanPoss &&
             isLateHalfFgOffer &&
-            !isDefensivePosition(pos) &&
-            pos !== 'K' &&
-            pos !== 'P' &&
+            (cfg.playBothSides || (!isDefensivePosition(pos) && pos !== 'K' && pos !== 'P')) &&
             bridgeState.thirdDownHandledKey !== down4Key
           ) {
             bridgeState.thirdDownPending = true;
@@ -3434,9 +3555,7 @@
             isHumanPoss &&
             downNum === 4 &&
             !yyGetBool(argument0) &&
-            !isDefensivePosition(pos) &&
-            pos !== 'K' &&
-            pos !== 'P' &&
+            (cfg.playBothSides || (!isDefensivePosition(pos) && pos !== 'K' && pos !== 'P')) &&
             bridgeState.fourthDownHandledKey !== down4Key
           ) {
             bridgeState.fourthDownPending = true;
@@ -3495,7 +3614,7 @@
             return;
           }
 
-          if (isDefensivePosition(pos) && !isHumanPoss && downNum === 4 && !yyGetBool(argument0)) {
+          if (cfg.controlMode !== 'CPU_VS_CPU' && !cfg.playBothSides && isDefensivePosition(pos) && !isHumanPoss && downNum === 4 && !yyGetBool(argument0)) {
             var myLead =
               Number(_inst.gmlteam_score ? _inst.gmlteam_score[_inst.gmlpossession] : 0) -
               Number(_inst.gmlteam_score ? _inst.gmlteam_score[_inst.gmlpossession ? 0 : 1] : 0);
@@ -3507,7 +3626,7 @@
             argument0 = true;
           }
 
-          if (pos === 'K' && isHumanPoss && !bridgeState.awaitingConversionChoice) {
+          if (cfg.controlMode !== 'CPU_VS_CPU' && !cfg.playBothSides && pos === 'K' && isHumanPoss && !bridgeState.awaitingConversionChoice) {
             if (downNum === 6 && typeof gml_Script_s_set_up_fieldgoal === 'function') {
               gml_Script_s_set_up_fieldgoal(_inst, _other, 2);
               return;
@@ -3524,7 +3643,7 @@
             }
           }
 
-          if (pos === 'P' && isHumanPoss && downNum === 4 && scrim < 25 && !yyGetBool(argument0)) {
+          if (cfg.controlMode !== 'CPU_VS_CPU' && !cfg.playBothSides && pos === 'P' && isHumanPoss && downNum === 4 && scrim < 25 && !yyGetBool(argument0)) {
             if (typeof gml_Script_s_set_up_fieldgoal === 'function') {
               bridgeState.customPuntActive = true;
               bridgeState.customKickDriveDir = Number(_inst.gmldrivedir) || 1;
@@ -3616,7 +3735,7 @@
         var pos = cfg.position || 'QB';
         var isHumanPoss = Number(_inst.gmlpossession) === Number(_inst.gmlhuman_team);
 
-        if (pos === 'K' && isHumanPoss && typeof gml_Script_s_set_up_fieldgoal === 'function') {
+        if (cfg.controlMode !== 'CPU_VS_CPU' && !cfg.playBothSides && pos === 'K' && isHumanPoss && typeof gml_Script_s_set_up_fieldgoal === 'function') {
           bridgeState.customKickoffActive = true;
           bridgeState.customKickDriveDir = Number(_inst.gmldrivedir) || 1;
           _inst.gmldown = 1;
@@ -3632,7 +3751,7 @@
           return;
         }
 
-        if (pos === 'KR' && !isHumanPoss && typeof gml_Script_s_set_up_kickoff === 'function') {
+        if (cfg.controlMode !== 'CPU_VS_CPU' && !cfg.playBothSides && pos === 'KR' && !isHumanPoss && typeof gml_Script_s_set_up_kickoff === 'function') {
           // Keep possession on the kicking CPU team so s_set_up_kickoff spots the ball & returner correctly and flips to user AFTER return!
           _inst.gmldown = 99;
           _inst.gmlyards = 10;
@@ -3647,7 +3766,7 @@
           return;
         }
 
-        // Every other case (K receiving opponent kickoff, P, PR, KR kicking off, O/D positions): auto-sim cleanly to OWN 25
+        // Every other case (K receiving opponent kickoff, P, PR, KR kicking off, O/D positions, TEAM_USER, CPU_VS_CPU): auto-sim cleanly to OWN 25
         purgeSpecialTeamsState(_inst, false, true);
         _inst.gmldown = 1;
         _inst.gmlyards = 10;
@@ -3667,7 +3786,9 @@
         _inst.gmlx_yards = _inst.gmlx_scrim + 10 * 20 * (Number(_inst.gmldrivedir) || 1);
         _inst.gmllast_play = 1;
         _inst.gmlcomm_stage = 2;
-        bridgeState.wasAutoSimmingPhase = true;
+        if (cfg.controlMode !== 'CPU_VS_CPU') {
+          bridgeState.wasAutoSimmingPhase = true;
+        }
         postToParent({
           type: 'RB_PHASE_SUMMARY',
           summary: 'KICKOFF · TOUCHBACK (OWN 25)',
@@ -4520,19 +4641,20 @@
           }
 
           if (!isSimming) {
-            // Play BOTH Sides (Exhibition / Online): play live on Defense when CPU has possession!
-            if (cfg.playBothSides && !isHumanPoss && commStage === 3) {
-              if (bridgeState.wasAutoSimmingPhase) {
+            // Play BOTH Sides (Exhibition / Online / CPU_VS_CPU): play live on Defense when Team 1 has possession!
+            if ((cfg.playBothSides || cfg.controlMode === 'CPU_VS_CPU') && !isHumanPoss && commStage === 3) {
+              if (bridgeState.wasAutoSimmingPhase && cfg.controlMode !== 'CPU_VS_CPU') {
                 bridgeState.wasAutoSimmingPhase = false;
                 triggerPhaseBuffer('DEFENSE', 'def_both_' + _inst.gmlquarter + '_' + _inst.gmldrives + '_' + _inst.gmlsnaps);
               }
+              bridgeState.wasAutoSimmingPhase = false;
               _inst.gmlphase = (Number(_inst.gmlphase) || 0) + 1;
               _inst.gmlstate = 2;
               return;
             }
 
-            // Defensive Lock: auto-sim user's Offense, play live on CPU's Offense
-            if (isDefensivePosition(pos)) {
+            // Defensive Lock: auto-sim user's Offense, play live on CPU's Offense (skipped when playBothSides or CPU_VS_CPU)
+            if (isDefensivePosition(pos) && !cfg.playBothSides && cfg.controlMode !== 'CPU_VS_CPU') {
               if (commStage === 3 && !isHumanPoss) {
                 if (bridgeState.wasAutoSimmingPhase) {
                   bridgeState.wasAutoSimmingPhase = false;
@@ -4549,8 +4671,8 @@
               }
             }
 
-            // Offensive Lock (only when NOT playBothSides): auto-sim CPU Offense cleanly
-            if (isOffensivePosition(pos) && !cfg.playBothSides) {
+            // Offensive Lock (only when NOT playBothSides and NOT CPU_VS_CPU): auto-sim CPU Offense cleanly
+            if (isOffensivePosition(pos) && !cfg.playBothSides && cfg.controlMode !== 'CPU_VS_CPU') {
               if (commStage === 3 && isHumanPoss && bridgeState.wasAutoSimmingPhase) {
                 bridgeState.wasAutoSimmingPhase = false;
                 triggerPhaseBuffer('OFFENSE', 'off_' + _inst.gmlquarter + '_' + _inst.gmldrives + '_' + _inst.gmlsnaps);
@@ -4563,7 +4685,7 @@
             }
 
             // Special Teams Lock: auto-sim regular scrimmage plays, hand control ONLY for K / P / KR / PR situations
-            if (isSpecialTeamsPosition(pos) && !cfg.playBothSides) {
+            if (isSpecialTeamsPosition(pos) && !cfg.playBothSides && cfg.controlMode !== 'CPU_VS_CPU') {
               if (commStage === 8 && isHumanPoss) {
                 var wantPr = pos === 'PR' && lastPlay === 5;
                 var wantKr = pos === 'KR' && lastPlay === 1;
@@ -4780,7 +4902,7 @@
                 var trailingLate = Number(_inst.gmlquarter) >= 4 && myS < oppS && (Number(_inst.gmlminutes) || 0) < 2;
                 if (trailingLate && sd.toGo <= 6) {
                   sd.down = 4; // Go for it!
-                } else if (pos === 'P' && isHumanPoss && nextScrim < 25 && typeof gml_Script_s_set_up_fieldgoal === 'function') {
+                } else if (cfg.controlMode !== 'CPU_VS_CPU' && !cfg.playBothSides && pos === 'P' && isHumanPoss && nextScrim < 25 && typeof gml_Script_s_set_up_fieldgoal === 'function') {
                   // Hand live control directly to user's Punter in Standing Punt Formation!
                   sd.poss = -1;
                   var ddP4 = Number(_inst.gmldrivedir) || 1;
@@ -4805,7 +4927,7 @@
                   _inst.gmlstate = 2;
                   _inst.gmlcomm_stage = 3;
                   return;
-                } else if (pos === 'K' && isHumanPoss && nextScrim >= 7 && typeof gml_Script_s_set_up_fieldgoal === 'function') {
+                } else if (cfg.controlMode !== 'CPU_VS_CPU' && !cfg.playBothSides && pos === 'K' && isHumanPoss && nextScrim >= 7 && typeof gml_Script_s_set_up_fieldgoal === 'function') {
                   // Hand live FG control directly to user's Kicker at actual line of scrimmage!
                   sd.poss = -1;
                   var ddK4 = Number(_inst.gmldrivedir) || 1;
@@ -5087,6 +5209,7 @@
           var isKickoffSelectScreen = stage === 0 || (stage === 2 && Number(_inst.gmldown) === 99);
           if (!isKickoffSelectScreen) {
             var cpuOffenseSim =
+              cfg.controlMode !== 'CPU_VS_CPU' &&
               Number(_inst.gmlpossession) !== Number(_inst.gmlhuman_team) &&
               !isDefensivePosition(cfg.position) &&
               !cfg.playBothSides;
@@ -6358,6 +6481,9 @@
         var inPracticeHC = Boolean((cfg && cfg.practiceMode > 0) || (mastHC && Number(mastHC.gmlgamepractice) > 0));
 
         if (!inPracticeHC) {
+          if (cfg && cfg.controlMode === 'CPU_VS_CPU') {
+            return;
+          }
           if (cfg && cfg.playBothSides) {
             var ctrlH = yyInst(_inst, _other, OBJ_CONTROLLER);
             var isHumanOffH = ctrlH && Number(ctrlH.gmlpossession) === Number(ctrlH.gmlhuman_team);
@@ -7008,6 +7134,7 @@
             return res;
           }
 
+          if (cfg.controlMode === 'CPU_VS_CPU') return res;
           var pos = cfg.position;
           var k = bridgeState.keys;
           var bsCarrier = Number(bInst.gmlstate);
@@ -7095,6 +7222,7 @@
       return function (_inst, _other) {
         var res = origDrawBegin.apply(this, arguments);
         try {
+          markGmlGraphicsReady();
           if (typeof shader_reset === 'function') shader_reset();
           if (typeof draw_set_alpha === 'function') draw_set_alpha(1);
           if (typeof draw_set_colour === 'function') draw_set_colour(16777215);
@@ -7113,277 +7241,287 @@
           if (!isPracticeField) {
             var eraUpper = String(cfg.homeEra || cfg.era || '').toUpperCase();
             var isCoField = eraUpper === 'COLLEGE' || (typeof gml_Script_s_is_co_mode === 'function' && yyGetBool(gml_Script_s_is_co_mode(_inst, _other)));
-            var turfSpr = getCustomTurfSprite(cfg, isCoField);
-            if (turfSpr && turfSpr.spr >= 0 && typeof draw_sprite_ext === 'function') {
-              draw_sprite_ext(_inst, turfSpr.spr, 0, 300, 132, 2, 2, 0, 16777215, 1);
-            }
 
-            var leftEzSpr = getCustomEndzoneSprite('L', cfg);
-            var rightEzSpr = getCustomEndzoneSprite('R', cfg);
-            if (leftEzSpr) drawCachedPixelSprite(_inst, leftEzSpr, 100, 132, 1);
-            if (rightEzSpr) drawCachedPixelSprite(_inst, rightEzSpr, 2302, 132, 1);
-
-            var stampVal = cfg.customField ? (cfg.customField.commemorativeStamp || cfg.customField.stamp || 'NONE') : 'NONE';
-            var stampSpr = getCommemorativeStampSprite(stampVal);
-            if (stampSpr) {
-              drawCachedPixelSprite(_inst, stampSpr, 700 - stampSpr.w * 0.5, 300 - stampSpr.h * 0.5, 0.9);
-              drawCachedPixelSprite(_inst, stampSpr, 1900 - stampSpr.w * 0.5, 300 - stampSpr.h * 0.5, 0.9);
-            }
-
-            // 25-yard Conference Emblems: COLLEGE ONLY (blank in NFL & High School)
-            var confSpr = eraUpper === 'COLLEGE' ? getConferenceEmblemSprite(cfg, false) : null;
-            if (confSpr) {
-              drawCachedPixelSprite(_inst, confSpr, 800 - confSpr.w * 0.5, 210 - confSpr.h * 0.5, 0.92);
-              drawCachedPixelSprite(_inst, confSpr, 1800 - confSpr.w * 0.5, 390 - confSpr.h * 0.5, 0.92);
-            }
-
-            // 50-yard Midfield Logo / Pixel Crest / Varsity Block Monogram across ALL eras
-            var mfType = cfg.customField && cfg.customField.midfieldType ? cfg.customField.midfieldType : 'TEAM_LOGO';
-            var midfieldImgUrl =
-              cfg.eventLogoUrl ||
-              (mfType === 'TEAM_LOGO' || mfType === 'RETRO_CREST' || mfType === 'STATE_OUTLINE'
-                ? cfg.homeLogoUrl
-                : '');
-            if (midfieldImgUrl) {
-              startMidfieldLogoLoad(midfieldImgUrl);
-              var logoEntry = bridgeState.midfieldLogoCache[midfieldImgUrl];
-              var logoWReady =
-                logoEntry &&
-                logoEntry.ready &&
-                logoEntry.spr >= 0 &&
-                (typeof sprite_get_width !== 'function' || sprite_get_width(logoEntry.spr) > 0);
-              if (logoWReady) {
-                drawCachedPixelSprite(_inst, logoEntry, 1300 - logoEntry.w * 0.5, 300 - logoEntry.h * 0.5, 0.92);
-              } else {
-                var fallbackMono = getMidfieldMonogramSprite(cfg);
-                if (fallbackMono) drawCachedPixelSprite(_inst, fallbackMono, 1300 - fallbackMono.w * 0.5, 300 - fallbackMono.h * 0.5, 0.92);
+            // Layer 1: Custom Turf
+            try {
+              var turfSpr = getCustomTurfSprite(cfg, isCoField);
+              if (turfSpr && turfSpr.spr >= 0 && typeof draw_sprite_ext === 'function') {
+                draw_sprite_ext(_inst, turfSpr.spr, 0, 300, 132, 2, 2, 0, 16777215, 1);
               }
-            } else if (mfType === 'CONF_BADGE') {
-              var centerConfSpr = confSpr || getConferenceEmblemSprite(cfg, true);
-              if (centerConfSpr && centerConfSpr.spr >= 0 && (typeof sprite_get_width !== 'function' || sprite_get_width(centerConfSpr.spr) > 0)) {
-                draw_sprite_ext(_inst, centerConfSpr.spr, 0, 1300 - centerConfSpr.w * 0.85, 300 - centerConfSpr.h * 0.85, 1.7, 1.7, 0, 16777215, 0.92);
-              }
-            } else {
-              var letterSpr = getMidfieldMonogramSprite(cfg);
-              if (letterSpr) drawCachedPixelSprite(_inst, letterSpr, 1300 - letterSpr.w * 0.5, 300 - letterSpr.h * 0.5, 0.92);
-            }
+            } catch (eL1) {}
 
-            // Directional Ground Shadows + Time-of-Day Lighting + Weather Visuals + Animated Sideline Crowd
-            var tod = String(cfg.timeOfDay || 'DAY').toUpperCase();
-            var rawWeatherVis = String(cfg.rawWeather || (cfg.weatherType === 2 ? 'SNOW' : cfg.weatherType === 1 ? 'RAIN' : 'CLEAR')).toUpperCase();
-            var shadowDx = tod === 'SUNSET' ? 5 : tod === 'NIGHT' ? 2 : 1;
-            var shadowDy = tod === 'SUNSET' ? 7 : 5;
-            var camV = g_pBuiltIn.view_camera && g_pBuiltIn.view_camera[0];
-            var vx0 = camV !== undefined && typeof camera_get_view_x === 'function' ? camera_get_view_x(camV) : 950;
-            var vy0 = camV !== undefined && typeof camera_get_view_y === 'function' ? camera_get_view_y(camV) : 100;
-            var vw0 = camV !== undefined && typeof camera_get_view_width === 'function' ? camera_get_view_width(camV) : 720;
-            var vh0 = camV !== undefined && typeof camera_get_view_height === 'function' ? camera_get_view_height(camV) : 400;
+            // Layer 2: Custom Endzones & Field Stamps
+            try {
+              var leftEzSpr = getCustomEndzoneSprite('L', cfg);
+              var rightEzSpr = getCustomEndzoneSprite('R', cfg);
+              if (leftEzSpr) drawCachedPixelSprite(_inst, leftEzSpr, 100, 132, 1);
+              if (rightEzSpr) drawCachedPixelSprite(_inst, rightEzSpr, 2302, 132, 1);
 
-            // Directional shadows under all 22 players
-            if (typeof draw_ellipse_colour === 'function') {
-              draw_set_alpha(tod === 'SUNSET' ? 0.36 : 0.28);
-              var allSh = collectPlayers(OBJ_PLAYER_OF).concat(collectPlayers(OBJ_PLAYER_DF));
-              for (var shi = 0; shi < allSh.length; shi++) {
-                var shP = allSh[shi];
-                if (!shP || !Number.isFinite(shP.x) || !Number.isFinite(shP.y)) continue;
-                draw_ellipse_colour(shP.x - 8 + shadowDx, shP.y + 3 + shadowDy, shP.x + 8 + shadowDx, shP.y + 8 + shadowDy, 0, 0, false);
+              var stampVal = cfg.customField ? (cfg.customField.commemorativeStamp || cfg.customField.stamp || 'NONE') : 'NONE';
+              var stampSpr = getCommemorativeStampSprite(stampVal);
+              if (stampSpr) {
+                drawCachedPixelSprite(_inst, stampSpr, 700 - stampSpr.w * 0.5, 300 - stampSpr.h * 0.5, 0.9);
+                drawCachedPixelSprite(_inst, stampSpr, 1900 - stampSpr.w * 0.5, 300 - stampSpr.h * 0.5, 0.9);
               }
-              draw_set_alpha(1);
-            }
+            } catch (eL2) {}
 
-            // Light Snow Turf Drift Patches
-            if (rawWeatherVis === 'SNOW' && typeof draw_rectangle_colour === 'function') {
-              if (!bridgeState.snowPatches) {
-                bridgeState.snowPatches = [];
-                for (var spi = 0; spi < 18; spi++) {
-                  bridgeState.snowPatches.push({
-                    x: 340 + ((spi * 113) % 1920),
-                    y: 144 + ((spi * 71) % 305),
-                    w: 16 + (spi % 4) * 8,
-                    h: 5 + (spi % 3) * 3,
-                  });
-                }
+            // Layer 3: 25-yard Conference Emblems (COLLEGE ONLY)
+            var confSpr = null;
+            try {
+              confSpr = eraUpper === 'COLLEGE' ? getConferenceEmblemSprite(cfg, false) : null;
+              if (confSpr) {
+                drawCachedPixelSprite(_inst, confSpr, 800 - confSpr.w * 0.5, 210 - confSpr.h * 0.5, 0.92);
+                drawCachedPixelSprite(_inst, confSpr, 1800 - confSpr.w * 0.5, 390 - confSpr.h * 0.5, 0.92);
               }
-              var snowCol = hexToGmColor('#f1f5f9');
-              draw_set_alpha(0.32);
-              for (var spj = 0; spj < bridgeState.snowPatches.length; spj++) {
-                var sp = bridgeState.snowPatches[spj];
-                draw_rectangle_colour(sp.x, sp.y, sp.x + sp.w, sp.y + sp.h, snowCol, snowCol, snowCol, snowCol, false);
-              }
-              draw_set_alpha(1);
-            }
+            } catch (eL3) {}
 
-            // Wind-blown flags atop both goalposts
-            if (typeof draw_line_colour === 'function' && typeof draw_rectangle_colour === 'function') {
-              var wForceDraw = rawWeatherVis === 'HEAVY_WIND' ? 9 : rawWeatherVis === 'SNOW' ? 5 : rawWeatherVis === 'RAIN' ? 4 : 2;
-              var flagFlutter = Math.sin(Date.now() * (0.008 + wForceDraw * 0.0015)) * (3 + wForceDraw * 0.6);
-              var flagCol = hexToGmColor('#f97316');
-              var postXs = [100, 2500];
-              for (var pxi = 0; pxi < postXs.length; pxi++) {
-                var pxG = postXs[pxi];
-                draw_rectangle_colour(pxG - 1, 266, pxG + 1 + Math.round(wForceDraw * 1.4), 270 + Math.round(flagFlutter * 0.3), flagCol, flagCol, flagCol, flagCol, false);
-              }
-            }
-
-            // Animated 16-bit Sideline Fans strictly OUTSIDE the stadium walls (y <= 112 and y >= 484)
-            if (typeof draw_rectangle_colour === 'function' && Number.isFinite(vx0) && Number.isFinite(vw0)) {
-              var isCheer = Date.now() < (bridgeState.crowdCheerUntil || 0) || (cfg.stadiumPulse || 0) >= 75;
-              var pulseTick = Date.now() * (isCheer ? 0.018 : 0.005);
-              var crowdCol1 = hexToGmColor(cfg.homeKit ? cfg.homeKit.shirt : '#2563eb');
-              var crowdCol2 = hexToGmColor('#e8c14b');
-              for (var cxi = Math.max(260, Math.floor(vx0 / 28) * 28); cxi < Math.min(2340, vx0 + vw0 + 28); cxi += 28) {
-                var bounceTop = Math.round(Math.abs(Math.sin(pulseTick + cxi * 0.13)) * (isCheer ? 4 : 1));
-                var bounceBot = Math.round(Math.abs(Math.cos(pulseTick + cxi * 0.17)) * (isCheer ? 4 : 1));
-                var cUse = ((cxi / 28) % 3 === 0) ? crowdCol2 : crowdCol1;
-                draw_rectangle_colour(cxi - 3, 105 - bounceTop, cxi + 3, 112 - bounceTop, cUse, cUse, cUse, cUse, false);
-                draw_rectangle_colour(cxi - 3, 485 + bounceBot, cxi + 3, 492 + bounceBot, cUse, cUse, cUse, cUse, false);
-              }
-            }
-
-            // Rain / Snow falling particles across camera
-            if ((rawWeatherVis === 'RAIN' || rawWeatherVis === 'SNOW') && typeof draw_line_colour === 'function') {
-              var pNow = Date.now() * 0.08;
-              var pCol = rawWeatherVis === 'SNOW' ? hexToGmColor('#ffffff') : hexToGmColor('#93c5fd');
-              draw_set_alpha(rawWeatherVis === 'SNOW' ? 0.78 : 0.48);
-              for (var pti = 0; pti < 48; pti++) {
-                var rx = vx0 + ((pti * 97 + Math.round(pNow * (rawWeatherVis === 'SNOW' ? 0.5 : 1.1))) % Math.max(200, Math.round(vw0)));
-                var ry = vy0 + ((pti * 59 + Math.round(pNow * (rawWeatherVis === 'SNOW' ? 1.1 : 3.2))) % Math.max(160, Math.round(vh0)));
-                if (rawWeatherVis === 'SNOW') {
-                  draw_rectangle_colour(rx, ry, rx + 2, ry + 2, pCol, pCol, pCol, pCol, false);
+            // Layer 4: 50-yard Midfield Logo / Pixel Crest / Varsity Block Monogram
+            try {
+              var mfType = cfg.customField && cfg.customField.midfieldType ? cfg.customField.midfieldType : 'TEAM_LOGO';
+              var midfieldImgUrl =
+                cfg.eventLogoUrl ||
+                (mfType === 'TEAM_LOGO' || mfType === 'RETRO_CREST' || mfType === 'STATE_OUTLINE'
+                  ? cfg.homeLogoUrl
+                  : '');
+              if (midfieldImgUrl) {
+                var logoEntry = ensureMidfieldLogoSprite(midfieldImgUrl);
+                if (logoEntry && logoEntry.ready && logoEntry.spr >= 0) {
+                  drawCachedPixelSprite(_inst, logoEntry, 1300 - logoEntry.w * 0.5, 300 - logoEntry.h * 0.5, 0.92);
                 } else {
-                  draw_line_colour(rx, ry, rx - 3, ry + 8, pCol, pCol);
+                  var fallbackMono = getMidfieldMonogramSprite(cfg);
+                  if (fallbackMono) drawCachedPixelSprite(_inst, fallbackMono, 1300 - fallbackMono.w * 0.5, 300 - fallbackMono.h * 0.5, 0.92);
+                }
+              } else if (mfType === 'CONF_BADGE') {
+                var centerConfSpr = confSpr || getConferenceEmblemSprite(cfg, true);
+                if (centerConfSpr && centerConfSpr.spr >= 0 && isCachedSpriteValid(centerConfSpr.spr)) {
+                  draw_sprite_ext(_inst, centerConfSpr.spr, 0, 1300 - centerConfSpr.w * 0.85, 300 - centerConfSpr.h * 0.85, 1.7, 1.7, 0, 16777215, 0.92);
+                }
+              } else {
+                var letterSpr = getMidfieldMonogramSprite(cfg);
+                if (letterSpr) drawCachedPixelSprite(_inst, letterSpr, 1300 - letterSpr.w * 0.5, 300 - letterSpr.h * 0.5, 0.92);
+              }
+            } catch (eL4) {}
+
+            // Layer 5: Directional Ground Shadows + Weather Visuals + Animated Sideline Crowd + Lighting Scrim
+            try {
+              var tod = String(cfg.timeOfDay || 'DAY').toUpperCase();
+              var rawWeatherVis = String(cfg.rawWeather || (cfg.weatherType === 2 ? 'SNOW' : cfg.weatherType === 1 ? 'RAIN' : 'CLEAR')).toUpperCase();
+              var shadowDx = tod === 'SUNSET' ? 5 : tod === 'NIGHT' ? 2 : 1;
+              var shadowDy = tod === 'SUNSET' ? 7 : 5;
+              var camV = g_pBuiltIn.view_camera && g_pBuiltIn.view_camera[0];
+              var vx0 = camV !== undefined && typeof camera_get_view_x === 'function' ? camera_get_view_x(camV) : 950;
+              var vy0 = camV !== undefined && typeof camera_get_view_y === 'function' ? camera_get_view_y(camV) : 100;
+              var vw0 = camV !== undefined && typeof camera_get_view_width === 'function' ? camera_get_view_width(camV) : 720;
+              var vh0 = camV !== undefined && typeof camera_get_view_height === 'function' ? camera_get_view_height(camV) : 400;
+
+              if (typeof draw_ellipse_colour === 'function') {
+                draw_set_alpha(tod === 'SUNSET' ? 0.36 : 0.28);
+                var allSh = collectPlayers(OBJ_PLAYER_OF).concat(collectPlayers(OBJ_PLAYER_DF));
+                for (var shi = 0; shi < allSh.length; shi++) {
+                  var shP = allSh[shi];
+                  if (!shP || !Number.isFinite(shP.x) || !Number.isFinite(shP.y)) continue;
+                  draw_ellipse_colour(shP.x - 8 + shadowDx, shP.y + 3 + shadowDy, shP.x + 8 + shadowDx, shP.y + 8 + shadowDy, 0, 0, false);
+                }
+                draw_set_alpha(1);
+              }
+
+              if (rawWeatherVis === 'SNOW' && typeof draw_rectangle_colour === 'function') {
+                if (!bridgeState.snowPatches) {
+                  bridgeState.snowPatches = [];
+                  for (var spi = 0; spi < 18; spi++) {
+                    bridgeState.snowPatches.push({
+                      x: 340 + ((spi * 113) % 1920),
+                      y: 144 + ((spi * 71) % 305),
+                      w: 16 + (spi % 4) * 8,
+                      h: 5 + (spi % 3) * 3,
+                    });
+                  }
+                }
+                var snowCol = hexToGmColor('#f1f5f9');
+                draw_set_alpha(0.32);
+                for (var spj = 0; spj < bridgeState.snowPatches.length; spj++) {
+                  var sp = bridgeState.snowPatches[spj];
+                  draw_rectangle_colour(sp.x, sp.y, sp.x + sp.w, sp.y + sp.h, snowCol, snowCol, snowCol, snowCol, false);
+                }
+                draw_set_alpha(1);
+              }
+
+              if (typeof draw_line_colour === 'function' && typeof draw_rectangle_colour === 'function') {
+                var wForceDraw = rawWeatherVis === 'HEAVY_WIND' ? 9 : rawWeatherVis === 'SNOW' ? 5 : rawWeatherVis === 'RAIN' ? 4 : 2;
+                var flagFlutter = Math.sin(Date.now() * (0.008 + wForceDraw * 0.0015)) * (3 + wForceDraw * 0.6);
+                var flagCol = hexToGmColor('#f97316');
+                var postXs = [100, 2500];
+                for (var pxi = 0; pxi < postXs.length; pxi++) {
+                  var pxG = postXs[pxi];
+                  draw_rectangle_colour(pxG - 1, 266, pxG + 1 + Math.round(wForceDraw * 1.4), 270 + Math.round(flagFlutter * 0.3), flagCol, flagCol, flagCol, flagCol, false);
                 }
               }
-              draw_set_alpha(1);
-            }
 
-            // Stadium Stands Darkened Lighting Scrim + Time-of-Day Ambient Lighting Overlay
-            if (typeof draw_rectangle_colour === 'function') {
-              var standsScrim = hexToGmColor('#04070e');
-              draw_set_alpha(tod === 'NIGHT' ? 0.44 : 0.32);
-              draw_rectangle_colour(vx0 - 20, Math.min(vy0, 0), vx0 + vw0 + 20, 122, standsScrim, standsScrim, standsScrim, standsScrim, false);
-              draw_rectangle_colour(vx0 - 20, 478, vx0 + vw0 + 20, Math.max(vy0 + vh0 + 20, 620), standsScrim, standsScrim, standsScrim, standsScrim, false);
-              if (tod === 'SUNSET' || tod === 'NIGHT') {
-                var ambCol = tod === 'SUNSET' ? hexToGmColor('#ea580c') : hexToGmColor('#020617');
-                draw_set_alpha(tod === 'SUNSET' ? 0.11 : 0.14);
-                draw_rectangle_colour(vx0 - 20, vy0 - 20, vx0 + vw0 + 20, vy0 + vh0 + 20, ambCol, ambCol, ambCol, ambCol, false);
-                if (tod === 'NIGHT') {
-                  var beamCol = hexToGmColor('#fef9c3');
-                  draw_set_alpha(0.05);
-                  draw_rectangle_colour(vx0 + vw0 * 0.18, vy0 + 20, vx0 + vw0 * 0.82, vy0 + vh0 - 20, beamCol, beamCol, beamCol, beamCol, false);
+              if (typeof draw_rectangle_colour === 'function' && Number.isFinite(vx0) && Number.isFinite(vw0)) {
+                var isCheer = Date.now() < (bridgeState.crowdCheerUntil || 0) || (cfg.stadiumPulse || 0) >= 75;
+                var pulseTick = Date.now() * (isCheer ? 0.018 : 0.005);
+                var crowdCol1 = hexToGmColor(cfg.homeKit ? cfg.homeKit.shirt : '#2563eb');
+                var crowdCol2 = hexToGmColor('#e8c14b');
+                for (var cxi = Math.max(260, Math.floor(vx0 / 28) * 28); cxi < Math.min(2340, vx0 + vw0 + 28); cxi += 28) {
+                  var bounceTop = Math.round(Math.abs(Math.sin(pulseTick + cxi * 0.13)) * (isCheer ? 4 : 1));
+                  var bounceBot = Math.round(Math.abs(Math.cos(pulseTick + cxi * 0.17)) * (isCheer ? 4 : 1));
+                  var cUse = ((cxi / 28) % 3 === 0) ? crowdCol2 : crowdCol1;
+                  draw_rectangle_colour(cxi - 3, 105 - bounceTop, cxi + 3, 112 - bounceTop, cUse, cUse, cUse, cUse, false);
+                  draw_rectangle_colour(cxi - 3, 485 + bounceBot, cxi + 3, 492 + bounceBot, cUse, cUse, cUse, cUse, false);
                 }
               }
-              draw_set_alpha(1);
-            }
 
-            // Re-draw scrimmage / 1st-down / kick cone & dead-ball target X above custom turf and below players
-            var ctrlSt = Number(_inst.gmlstate);
-            if (
-              ctrlSt === 2 ||
-              (ctrlSt === 3 && Number(_inst.gmllast_play) !== 1 && Number(global.gmlreplay_end) !== 6 && Number(global.gmlreplay_end) !== 7)
-            ) {
-              if (ctrlSt === 2 && yyGetBool(_inst.gmlkicking)) {
-                if (typeof gml_Script_s_draw_kick_cone === 'function') gml_Script_s_draw_kick_cone(_inst, _other);
-              } else if (typeof gml_Script_s_draw_scrimmage === 'function') {
-                gml_Script_s_draw_scrimmage(_inst, _other);
+              if ((rawWeatherVis === 'RAIN' || rawWeatherVis === 'SNOW') && typeof draw_line_colour === 'function') {
+                var pNow = Date.now() * 0.08;
+                var pCol = rawWeatherVis === 'SNOW' ? hexToGmColor('#ffffff') : hexToGmColor('#93c5fd');
+                draw_set_alpha(rawWeatherVis === 'SNOW' ? 0.78 : 0.48);
+                for (var pti = 0; pti < 48; pti++) {
+                  var rx = vx0 + ((pti * 97 + Math.round(pNow * (rawWeatherVis === 'SNOW' ? 0.5 : 1.1))) % Math.max(200, Math.round(vw0)));
+                  var ry = vy0 + ((pti * 59 + Math.round(pNow * (rawWeatherVis === 'SNOW' ? 1.1 : 3.2))) % Math.max(160, Math.round(vh0)));
+                  if (rawWeatherVis === 'SNOW') {
+                    draw_rectangle_colour(rx, ry, rx + 2, ry + 2, pCol, pCol, pCol, pCol, false);
+                  } else {
+                    draw_line_colour(rx, ry, rx - 3, ry + 8, pCol, pCol);
+                  }
+                }
+                draw_set_alpha(1);
               }
-              if (ctrlSt === 2 && typeof global.gmlmaster_ball !== 'undefined') {
-                var ballsArr = GetWithArray(global.gmlmaster_ball);
-                for (var biF = 0; biF < ballsArr.length; biF++) {
-                  var bF = ballsArr[biF];
-                  if (bF && Number(bF.gmlxdead) > 0 && Number.isFinite(bF.gmlydead) && typeof draw_sprite_ext === 'function') {
-                    var deadCol = Number(bF.gmlstate) === 14 ? 65280 : 255;
-                    draw_sprite_ext(bF, YYASSET_REF(0x0100002F), 0, bF.gmlxdead, bF.gmlydead, 2, 2, 0, deadCol, 1);
+
+              if (typeof draw_rectangle_colour === 'function') {
+                var standsScrim = hexToGmColor('#04070e');
+                draw_set_alpha(tod === 'NIGHT' ? 0.44 : 0.32);
+                draw_rectangle_colour(vx0 - 20, Math.min(vy0, 0), vx0 + vw0 + 20, 122, standsScrim, standsScrim, standsScrim, standsScrim, false);
+                draw_rectangle_colour(vx0 - 20, 478, vx0 + vw0 + 20, Math.max(vy0 + vh0 + 20, 620), standsScrim, standsScrim, standsScrim, standsScrim, false);
+                if (tod === 'SUNSET' || tod === 'NIGHT') {
+                  var ambCol = tod === 'SUNSET' ? hexToGmColor('#ea580c') : hexToGmColor('#020617');
+                  draw_set_alpha(tod === 'SUNSET' ? 0.11 : 0.14);
+                  draw_rectangle_colour(vx0 - 20, vy0 - 20, vx0 + vw0 + 20, vy0 + vh0 + 20, ambCol, ambCol, ambCol, ambCol, false);
+                  if (tod === 'NIGHT') {
+                    var beamCol = hexToGmColor('#fef9c3');
+                    draw_set_alpha(0.05);
+                    draw_rectangle_colour(vx0 + vw0 * 0.18, vy0 + 20, vx0 + vw0 * 0.82, vy0 + vh0 - 20, beamCol, beamCol, beamCol, beamCol, false);
+                  }
+                }
+                draw_set_alpha(1);
+              }
+            } catch (eL5) {}
+
+            // Layer 6: Scrimmage / 1st-down / Kick Cone & Dead Ball Target
+            try {
+              var ctrlSt = Number(_inst.gmlstate);
+              if (
+                ctrlSt === 2 ||
+                (ctrlSt === 3 && Number(_inst.gmllast_play) !== 1 && Number(global.gmlreplay_end) !== 6 && Number(global.gmlreplay_end) !== 7)
+              ) {
+                if (ctrlSt === 2 && yyGetBool(_inst.gmlkicking)) {
+                  if (typeof gml_Script_s_draw_kick_cone === 'function') gml_Script_s_draw_kick_cone(_inst, _other);
+                } else if (typeof gml_Script_s_draw_scrimmage === 'function') {
+                  gml_Script_s_draw_scrimmage(_inst, _other);
+                }
+                if (ctrlSt === 2 && typeof global.gmlmaster_ball !== 'undefined') {
+                  var ballsArr = GetWithArray(global.gmlmaster_ball);
+                  for (var biF = 0; biF < ballsArr.length; biF++) {
+                    var bF = ballsArr[biF];
+                    if (bF && Number(bF.gmlxdead) > 0 && Number.isFinite(bF.gmlydead) && typeof draw_sprite_ext === 'function') {
+                      var deadCol = Number(bF.gmlstate) === 14 ? 65280 : 255;
+                      draw_sprite_ext(bF, YYASSET_REF(0x0100002F), 0, bF.gmlxdead, bF.gmlydead, 2, 2, 0, deadCol, 1);
+                    }
                   }
                 }
               }
-            }
+            } catch (eL6) {}
           }
 
-          // Instant Replay Frame Renderer
-          if (bridgeState.replayPlaying && Array.isArray(bridgeState.replayClip) && bridgeState.replayClip.length > 0) {
-            var rfIdx = Math.max(0, Math.min(bridgeState.replayClip.length - 1, Math.floor(bridgeState.replayIndex)));
-            var rf = bridgeState.replayClip[rfIdx];
-            if (rf) {
-              var camRep = g_pBuiltIn.view_camera && g_pBuiltIn.view_camera[0];
-              if (camRep !== undefined && typeof camera_set_view_pos === 'function') {
-                camera_set_view_pos(camRep, rf.camX, rf.camY);
-              }
-              if (Array.isArray(rf.players) && typeof draw_sprite_ext === 'function') {
-                for (var piR = 0; piR < rf.players.length; piR++) {
-                  var rpD = rf.players[piR];
-                  if (!rpD || !Number.isFinite(rpD.x) || !Number.isFinite(rpD.y)) continue;
-                  try {
-                    if (rpD.inst && typeof gml_Script_s_shader_set_uniforms === 'function') {
-                      gml_Script_s_shader_set_uniforms(rpD.inst, _other);
-                    }
-                    draw_sprite_ext(_inst, rpD.spr, rpD.img, rpD.x, rpD.y - (rpD.z || 0), rpD.xs || 1, rpD.ys || 1, 0, 16777215, 0.92);
-                    if (typeof shader_reset === 'function') shader_reset();
-                  } catch (reDraw) {}
+          // Layer 7: Instant Replay Frame Renderer
+          try {
+            if (bridgeState.replayPlaying && Array.isArray(bridgeState.replayClip) && bridgeState.replayClip.length > 0) {
+              var rfIdx = Math.max(0, Math.min(bridgeState.replayClip.length - 1, Math.floor(bridgeState.replayIndex)));
+              var rf = bridgeState.replayClip[rfIdx];
+              if (rf) {
+                var camRep = g_pBuiltIn.view_camera && g_pBuiltIn.view_camera[0];
+                if (camRep !== undefined && typeof camera_set_view_pos === 'function') {
+                  camera_set_view_pos(camRep, rf.camX, rf.camY);
+                }
+                if (Array.isArray(rf.players) && typeof draw_sprite_ext === 'function') {
+                  for (var piR = 0; piR < rf.players.length; piR++) {
+                    var rpD = rf.players[piR];
+                    if (!rpD || !Number.isFinite(rpD.x) || !Number.isFinite(rpD.y)) continue;
+                    try {
+                      if (rpD.inst && typeof gml_Script_s_shader_set_uniforms === 'function') {
+                        gml_Script_s_shader_set_uniforms(rpD.inst, _other);
+                      }
+                      draw_sprite_ext(_inst, rpD.spr, rpD.img, rpD.x, rpD.y - (rpD.z || 0), rpD.xs || 1, rpD.ys || 1, 0, 16777215, 0.92);
+                      if (typeof shader_reset === 'function') shader_reset();
+                    } catch (reDraw) {}
+                  }
+                }
+                if (typeof draw_circle_color === 'function' && Number.isFinite(rf.bx) && Number.isFinite(rf.by)) {
+                  var ballColR = hexToGmColor('#b45309');
+                  var ballBorderR = hexToGmColor('#fde68a');
+                  draw_set_alpha(0.35);
+                  draw_circle_color(rf.bx, rf.by + 2, 4, 0, 0, false);
+                  draw_set_alpha(1);
+                  draw_circle_color(rf.bx, rf.by - (rf.bh || 0), 4, ballColR, ballBorderR, false);
                 }
               }
-              if (typeof draw_circle_color === 'function' && Number.isFinite(rf.bx) && Number.isFinite(rf.by)) {
-                var ballColR = hexToGmColor('#b45309');
-                var ballBorderR = hexToGmColor('#fde68a');
-                draw_set_alpha(0.35);
-                draw_circle_color(rf.bx, rf.by + 2, 4, 0, 0, false);
-                draw_set_alpha(1);
-                draw_circle_color(rf.bx, rf.by - (rf.bh || 0), 4, ballColR, ballBorderR, false);
+            }
+          } catch (eL7) {}
+
+          // Layer 8: Crisp RED Circle (#EF4444) + YOU tag under user-controlled player (never shown in CPU_VS_CPU)
+          try {
+            if (cfg.controlMode !== 'CPU_VS_CPU') {
+              var drawCtrlInst = null;
+              if (bridgeState.activePlayerId && bridgeState.activePlayerId !== -4) {
+                try {
+                  var resolvedCtrl = yyInst(_inst, _other, bridgeState.activePlayerId);
+                  if (resolvedCtrl && Number.isFinite(resolvedCtrl.x) && Number.isFinite(resolvedCtrl.y)) drawCtrlInst = resolvedCtrl;
+                } catch (eDrawId) {}
+              }
+              if (!drawCtrlInst && cfg) {
+                drawCtrlInst = findLockedUserInstance(cfg, _inst);
+              }
+              if (drawCtrlInst && Number.isFinite(drawCtrlInst.x) && Number.isFinite(drawCtrlInst.y)) {
+                var px = drawCtrlInst.x;
+                var py = drawCtrlInst.y + 5;
+                var redRingSpr = getOrCreatePixelFieldSprite('ctrl_red_ring_v2', 48, 22, function (rCtx, rw, rh) {
+                  rCtx.imageSmoothingEnabled = false;
+                  rCtx.strokeStyle = '#7F1D1D';
+                  rCtx.lineWidth = 5;
+                  rCtx.beginPath();
+                  rCtx.ellipse(rw * 0.5, rh * 0.5, rw * 0.5 - 3, rh * 0.5 - 3, 0, 0, Math.PI * 2);
+                  rCtx.stroke();
+                  rCtx.strokeStyle = '#EF4444';
+                  rCtx.lineWidth = 3;
+                  rCtx.beginPath();
+                  rCtx.ellipse(rw * 0.5, rh * 0.5, rw * 0.5 - 3, rh * 0.5 - 3, 0, 0, Math.PI * 2);
+                  rCtx.stroke();
+                });
+                if (redRingSpr) {
+                  drawCachedPixelSprite(_inst, redRingSpr, Math.round(px - redRingSpr.w * 0.5), Math.round(py - redRingSpr.h * 0.5), 1);
+                } else if (typeof draw_ellipse_colour === 'function') {
+                  var redRingCol = hexToGmColor('#EF4444');
+                  var redOutlineCol = hexToGmColor('#7F1D1D');
+                  draw_set_alpha(1);
+                  draw_ellipse_colour(px - 20, py - 8, px + 20, py + 8, redOutlineCol, redOutlineCol, true);
+                  draw_ellipse_colour(px - 19, py - 7, px + 19, py + 7, redRingCol, redRingCol, true);
+                }
+                var youBadgeRed = getOrCreatePixelFieldSprite('you_badge_red_v1', 26, 11, function (bCtx, bw, bh) {
+                  bCtx.imageSmoothingEnabled = false;
+                  bCtx.fillStyle = '#000000';
+                  bCtx.fillRect(0, 0, bw, bh);
+                  bCtx.fillStyle = '#EF4444';
+                  bCtx.fillRect(1, 1, bw - 2, bh - 2);
+                  bCtx.fillStyle = '#7F1D1D';
+                  bCtx.fillRect(2, 2, bw - 4, bh - 4);
+                  drawPixelGlyphText(bCtx, 'YOU', bw * 0.5, bh * 0.5, 1, '#FFFFFF', '#000000');
+                });
+                if (youBadgeRed) {
+                  drawCachedPixelSprite(_inst, youBadgeRed, Math.round(px - youBadgeRed.w * 0.5), Math.round(py + 7), 1);
+                }
+                if (typeof draw_set_alpha === 'function') draw_set_alpha(1);
               }
             }
-          }
-
-          // Crisp RED Circle (#EF4444) + YOU tag under user-controlled player (wider outer ring so native circle never hides it)
-          var drawCtrlInst = null;
-          if (bridgeState.activePlayerId && bridgeState.activePlayerId !== -4) {
-            try {
-              var resolvedCtrl = yyInst(_inst, _other, bridgeState.activePlayerId);
-              if (resolvedCtrl && Number.isFinite(resolvedCtrl.x) && Number.isFinite(resolvedCtrl.y)) drawCtrlInst = resolvedCtrl;
-            } catch (eDrawId) {}
-          }
-          if (!drawCtrlInst && cfg) {
-            drawCtrlInst = findLockedUserInstance(cfg, _inst);
-          }
-          if (drawCtrlInst && Number.isFinite(drawCtrlInst.x) && Number.isFinite(drawCtrlInst.y)) {
-            var px = drawCtrlInst.x;
-            var py = drawCtrlInst.y + 5;
-            var redRingSpr = getOrCreatePixelFieldSprite('ctrl_red_ring_v2', 48, 22, function (rCtx, rw, rh) {
-              rCtx.imageSmoothingEnabled = false;
-              rCtx.strokeStyle = '#7F1D1D';
-              rCtx.lineWidth = 5;
-              rCtx.beginPath();
-              rCtx.ellipse(rw * 0.5, rh * 0.5, rw * 0.5 - 3, rh * 0.5 - 3, 0, 0, Math.PI * 2);
-              rCtx.stroke();
-              rCtx.strokeStyle = '#EF4444';
-              rCtx.lineWidth = 3;
-              rCtx.beginPath();
-              rCtx.ellipse(rw * 0.5, rh * 0.5, rw * 0.5 - 3, rh * 0.5 - 3, 0, 0, Math.PI * 2);
-              rCtx.stroke();
-            });
-            if (redRingSpr) {
-              drawCachedPixelSprite(_inst, redRingSpr, Math.round(px - redRingSpr.w * 0.5), Math.round(py - redRingSpr.h * 0.5), 1);
-            } else if (typeof draw_ellipse_colour === 'function') {
-              var redRingCol = hexToGmColor('#EF4444');
-              var redOutlineCol = hexToGmColor('#7F1D1D');
-              draw_set_alpha(1);
-              draw_ellipse_colour(px - 20, py - 8, px + 20, py + 8, redOutlineCol, redOutlineCol, true);
-              draw_ellipse_colour(px - 19, py - 7, px + 19, py + 7, redRingCol, redRingCol, true);
-            }
-            var youBadgeRed = getOrCreatePixelFieldSprite('you_badge_red_v1', 26, 11, function (bCtx, bw, bh) {
-              bCtx.imageSmoothingEnabled = false;
-              bCtx.fillStyle = '#000000';
-              bCtx.fillRect(0, 0, bw, bh);
-              bCtx.fillStyle = '#EF4444';
-              bCtx.fillRect(1, 1, bw - 2, bh - 2);
-              bCtx.fillStyle = '#7F1D1D';
-              bCtx.fillRect(2, 2, bw - 4, bh - 4);
-              drawPixelGlyphText(bCtx, 'YOU', bw * 0.5, bh * 0.5, 1, '#FFFFFF', '#000000');
-            });
-            if (youBadgeRed) {
-              drawCachedPixelSprite(_inst, youBadgeRed, Math.round(px - youBadgeRed.w * 0.5), Math.round(py + 7), 1);
-            }
-            if (typeof draw_set_alpha === 'function') draw_set_alpha(1);
-          }
+          } catch (eL8) {}
         } catch (e) {}
         return res;
       };
