@@ -2,12 +2,16 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { CareerSave, PlayerAttributes, Position, Teammate } from '../../types/career';
 import { formatDivisionTitle, getTeamByIdForEra, isKnownTeamId } from '../../data/teams';
 import {
+  calcNextLevelXp,
   calculateStarRating,
+  computeDepthChart,
+  getDefaultFrontOffice,
   getEligibleNonConfOpponents,
   getMoraleInfo,
   getNflConferenceSeeds,
   getSkillLabel,
   getTeamRank,
+  MAX_WEEKLY_TRAINING_REPS,
   negotiateNonConfGame,
   NonConfContractType,
   POSITION_RATING_CAPS,
@@ -19,6 +23,13 @@ import {
   getCatalogBadgesForPosition,
   MAX_EQUIPPED_BADGES,
 } from '../../engine/badges';
+import {
+  BridgeConfigPayload,
+  prepareRetroBowlPracticeDrill,
+  RetroBowlSaveSnapshot,
+} from '../../engine/retroBowlBridge';
+import { buildDefaultFieldConfig } from '../../engine/fieldDesigner';
+import { RetroBowlEngineFrame } from '../game/RetroBowlEngineFrame';
 import { PixelPortrait } from '../shared/PixelPortrait';
 import { TeamLogo } from '../shared/TeamLogo';
 import { MoraleFace, PixelStars, TrackBar, WireBox } from '../shared/RetroUi';
@@ -27,9 +38,72 @@ import { retroAudio } from '../../audio/retroAudio';
 interface RosterStandingsViewProps {
   save: CareerSave;
   initialView?: 'ROSTER' | 'LEAGUE' | 'SCHEDULE' | 'PLAYOFFS' | 'NON_CONF';
+  initialRosterSubTab?: 'ROSTER' | 'DEPTH_CHART' | 'PLAYER_DRILLS';
   onUpdateSave?: (next: CareerSave) => void;
   onBack?: () => void;
 }
+
+const HUB_PRACTICE_DRILLS: Array<{
+  sequence: 'ALL' | 'PASS' | 'RUSH' | 'KICK' | 'TWO_MIN';
+  drillType: 1 | 2 | 3 | 4;
+  title: string;
+  subtitle: string;
+  xpBase: number;
+  condCost: number;
+  gpaCost: number;
+  btnBg: string;
+}> = [
+  {
+    sequence: 'ALL',
+    drillType: 3,
+    title: 'FULL TUTORIAL',
+    subtitle: 'PASSING + RUSHING/JUKE + KICKING ON LIVE TURF',
+    xpBase: 75,
+    condCost: 14,
+    gpaCost: 0.08,
+    btnBg: 'bg-[#E8C14B] text-black',
+  },
+  {
+    sequence: 'PASS',
+    drillType: 3,
+    title: 'PASSING & BULLET',
+    subtitle: 'LEAD RECEIVERS & AVOID MOVING RED DEFENDERS',
+    xpBase: 45,
+    condCost: 8,
+    gpaCost: 0.05,
+    btnBg: 'bg-[#2855FF] text-white',
+  },
+  {
+    sequence: 'RUSH',
+    drillType: 2,
+    title: 'RUSHING & JUKE',
+    subtitle: 'DODGE TACKLERS, STIFF-ARM & DIVE TO ENDZONE',
+    xpBase: 45,
+    condCost: 8,
+    gpaCost: 0.05,
+    btnBg: 'bg-[#39B44A] text-white',
+  },
+  {
+    sequence: 'KICK',
+    drillType: 1,
+    title: 'KICKING & WIND',
+    subtitle: 'CLASSIC RETRO BOWL ARROW & POWER METER',
+    xpBase: 45,
+    condCost: 8,
+    gpaCost: 0.05,
+    btnBg: 'bg-[#062B66] text-[#E8C14B]',
+  },
+  {
+    sequence: 'TWO_MIN',
+    drillType: 4,
+    title: '2-MINUTE DRILL',
+    subtitle: 'OWN 25 · Q4 2:00 · DOWN 17-21 · 1 TO · TD WINS +1 CLUTCH',
+    xpBase: 65,
+    condCost: 10,
+    gpaCost: 0.05,
+    btnBg: 'bg-[#B91C1C] text-white',
+  },
+];
 
 type RosterCardItem = {
   kind: 'USER' | 'TEAMMATE';
@@ -55,6 +129,8 @@ type RosterCardItem = {
   redshirt: boolean;
   reserve: boolean;
   benched: boolean;
+  injuryWeeks: number;
+  injuryType: string;
   attrs: PlayerAttributes;
   maxAttrs: PlayerAttributes;
   statsSummary: string;
@@ -129,15 +205,22 @@ function getPosFullName(pos: Position): string {
 export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
   save,
   initialView = 'ROSTER',
+  initialRosterSubTab = 'ROSTER',
   onUpdateSave,
   onBack,
 }) => {
   const [viewMode, setViewMode] = useState<'ROSTER' | 'LEAGUE' | 'SCHEDULE' | 'PLAYOFFS' | 'NON_CONF'>(initialView);
+  const [rosterSubTab, setRosterSubTab] = useState<'ROSTER' | 'DEPTH_CHART' | 'PLAYER_DRILLS'>(initialRosterSubTab);
 
   useEffect(() => {
     setViewMode(initialView);
     setSelectedCardId(null);
   }, [initialView]);
+
+  useEffect(() => {
+    setRosterSubTab(initialRosterSubTab);
+  }, [initialRosterSubTab]);
+
   const [pageIdx, setPageIdx] = useState(0);
   const [selectedCardId, setSelectedCardId] = useState<string | null>(null);
   const [showStatsModal, setShowStatsModal] = useState(false);
@@ -145,13 +228,25 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
   const [showRenameInput, setShowRenameInput] = useState(false);
   const [renameDraft, setRenameDraft] = useState('');
   const [detailNotice, setDetailNotice] = useState<string | null>(null);
+  const [drillBanner, setDrillBanner] = useState<string | null>(null);
+  const [livePracticeSession, setLivePracticeSession] = useState<{
+    drillType: 1 | 2 | 3 | 4;
+    sequence: 'ALL' | 'PASS' | 'RUSH' | 'KICK' | 'TWO_MIN';
+    snapshot: RetroBowlSaveSnapshot;
+    config: BridgeConfigPayload;
+    title: string;
+    condCost: number;
+    gpaCost: number;
+  } | null>(null);
 
+  const [standingsScope, setStandingsScope] = useState<'MY_DIV' | 'OTHER_DIVS' | 'TOP_25'>('MY_DIV');
   const [leagueTab, setLeagueTab] = useState<string>(() => {
     if (save.era === 'HIGH_SCHOOL') return 'HS';
     if (save.era === 'COLLEGE') return getTeamByIdForEra(save.teamId, 'COLLEGE').subdivision ?? 'FBS';
     return 'AFC';
   });
   const [leagueClassFilter, setLeagueClassFilter] = useState<string>('ALL');
+  const [selectedDivisionGroup, setSelectedDivisionGroup] = useState<string>('');
   const [leagueSearchQuery, setLeagueSearchQuery] = useState<string>('');
 
   const [nonConfWeek, setNonConfWeek] = useState<number>(() => {
@@ -312,7 +407,9 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
       faceStyle: save.player.faceStyle,
       redshirt: false,
       reserve: false,
-      benched: false,
+      benched: (save.coachTrustGrade ?? 78) < 28 && (Number(save.player.injuryWeeks) || 0) === 0,
+      injuryWeeks: Math.max(0, Math.round(Number(save.player.injuryWeeks) || 0)),
+      injuryType: save.player.injuryType || '',
       attrs: save.player.attributes,
       maxAttrs: save.player.maxAttributes,
       statsSummary: `${userTotalYds} YDS · ${userTotalTDs} TD · ${Math.round(save.seasonStats.tackles)} TCK`,
@@ -362,6 +459,8 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
         redshirt: Boolean(tm.redshirt),
         reserve: Boolean(tm.reserve),
         benched: Boolean(tm.benched),
+        injuryWeeks: Math.max(0, Math.round(Number(tm.injuryWeeks) || 0)),
+        injuryType: tm.injuryType || '',
         attrs,
         maxAttrs: max,
         statsSummary: `${Number(tm.stats?.yards) || 0} YDS · ${Number(tm.stats?.tds) || 0} TD · ${Number(tm.stats?.tackles) || 0} TCK`,
@@ -373,11 +472,35 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
     return save.careerMode === 'COACH' ? tmCards : [userCard, ...tmCards];
   }, [save, userPotential]);
 
+  const depthChart = useMemo(() => computeDepthChart(save), [save]);
+  const stringByPlayerId = useMemo(() => {
+    const map = new Map<string, { stringNum: 1 | 2 | 3; autoPromoted: boolean }>();
+    for (const grp of depthChart.groups) {
+      for (const c of grp.candidates) {
+        map.set(c.id, { stringNum: c.stringNum, autoPromoted: c.autoPromoted });
+      }
+    }
+    return map;
+  }, [depthChart]);
+
+  const fo = useMemo(
+    () =>
+      save.frontOffice
+        ? { ...getDefaultFrontOffice(save.era), ...save.frontOffice }
+        : getDefaultFrontOffice(save.era),
+    [save.frontOffice, save.era]
+  );
+
+  const injuredList = useMemo(
+    () => allCards.filter((c) => c.injuryWeeks > 0),
+    [allCards]
+  );
+
   const cardsPerPage = 10;
   const totalPages = Math.max(1, Math.ceil(allCards.length / cardsPerPage));
   const safePage = Math.min(pageIdx, totalPages - 1);
   const pageCards = allCards.slice(safePage * cardsPerPage, (safePage + 1) * cardsPerPage);
-  const activeCount = allCards.filter((c) => !c.benched && !c.reserve).length;
+  const activeCount = allCards.filter((c) => !c.benched && !c.reserve && c.injuryWeeks === 0).length;
   const rosterCap = save.rosterLimit ?? (save.era === 'NFL' ? 12 : 30);
 
   const selectedIndex = selectedCardId ? allCards.findIndex((c) => c.id === selectedCardId) : -1;
@@ -387,6 +510,9 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
     if (!onUpdateSave) return;
     const next: CareerSave = JSON.parse(JSON.stringify(save));
     next.roster = next.roster.map((t) => (t.id === tmId ? updater(t) : t));
+    if (next.careerMode !== 'COACH') {
+      next.depthChartString = computeDepthChart(next).userString;
+    }
     onUpdateSave(next);
   };
 
@@ -465,17 +591,27 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
     setDetailNotice(exists ? `UNEQUIPPED BADGE` : `EQUIPPED BADGE (${nextEq.length}/${MAX_EQUIPPED_BADGES})`);
   };
 
+  const myDivisionGroupKey = useMemo(() => {
+    if (save.era === 'NFL') return formatDivisionTitle(myTeam.conference, myTeam.division);
+    if (save.era === 'HIGH_SCHOOL') {
+      return `${myTeam.conference.toUpperCase()} · ${myTeam.division.toUpperCase()}`;
+    }
+    return myTeam.conference.toUpperCase();
+  }, [save.era, myTeam.conference, myTeam.division]);
+
   const leagueClassOptions = useMemo(() => {
     if (save.era !== 'HIGH_SCHOOL') return ['ALL'];
     const divs = new Set<string>();
     Object.keys(save.standings).forEach((id) => {
       const t = getTeamByIdForEra(id, 'HIGH_SCHOOL', save.selectedState);
-      if (t.division) divs.add(t.division);
+      if (!save.selectedState || t.state === save.selectedState) {
+        if (t.division) divs.add(t.division);
+      }
     });
     return ['ALL', ...Array.from(divs)];
   }, [save.standings, save.era, save.selectedState]);
 
-  // Standings grouped by division/conference for the 2-column LEAGUE wireframe screenshot
+  // All grouped standings in current era/filter (used for MY_DIV exact match or clean 1-group switcher)
   const groupedStandings = useMemo(() => {
     const q = leagueSearchQuery.trim().toLowerCase();
     const eraRows = Object.values(save.standings).filter(
@@ -488,20 +624,25 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
     const rows = eraRows.filter((r) => {
       const t = getTeamByIdForEra(r.teamId, save.era, save.selectedState);
       if (save.era === 'NFL') {
-        if (t.conference.toUpperCase() !== leagueTab) return false;
+        if (standingsScope === 'OTHER_DIVS' && (leagueTab === 'AFC' || leagueTab === 'NFC')) {
+          if (t.conference.toUpperCase() !== leagueTab) return false;
+        }
       } else if (save.era === 'COLLEGE') {
         if (leagueTab === 'FBS' || leagueTab === 'FCS' || leagueTab === 'D2') {
           if ((t.subdivision ?? 'FBS') !== leagueTab) return false;
         }
       } else if (save.era === 'HIGH_SCHOOL') {
         if (hsSameStateCount >= 8 && save.selectedState && t.state !== save.selectedState) return false;
-        if (leagueClassFilter !== 'ALL' && t.division !== leagueClassFilter) return false;
+        if (standingsScope === 'OTHER_DIVS' && leagueClassFilter !== 'ALL' && t.division !== leagueClassFilter) {
+          return false;
+        }
       }
       if (q) {
         return (
           t.name.toLowerCase().includes(q) ||
           t.city.toLowerCase().includes(q) ||
-          t.division.toLowerCase().includes(q)
+          t.division.toLowerCase().includes(q) ||
+          t.conference.toLowerCase().includes(q)
         );
       }
       return true;
@@ -521,6 +662,8 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
     const divOrder = ['EAST', 'WEST', 'NORTH', 'SOUTH'];
     return Array.from(groups.entries())
       .sort(([a], [b]) => {
+        if (a === myDivisionGroupKey) return -1;
+        if (b === myDivisionGroupKey) return 1;
         if (save.era === 'NFL') {
           const ia = divOrder.findIndex((d) => a.endsWith(d));
           const ib = divOrder.findIndex((d) => b.endsWith(d));
@@ -532,7 +675,22 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
         groupName,
         rows: sortStandingsRows(groupRows),
       }));
-  }, [save.standings, save.era, leagueTab, leagueClassFilter, leagueSearchQuery]);
+  }, [save.standings, save.era, save.selectedState, leagueTab, leagueClassFilter, leagueSearchQuery, standingsScope, myDivisionGroupKey]);
+
+  const activeOtherGroup = useMemo(() => {
+    if (groupedStandings.length === 0) return null;
+    if (selectedDivisionGroup) {
+      const exact = groupedStandings.find((g) => g.groupName === selectedDivisionGroup);
+      if (exact) return exact;
+    }
+    return groupedStandings.find((g) => g.groupName !== myDivisionGroupKey) ?? groupedStandings[0];
+  }, [groupedStandings, selectedDivisionGroup, myDivisionGroupKey]);
+
+  const myDivisionGroup = useMemo(() => {
+    const found = groupedStandings.find((g) => g.groupName === myDivisionGroupKey);
+    if (found) return found;
+    return groupedStandings[0] ?? null;
+  }, [groupedStandings, myDivisionGroupKey]);
 
   // PLAYER DETAIL SCREEN (Matches exact "RB - AIDEN FLORA" Screenshot!)
   if (viewMode === 'ROSTER' && selectedCard) {
@@ -652,8 +810,16 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
                 </div>
                 <div className="flex justify-between">
                   <span className="text-white/80">CONDITION:</span>
-                  <span>{condLabel}</span>
+                  <span className={selectedCard.condition < 45 ? 'text-[#EF4444]' : undefined}>
+                    {selectedCard.condition}% ({condLabel})
+                  </span>
                 </div>
+                {selectedCard.injuryWeeks > 0 && (
+                  <div className="border-2 border-[#EF4444] bg-[#7F1D1D] px-2 py-1 text-[8px] text-white flex items-center justify-between gap-2">
+                    <span>INJ: {selectedCard.injuryType.toUpperCase() || 'INJURED'}</span>
+                    <span className="text-[#E8C14B]">{selectedCard.injuryWeeks} WK OUT</span>
+                  </div>
+                )}
                 {save.era !== 'NFL' && (
                   <div className="flex justify-between">
                     <span className="text-white/80">GPA:</span>
@@ -1220,7 +1386,7 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
             <span className="text-[#94A3B8]">*</span>
             <span className="mx-3">
               {viewMode === 'LEAGUE'
-                ? leagueTab === 'TOP 25'
+                ? standingsScope === 'TOP_25'
                   ? 'TOP 25 RANKINGS'
                   : 'STANDINGS'
                 : viewMode === 'SCHEDULE'
@@ -1238,7 +1404,66 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
             <span className="text-[#EF4444]">*</span>
           </div>
 
-          {viewMode === 'LEAGUE' && leagueTab === 'TOP 25' && save.era !== 'NFL' && (
+          {/* Sleek Division / District-First Header Toggle */}
+          {viewMode === 'LEAGUE' && (
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  retroAudio.play('click');
+                  setStandingsScope('MY_DIV');
+                  setLeagueSearchQuery('');
+                }}
+                className={`rb-pixel-btn px-3.5 py-2 text-[9px] ${
+                  standingsScope === 'MY_DIV' ? 'bg-[#E8C14B] text-black' : 'bg-[#062B66] text-white'
+                }`}
+              >
+                {save.era === 'HIGH_SCHOOL'
+                  ? 'MY DISTRICT / CONF'
+                  : save.era === 'COLLEGE'
+                    ? 'MY CONF'
+                    : 'MY DIVISION'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  retroAudio.play('click');
+                  setStandingsScope('OTHER_DIVS');
+                }}
+                className={`rb-pixel-btn px-3.5 py-2 text-[9px] ${
+                  standingsScope === 'OTHER_DIVS' ? 'bg-[#E8C14B] text-black' : 'bg-[#062B66] text-white'
+                }`}
+              >
+                SWITCH DIVISION / CLASS
+              </button>
+              {save.era !== 'NFL' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    retroAudio.play('click');
+                    setStandingsScope('TOP_25');
+                  }}
+                  className={`rb-pixel-btn px-3.5 py-2 text-[9px] ${
+                    standingsScope === 'TOP_25' ? 'bg-[#E8C14B] text-black' : 'bg-[#062B66] text-white'
+                  }`}
+                >
+                  TOP 25
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  retroAudio.play('click');
+                  setStandingsStatView((v) => (v === 'WLT' ? 'PFPA' : 'WLT'));
+                }}
+                className="rb-pixel-btn bg-[#062B66] text-[#38BDF8] px-3 py-2 text-[8px]"
+              >
+                {standingsStatView === 'WLT' ? 'W-L-T' : 'PF-PA'}
+              </button>
+            </div>
+          )}
+
+          {viewMode === 'LEAGUE' && standingsScope === 'TOP_25' && save.era !== 'NFL' && (
             <WireBox
               title={
                 save.era === 'HIGH_SCHOOL'
@@ -1246,8 +1471,9 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
                   : `${myTeam.subdivision ?? 'FBS'} NATIONAL TOP 25 RANKINGS`
               }
               rightLabel="W  L  PF-PA"
+              className="max-w-4xl mx-auto w-full"
             >
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-1.5 max-h-[540px] overflow-y-auto pr-1">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-1.5 max-h-[520px] overflow-y-auto pr-1">
                 {top25Rows.map((row, idx) => {
                   const t = getTeamByIdForEra(row.teamId, save.era, save.selectedState);
                   const isMine = row.teamId === save.teamId;
@@ -1275,57 +1501,145 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
             </WireBox>
           )}
 
-          {viewMode === 'LEAGUE' && (leagueTab !== 'TOP 25' || save.era === 'NFL') && (
-            <div className="space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-2">
-                  {save.era === 'HIGH_SCHOOL' && (
-                    <select
-                      value={leagueClassFilter}
-                      onChange={(e) => {
-                        retroAudio.play('click');
-                        setLeagueClassFilter(e.target.value);
-                      }}
-                      className="bg-[#062B66] border-2 border-white px-2.5 py-1 text-[8px] text-[#E8C14B]"
-                    >
-                      {leagueClassOptions.map((c) => (
-                        <option key={c} value={c}>
-                          {c === 'ALL' ? 'CLASS: ALL' : c.toUpperCase()}
-                        </option>
-                      ))}
-                    </select>
-                  )}
-                  <input
-                    type="text"
-                    value={leagueSearchQuery}
-                    onChange={(e) => setLeagueSearchQuery(e.target.value)}
-                    placeholder="SEARCH SCHOOL OR CITY..."
-                    className="bg-[#062B66] border-2 border-white px-2.5 py-1 text-[8px] text-white placeholder:text-white/50 min-w-[180px]"
-                  />
+          {viewMode === 'LEAGUE' && (standingsScope !== 'TOP_25' || save.era === 'NFL') && (
+            <div className="space-y-3 max-w-3xl mx-auto w-full">
+              {standingsScope === 'OTHER_DIVS' && (
+                <div className="flex flex-wrap items-center justify-between gap-2 bg-[#062B66]/70 border-2 border-white/60 p-2.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {save.era === 'NFL' && (
+                      <div className="flex items-center gap-1.5">
+                        {(['AFC', 'NFC'] as const).map((cf) => (
+                          <button
+                            key={cf}
+                            type="button"
+                            onClick={() => {
+                              retroAudio.play('click');
+                              setLeagueTab(cf);
+                              setSelectedDivisionGroup('');
+                            }}
+                            className={`rb-pixel-btn px-2.5 py-1 text-[8px] ${
+                              leagueTab === cf ? 'bg-[#E8C14B] text-black' : 'bg-[#062B66] text-white'
+                            }`}
+                          >
+                            {cf}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                    {save.era === 'COLLEGE' && (
+                      <div className="flex items-center gap-1.5">
+                        {(['FBS', 'FCS', 'D2'] as const).map((sub) => (
+                          <button
+                            key={sub}
+                            type="button"
+                            onClick={() => {
+                              retroAudio.play('click');
+                              setLeagueTab(sub);
+                              setSelectedDivisionGroup('');
+                            }}
+                            className={`rb-pixel-btn px-2.5 py-1 text-[8px] ${
+                              leagueTab === sub ? 'bg-[#E8C14B] text-black' : 'bg-[#062B66] text-white'
+                            }`}
+                          >
+                            {sub}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                    {save.era === 'HIGH_SCHOOL' && (
+                      <select
+                        value={leagueClassFilter}
+                        onChange={(e) => {
+                          retroAudio.play('click');
+                          setLeagueClassFilter(e.target.value);
+                          setSelectedDivisionGroup('');
+                        }}
+                        className="bg-[#062B66] border-2 border-white px-2.5 py-1 text-[8px] text-[#E8C14B]"
+                      >
+                        {leagueClassOptions.map((c) => (
+                          <option key={c} value={c}>
+                            {c === 'ALL' ? 'CLASS: ALL' : c.toUpperCase()}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+
+                    {groupedStandings.length > 0 && (
+                      <select
+                        value={activeOtherGroup?.groupName ?? ''}
+                        onChange={(e) => {
+                          retroAudio.play('click');
+                          setSelectedDivisionGroup(e.target.value);
+                        }}
+                        className="bg-[#062B66] border-2 border-white px-2.5 py-1 text-[8px] text-white max-w-[260px]"
+                      >
+                        {groupedStandings.map((g) => (
+                          <option key={g.groupName} value={g.groupName}>
+                            {g.groupName} ({g.rows.length})
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-1.5">
+                    {groupedStandings.length > 1 && activeOtherGroup && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            retroAudio.play('click');
+                            const curIdx = groupedStandings.findIndex((g) => g.groupName === activeOtherGroup.groupName);
+                            const prev = groupedStandings[(curIdx - 1 + groupedStandings.length) % groupedStandings.length];
+                            setSelectedDivisionGroup(prev.groupName);
+                          }}
+                          className="rb-pixel-btn bg-[#062B66] text-white px-2.5 py-1 text-[8px]"
+                        >
+                          ◀
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            retroAudio.play('click');
+                            const curIdx = groupedStandings.findIndex((g) => g.groupName === activeOtherGroup.groupName);
+                            const nextGrp = groupedStandings[(curIdx + 1) % groupedStandings.length];
+                            setSelectedDivisionGroup(nextGrp.groupName);
+                          }}
+                          className="rb-pixel-btn bg-[#062B66] text-white px-2.5 py-1 text-[8px]"
+                        >
+                          ▶
+                        </button>
+                      </>
+                    )}
+                    <input
+                      type="text"
+                      value={leagueSearchQuery}
+                      onChange={(e) => setLeagueSearchQuery(e.target.value)}
+                      placeholder="FILTER SCHOOL..."
+                      className="bg-[#062B66] border-2 border-white px-2 py-1 text-[8px] text-white placeholder:text-white/50 w-[140px]"
+                    />
+                  </div>
                 </div>
-                <div className="flex items-center gap-2">
-                  <span className="text-[7px] text-white/75">COLUMNS:</span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      retroAudio.play('click');
-                      setStandingsStatView((v) => (v === 'WLT' ? 'PFPA' : 'WLT'));
-                    }}
-                    className="rb-pixel-btn bg-[#062B66] text-[#E8C14B] px-3 py-1.5 text-[8px]"
-                  >
-                    {standingsStatView === 'WLT' ? 'W - L - T (TAP FOR PF/PA)' : 'PF - PA - DIFF (TAP FOR W-L-T)'}
-                  </button>
-                </div>
-              </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {groupedStandings.map((grp) => (
+              )}
+
+              {(() => {
+                const displayGroup = standingsScope === 'MY_DIV' ? myDivisionGroup : activeOtherGroup;
+                if (!displayGroup) {
+                  return (
+                    <WireBox title="STANDINGS">
+                      <div className="py-6 text-center text-[9px] text-white/75">
+                        NO TEAMS FOUND FOR CURRENT FILTER.
+                      </div>
+                    </WireBox>
+                  );
+                }
+                return (
                   <WireBox
-                    key={grp.groupName}
-                    title={`${grp.groupName} (${grp.rows.length})`}
+                    title={`${displayGroup.groupName}${standingsScope === 'MY_DIV' ? ' (YOURS)' : ''}`}
                     rightLabel={standingsStatView === 'WLT' ? 'W  L  T' : 'PF  PA  +-'}
                   >
-                    <div className="space-y-1.5 max-h-72 overflow-y-auto pr-1">
-                      {grp.rows.slice(0, leagueSearchQuery.trim() ? 150 : 80).map((row, rIdx) => {
+                    <div className="space-y-2 max-h-[430px] overflow-y-auto pr-1 pt-1">
+                      {displayGroup.rows.map((row, rIdx) => {
                         const t = getTeamByIdForEra(row.teamId, save.era, save.selectedState);
                         const isMine = row.teamId === save.teamId;
                         const pf = Number(row.pointsFor) || 0;
@@ -1334,12 +1648,12 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
                         return (
                           <div
                             key={row.teamId}
-                            className={`flex items-center justify-between text-[9px] sm:text-[10px] ${
+                            className={`flex items-center justify-between text-[10px] sm:text-xs py-0.5 border-b border-white/15 last:border-b-0 ${
                               isMine ? 'text-[#E8C14B]' : 'text-white'
                             }`}
                           >
-                            <div className="flex items-center gap-1.5 min-w-0 pr-2">
-                              <span className="w-4 text-[7px] text-white/50 tabular-nums shrink-0">
+                            <div className="flex items-center gap-2 min-w-0 pr-2">
+                              <span className="w-5 text-[8px] text-white/60 tabular-nums shrink-0">
                                 {rIdx + 1}
                               </span>
                               <TeamLogo team={t} size="xs" />
@@ -1350,7 +1664,7 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
                                 {String(Number(row.wins) || 0).padStart(2, ' ')} {String(Number(row.losses) || 0).padStart(2, ' ')} {Number(row.ties) || 0}
                               </span>
                             ) : (
-                              <span className="tabular-nums shrink-0 text-[8px] tracking-wider">
+                              <span className="tabular-nums shrink-0 text-[9px] tracking-wider">
                                 {String(pf).padStart(3, ' ')} {String(pa).padStart(3, ' ')} {diff >= 0 ? `+${diff}` : diff}
                               </span>
                             )}
@@ -1359,8 +1673,8 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
                       })}
                     </div>
                   </WireBox>
-                ))}
-              </div>
+                );
+              })()}
             </div>
           )}
 
@@ -1897,30 +2211,25 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
           </button>
 
           <div className="flex flex-wrap items-center gap-2">
-            {tabsForEra.map((t) => (
-              <button
-                key={t}
-                type="button"
-                onClick={() => {
-                  retroAudio.play('click');
-                  setLeagueTab(t);
-                  setViewMode('LEAGUE');
-                }}
-                className={`rb-pixel-btn px-4 py-2.5 text-[9px] ${
-                  viewMode === 'LEAGUE' && leagueTab === t
-                    ? 'bg-[#E8C14B] text-black'
-                    : 'bg-[#062B66] text-white'
-                }`}
-              >
-                {t}
-              </button>
-            ))}
+            <button
+              type="button"
+              onClick={() => {
+                retroAudio.play('click');
+                setViewMode('LEAGUE');
+                setStandingsScope('MY_DIV');
+              }}
+              className={`rb-pixel-btn px-4 py-2.5 text-[9px] ${
+                viewMode === 'LEAGUE' ? 'bg-[#E8C14B] text-black' : 'bg-[#062B66] text-white'
+              }`}
+            >
+              STANDINGS
+            </button>
             <button
               type="button"
               onClick={() => setViewMode('ROSTER')}
               className="rb-pixel-btn bg-[#062B66] text-white px-4 py-2.5 text-[9px]"
             >
-              ROSTER
+              ROSTER / PLAYER
             </button>
             <button
               type="button"
@@ -1957,160 +2266,637 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
     );
   }
 
-  // AUTHENTIC 2x5 ROSTER TRADING CARD GRID SCREEN (Matches RBC 27 Roster Screenshot!)
+  // Live Practice Drill iframe when launched from ROSTER / PLAYER -> PLAYER & DRILLS
+  if (livePracticeSession) {
+    const oppPracticeTeam = getTeamByIdForEra(
+      livePracticeSession.config.oppTeamId,
+      save.era,
+      save.selectedState
+    );
+    const qLenText =
+      save.quarterLength === 2.5 ? '2:30' : `${save.quarterLength}:00`;
+    const gpaSummary =
+      livePracticeSession.gpaCost > 0
+        ? ` & -${livePracticeSession.gpaCost.toFixed(2)} GPA`
+        : '';
+    const repsUsedNow =
+      typeof save.weeklyTrainingRepsUsed === 'number'
+        ? Math.max(0, Math.min(MAX_WEEKLY_TRAINING_REPS, save.weeklyTrainingRepsUsed))
+        : save.weeklyTrainingDone
+          ? 1
+          : 0;
+    const repsLeftNow = Math.max(0, MAX_WEEKLY_TRAINING_REPS - repsUsedNow);
+
+    return (
+      <RetroBowlEngineFrame
+        era={save.era}
+        title={livePracticeSession.title}
+        eraLabel={`PRACTICE REP ${Math.min(MAX_WEEKLY_TRAINING_REPS, repsUsedNow + 1)}/${MAX_WEEKLY_TRAINING_REPS}`}
+        myTeam={myTeam}
+        oppTeam={oppPracticeTeam}
+        isHome={true}
+        uniformChoice={save.uniformChoice}
+        replaysMode="OFF"
+        practiceMode={livePracticeSession.drillType}
+        practiceSequence={livePracticeSession.sequence}
+        practiceSummaryText={`THIS REP COSTS -${livePracticeSession.condCost} CONDITION${gpaSummary}. (${Math.max(0, repsLeftNow - 1)}/${MAX_WEEKLY_TRAINING_REPS} WEEKLY REPS LEFT AFTER CLAIMING)`}
+        onPracticeComplete={(payload) => {
+          if (!onUpdateSave) {
+            setLivePracticeSession(null);
+            return;
+          }
+          retroAudio.play('starrating');
+          const isCoach = save.careerMode === 'COACH';
+          const drillXpBonusPct = Math.max(0, (fo.trainingLevel - 1) * 4);
+          const mult = 1 + drillXpBonusPct / 100;
+          const isTwoMinWin = payload.sequence === 'TWO_MIN' || Boolean(payload.clutchBonus);
+          const bonusCoachXp = isCoach && isTwoMinWin ? 25 : 0;
+          const finalXp = Math.round(payload.xpEarned * mult) + bonusCoachXp;
+          const condCost = livePracticeSession.condCost ?? 8;
+          const gpaCost = livePracticeSession.gpaCost ?? 0;
+
+          const next: CareerSave = JSON.parse(JSON.stringify(save));
+          const curReps =
+            typeof next.weeklyTrainingRepsUsed === 'number'
+              ? Math.max(0, next.weeklyTrainingRepsUsed)
+              : next.weeklyTrainingDone
+                ? 1
+                : 0;
+          const nextReps = Math.min(MAX_WEEKLY_TRAINING_REPS, curReps + 1);
+          next.weeklyTrainingRepsUsed = nextReps;
+          next.weeklyTrainingDone = nextReps >= MAX_WEEKLY_TRAINING_REPS;
+          next.player.morale = Math.max(0, Math.min(100, Math.round(next.player.morale + 2)));
+          let clutchMsg = '';
+          if (!isCoach) {
+            next.player.condition = Math.max(0, Math.min(100, Math.round(next.player.condition - condCost)));
+            if (next.era !== 'NFL' && gpaCost > 0) {
+              next.player.relationships.gpa =
+                Math.round(
+                  Math.max(1.5, Math.min(4.0, (Number(next.player.relationships.gpa) || 3.0) - gpaCost)) * 100
+                ) / 100;
+            }
+            if (isTwoMinWin) {
+              const capClutch = next.player.maxAttributes.clutch ?? 10;
+              const prevClutch = next.player.attributes.clutch ?? 5;
+              if (prevClutch < capClutch) {
+                next.player.attributes.clutch = Math.min(capClutch, prevClutch + (payload.clutchBonus ?? 1));
+                next.player.starRating = calculateStarRating(next.player.attributes, next.player.position);
+                clutchMsg = ' · +1 CLUTCH!';
+              }
+            }
+          }
+          next.player.xp += finalXp;
+          let gainedSp = 0;
+          while (next.player.xp >= next.player.xpToNext) {
+            next.player.xp -= next.player.xpToNext;
+            next.player.level += 1;
+            if (!isCoach) {
+              next.player.skillPoints += 1;
+              gainedSp += 1;
+            }
+            next.player.xpToNext = calcNextLevelXp(next.player.xpToNext);
+          }
+          if (!isCoach) {
+            next.depthChartString = computeDepthChart(next).userString;
+          }
+          onUpdateSave(next);
+          setLivePracticeSession(null);
+          setDrillBanner(
+            `PRACTICE COMPLETE: +${finalXp} XP${clutchMsg}${gainedSp > 0 ? ` · +${gainedSp} SP!` : ''}`
+          );
+        }}
+        playerName={`${save.player.firstName} ${save.player.lastName}`}
+        jersey={save.player.jersey}
+        position={save.player.position}
+        starRating={save.player.starRating}
+        skinTone={save.player.skinTone}
+        playerAttributes={save.player.attributes}
+        quarterMinutes={save.quarterLength}
+        customField={save.customField ?? buildDefaultFieldConfig(myTeam, 'SUN')}
+        weatherLabel="CLEAR"
+        difficultyLabel="PRACTICE"
+        quarterLengthLabel={qLenText}
+        preferredNetwork={save.preferredNetwork ?? 'AUTO'}
+        onChangeNetwork={() => {}}
+        initialSnapshot={livePracticeSession.snapshot}
+        onSyncCompletedMatch={() => setLivePracticeSession(null)}
+        onAbort={() => setLivePracticeSession(null)}
+      />
+    );
+  }
+
+  const isCoach = save.careerMode === 'COACH';
+  const repsUsed =
+    typeof save.weeklyTrainingRepsUsed === 'number'
+      ? Math.max(0, Math.min(MAX_WEEKLY_TRAINING_REPS, save.weeklyTrainingRepsUsed))
+      : save.weeklyTrainingDone
+        ? 1
+        : 0;
+  const repsLeft = Math.max(0, MAX_WEEKLY_TRAINING_REPS - repsUsed);
+  const rehabReduction = Math.max(0, Math.floor((fo.rehabLevel - 1) / 3));
+  const currentCond = Math.max(0, Math.min(100, Math.round(Number(save.player.condition) || 90)));
+  const currentGpa = Number(save.player.relationships.gpa) || 3.0;
+  const hasAcademicBlock = save.era !== 'NFL' && currentGpa < 1.85;
+
+  // ROSTER / DEPTH CHART / PLAYER & DRILLS SCREEN
   return (
     <div className="flex-1 w-full p-4 sm:p-5 flex flex-col justify-between max-w-[1160px] mx-auto select-none">
-      {/* Top Row: [CC Pill] | ROSTER (PLAYERS X / CAP) | < 1 / 3 > */}
+      {/* Top Row: [CC/Cash] | ROSTER / PLAYER + Sub-Tabs | Pagination or Status */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="border-2 border-white bg-black/45 px-3 py-1.5 text-[9px] text-[#E8C14B]">
-          {save.careerMode === 'COACH'
-            ? `${save.frontOffice?.cc ?? 15} CC · HC ${save.player.lastName.toUpperCase()}`
-            : `$${(Number(save.player.cash) || 0).toLocaleString()}`}
+        <div className="border-2 border-white bg-black/45 px-3 py-1.5 text-[9px] text-[#E8C14B] rb-notched-card">
+          {isCoach
+            ? `${fo.cc} CC · HC ${save.player.lastName.toUpperCase()}`
+            : `$${(Number(save.player.cash) || 0).toLocaleString()} · #${depthChart.userString} STR`}
         </div>
 
-        <div className="text-center">
-          <div className="text-sm sm:text-base text-white rb-shadow">ROSTER</div>
-          <div className="text-[9px] text-white/90 mt-0.5">
-            PLAYERS {allCards.length} / {rosterCap}
+        <div className="text-center space-y-2">
+          <div className="text-sm sm:text-base text-white rb-shadow">
+            {isCoach ? 'ROSTER & DEPTH' : 'ROSTER / PLAYER'} · {allCards.length}/{rosterCap}
           </div>
-        </div>
-
-        <div className="flex items-center gap-3 text-[10px]">
-          <button
-            type="button"
-            onClick={() => setPageIdx((p) => (p - 1 + totalPages) % totalPages)}
-            className="rb-pixel-btn bg-[#062B66] text-white px-2.5 py-1"
-          >
-            &lt;
-          </button>
-          <span>
-            {safePage + 1} / {totalPages}
-          </span>
-          <button
-            type="button"
-            onClick={() => setPageIdx((p) => (p + 1) % totalPages)}
-            className="rb-pixel-btn bg-[#062B66] text-white px-2.5 py-1"
-          >
-            &gt;
-          </button>
-        </div>
-      </div>
-
-      {/* Main Content: Left Sidebar + 2x5 Trading Card Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 my-auto py-4 items-center">
-        {/* Left Sidebar */}
-        <div className="lg:col-span-2 flex lg:flex-col items-center justify-between lg:justify-center gap-4">
-          <div className="text-center text-[8px] space-y-1">
-            <div className="text-white/80">ACTIVE</div>
-            <div className="text-[#E8C14B]">
-              {activeCount} / {rosterCap}
-            </div>
-          </div>
-
-          <div className="flex lg:flex-col gap-2">
-            <button
-              type="button"
-              onClick={() => setViewMode('SCHEDULE')}
-              className="rb-pixel-btn bg-[#062B66] text-white px-3 py-2 text-[8px]"
-            >
-              SCHEDULE
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                if (onBack) onBack();
-              }}
-              className="rb-pixel-btn bg-[#062B66] text-white px-3 py-2 text-[8px]"
-            >
-              HOME
-            </button>
-          </div>
-        </div>
-
-        {/* 2x5 Trading Card Grid */}
-        <div className="lg:col-span-10 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3">
-          {pageCards.map((card) => {
-            const hdrBg = getHeaderUnitColor(card.position);
-            const condColor =
-              card.condition >= 75 ? '#39B44A' : card.condition >= 45 ? '#E8C14B' : '#EF4444';
-            return (
+          <div className="flex flex-wrap items-center justify-center gap-1.5">
+            {(
+              [
+                { id: 'ROSTER', label: 'ROSTER' },
+                { id: 'DEPTH_CHART', label: 'DEPTH CHART' },
+                {
+                  id: 'PLAYER_DRILLS',
+                  label: !isCoach && save.player.skillPoints > 0
+                    ? `PLAYER / DRILLS (${save.player.skillPoints} SP)`
+                    : isCoach
+                      ? 'TEAM DRILLS'
+                      : 'PLAYER / DRILLS',
+                },
+              ] as const
+            ).map((t) => (
               <button
-                key={card.id}
+                key={t.id}
                 type="button"
                 onClick={() => {
                   retroAudio.play('click');
-                  setSelectedCardId(card.id);
+                  setRosterSubTab(t.id);
                 }}
-                className={`border-2 ${
-                  card.kind === 'USER' ? 'border-[#E8C14B]' : 'border-white'
-                } shadow-[3px_3px_0_#000] overflow-hidden flex flex-col text-left cursor-pointer hover:-translate-y-0.5 transition-transform bg-[#52525B]`}
+                className={`rb-pixel-btn px-3 py-1.5 text-[8px] ${
+                  rosterSubTab === t.id ? 'bg-[#E8C14B] text-black' : 'bg-[#062B66] text-white'
+                }`}
               >
-                {/* Top Colored Unit Header */}
-                <div
-                  className="w-full p-2 flex flex-col items-center relative"
-                  style={{ backgroundColor: hdrBg }}
-                >
-                  <div className="w-full flex items-start justify-between">
-                    <div className="flex flex-col gap-1">
-                      <span className="text-[9px] text-white rb-shadow leading-none">
-                        {card.position}
-                      </span>
-                      <span className="bg-black/80 border border-white px-1 py-0.5 text-[7px] text-[#E8C14B] leading-none">
-                        {card.classLabel}
-                      </span>
-                    </div>
-                    <MoraleFace morale={card.morale} size={18} />
-                  </div>
-
-                  <div className="mt-1">
-                    <PixelPortrait
-                      skinTone={card.skinTone}
-                      hairColor={card.hairColor}
-                      faceStyle={card.faceStyle}
-                      jerseyColor={activeUni.shirt}
-                      sleeveColor={activeUni.sleeve}
-                      helmetColor={activeUni.helmet}
-                      jerseyNumber={card.jersey}
-                      size={52}
-                    />
-                  </div>
-                </div>
-
-                {/* Bottom Dark-Gray Nameplate + Stars + Condition Strip */}
-                <div className="w-full bg-[#52525B] px-2 py-2 flex flex-col items-center gap-1 border-t-2 border-black">
-                  <div className="text-[9px] text-white truncate max-w-full rb-shadow">
-                    {card.lastName.slice(0, 9)}
-                  </div>
-                  <PixelStars rating={card.rating} />
-                </div>
-                <div className="w-full h-1.5 bg-black">
-                  <div
-                    className="h-full"
-                    style={{ width: `${Math.max(10, card.condition)}%`, backgroundColor: condColor }}
-                  />
-                </div>
+                {t.label}
               </button>
-            );
-          })}
+            ))}
+          </div>
         </div>
+
+        {rosterSubTab === 'ROSTER' ? (
+          <div className="flex items-center gap-2 text-[10px]">
+            <button
+              type="button"
+              onClick={() => setPageIdx((p) => (p - 1 + totalPages) % totalPages)}
+              className="rb-pixel-btn bg-[#062B66] text-white px-2.5 py-1"
+            >
+              &lt;
+            </button>
+            <span>
+              {safePage + 1} / {totalPages}
+            </span>
+            <button
+              type="button"
+              onClick={() => setPageIdx((p) => (p + 1) % totalPages)}
+              className="rb-pixel-btn bg-[#062B66] text-white px-2.5 py-1"
+            >
+              &gt;
+            </button>
+          </div>
+        ) : (
+          <div className="border-2 border-white/80 bg-[#062B66] px-2.5 py-1.5 text-[8px] text-[#4ADE80]">
+            REHAB LVL {fo.rehabLevel}
+          </div>
+        )}
       </div>
 
+      {/* Injury Report Banner */}
+      {injuredList.length > 0 && (
+        <div className="mt-2.5 border-2 border-[#EF4444] bg-[#7F1D1D] px-3 py-2 text-[8px] text-white flex flex-wrap items-center justify-between gap-2 rb-notched-card">
+          <span>
+            INJURY REPORT ({injuredList.length}):{' '}
+            {injuredList
+              .slice(0, 3)
+              .map(
+                (p) =>
+                  `${p.position} ${p.lastName.toUpperCase()} (${(p.injuryType || 'INJ').toUpperCase()} · INJ ${p.injuryWeeks} WK)`
+              )
+              .join(' | ')}
+          </span>
+          <span className="text-[#E8C14B]">REHAB LVL {fo.rehabLevel} ACTIVE</span>
+        </div>
+      )}
+
+      {drillBanner && (
+        <div className="mt-2.5 border-2 border-[#39B44A] bg-[#062B66] px-3 py-2 text-[8px] text-[#4ADE80] flex items-center justify-between">
+          <span>{drillBanner}</span>
+          <button
+            type="button"
+            onClick={() => setDrillBanner(null)}
+            className="text-[#E8C14B] ml-2 cursor-pointer"
+          >
+            OK
+          </button>
+        </div>
+      )}
+
+      {/* DEPTH CHART SUB-VIEW */}
+      {rosterSubTab === 'DEPTH_CHART' && (
+        <div className="my-3 flex-1 space-y-3 overflow-y-auto pr-1">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-2 border-white/60 bg-[#062B66]/70 px-3 py-2 text-[8px]">
+            <span className="text-[#E8C14B]">
+              MERIT DEPTH CHART · HIGHEST RATING &amp; PERFORMANCE STARTS · INJURED/BENCHED AUTO-PROMOTE 2ND STRING
+            </span>
+            {!isCoach && (
+              <span className="text-white">
+                YOUR SPOT: {save.player.position} · #{depthChart.userString} STRING
+                {depthChart.userAutoPromoted ? ' (NEXT MAN UP!)' : ''}
+              </span>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+            {depthChart.groups.map((grp) => (
+              <WireBox
+                key={grp.position}
+                title={`${grp.position} · ${getPosFullName(grp.position)}`}
+                rightLabel={grp.starterInjuredOrOut ? 'NEXT MAN UP!' : 'MERIT ORDER'}
+              >
+                <div className="space-y-1.5 pt-1">
+                  {([
+                    { label: '1ST STRING (STARTER)', candidate: grp.starter, badgeBg: 'bg-[#39B44A] text-white' },
+                    { label: '2ND STRING (BACKUP)', candidate: grp.backup, badgeBg: 'bg-[#2855FF] text-white' },
+                    { label: '3RD STRING (RESERVE)', candidate: grp.reserve, badgeBg: 'bg-[#062B66] text-white/80' },
+                  ] as const).map((slot) => {
+                    const c = slot.candidate;
+                    if (!c) {
+                      return (
+                        <div
+                          key={slot.label}
+                          className="flex items-center justify-between text-[8px] text-white/40 border border-white/15 px-2 py-1.5"
+                        >
+                          <span>{slot.label}</span>
+                          <span>VACANT</span>
+                        </div>
+                      );
+                    }
+                    const isUser = c.kind === 'USER';
+                    return (
+                      <button
+                        key={c.id}
+                        type="button"
+                        onClick={() => {
+                          retroAudio.play('click');
+                          setSelectedCardId(c.id);
+                        }}
+                        className={`w-full text-left border-2 px-2.5 py-1.5 flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                          c.isInjured || c.isBenched || c.isIneligible
+                            ? 'bg-[#450A0A] border-[#EF4444]'
+                            : isUser
+                              ? 'bg-[#0C3E8F] border-[#E8C14B]'
+                              : 'bg-[#062B66]/85 border-white/40 hover:border-white'
+                        }`}
+                      >
+                        <div className="min-w-0 flex items-center gap-2">
+                          <span className={`px-1.5 py-0.5 text-[7px] shrink-0 border border-black ${slot.badgeBg}`}>
+                            {c.stringNum === 1 ? '1ST' : c.stringNum === 2 ? '2ND' : '3RD'}
+                          </span>
+                          <div className="min-w-0">
+                            <div className="text-[8px] text-white truncate flex items-center gap-1.5">
+                              <span>
+                                #{c.jersey} {c.name.toUpperCase()}
+                              </span>
+                              {isUser && (
+                                <span className="px-1 bg-[#E8C14B] text-black text-[6px]">YOU</span>
+                              )}
+                              {c.autoPromoted && (
+                                <span className="px-1 bg-[#39B44A] text-white text-[6px]">NEXT MAN UP</span>
+                              )}
+                            </div>
+                            <div className="text-[7px] text-white/70 truncate mt-0.5">
+                              {slot.label} · COND {c.condition}%
+                              {c.promotedOverName ? ` · FILLING FOR ${c.promotedOverName.toUpperCase()}` : ''}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {c.isInjured ? (
+                            <span className="px-1.5 py-0.5 bg-[#EF4444] text-white text-[7px] border border-white">
+                              INJ ({c.injuryWeeks} WK)
+                            </span>
+                          ) : c.ineligibleReason ? (
+                            <span className="px-1.5 py-0.5 bg-[#B91C1C] text-white text-[7px] border border-white">
+                              {c.ineligibleReason}
+                            </span>
+                          ) : null}
+                          <span className="text-[8px] text-[#E8C14B] tabular-nums">
+                            {c.rating.toFixed(1)}★
+                          </span>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </WireBox>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* PLAYER ATTRIBUTES / LEVEL UP & PRACTICE DRILLS SUB-VIEW */}
+      {rosterSubTab === 'PLAYER_DRILLS' && (
+        <div className="my-3 flex-1 grid grid-cols-1 lg:grid-cols-12 gap-4 overflow-y-auto pr-1">
+          {!isCoach && (
+            <WireBox
+              title={`PLAYER ATTRIBUTES · ${save.player.skillPoints} SP`}
+              rightLabel={`${save.player.starRating.toFixed(1)}★ · #${depthChart.userString} STRING`}
+              className="lg:col-span-5"
+            >
+              <div className="space-y-2.5 pt-1">
+                {(['skill', 'speed', 'strength', 'stamina', 'footballIq', 'clutch'] as (keyof PlayerAttributes)[]).map(
+                  (attr) => {
+                    const val = save.player.attributes[attr] ?? 5;
+                    const maxVal = save.player.maxAttributes[attr] ?? 8;
+                    const lbl =
+                      attr === 'skill'
+                        ? getSkillLabel(save.player.position).toUpperCase()
+                        : attr === 'footballIq'
+                          ? 'IQ'
+                          : attr.toUpperCase();
+                    return (
+                      <div key={attr} className="bg-[#062B66] border-2 border-white/50 p-2 flex items-center gap-2.5">
+                        <div className="flex-1 space-y-1">
+                          <div className="flex justify-between text-[8px] text-white">
+                            <span>{lbl}</span>
+                            <span className="text-[#E8C14B]">
+                              {val}/{maxVal}
+                            </span>
+                          </div>
+                          <TrackBar value={val} cap={maxVal} max={10} heightClass="h-4" />
+                        </div>
+                        <button
+                          type="button"
+                          disabled={!onUpdateSave || save.player.skillPoints <= 0 || val >= maxVal}
+                          onClick={() => {
+                            if (!onUpdateSave || save.player.skillPoints <= 0 || val >= maxVal) return;
+                            retroAudio.play('starrating');
+                            const next: CareerSave = JSON.parse(JSON.stringify(save));
+                            next.player.attributes[attr] = (next.player.attributes[attr] ?? 5) + 1;
+                            next.player.skillPoints -= 1;
+                            next.player.starRating = calculateStarRating(next.player.attributes, next.player.position);
+                            next.depthChartString = computeDepthChart(next).userString;
+                            onUpdateSave(next);
+                          }}
+                          className="rb-pixel-btn bg-[#39B44A] text-white px-2.5 py-1.5 text-[9px] disabled:opacity-35"
+                        >
+                          +1
+                        </button>
+                      </div>
+                    );
+                  }
+                )}
+              </div>
+            </WireBox>
+          )}
+
+          <WireBox
+            title={isCoach ? 'TEAM PRACTICE & 2-MINUTE DRILL' : 'TRAINING FIELD & 2-MINUTE DRILL'}
+            rightLabel={`REPS ${repsLeft}/${MAX_WEEKLY_TRAINING_REPS}`}
+            className={isCoach ? 'lg:col-span-12' : 'lg:col-span-7'}
+          >
+            <div className="space-y-3 pt-1">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[8px] bg-[#062B66] border border-white/40 px-3 py-2">
+                <span>
+                  {isCoach
+                    ? `MORALE ${Math.round(save.player.morale)}% · HC LVL ${save.player.level}`
+                    : `COND ${currentCond}%${save.era !== 'NFL' ? ` · GPA ${currentGpa.toFixed(2)}` : ''}`}
+                </span>
+                <span className="text-[#E8C14B]">
+                  {repsLeft > 0 ? `${repsLeft} WEEKLY REPS LEFT` : 'CAP REACHED — PLAY GAME TO RESET'}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                {HUB_PRACTICE_DRILLS.map((d) => {
+                  const effCondCost = isCoach ? 0 : Math.max(5, d.condCost - rehabReduction);
+                  const tooTired = !isCoach && (currentCond < effCondCost || currentCond < 15);
+                  const locked = repsLeft <= 0 || tooTired || (!isCoach && hasAcademicBlock);
+                  const costText = isCoach
+                    ? `+${d.xpBase} COACH XP · +2% MORALE`
+                    : save.era !== 'NFL'
+                      ? `+${d.xpBase} XP · -${effCondCost} COND · -${d.gpaCost.toFixed(2)} GPA`
+                      : `+${d.xpBase} XP · -${effCondCost} COND`;
+                  return (
+                    <button
+                      key={d.sequence}
+                      type="button"
+                      disabled={locked}
+                      onClick={() => {
+                        retroAudio.play('click');
+                        const prep = prepareRetroBowlPracticeDrill({
+                          teamId: save.teamId,
+                          position: save.player.position,
+                          drillType: d.drillType,
+                          practiceSequence: d.sequence,
+                          customField: save.customField,
+                          uniformChoice: save.uniformChoice,
+                          playerFirstName: save.player.firstName,
+                          playerLastName: save.player.lastName,
+                          playerJersey: save.player.jersey,
+                          playerSkinTone: save.player.skinTone,
+                          playerAttributes: {
+                            speed: save.player.attributes.speed,
+                            strength: save.player.attributes.strength,
+                            skill: save.player.attributes.skill,
+                            stamina: save.player.attributes.stamina,
+                            footballIq: save.player.attributes.footballIq ?? 5,
+                            clutch: save.player.attributes.clutch ?? 5,
+                          },
+                          musicEnabled: save.musicEnabled ?? true,
+                          sfxEnabled: save.sfxEnabled ?? true,
+                          camZoom: save.camZoom !== 'NORMAL',
+                        });
+                        setLivePracticeSession({
+                          drillType: d.drillType,
+                          sequence: d.sequence,
+                          snapshot: prep.snapshot,
+                          config: prep.config,
+                          title: d.title,
+                          condCost: effCondCost,
+                          gpaCost: !isCoach && save.era !== 'NFL' ? d.gpaCost : 0,
+                        });
+                      }}
+                      className={`rb-pixel-btn p-3 text-left flex flex-col justify-between gap-2 disabled:opacity-45 ${d.btnBg}`}
+                    >
+                      <div>
+                        <div className="text-[9px]">
+                          {d.title} {locked ? '(LOCKED)' : '▶'}
+                        </div>
+                        <div className="text-[7px] opacity-85 mt-1 leading-relaxed">{d.subtitle}</div>
+                      </div>
+                      <div className="text-[7px] pt-1.5 border-t border-current/25">
+                        {tooTired && repsLeft > 0 && !hasAcademicBlock
+                          ? `NEED ${effCondCost}%+ CONDITION`
+                          : costText}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </WireBox>
+        </div>
+      )}
+
+      {/* ROSTER 2x5 TRADING CARD GRID SUB-VIEW */}
+      {rosterSubTab === 'ROSTER' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 my-auto py-4 items-center">
+          {/* Left Sidebar */}
+          <div className="lg:col-span-2 flex lg:flex-col items-center justify-between lg:justify-center gap-4">
+            <div className="text-center text-[8px] space-y-1">
+              <div className="text-white/80">ACTIVE</div>
+              <div className="text-[#E8C14B]">
+                {activeCount} / {rosterCap}
+              </div>
+            </div>
+
+            <div className="flex lg:flex-col gap-2">
+              <button
+                type="button"
+                onClick={() => setRosterSubTab('DEPTH_CHART')}
+                className="rb-pixel-btn bg-[#2855FF] text-[#E8C14B] px-3 py-2 text-[8px]"
+              >
+                DEPTH CHART
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('SCHEDULE')}
+                className="rb-pixel-btn bg-[#062B66] text-white px-3 py-2 text-[8px]"
+              >
+                SCHEDULE
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (onBack) onBack();
+                }}
+                className="rb-pixel-btn bg-[#062B66] text-white px-3 py-2 text-[8px]"
+              >
+                HOME
+              </button>
+            </div>
+          </div>
+
+          {/* 2x5 Trading Card Grid */}
+          <div className="lg:col-span-10 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3">
+            {pageCards.map((card) => {
+              const hdrBg = getHeaderUnitColor(card.position);
+              const condColor =
+                card.condition >= 75 ? '#39B44A' : card.condition >= 45 ? '#E8C14B' : '#EF4444';
+              const depthInfo = stringByPlayerId.get(card.id);
+              return (
+                <button
+                  key={card.id}
+                  type="button"
+                  onClick={() => {
+                    retroAudio.play('click');
+                    setSelectedCardId(card.id);
+                  }}
+                  className={`rb-notched-card ${
+                    card.injuryWeeks > 0
+                      ? 'border-[#EF4444]'
+                      : card.kind === 'USER'
+                        ? 'border-[#E8C14B]'
+                        : 'border-white'
+                  } overflow-hidden flex flex-col text-left cursor-pointer hover:-translate-y-0.5 transition-transform bg-[#52525B]`}
+                >
+                  {/* Top Colored Unit Header */}
+                  <div
+                    className="w-full p-2 flex flex-col items-center relative"
+                    style={{ backgroundColor: hdrBg }}
+                  >
+                    <div className="w-full flex items-start justify-between">
+                      <div className="flex flex-col gap-1">
+                        <span className="text-[9px] text-white rb-shadow leading-none">
+                          {card.position}
+                        </span>
+                        <span className="bg-black/80 border border-white px-1 py-0.5 text-[7px] text-[#E8C14B] leading-none">
+                          {card.classLabel} · {depthInfo ? `#${depthInfo.stringNum}` : ''}
+                        </span>
+                      </div>
+                      <MoraleFace morale={card.morale} size={18} />
+                    </div>
+
+                    {card.injuryWeeks > 0 && (
+                      <div className="mt-1 w-full bg-[#DC2626] border border-white px-1 py-0.5 text-center text-[7px] text-white">
+                        INJ ({card.injuryWeeks} WK)
+                      </div>
+                    )}
+
+                    <div className="mt-1">
+                      <PixelPortrait
+                        skinTone={card.skinTone}
+                        hairColor={card.hairColor}
+                        faceStyle={card.faceStyle}
+                        jerseyColor={activeUni.shirt}
+                        sleeveColor={activeUni.sleeve}
+                        helmetColor={activeUni.helmet}
+                        jerseyNumber={card.jersey}
+                        size={52}
+                      />
+                    </div>
+                  </div>
+
+                  {/* Bottom Dark-Gray Nameplate + Stars + Condition Strip */}
+                  <div className="w-full bg-[#52525B] px-2 py-2 flex flex-col items-center gap-1 border-t-2 border-black">
+                    <div className="text-[9px] text-white truncate max-w-full rb-shadow">
+                      {card.lastName.slice(0, 9)}
+                    </div>
+                    <PixelStars rating={card.rating} />
+                  </div>
+                  <div className="w-full h-1.5 bg-black">
+                    <div
+                      className="h-full"
+                      style={{ width: `${Math.max(10, card.condition)}%`, backgroundColor: condColor }}
+                    />
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       {/* Bottom Strip matching Screenshot */}
-      <div className="grid grid-cols-1 md:grid-cols-12 gap-3 pt-2">
+      <div className="grid grid-cols-1 md:grid-cols-12 gap-3 pt-2 items-center">
+        {onBack && (
+          <div className="md:col-span-2">
+            <button
+              type="button"
+              onClick={onBack}
+              className="rb-pixel-btn bg-white text-[#062B66] px-4 py-2.5 text-xs w-full"
+            >
+              ◀ HOME
+            </button>
+          </div>
+        )}
         <WireBox
           title={
             save.era === 'NFL'
-              ? `SALARY CAP · $${save.frontOffice?.salaryCapM ?? 255}M`
-              : save.careerMode === 'COACH'
+              ? `SALARY CAP · $${fo.salaryCapM}M`
+              : isCoach
                 ? 'RECRUITING & NIL BUDGET'
-                : 'RECRUITING HOURS · 790H'
+                : `REHAB LVL ${fo.rehabLevel} · INJ ${injuredList.length}`
           }
-          className="md:col-span-6"
+          className={onBack ? 'md:col-span-4' : 'md:col-span-6'}
         >
           <TrackBar value={8} max={10} cap={10} heightClass="h-4" />
         </WireBox>
 
-        <WireBox title={save.careerMode === 'COACH' ? 'TEAM MORALE' : 'MORALE'} className="md:col-span-2">
+        <WireBox title={isCoach ? 'TEAM MORALE' : 'MORALE'} className="md:col-span-2">
           <div className="flex items-center justify-between">
             <span className="text-[10px] text-[#E8C14B]">{Math.round(save.player.morale)}%</span>
             <MoraleFace morale={save.player.morale} size={18} />

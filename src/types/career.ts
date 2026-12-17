@@ -249,6 +249,8 @@ export interface Teammate {
   redshirt?: boolean;
   reserve?: boolean;
   benched?: boolean;
+  injuryWeeks?: number;
+  injuryType?: string;
   trait?: string;
   unlockedBadges?: string[];
   equippedBadges?: string[];

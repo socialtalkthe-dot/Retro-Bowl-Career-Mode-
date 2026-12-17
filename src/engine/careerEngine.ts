@@ -660,7 +660,8 @@ export function generateCoaches(era: Exclude<CareerEra, 'RETIRED'>): {
 export function generateRoster(
   era: Exclude<CareerEra, 'RETIRED'>,
   playerPos: Position,
-  team: LeagueTeam
+  team: LeagueTeam,
+  isCoach = false
 ): Teammate[] {
   const normalizedPos: Position =
     playerPos === 'CB' || playerPos === 'S'
@@ -670,15 +671,15 @@ export function generateRoster(
         : playerPos;
 
   const requiredDepth: Position[] = [
-    'QB', 'QB',
-    'RB', 'RB',
+    'QB', 'QB', 'QB',
+    'RB', 'RB', 'RB',
     'WR', 'WR', 'WR', 'WR',
-    'TE', 'TE',
+    'TE', 'TE', 'TE',
     'OL', 'OL', 'OL', 'OL', 'OL',
     'DL', 'DL', 'DL', 'DL',
     'LB', 'LB', 'LB',
     'DB', 'DB', 'DB', 'DB',
-    'K', 'P',
+    'K', 'K', 'P', 'P',
   ];
 
   const baseAge = era === 'HIGH_SCHOOL' ? 16 : era === 'COLLEGE' ? 19 : 22;
@@ -804,6 +805,8 @@ export function generateRoster(
       skinTone: pick(SKIN_TONES),
       hairColor: pick(HAIR_COLORS),
       isStar: rating >= 3.5,
+      injuryWeeks: 0,
+      injuryType: '',
       stats: { yards: 0, tds: 0, tackles: 0 },
     };
   };
@@ -811,7 +814,7 @@ export function generateRoster(
   const result: Teammate[] = [];
   const realList = REAL_ROSTERS_BY_TEAM[team.id];
   if (Array.isArray(realList) && realList.length > 0) {
-    let removedUserSpot = false;
+    let removedUserSpot = isCoach;
     const posCount = realList.filter((rp) => rp.p === normalizedPos).length;
     const filtered = realList.filter((rp) => {
       if (!removedUserSpot && posCount >= 2 && rp.p === normalizedPos) {
@@ -879,13 +882,15 @@ export function generateRoster(
         skinTone: SKIN_TONES[idx % SKIN_TONES.length],
         hairColor: HAIR_COLORS[idx % HAIR_COLORS.length],
         isStar: rating >= 3.5,
+        injuryWeeks: 0,
+        injuryType: '',
         stats: { yards: 0, tds: 0, tackles: 0 },
       });
     });
   }
 
-  // Ensure every team (including real rosters with < 26 players) has complete positional depth
-  let userSlotAccountedFor = false;
+  // Ensure every team (including real rosters) has 1st/2nd/3rd string depth across key positions
+  let userSlotAccountedFor = isCoach;
   const targetDepth = requiredDepth.filter((p) => {
     if (!userSlotAccountedFor && p === normalizedPos) {
       userSlotAccountedFor = true;
@@ -913,6 +918,207 @@ export function generateRoster(
   }
 
   return result;
+}
+
+export const RETRO_INJURY_TYPES = [
+  'Sprained Ankle',
+  'Hamstring Strain',
+  'Bruised Ribs',
+  'Shoulder Stinger',
+] as const;
+
+export function calcInjuryRecoveryWeeks(baseWeeks: number, rehabLevel: number): number {
+  const reduction = Math.floor(Math.max(0, (Number(rehabLevel) || 1) - 1) / 3);
+  return Math.max(1, Math.min(4, baseWeeks - reduction));
+}
+
+export interface DepthChartCandidate {
+  id: string;
+  kind: 'USER' | 'TEAMMATE';
+  name: string;
+  position: Position;
+  groupPos: Position;
+  jersey: number;
+  rating: number;
+  potential: number;
+  condition: number;
+  morale: number;
+  meritScore: number;
+  stringNum: 1 | 2 | 3;
+  isInjured: boolean;
+  injuryWeeks: number;
+  injuryType: string;
+  isBenched: boolean;
+  isIneligible: boolean;
+  ineligibleReason: string | null;
+  autoPromoted: boolean;
+  promotedOverName: string | null;
+}
+
+export interface DepthChartGroup {
+  position: Position;
+  candidates: DepthChartCandidate[];
+  starter: DepthChartCandidate | null;
+  backup: DepthChartCandidate | null;
+  reserve: DepthChartCandidate | null;
+  starterInjuredOrOut: DepthChartCandidate | null;
+}
+
+const DEPTH_GROUP_ORDER: Position[] = ['QB', 'RB', 'WR', 'TE', 'OL', 'DL', 'LB', 'DB', 'K', 'P'];
+
+function normalizeDepthPos(pos: Position): Position {
+  if (pos === 'CB' || pos === 'S') return 'DB';
+  if (pos === 'KR' || pos === 'PR') return 'WR';
+  return DEPTH_GROUP_ORDER.includes(pos) ? pos : 'WR';
+}
+
+export function computeDepthChart(save: CareerSave): {
+  groups: DepthChartGroup[];
+  userString: 1 | 2 | 3;
+  userAutoPromoted: boolean;
+  injuredStarterCount: number;
+} {
+  const isCoach = save.careerMode === 'COACH';
+  const playedGames = Math.max(1, (save.schedule || []).filter((g) => g.played).length);
+  const buckets = new Map<Position, Omit<DepthChartCandidate, 'stringNum' | 'autoPromoted' | 'promotedOverName'>[]>();
+  for (const pos of DEPTH_GROUP_ORDER) buckets.set(pos, []);
+
+  if (!isCoach) {
+    const uPos = normalizeDepthPos(save.player.position);
+    const uRating = Number(save.player.starRating) || calculateStarRating(save.player.attributes, save.player.position);
+    const uPot = calculateStarRating(save.player.maxAttributes, save.player.position);
+    const trust = Number(save.coachTrustGrade ?? 78);
+    const userGames = Math.max(1, Number(save.seasonStats.games) || 0);
+    const prodPerGame =
+      ((Number(save.seasonStats.passYards) || 0) * 0.42 +
+        (Number(save.seasonStats.rushYards) || 0) +
+        (Number(save.seasonStats.recYards) || 0) +
+        (Number(save.seasonStats.tackles) || 0) * 14) /
+      userGames;
+    const perfBonus = Math.round(
+      Math.max(-35, Math.min(45, (trust - 65) * 0.6 + ((Number(save.seasonStats.games) || 0) > 0 ? Math.min(24, prodPerGame * 0.14) : 0)))
+    );
+    const uInjuryWeeks = Math.max(0, Math.round(Number(save.player.injuryWeeks) || 0));
+    const uIneligible = save.era !== 'NFL' && (Number(save.player.relationships.gpa) || 3.0) < 1.85;
+    const uBenched = trust < 28 && !uInjuryWeeks;
+    buckets.get(uPos)?.push({
+      id: '__USER__',
+      kind: 'USER',
+      name: `${save.player.firstName} ${save.player.lastName}`,
+      position: save.player.position,
+      groupPos: uPos,
+      jersey: save.player.jersey,
+      rating: uRating,
+      potential: uPot,
+      condition: Math.round(Number(save.player.condition) || 90),
+      morale: Math.round(Number(save.player.morale) || 80),
+      meritScore: Math.round(uRating * 100 + perfBonus),
+      isInjured: uInjuryWeeks > 0,
+      injuryWeeks: uInjuryWeeks,
+      injuryType: save.player.injuryType || '',
+      isBenched: uBenched,
+      isIneligible: uIneligible,
+      ineligibleReason: uIneligible ? 'GPA < 1.85' : uBenched ? 'COACH BENCH' : null,
+    });
+  }
+
+  for (const tm of save.roster || []) {
+    const gPos = normalizeDepthPos(tm.position);
+    const tmRating = tm.attributes ? calculateStarRating(tm.attributes, tm.position) : Number(tm.rating) || 2.5;
+    const tmPot = tm.maxAttributes ? calculateStarRating(tm.maxAttributes, tm.position) : Number(tm.potential) || tmRating;
+    const perfBonus = Math.round(
+      Math.min(
+        35,
+        (Number(tm.stats?.yards) || 0) / (playedGames * 18) +
+          (Number(tm.stats?.tds) || 0) * 3 +
+          (Number(tm.stats?.tackles) || 0) * 0.4
+      ) +
+        ((Number(tm.morale) || 75) - 70) * 0.15
+    );
+    const tmInjuryWeeks = Math.max(0, Math.round(Number(tm.injuryWeeks) || 0));
+    const tmBenched = Boolean(tm.benched);
+    const tmGpaOut = save.era !== 'NFL' && typeof tm.gpa === 'number' && tm.gpa < 1.85;
+    const tmIneligible = Boolean(tm.redshirt) || Boolean(tm.reserve) || tmGpaOut;
+    const ineligibleReason = tm.redshirt
+      ? 'REDSHIRT'
+      : tm.reserve
+        ? 'RESERVE'
+        : tmGpaOut
+          ? 'ACADEMIC'
+          : tmBenched
+            ? 'BENCHED'
+            : null;
+    buckets.get(gPos)?.push({
+      id: tm.id,
+      kind: 'TEAMMATE',
+      name: tm.name,
+      position: tm.position,
+      groupPos: gPos,
+      jersey: tm.jersey,
+      rating: tmRating,
+      potential: tmPot,
+      condition: Math.round(Number(tm.condition) || 85),
+      morale: Math.round(Number(tm.morale) || 75),
+      meritScore: Math.round(tmRating * 100 + perfBonus),
+      isInjured: tmInjuryWeeks > 0,
+      injuryWeeks: tmInjuryWeeks,
+      injuryType: tm.injuryType || '',
+      isBenched: tmBenched,
+      isIneligible: tmIneligible,
+      ineligibleReason,
+    });
+  }
+
+  let userString: 1 | 2 | 3 = 1;
+  let userAutoPromoted = false;
+  let injuredStarterCount = 0;
+
+  const groups: DepthChartGroup[] = DEPTH_GROUP_ORDER.map((pos) => {
+    const raw = buckets.get(pos) ?? [];
+    const available = raw
+      .filter((c) => !c.isInjured && !c.isBenched && !c.isIneligible)
+      .sort((a, b) => b.meritScore - a.meritScore);
+    const unavailable = raw
+      .filter((c) => c.isInjured || c.isBenched || c.isIneligible)
+      .sort((a, b) => b.meritScore - a.meritScore);
+
+    const topOut = unavailable[0] ?? null;
+    const topAvail = available[0] ?? null;
+    const nextManUpTriggered = Boolean(
+      topOut && topAvail && topOut.meritScore > topAvail.meritScore
+    );
+    if (topOut && topOut.isInjured) injuredStarterCount += 1;
+
+    const merged = [...available, ...unavailable].map((c, idx): DepthChartCandidate => {
+      const stringNum: 1 | 2 | 3 = idx === 0 ? 1 : idx === 1 ? 2 : 3;
+      const autoPromoted = idx === 0 && nextManUpTriggered;
+      const promotedOverName = autoPromoted && topOut ? topOut.name : null;
+      if (c.kind === 'USER') {
+        userString = stringNum;
+        userAutoPromoted = autoPromoted;
+      }
+      return {
+        ...c,
+        stringNum,
+        autoPromoted,
+        promotedOverName,
+      };
+    });
+
+    return {
+      position: pos,
+      candidates: merged,
+      starter: merged[0] ?? null,
+      backup: merged[1] ?? null,
+      reserve: merged[2] ?? null,
+      starterInjuredOrOut:
+        nextManUpTriggered && topOut
+          ? merged.find((c) => c.id === topOut.id) ?? null
+          : null,
+    };
+  });
+
+  return { groups, userString, userAutoPromoted, injuredStarterCount };
 }
 
 function getWeatherForTeam(team: LeagueTeam): WeatherType {
@@ -1699,14 +1905,14 @@ export function createNewCareer(config: NewCareerConfig): CareerSave {
     startingSkillPoints = preset.bonusPoints;
   }
 
+  const isCoachCareer = config.careerMode === 'COACH';
   const starRating = calculateStarRating(attrs, config.position);
   const { schedule, standings } = generateSchedule(era, teamId, effectiveState);
   const coaches = generateCoaches(era);
-  const roster = generateRoster(era, config.position, team);
+  const roster = generateRoster(era, config.position, team, isCoachCareer);
 
   const eraLabel = `${team.name}${era === 'HIGH_SCHOOL' ? ' Varsity' : ''}`;
 
-  const isCoachCareer = config.careerMode === 'COACH';
   const coachName = `${config.firstName.trim() || 'Dan'} ${config.lastName.trim() || 'Campbell'}`;
   const resolvedCoaches = isCoachCareer
     ? {
@@ -1870,6 +2076,10 @@ export function createNewCareer(config: NewCareerConfig): CareerSave {
     duoChemistry: initDuoChemistry(roster),
     timeOfDayPreference: undefined,
   };
+
+  if (!isCoachCareer) {
+    save.depthChartString = computeDepthChart(save).userString;
+  }
 
   return save;
 }
@@ -2331,21 +2541,29 @@ export function applyMatchOutcome(
     next.careerByEra[next.era] = addStats(next.careerByEra[next.era], fullGameStats);
   }
 
-  // Update teammates' simulated season stats, morale, & young player in-season growth
-  next.roster = next.roster.map((tm) => {
-    const yds = tm.position === 'QB' ? 180 + Math.floor(Math.random() * 110) :
-      tm.position === 'RB' || tm.position === 'WR' ? 45 + Math.floor(Math.random() * 70) : 0;
-    const tds = yds > 75 && Math.random() > 0.45 ? 1 : 0;
-    const tackles = ['DL', 'LB', 'DB', 'CB', 'S'].includes(tm.position) ? 3 + Math.floor(Math.random() * 6) : 0;
+  // Ensure Front Office exists early for Rehab facility injury recovery checks
+  const foEarly = next.frontOffice
+    ? { ...getDefaultFrontOffice(next.era), ...next.frontOffice }
+    : getDefaultFrontOffice(next.era);
+  const tmRehabTick = foEarly.rehabLevel >= 7 ? 2 : 1;
 
-    // Realistic morale shift after game (wins lift morale, losses dip slightly with personal variance)
+  // Update teammates' simulated season stats, morale, condition, injuries & young player in-season growth
+  next.roster = next.roster.map((tm) => {
+    const wasInjured = (Number(tm.injuryWeeks) || 0) > 0;
+    const isInactive = wasInjured || Boolean(tm.benched) || Boolean(tm.redshirt) || Boolean(tm.reserve);
+    const yds = isInactive ? 0 : tm.position === 'QB' ? 180 + Math.floor(Math.random() * 110) :
+      tm.position === 'RB' || tm.position === 'WR' ? 45 + Math.floor(Math.random() * 70) : 0;
+    const tds = !isInactive && yds > 75 && Math.random() > 0.45 ? 1 : 0;
+    const tackles = !isInactive && ['DL', 'LB', 'DB', 'CB', 'S'].includes(tm.position) ? 3 + Math.floor(Math.random() * 6) : 0;
+
+    // Realistic morale shift after game
     const moraleShift = won ? 3 + Math.floor(Math.random() * 4) : -(2 + Math.floor(Math.random() * 3));
     const nextMorale = Math.max(18, Math.min(99, tm.morale + moraleShift));
 
     // Young teammates with potential room can gain a bar mid-season on wins
     let nextAttrs = tm.attributes;
     let nextRating = tm.rating;
-    if (nextAttrs && tm.maxAttributes && tm.age <= 25 && won && Math.random() < 0.16) {
+    if (!isInactive && nextAttrs && tm.maxAttributes && tm.age <= 25 && won && Math.random() < 0.16) {
       const growKeys = (['skill', 'speed', 'strength', 'stamina', 'footballIq', 'clutch'] as const).filter(
         (k) => (nextAttrs![k] ?? 5) < (tm.maxAttributes![k] ?? 8)
       );
@@ -2356,13 +2574,39 @@ export function applyMatchOutcome(
       }
     }
 
+    // Condition drain / rest recovery & injury ticks tied to Condition < 45% + Rehab Facilities
+    let nextInjuryWeeks = Math.max(0, Math.round(Number(tm.injuryWeeks) || 0));
+    let nextInjuryType = tm.injuryType || '';
+    let nextCond = Number(tm.condition) || 85;
+    if (nextInjuryWeeks > 0) {
+      nextInjuryWeeks = Math.max(0, nextInjuryWeeks - tmRehabTick);
+      if (nextInjuryWeeks === 0) {
+        nextInjuryType = '';
+        nextCond = Math.min(92, Math.max(68, nextCond + 18 + foEarly.rehabLevel * 2));
+      } else {
+        nextCond = Math.min(82, nextCond + 8 + foEarly.rehabLevel);
+      }
+    } else if (isInactive) {
+      nextCond = Math.min(100, nextCond + 10 + foEarly.rehabLevel * 2);
+    } else {
+      const drain = Math.max(2, 5 + Math.floor(Math.random() * 10) - Math.floor(foEarly.rehabLevel / 2));
+      nextCond = Math.max(26, Math.min(100, nextCond - drain));
+      if (nextCond < 45 && Math.random() < (nextCond < 35 ? 0.32 : 0.18)) {
+        const baseWks = 1 + Math.floor(Math.random() * 4);
+        nextInjuryWeeks = calcInjuryRecoveryWeeks(baseWks, foEarly.rehabLevel);
+        nextInjuryType = RETRO_INJURY_TYPES[Math.floor(Math.random() * RETRO_INJURY_TYPES.length)];
+      }
+    }
+
     return {
       ...tm,
       attributes: nextAttrs,
       rating: nextRating,
       isStar: nextRating >= 3.5,
       morale: nextMorale,
-      condition: Math.max(58, Math.min(100, tm.condition - (2 + Math.floor(Math.random() * 6)))),
+      condition: Math.round(nextCond),
+      injuryWeeks: nextInjuryWeeks,
+      injuryType: nextInjuryType,
       stats: {
         yards: tm.stats.yards + yds,
         tds: tm.stats.tds + tds,
@@ -2452,9 +2696,11 @@ export function applyMatchOutcome(
     }
   }
 
-  // Condition, Morale, Relationships, Payday (Coach vs Player aware)
+  // Condition, Injury Recovery / Triggers, Morale, Relationships, Payday (Coach vs Player aware)
   if (isCoachCareer) {
     next.player.condition = 100;
+    next.player.injuryWeeks = 0;
+    next.player.injuryType = '';
     next.player.morale = Math.min(100, Math.max(20, next.player.morale + (won ? 5 : -4) + (safeRating >= 7 ? 3 : -1)));
     next.coachSecurity = Math.max(
       5,
@@ -2463,9 +2709,45 @@ export function applyMatchOutcome(
     next.player.relationships.coach = next.coachSecurity;
     next.player.relationships.fans = Math.min(100, Math.max(10, next.player.relationships.fans + (won ? 5 : -4) + facilityFansBonus));
   } else {
-    const staminaFactor = Math.max(0.5, 1.15 - (next.player.attributes.stamina + perks.attrBoost.stamina) * 0.05);
-    const condDrain = Math.max(3, Math.round(12 * staminaFactor - (perks.conditionRegenBonus + facilityRehabBonus) * 0.45));
-    next.player.condition = Math.max(35, Math.min(100, next.player.condition - condDrain));
+    const prevInjWeeks = Math.max(0, Math.round(Number(next.player.injuryWeeks) || 0));
+    if (prevInjWeeks > 0) {
+      const userHealTick = 1 + Math.floor(Math.max(0, fo.rehabLevel - 1) / 5);
+      next.player.injuryWeeks = Math.max(0, prevInjWeeks - userHealTick);
+      if (next.player.injuryWeeks === 0) {
+        const clearedType = next.player.injuryType || 'Injury';
+        next.player.injuryType = '';
+        next.player.condition = Math.min(94, Math.max(70, next.player.condition + 22 + fo.rehabLevel * 2));
+        next.newsFeed.unshift({
+          id: `inj_clear_${Date.now()}`,
+          week: next.week,
+          headline: `CLEARED TO PLAY: ${next.player.lastName.toUpperCase()} RECOVERED`,
+          body: `Medical staff cleared ${next.player.firstName} ${next.player.lastName} from ${clearedType} (Rehab Lvl ${fo.rehabLevel}).`,
+        });
+      } else {
+        next.player.condition = Math.min(82, next.player.condition + 10 + fo.rehabLevel);
+      }
+    } else {
+      const staminaFactor = Math.max(0.5, 1.15 - (next.player.attributes.stamina + perks.attrBoost.stamina) * 0.05);
+      const condDrain = Math.max(3, Math.round(13 * staminaFactor - (perks.conditionRegenBonus + facilityRehabBonus) * 0.45));
+      next.player.condition = Math.max(24, Math.min(100, next.player.condition - condDrain));
+      if (next.player.condition < 45) {
+        const injRisk = next.player.condition < 30 ? 0.45 : next.player.condition < 38 ? 0.30 : 0.18;
+        if (Math.random() < injRisk) {
+          const baseWeeks = 1 + Math.floor(Math.random() * 4);
+          const injWeeks = calcInjuryRecoveryWeeks(baseWeeks, fo.rehabLevel);
+          const injType = RETRO_INJURY_TYPES[Math.floor(Math.random() * RETRO_INJURY_TYPES.length)];
+          next.player.injuryWeeks = injWeeks;
+          next.player.injuryType = injType;
+          next.newsFeed.unshift({
+            id: `inj_${Date.now()}`,
+            week: next.week,
+            headline: `INJURY REPORT: ${next.player.lastName.toUpperCase()} (${injType.toUpperCase()}, ${injWeeks} WK${injWeeks > 1 ? 'S' : ''})`,
+            body: `Playing fatigued at ${next.player.condition}% condition led to a ${injType} (${injWeeks} week${injWeeks > 1 ? 's' : ''} recovery with Rehab Lvl ${fo.rehabLevel}). Backup promoted!`,
+          });
+        }
+      }
+    }
+
     next.player.morale = Math.min(100, Math.max(15, next.player.morale + (won ? 5 : -4) + (safeRating >= 7 ? 3 : -2)));
     next.player.relationships.coach = Math.min(
       100,
@@ -2589,7 +2871,7 @@ export function applyMatchOutcome(
     });
   }
 
-  // Player Career Depth Chart Benching & Mid-Season Release evaluation
+  // Player Career Merit-Based Depth Chart & Mid-Season Release evaluation
   if ((next.careerMode ?? 'PLAYER') === 'PLAYER') {
     const ints = Number(matchStats.interceptions) || 0;
     const fumbles = Number(matchStats.fumbles) || 0;
@@ -2604,29 +2886,25 @@ export function applyMatchOutcome(
     next.coachTrustGrade = newTrust;
 
     const prevStr = next.depthChartString ?? 1;
-    if (newTrust < 28) {
-      next.depthChartString = 3;
-    } else if (newTrust < 44) {
-      next.depthChartString = 2;
-    } else if (newTrust >= 56 && prevStr > 1) {
-      next.depthChartString = 1;
-      next.newsFeed.unshift({
-        id: `start_${Date.now()}`,
-        week: next.week,
-        headline: `PROMOTED BACK TO QB1 / STARTER: ${next.player.lastName.toUpperCase()}`,
-        body: `Coach ${next.coaches.hc.name} restored ${next.player.firstName} ${next.player.lastName} to 1st-string starter after strong play (${newTrust} Trust).`,
-      });
-    } else {
-      next.depthChartString = 1;
-    }
+    const meritEval = computeDepthChart(next);
+    next.depthChartString = meritEval.userString;
 
-    if ((next.depthChartString ?? 1) > prevStr) {
-      next.newsFeed.unshift({
-        id: `bench_${Date.now()}`,
-        week: next.week,
-        headline: `BENCHED TO ${next.depthChartString === 3 ? '3RD' : '2ND'} STRING: ${next.player.lastName.toUpperCase()}`,
-        body: `Costly turnovers/low efficiency dropped Coach Trust to ${newTrust}. Earn snaps back with crisp practice & clean games or risk release!`,
-      });
+    if ((next.player.injuryWeeks ?? 0) === 0) {
+      if (meritEval.userString === 1 && prevStr > 1) {
+        next.newsFeed.unshift({
+          id: `start_${Date.now()}`,
+          week: next.week,
+          headline: `EARNED 1ST STRING STARTER: ${next.player.lastName.toUpperCase()}`,
+          body: `${next.player.firstName} ${next.player.lastName} won the ${next.player.position} starting job on the merit depth chart!`,
+        });
+      } else if (meritEval.userString > prevStr) {
+        next.newsFeed.unshift({
+          id: `bench_${Date.now()}`,
+          week: next.week,
+          headline: `DEPTH CHART DROP TO ${meritEval.userString === 3 ? '3RD' : '2ND'} STRING: ${next.player.lastName.toUpperCase()}`,
+          body: `Higher-rated competition or turnover dips (${newTrust} Trust) moved ${next.player.lastName} behind the starter. Upgrade skills & perform to reclaim 1st string!`,
+        });
+      }
     }
 
     // Repeated benching + critical trust (<20) triggers mid-season cut / lower-tier offers

@@ -25,6 +25,8 @@ interface FrontOfficeViewProps {
   save: CareerSave;
   onUpdateSave: (next: CareerSave) => void;
   onGoHome: () => void;
+  onOpenOnlineArena?: () => void;
+  onOpenNonConfScheduler?: () => void;
 }
 
 const STAFF_CANDIDATES: Array<{
@@ -66,6 +68,8 @@ export const FrontOfficeView: React.FC<FrontOfficeViewProps> = ({
   save,
   onUpdateSave,
   onGoHome,
+  onOpenOnlineArena,
+  onOpenNonConfScheduler,
 }) => {
   const myTeam = getTeamByIdForEra(save.teamId, save.era, save.selectedState);
   const fo: FrontOfficeState = useMemo(
@@ -87,6 +91,10 @@ export const FrontOfficeView: React.FC<FrontOfficeViewProps> = ({
   const isCollege = save.era === 'COLLEGE';
   const isCoach = save.careerMode === 'COACH';
   const coachSec = Math.max(0, Math.min(100, Math.round(save.coachSecurity ?? 78)));
+  const hasOpenNonConfSlot =
+    (isHs || isCollege) &&
+    save.phase === 'REGULAR_SEASON' &&
+    (save.schedule || []).some((g) => g.week <= 3 && !g.played);
 
   const COACH_RECRUIT_POOL: Array<{
     id: string;
@@ -812,6 +820,30 @@ export const FrontOfficeView: React.FC<FrontOfficeViewProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          {onOpenNonConfScheduler && hasOpenNonConfSlot && (
+            <button
+              type="button"
+              onClick={() => {
+                retroAudio.play('click');
+                onOpenNonConfScheduler();
+              }}
+              className="rb-pixel-btn bg-[#2855FF] text-[#38BDF8] px-4 py-3 text-[9px]"
+            >
+              NON-CONF SCHED
+            </button>
+          )}
+          {onOpenOnlineArena && (
+            <button
+              type="button"
+              onClick={() => {
+                retroAudio.play('click');
+                onOpenOnlineArena();
+              }}
+              className="rb-pixel-btn bg-[#062B66] text-[#4ADE80] px-4 py-3 text-[9px]"
+            >
+              ONLINE ARENA
+            </button>
+          )}
           {isNfl ? (
             <button
               type="button"

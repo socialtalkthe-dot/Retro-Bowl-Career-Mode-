@@ -2,6 +2,14 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 @font-face {
+  font-family: '8bitOperatorPlus8-Bold';
+  src: url('/fonts/retrobowl-8bit.ttf') format('truetype');
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
   font-family: '8-bit Operator+ 8';
   src: url('/fonts/retrobowl-8bit.ttf') format('truetype');
   font-weight: 700;
@@ -11,7 +19,7 @@
 
 @layer base {
   :root {
-    --font-pixel: '8-bit Operator+ 8', monospace;
+    --font-pixel: '8bitOperatorPlus8-Bold', 'Silkscreen', monospace;
     --rb-stage-bg: #2855FF;
     --rb-bg: #2855FF;
     --rb-navy: #062B66;
@@ -21,12 +29,18 @@
     --rb-green: #39B44A;
     --rb-offense: #5CC8FF;
     --rb-defense: #FF4040;
+    --rb-notch-clip: polygon(
+      2px 0, calc(100% - 2px) 0,
+      100% 2px, 100% calc(100% - 2px),
+      calc(100% - 2px) 100%, 2px 100%,
+      0 calc(100% - 2px), 0 2px
+    );
   }
 
   *:not(.rb-broadcast-bug):not(.rb-broadcast-bug *),
   *::before,
   *::after {
-    font-family: '8-bit Operator+ 8', monospace !important;
+    font-family: '8bitOperatorPlus8-Bold', 'Silkscreen', monospace !important;
     font-weight: 700;
     -webkit-font-smoothing: none;
     font-smooth: never;
@@ -47,7 +61,7 @@
 
   html,
   body {
-    font-family: '8-bit Operator+ 8', monospace !important;
+    font-family: '8bitOperatorPlus8-Bold', 'Silkscreen', monospace !important;
     font-weight: 700;
     -webkit-font-smoothing: none;
     font-smooth: never;
@@ -55,17 +69,28 @@
     color: #ffffff;
     font-variant-numeric: tabular-nums;
     letter-spacing: 0.03em;
+    text-transform: uppercase;
   }
 
   button:not(.rb-broadcast-bug):not(.rb-broadcast-bug *),
   input:not(.rb-broadcast-bug):not(.rb-broadcast-bug *),
   select:not(.rb-broadcast-bug):not(.rb-broadcast-bug *),
   textarea:not(.rb-broadcast-bug):not(.rb-broadcast-bug *) {
-    font-family: '8-bit Operator+ 8', monospace !important;
+    font-family: '8bitOperatorPlus8-Bold', 'Silkscreen', monospace !important;
     font-weight: 700;
     -webkit-font-smoothing: none;
     font-smooth: never;
     border-radius: 0 !important;
+  }
+
+  input:not(.rb-broadcast-bug):not(.rb-broadcast-bug *),
+  textarea:not(.rb-broadcast-bug):not(.rb-broadcast-bug *) {
+    text-transform: none;
+  }
+
+  fieldset {
+    margin: 0;
+    min-width: 0;
   }
 }
 
@@ -73,7 +98,7 @@
 .font-display,
 .font-retro,
 .font-mono-num {
-  font-family: '8-bit Operator+ 8', monospace !important;
+  font-family: '8bitOperatorPlus8-Bold', 'Silkscreen', monospace !important;
   font-weight: 700;
   -webkit-font-smoothing: none;
   font-smooth: never;
@@ -90,7 +115,19 @@
 }
 
 .rb-shadow {
-  text-shadow: 2px 2px 0 #000000;
+  text-shadow: 2px 2px 0px #000000;
+}
+
+/* Crisp 2px pixel shadow across Retro Bowl UI typography (skip dark-ink labels & inputs) */
+.rb-viewport-frame :not(.rb-broadcast-bug):not(.rb-broadcast-bug *):not(input):not(textarea):not(select):not(.text-black):not(.rb-btn-gold) {
+  text-shadow: 2px 2px 0px #000000;
+}
+
+.rb-viewport-frame .text-black,
+.rb-viewport-frame .text-black *,
+.rb-viewport-frame .rb-btn-gold,
+.rb-viewport-frame .rb-no-text-shadow {
+  text-shadow: none !important;
 }
 
 .rb-stage-screen {
@@ -116,75 +153,112 @@
   transition: background-color 140ms ease;
 }
 
-/* Authentic Retro Bowl Wireframe Box with 2px solid white border directly on stage */
+/* Retro Bowl pixel-notched 2px white wireframe box / <fieldset> with clean inline legend & 3px hard shadow */
 .rb-wire-box {
   position: relative;
-  border: 2px solid #ffffff;
+  isolation: isolate;
+  border: none !important;
   background-color: transparent;
+}
+
+.rb-wire-box::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  transform: translate(3px, 3px);
+  border: 2px solid #000000;
+  clip-path: var(--rb-notch-clip);
+  pointer-events: none;
+  z-index: -1;
+}
+
+.rb-wire-box::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: 2px solid #ffffff;
+  clip-path: var(--rb-notch-clip);
+  pointer-events: none;
+  z-index: 1;
 }
 
 .rb-wire-legend {
   background-color: var(--rb-stage-bg, #2855FF);
   padding: 0 8px;
+  text-shadow: 2px 2px 0px #000000;
 }
 
-/* Authentic Retro Bowl pixel button: 2px white border, hard 3px 3px 0 #000 drop shadow */
+/* Pixel-notched card utility */
+.rb-notched-card {
+  position: relative;
+  border: 2px solid #ffffff;
+  clip-path: var(--rb-notch-clip);
+  filter: drop-shadow(3px 3px 0px #000000);
+}
+
+/* Authentic Retro Bowl pixel-notched button: 2px white border, hard 3px 3px 0 #000 drop shadow */
 .rb-pixel-btn {
   border: 2px solid #ffffff;
-  box-shadow: 3px 3px 0 #000000;
-  text-shadow: 1px 1px 0 #000000;
+  clip-path: var(--rb-notch-clip);
+  filter: drop-shadow(3px 3px 0px #000000);
+  text-shadow: 2px 2px 0px #000000;
   transition: transform 40ms linear, filter 80ms linear;
   cursor: pointer;
 }
 
 .rb-pixel-btn:hover:not(:disabled) {
-  filter: brightness(1.08);
+  filter: drop-shadow(3px 3px 0px #000000) brightness(1.08);
 }
 
 .rb-pixel-btn:active:not(:disabled) {
   transform: translate(2px, 2px);
-  box-shadow: 0 0 0 #000000;
+  filter: drop-shadow(1px 1px 0px #000000);
 }
 
 .rb-pixel-btn:disabled {
   background-color: #404040 !important;
   border-color: #808080 !important;
   color: #a0a0a0 !important;
-  box-shadow: none !important;
+  filter: drop-shadow(2px 2px 0px #000000);
   cursor: not-allowed;
 }
 
 .rb-btn-gold {
   background-color: #E8C14B;
   color: #000000;
-  text-shadow: none;
+  text-shadow: none !important;
   border: 2px solid #ffffff;
-  box-shadow: 3px 3px 0 #000000;
+  clip-path: var(--rb-notch-clip);
+  filter: drop-shadow(3px 3px 0px #000000);
 }
 
 .rb-btn-green {
   background-color: #39B44A;
   color: #ffffff;
   border: 2px solid #ffffff;
-  box-shadow: 3px 3px 0 #000000;
+  clip-path: var(--rb-notch-clip);
+  filter: drop-shadow(3px 3px 0px #000000);
 }
 
 .rb-btn-slate {
   background-color: #2855FF;
   color: #ffffff;
   border: 2px solid #ffffff;
-  box-shadow: 3px 3px 0 #000000;
+  clip-path: var(--rb-notch-clip);
+  filter: drop-shadow(3px 3px 0px #000000);
 }
 
 .rb-panel {
   background-color: #2855FF;
   border: 2px solid #ffffff;
-  box-shadow: 3px 3px 0 #000000;
+  clip-path: var(--rb-notch-clip);
+  filter: drop-shadow(3px 3px 0px #000000);
 }
 
 .rb-panel-inset {
   background-color: #062B66;
   border: 2px solid #ffffff;
+  clip-path: var(--rb-notch-clip);
 }
 
 /* Optional CRT scanlines overlay controlled by Options */

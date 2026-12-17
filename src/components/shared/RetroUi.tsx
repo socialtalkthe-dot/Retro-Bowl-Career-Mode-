@@ -32,6 +32,7 @@ export function getStageBgColor(save: CareerSave | null, viewMode: string): stri
 
 interface WireBoxProps {
   title?: React.ReactNode;
+  centerLabel?: React.ReactNode;
   rightLabel?: React.ReactNode;
   stageBg?: string;
   className?: string;
@@ -40,6 +41,7 @@ interface WireBoxProps {
 
 export const WireBox: React.FC<WireBoxProps> = ({
   title,
+  centerLabel,
   rightLabel,
   stageBg,
   className = '',
@@ -48,13 +50,13 @@ export const WireBox: React.FC<WireBoxProps> = ({
   const bg = stageBg || 'var(--rb-stage-bg, #2855FF)';
   return (
     <div className={`rb-wire-box pt-5 pb-3.5 px-3 sm:px-4 ${className}`}>
-      {(title || rightLabel) && (
+      {(title || centerLabel || rightLabel) && (
         <div
-          className="absolute -top-3 left-3 right-3 flex items-center justify-between pointer-events-none"
+          className="absolute -top-3 left-3 right-3 z-10 flex items-center justify-between gap-2 pointer-events-none"
         >
           {title ? (
             <span
-              className="px-2 text-[11px] sm:text-xs text-white uppercase tracking-wider"
+              className="px-2 text-[11px] sm:text-xs text-white uppercase tracking-wider rb-shadow"
               style={{ backgroundColor: bg }}
             >
               {title}
@@ -62,9 +64,17 @@ export const WireBox: React.FC<WireBoxProps> = ({
           ) : (
             <span />
           )}
+          {centerLabel ? (
+            <span
+              className="px-2 text-[11px] sm:text-xs text-white uppercase tracking-wider rb-shadow"
+              style={{ backgroundColor: bg }}
+            >
+              {centerLabel}
+            </span>
+          ) : null}
           {rightLabel ? (
             <span
-              className="px-2 text-[11px] sm:text-xs text-white uppercase tracking-wider"
+              className="px-2 text-[11px] sm:text-xs text-white uppercase tracking-wider rb-shadow"
               style={{ backgroundColor: bg }}
             >
               {rightLabel}

@@ -902,6 +902,8 @@ export default function App() {
               save={activeSave}
               onUpdateSave={updateActiveSave}
               onGoHome={() => setTab('HUB')}
+              onOpenOnlineArena={() => setAppMode('ONLINE')}
+              onOpenNonConfScheduler={() => setTab('NON_CONF')}
             />
           ) : tab === 'HALL_OF_FAME' ? (
             <HallOfFameRecordsView
