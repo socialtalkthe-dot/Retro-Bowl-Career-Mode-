@@ -8,6 +8,7 @@ import {
   Position,
   QuarterMinutes,
   StatLine,
+  TimeOfDayLighting,
 } from '../../types/career';
 import {
   COLLEGE_TEAMS,
@@ -17,7 +18,7 @@ import {
   US_STATES,
 } from '../../data/teams';
 import { loadCustomTeams } from '../../services/customLeagueService';
-import { POSITIONS } from '../../engine/careerEngine';
+import { getWeatherForTeam, POSITIONS } from '../../engine/careerEngine';
 import {
   buildDefaultFieldConfig,
   getNetworksForEra,
@@ -34,6 +35,7 @@ import {
   prepareRetroBowlExhibitionMatch,
   RetroBowlSaveSnapshot,
 } from '../../engine/retroBowlBridge';
+import { getWeatherMeta } from '../../engine/weatherEngine';
 import { RetroSprite } from '../shared/RetroSprite';
 import { TeamLogo } from '../shared/TeamLogo';
 import { ConferenceEmblem } from '../shared/ConferenceEmblem';
@@ -153,6 +155,7 @@ export const ExhibitionSetupView: React.FC<ExhibitionSetupViewProps> = ({
   const [preferredNetwork, setPreferredNetwork] = useState<BroadcastNetwork>(
     () => loadGlobalRetroSettings().broadcastNetwork ?? 'AUTO'
   );
+  const [timeOfDay, setTimeOfDay] = useState<TimeOfDayLighting>('DAY');
   const [showDesigner, setShowDesigner] = useState(false);
 
   const awayHsClasses = useMemo(() => {
@@ -220,15 +223,16 @@ export const ExhibitionSetupView: React.FC<ExhibitionSetupViewProps> = ({
   // Strictly keep whichever team is currently selected without resetting when browsing filters
   const awayTeam = getTeamById(awayId);
   const homeTeam = getTeamById(homeId);
+  const weather = useMemo(() => getWeatherForTeam(homeTeam), [homeTeam]);
   const awayInPool = awayPool.some((t) => t.id === awayTeam.id);
   const homeInPool = homePool.some((t) => t.id === homeTeam.id);
 
   const [customField, setCustomField] = useState<CustomFieldConfig>(
-    () => loadSavedFieldPreset(homeTeam.id) ?? buildDefaultFieldConfig(homeTeam, 'SUN')
+    () => loadSavedFieldPreset(homeTeam.id) ?? buildDefaultFieldConfig(homeTeam, weather)
   );
   useEffect(() => {
-    setCustomField(loadSavedFieldPreset(homeTeam.id) ?? buildDefaultFieldConfig(homeTeam, 'SUN'));
-  }, [homeTeam.id]);
+    setCustomField(loadSavedFieldPreset(homeTeam.id) ?? buildDefaultFieldConfig(homeTeam, weather));
+  }, [homeTeam, weather]);
   const [liveSnapshot, setLiveSnapshot] = useState<RetroBowlSaveSnapshot | null>(null);
   const [playing, setPlaying] = useState(false);
   const [lastBoxScore, setLastBoxScore] = useState<{
@@ -265,6 +269,8 @@ export const ExhibitionSetupView: React.FC<ExhibitionSetupViewProps> = ({
       difficulty,
       isHome: false,
       uniformChoice,
+      rawWeather: weather,
+      timeOfDay,
       customField,
       controlMode,
       playBothSides: controlMode !== 'CPU_VS_CPU',
@@ -287,6 +293,7 @@ export const ExhibitionSetupView: React.FC<ExhibitionSetupViewProps> = ({
         oppTeam={homeTeam}
         isHome={false}
         uniformChoice={uniformChoice}
+        controlMode={controlMode}
         playBothSides={controlMode !== 'CPU_VS_CPU'}
         replaysMode={replaysMode}
         playerName={
@@ -301,7 +308,7 @@ export const ExhibitionSetupView: React.FC<ExhibitionSetupViewProps> = ({
         starRating={4.5}
         quarterMinutes={quarterMinutes}
         playClockSeconds={playClockSeconds}
-        weatherLabel={customField.atmosphere}
+        weatherLabel={`${getWeatherMeta(weather, homeTeam.roof === 1).label} · ${timeOfDay}`}
         difficultyLabel={difficulty.toUpperCase()}
         quarterLengthLabel={quarterMinutes === 2.5 ? '2:30' : `${quarterMinutes}:00`}
         customField={customField}
@@ -951,6 +958,22 @@ export const ExhibitionSetupView: React.FC<ExhibitionSetupViewProps> = ({
                   {n.label}
                 </option>
               ))}
+            </select>
+            <div
+              title="Weather is automatically decided from home stadium climate"
+              className="w-full sm:w-auto max-w-full min-w-0 truncate bg-[#041E47] border-2 border-white/70 px-3 py-2.5 text-[9px] text-white"
+            >
+              AUTO WX: {getWeatherMeta(weather, homeTeam.roof === 1).label}
+            </div>
+            <select
+              value={timeOfDay}
+              onChange={(e) => setTimeOfDay(e.target.value as TimeOfDayLighting)}
+              aria-label="Time of Day"
+              className="w-full sm:w-auto max-w-full min-w-0 truncate bg-[#062B66] border-2 border-white px-3 py-2.5 text-[9px] text-[#E8C14B]"
+            >
+              <option value="DAY">TIME: DAY</option>
+              <option value="SUNSET">TIME: SUNSET</option>
+              <option value="NIGHT">TIME: NIGHT</option>
             </select>
             <button
               type="button"

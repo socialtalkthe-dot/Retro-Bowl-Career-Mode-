@@ -480,6 +480,18 @@ export interface CombineDrillResults {
 }
 
 export type CareerModeRole = 'PLAYER' | 'COACH';
+export type OffensiveSchemeId =
+  | 'AIR_RAID'
+  | 'WEST_COAST'
+  | 'PRO_STYLE'
+  | 'SPREAD_OPTION'
+  | 'SMASHMOUTH';
+export type DefensiveSchemeId =
+  | '4_3_MAN'
+  | '3_4_ZONE'
+  | 'NICKEL_BLITZ'
+  | 'TAMPA_2'
+  | '3_3_5_HYBRID';
 export type CfpBracketSize = 2 | 4 | 8 | 12 | 24;
 export type TimeOfDayLighting = 'DAY' | 'SUNSET' | 'NIGHT';
 
@@ -588,6 +600,8 @@ export interface CareerSave {
   createdAt: number;
   updatedAt: number;
   careerMode?: CareerModeRole;
+  offensiveScheme?: OffensiveSchemeId;
+  defensiveScheme?: DefensiveSchemeId;
   cfpPlayoffTeams?: CfpBracketSize;
   era: CareerEra;
   seasonNumber: number;
