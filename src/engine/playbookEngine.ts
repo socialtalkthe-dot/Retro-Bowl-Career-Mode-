@@ -122,10 +122,12 @@ export interface EnginePlayAssignment {
   isPrimary: boolean;
   lineY: number;
   blockAssignment: boolean;
+  motionOffsetYds?: number;
   waypoints: Array<{ dxYds: number; dyYds: number }>;
 }
 
 export interface SerializedOffensivePlay extends CustomOffensivePlay {
+  motionOffsetYds?: number;
   assignments: EnginePlayAssignment[];
 }
 
@@ -143,6 +145,7 @@ export function serializeOffensivePlayForEngine(play: CustomOffensivePlay): Seri
       isPrimary: Boolean(p.primaryTarget),
       lineY,
       blockAssignment: isBlock,
+      motionOffsetYds: typeof p.motionOffsetYds === 'number' ? p.motionOffsetYds : 0,
       waypoints: (p.routeWaypoints ?? []).map((wp) => ({
         dxYds: wp.dx,
         dyYds: wp.dy,
@@ -163,6 +166,7 @@ export function serializeOffensivePlayForEngine(play: CustomOffensivePlay): Seri
   return {
     ...play,
     motionRole: inferredMotionRole,
+    motionOffsetYds: motionPlayer?.motionOffsetYds ?? 0,
     assignments,
   };
 }

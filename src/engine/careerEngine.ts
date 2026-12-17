@@ -1121,16 +1121,59 @@ export function computeDepthChart(save: CareerSave): {
   return { groups, userString, userAutoPromoted, injuredStarterCount };
 }
 
-function getWeatherForTeam(team: LeagueTeam): WeatherType {
-  if (team.roof === 1) return 'SUN';
-  const r = Math.random() * 100;
-  const blizzardChance = team.snowfall > 35 ? team.snowfall * 0.08 : 0;
-  const snowChance = team.snowfall * 0.22;
-  const stormChance = team.rainfall > 25 ? team.rainfall * 0.09 : 0;
-  const rainChance = team.rainfall * 0.26;
-  const windChance = 10 + (team.snowfall > 15 ? 4 : 0);
-  const fogChance = 6 + (team.rainfall > 25 ? 3 : 0);
+const SNOWBELT_STATES = new Set([
+  'MI', 'WI', 'MN', 'NY', 'PA', 'OH', 'IL', 'IN', 'IA', 'ND', 'SD', 'NE',
+  'CO', 'UT', 'WY', 'MT', 'ID', 'MA', 'NH', 'VT', 'ME', 'CT', 'RI', 'NJ', 'AK',
+]);
+const RAINBELT_STATES = new Set([
+  'WA', 'OR', 'FL', 'LA', 'AL', 'MS', 'GA', 'SC', 'NC', 'TN', 'KY', 'VA', 'MD', 'HI',
+]);
+const WINDY_STATES = new Set([
+  'KS', 'OK', 'TX', 'WY', 'NE', 'SD', 'ND', 'MT', 'IL', 'NV', 'NM', 'MA',
+]);
+const FOGGY_STATES = new Set([
+  'CA', 'WA', 'OR', 'ME', 'MA', 'FL', 'LA', 'PA', 'NY', 'OH',
+]);
 
+export function getWeatherForTeam(
+  team: LeagueTeam,
+  opts?: { week?: number; isPlayoff?: boolean }
+): WeatherType {
+  if (team.roof === 1) return 'SUN';
+
+  const st = (team.state || team.stateCode || '').toUpperCase().slice(0, 2);
+  const week = Math.max(1, opts?.week ?? 7);
+  const isPlayoff = Boolean(opts?.isPlayoff);
+  const lateFactor = isPlayoff ? 1.55 : week >= 10 ? 1.3 : week >= 6 ? 1.0 : 0.72;
+
+  const isSnowState = SNOWBELT_STATES.has(st);
+  const isRainState = RAINBELT_STATES.has(st);
+  const isWindyState = WINDY_STATES.has(st);
+  const isFogState = FOGGY_STATES.has(st);
+
+  const effSnow = Math.max(team.snowfall || 0, isSnowState ? 22 : 0);
+  const effRain = Math.max(team.rainfall || 0, isRainState ? 30 : 14);
+
+  const blizzardChance =
+    (effSnow > 30 || (isSnowState && (isPlayoff || week >= 11)))
+      ? effSnow * 0.11 * lateFactor
+      : 0;
+  const snowChance =
+    effSnow > 0
+      ? effSnow * (isSnowState ? 0.34 : 0.24) * lateFactor
+      : 0;
+  const stormChance =
+    (effRain > 22 || isRainState)
+      ? effRain * (week <= 6 ? 0.19 : 0.12)
+      : 2.5;
+  const rainChance =
+    effRain * (isRainState ? 0.48 : 0.34) * (isPlayoff && isSnowState ? 0.55 : 1.0);
+  const windChance =
+    (isWindyState ? 18 : 11) + (effSnow > 15 ? 4 : 0) + (isPlayoff ? 4 : 0);
+  const fogChance =
+    (isFogState ? 12 : 6) + (effRain > 24 ? 4 : 0);
+
+  const r = Math.random() * 100;
   let acc = blizzardChance;
   if (r < acc) return 'BLIZZARD';
   acc += snowChance;
@@ -1770,7 +1813,7 @@ export function generateSchedule(
       opponentId: m.opp.id,
       isHome: m.isHome,
       played: false,
-      weather: getWeatherForTeam(homeTeam),
+      weather: getWeatherForTeam(homeTeam, { week: idx + 1, isPlayoff: false }),
       ...(isNonConfSlot
         ? {
             isNonConf: true,

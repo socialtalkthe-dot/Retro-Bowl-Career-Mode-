@@ -271,3 +271,37 @@
     transparent 3px
   );
 }
+
+/* Rounded Retro Bowl Career Hub pills, circular coin badge, and subtly rounded wireframe borders */
+.rb-pill,
+button.rb-pill,
+div.rb-pill,
+span.rb-pill {
+  border-radius: 8px !important;
+  clip-path: none !important;
+  filter: none !important;
+  box-shadow: 3px 3px 0px #000000;
+}
+
+.rb-pill.rb-pixel-btn:hover:not(:disabled) {
+  filter: brightness(1.08) !important;
+}
+
+.rb-pill.rb-pixel-btn:active:not(:disabled) {
+  transform: translate(2px, 2px);
+  filter: none !important;
+  box-shadow: 1px 1px 0px #000000;
+}
+
+.rb-coin,
+span.rb-coin,
+div.rb-coin {
+  border-radius: 9999px !important;
+}
+
+.rb-wire-rounded::before,
+.rb-wire-rounded::after {
+  clip-path: none !important;
+  border-radius: 8px !important;
+}
+

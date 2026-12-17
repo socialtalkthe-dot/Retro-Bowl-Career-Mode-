@@ -2895,7 +2895,7 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
             {/* Live Shared Difficulty & Even Teams (Both Host & Guest have equal control; changing resets Ready states) */}
             <div className="bg-[#062B66] border-2 border-white p-3 space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-[8px] text-[#E8C14B]">SHARED DIFFICULTY (LIVE SYNC)</span>
+                <span className="text-[8px] text-[#E8C14B]">GAME DIFFICULTY</span>
                 <span className="text-[7px] text-white/75">CHANGING RESETS READY</span>
               </div>
               <div className="grid grid-cols-4 gap-1.5">

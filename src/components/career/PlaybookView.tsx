@@ -9,6 +9,7 @@ import {
   PlaybookPlayerAssignment,
   PlaybookRoleSlot,
   RouteWaypoint,
+  TrickPlayType,
 } from '../../types/career';
 import {
   buildFormationTemplate,
@@ -34,6 +35,13 @@ interface PlaybookViewProps {
 const EDITABLE_SLOTS: PlaybookRoleSlot[] = ['WR1', 'WR2', 'TE', 'RB', 'FB_WR3', 'LT', 'LG', 'C', 'RG', 'RT'];
 const MOTION_SLOTS: Array<'WR1' | 'WR2' | 'TE' | 'RB'> = ['WR1', 'WR2', 'TE', 'RB'];
 const BLITZER_OPTIONS: DefenseBlitzerId[] = ['LB1', 'LB2', 'CB1', 'CB2', 'S1', 'S2'];
+const TRICK_PLAY_OPTIONS: Array<{ id: 'NONE' | TrickPlayType; label: string }> = [
+  { id: 'NONE', label: 'STANDARD' },
+  { id: 'FLEA_FLICKER', label: 'FLEA FLICKER' },
+  { id: 'HALFBACK_PASS', label: 'HB PASS' },
+  { id: 'DOUBLE_REVERSE_PASS', label: 'DBL REV PASS' },
+  { id: 'HOOK_AND_LADDER', label: 'HOOK & LADDER' },
+];
 
 function MiniPlayDiagram({ play }: { play: CustomOffensivePlay }) {
   const toSvgX = (yYds: number) => 100 + yYds * 3.8;
@@ -160,10 +168,12 @@ export const PlaybookView: React.FC<PlaybookViewProps> = ({
   const [draftName, setDraftName] = useState('CUSTOM SLANT FLOOD');
   const [draftFormation, setDraftFormation] = useState<OffensiveFormation>('SHOTGUN_SPREAD');
   const [draftPlayType, setDraftPlayType] = useState<'PASS' | 'RUN'>('PASS');
+  const [draftTrickType, setDraftTrickType] = useState<'NONE' | TrickPlayType>('NONE');
   const [draftPlayers, setDraftPlayers] = useState<PlaybookPlayerAssignment[]>(() =>
     buildFormationTemplate('SHOTGUN_SPREAD')
   );
   const [draftMotionRole, setDraftMotionRole] = useState<'NONE' | 'WR1' | 'WR2' | 'TE' | 'RB'>('NONE');
+  const [draftMotionOffsetYds, setDraftMotionOffsetYds] = useState<number>(0);
   const [selectedSlot, setSelectedSlot] = useState<PlaybookRoleSlot>('WR1');
   const isDraggingRouteRef = useRef(false);
 
@@ -185,8 +195,10 @@ export const PlaybookView: React.FC<PlaybookViewProps> = ({
     retroAudio.play('click');
     setDraftFormation(form);
     setDraftPlayType(form === 'I_FORM' ? 'RUN' : 'PASS');
+    setDraftTrickType('NONE');
     setDraftPlayers(buildFormationTemplate(form));
     setDraftMotionRole('NONE');
+    setDraftMotionOffsetYds(0);
     setSelectedSlot('WR1');
   };
 
@@ -194,7 +206,9 @@ export const PlaybookView: React.FC<PlaybookViewProps> = ({
     retroAudio.play('click');
     setDraftName('CUSTOM SCRATCH PLAY');
     setDraftPlayType('PASS');
+    setDraftTrickType('NONE');
     setDraftMotionRole('NONE');
+    setDraftMotionOffsetYds(0);
     setDraftPlayers(clearAllRoutesTemplate(draftFormation));
     setSelectedSlot('WR1');
     setNotice('CLEARED ALL ROUTES — CLICK OR DRAG ON FIELD TO DRAW ROUTES!');
@@ -207,10 +221,35 @@ export const PlaybookView: React.FC<PlaybookViewProps> = ({
   const handleSetMotionRole = (role: 'NONE' | 'WR1' | 'WR2' | 'TE' | 'RB') => {
     retroAudio.play('click');
     setDraftMotionRole(role);
+    if (role === 'NONE') {
+      setDraftMotionOffsetYds(0);
+      setDraftPlayers((prev) => prev.map((p) => ({ ...p, motionOffsetYds: 0 })));
+      return;
+    }
+    const targetP = draftPlayers.find((p) => p.slot === role);
+    const defaultOff = targetP ? (targetP.yOffYds < 0 ? 12 : -12) : 12;
+    const chosenOff =
+      role === draftMotionRole && Math.abs(draftMotionOffsetYds) > 0
+        ? draftMotionOffsetYds
+        : defaultOff;
+    setDraftMotionOffsetYds(chosenOff);
     setDraftPlayers((prev) =>
       prev.map((p) => ({
         ...p,
-        motionOffsetYds: p.slot === role ? (p.yOffYds < 0 ? 12 : -12) : 0,
+        motionOffsetYds: p.slot === role ? chosenOff : 0,
+      }))
+    );
+  };
+
+  const handleSetMotionOffset = (nextOffYds: number) => {
+    if (draftMotionRole === 'NONE') return;
+    retroAudio.play('click');
+    const clamped = Math.max(-16, Math.min(16, Math.round(nextOffYds)));
+    setDraftMotionOffsetYds(clamped);
+    setDraftPlayers((prev) =>
+      prev.map((p) => ({
+        ...p,
+        motionOffsetYds: p.slot === draftMotionRole ? clamped : 0,
       }))
     );
   };
@@ -312,6 +351,8 @@ export const PlaybookView: React.FC<PlaybookViewProps> = ({
       playType: draftPlayType,
       createdAt: Date.now(),
       isStock: false,
+      isTrick: draftTrickType !== 'NONE',
+      trickType: draftTrickType !== 'NONE' ? draftTrickType : undefined,
       motionRole: draftMotionRole === 'NONE' ? undefined : draftMotionRole,
       players: JSON.parse(JSON.stringify(draftPlayers)),
     };
@@ -364,11 +405,15 @@ export const PlaybookView: React.FC<PlaybookViewProps> = ({
 
   const handleEditCopy = (play: CustomOffensivePlay) => {
     retroAudio.play('click');
+    const clonedPlayers: PlaybookPlayerAssignment[] = JSON.parse(JSON.stringify(play.players));
+    const motPl = clonedPlayers.find((p) => Math.abs(p.motionOffsetYds ?? 0) > 0.1);
     setDraftName(`${play.name.slice(0, 20)} V2`);
     setDraftFormation(play.formation);
     setDraftPlayType(play.playType);
-    setDraftPlayers(JSON.parse(JSON.stringify(play.players)));
+    setDraftTrickType(play.trickType ?? 'NONE');
+    setDraftPlayers(clonedPlayers);
     setDraftMotionRole(play.motionRole ?? 'NONE');
+    setDraftMotionOffsetYds(motPl?.motionOffsetYds ?? 0);
     setSelectedSlot('WR1');
     setSubTab('DESIGNER');
   };
@@ -783,18 +828,30 @@ export const PlaybookView: React.FC<PlaybookViewProps> = ({
                   if (!mp) return null;
                   const sx = 160 + mp.yOffYds * 5.8;
                   const sy = 150 - mp.xOffYds * 4.2;
-                  const targetY = mp.yOffYds < 0 ? 10 : -10;
-                  const tx = 160 + targetY * 5.8;
+                  const motOff =
+                    typeof mp.motionOffsetYds === 'number' && mp.motionOffsetYds !== 0
+                      ? mp.motionOffsetYds
+                      : draftMotionOffsetYds || (mp.yOffYds < 0 ? 12 : -12);
+                  const targetLatY = Math.max(-16, Math.min(16, mp.yOffYds + motOff));
+                  const tx = 160 + targetLatY * 5.8;
+                  const ty = sy + 2;
+                  const dirSign = tx >= sx ? 1 : -1;
                   return (
-                    <line
-                      x1={sx}
-                      y1={sy}
-                      x2={tx}
-                      y2={sy + 2}
-                      stroke="#38BDF8"
-                      strokeWidth="1.8"
-                      strokeDasharray="3 2"
-                    />
+                    <g>
+                      <line
+                        x1={sx}
+                        y1={sy}
+                        x2={tx}
+                        y2={ty}
+                        stroke="#38BDF8"
+                        strokeWidth="2"
+                        strokeDasharray="3 2"
+                      />
+                      <polygon
+                        points={`${tx},${ty} ${tx - 5 * dirSign},${ty - 3} ${tx - 5 * dirSign},${ty + 3}`}
+                        fill="#38BDF8"
+                      />
+                    </g>
                   );
                 })()}
 
@@ -931,25 +988,53 @@ export const PlaybookView: React.FC<PlaybookViewProps> = ({
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-white/75">TYPE:</span>
-              {(['PASS', 'RUN'] as const).map((pt) => (
-                <button
-                  key={pt}
-                  type="button"
-                  onClick={() => setDraftPlayType(pt)}
-                  className={`px-2.5 py-1 border text-[7px] cursor-pointer ${
-                    draftPlayType === pt
-                      ? 'bg-[#38BDF8] text-black border-white'
-                      : 'bg-[#041E47] text-white border-white/40'
-                  }`}
-                >
-                  {pt}
-                </button>
-              ))}
+            <div className="space-y-1.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-white/75">TYPE:</span>
+                {(['PASS', 'RUN'] as const).map((pt) => (
+                  <button
+                    key={pt}
+                    type="button"
+                    onClick={() => setDraftPlayType(pt)}
+                    className={`px-2.5 py-1 border text-[7px] cursor-pointer ${
+                      draftPlayType === pt
+                        ? 'bg-[#38BDF8] text-black border-white'
+                        : 'bg-[#041E47] text-white border-white/40'
+                    }`}
+                  >
+                    {pt}
+                  </button>
+                ))}
+              </div>
+
+              <div className="space-y-1 pt-1 border-t border-white/20">
+                <div className="text-white/75">TRICK PLAY SPECIAL:</div>
+                <div className="flex flex-wrap gap-1">
+                  {TRICK_PLAY_OPTIONS.map((tp) => (
+                    <button
+                      key={tp.id}
+                      type="button"
+                      onClick={() => {
+                        retroAudio.play('click');
+                        setDraftTrickType(tp.id);
+                        if (tp.id !== 'NONE') setDraftPlayType('PASS');
+                      }}
+                      className={`px-2 py-1 border text-[7px] cursor-pointer ${
+                        draftTrickType === tp.id
+                          ? tp.id === 'NONE'
+                            ? 'bg-[#E8C14B] text-black border-white'
+                            : 'bg-[#38BDF8] text-black border-white'
+                          : 'bg-[#041E47] text-white border-white/40'
+                      }`}
+                    >
+                      {tp.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
             </div>
 
-            <div className="border-t border-white/25 pt-2 space-y-1">
+            <div className="border-t border-white/25 pt-2 space-y-1.5">
               <div className="text-white/75">PRE-SNAP MOTION (M KEY):</div>
               <div className="flex flex-wrap gap-1">
                 <button
@@ -978,6 +1063,52 @@ export const PlaybookView: React.FC<PlaybookViewProps> = ({
                   </button>
                 ))}
               </div>
+              {draftMotionRole !== 'NONE' && (
+                <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleSetMotionOffset(-Math.max(4, Math.abs(draftMotionOffsetYds || 12)))
+                    }
+                    className={`px-2 py-0.5 border text-[7px] cursor-pointer ${
+                      draftMotionOffsetYds < 0
+                        ? 'bg-[#38BDF8] text-black border-white'
+                        : 'bg-[#041E47] text-white border-white/40'
+                    }`}
+                  >
+                    ◀ LEFT
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleSetMotionOffset(Math.max(4, Math.abs(draftMotionOffsetYds || 12)))
+                    }
+                    className={`px-2 py-0.5 border text-[7px] cursor-pointer ${
+                      draftMotionOffsetYds >= 0
+                        ? 'bg-[#38BDF8] text-black border-white'
+                        : 'bg-[#041E47] text-white border-white/40'
+                    }`}
+                  >
+                    RIGHT ▶
+                  </button>
+                  {[4, 8, 12, 16].map((yds) => (
+                    <button
+                      key={yds}
+                      type="button"
+                      onClick={() =>
+                        handleSetMotionOffset((draftMotionOffsetYds < 0 ? -1 : 1) * yds)
+                      }
+                      className={`px-1.5 py-0.5 border text-[7px] cursor-pointer ${
+                        Math.abs(draftMotionOffsetYds) === yds
+                          ? 'bg-[#E8C14B] text-black border-white'
+                          : 'bg-[#041E47] text-white/80 border-white/35'
+                      }`}
+                    >
+                      {yds}Y
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
 
             <div className="border-t border-white/25 pt-2 space-y-1.5">
