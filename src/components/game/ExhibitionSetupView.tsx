@@ -256,6 +256,7 @@ export const ExhibitionSetupView: React.FC<ExhibitionSetupViewProps> = ({
       quarterMinutes,
       playClockSeconds,
     });
+    const useCustomPlaybook = loadGlobalRetroSettings().useCustomPlaybook !== false;
     const prep = prepareRetroBowlExhibitionMatch({
       teamAId: awayTeam.id,
       teamBId: homeTeam.id,
@@ -270,6 +271,7 @@ export const ExhibitionSetupView: React.FC<ExhibitionSetupViewProps> = ({
       playBothSides: controlMode !== 'PLAYER_LOCK',
       evenTeams,
       replaysMode,
+      useCustomPlaybook,
     });
     saveFieldPreset(homeTeam.id, customField);
     setLiveSnapshot(prep.snapshot);
@@ -289,6 +291,7 @@ export const ExhibitionSetupView: React.FC<ExhibitionSetupViewProps> = ({
         uniformChoice={uniformChoice}
         controlMode={controlMode}
         playBothSides={controlMode !== 'PLAYER_LOCK'}
+        useCustomPlaybook={loadGlobalRetroSettings().useCustomPlaybook !== false}
         replaysMode={replaysMode}
         playerName={
           controlMode === 'CPU_VS_CPU'

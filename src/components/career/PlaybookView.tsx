@@ -12,9 +12,11 @@ import {
   TrickPlayType,
 } from '../../types/career';
 import {
+  autoFixFormationLegality,
   buildFormationTemplate,
   clearAllRoutesTemplate,
   DEFENSIVE_SHELL_OPTIONS,
+  DEPRECATED_STOCK_PLAY_IDS,
   getDefaultCustomPlaybook,
   OFFENSIVE_FORMATIONS,
   validateOffensivePlayLegality,
@@ -45,7 +47,7 @@ const TRICK_PLAY_OPTIONS: Array<{ id: 'NONE' | TrickPlayType; label: string }> =
 
 function MiniPlayDiagram({ play }: { play: CustomOffensivePlay }) {
   const toSvgX = (yYds: number) => 100 + yYds * 3.8;
-  const toSvgY = (xYds: number) => 84 - xYds * 2.5;
+  const toSvgY = (xYds: number) => 84 - xYds * 3.4;
   const losY = toSvgY(0);
 
   return (
@@ -55,8 +57,8 @@ function MiniPlayDiagram({ play }: { play: CustomOffensivePlay }) {
       aria-hidden="true"
     >
       <line x1="0" y1={losY} x2="200" y2={losY} stroke="#38BDF8" strokeWidth="1.5" strokeDasharray="4 2" />
-      <line x1="0" y1={toSvgY(10)} x2="200" y2={toSvgY(10)} stroke="#FFFFFF" strokeOpacity="0.25" strokeWidth="1" />
-      <line x1="0" y1={toSvgY(20)} x2="200" y2={toSvgY(20)} stroke="#FFFFFF" strokeOpacity="0.25" strokeWidth="1" />
+      <line x1="0" y1={toSvgY(8)} x2="200" y2={toSvgY(8)} stroke="#FFFFFF" strokeOpacity="0.25" strokeWidth="1" />
+      <line x1="0" y1={toSvgY(16)} x2="200" y2={toSvgY(16)} stroke="#FFFFFF" strokeOpacity="0.25" strokeWidth="1" />
 
       {play.players.map((p) => {
         const sx = toSvgX(p.yOffYds);
@@ -134,15 +136,22 @@ export const PlaybookView: React.FC<PlaybookViewProps> = ({
   const safeBook = useMemo<CustomPlaybookState>(() => {
     const def = getDefaultCustomPlaybook();
     if (!playbook) return def;
-    const existingIds = new Set((playbook.offensive ?? []).map((p) => p.id));
-    const missingTricks = def.offensive.filter((p) => p.isTrick && !existingIds.has(p.id));
-    const mergedOff = playbook.offensive?.length
-      ? [...playbook.offensive, ...missingTricks]
+    const keptExisting = (playbook.offensive ?? []).filter(
+      (p) => !p.isStock || !DEPRECATED_STOCK_PLAY_IDS.has(p.id)
+    );
+    const existingIds = new Set(keptExisting.map((p) => p.id));
+    const missingStock = def.offensive.filter((p) => !existingIds.has(p.id));
+    const mergedOff = keptExisting.length
+      ? [...keptExisting, ...missingStock]
       : def.offensive;
+    const resolvedActiveOff =
+      playbook.activeOffenseId && mergedOff.some((p) => p.id === playbook.activeOffenseId)
+        ? playbook.activeOffenseId
+        : mergedOff[0].id;
     return {
       offensive: mergedOff,
       defensive: playbook.defensive?.length ? playbook.defensive : def.defensive,
-      activeOffenseId: playbook.activeOffenseId || mergedOff[0].id,
+      activeOffenseId: resolvedActiveOff,
       activeDefenseId: playbook.activeDefenseId || def.defensive[0].id,
     };
   }, [playbook]);
@@ -265,43 +274,53 @@ export const PlaybookView: React.FC<PlaybookViewProps> = ({
     const relX = ((clientX - rect.left) / rect.width) * 320;
     const relY = ((clientY - rect.top) / rect.height) * 200;
     const clampedLat = Math.max(-16, Math.min(16, (relX - 160) / 5.8));
-    const clampedDepth = Math.max(-3, Math.min(24, (150 - relY) / 4.2));
+    const clampedDepth = Math.max(-3, Math.min(16, (150 - relY) / 6.5));
     const fieldLatY = Math.round(clampedLat * 2) / 2;
     const fieldDepthX = Math.round(clampedDepth * 2) / 2;
     return {
-      dx: Math.round((fieldDepthX - player.xOffYds) * 2) / 2,
+      dx: Math.max(-4, Math.min(16, Math.round((fieldDepthX - player.xOffYds) * 2) / 2)),
       dy: Math.round((fieldLatY - player.yOffYds) * 2) / 2,
     };
   };
 
   const appendWaypointIfFar = (wp: RouteWaypoint, isDragMove: boolean) => {
     if (!selectedPlayer || selectedPlayer.slot === 'QB') return;
-    updateSelectedPlayer((p) => {
-      const prevWps = p.routeWaypoints ?? [];
-      if (isDragMove && prevWps.length > 0) {
-        const prevAnchor = prevWps.length >= 2 ? prevWps[prevWps.length - 2] : { dx: 0, dy: 0 };
-        const distFromLast = Math.hypot(wp.dx - prevAnchor.dx, wp.dy - prevAnchor.dy);
-        if (prevWps.length < 3 && distFromLast >= 5.5) {
+    setDraftPlayers((prev) => {
+      const hasAnyPrimary = prev.some((pl) => pl.eligible && pl.primaryTarget);
+      return prev.map((p) => {
+        if (p.slot !== selectedSlot) return p;
+        const nextAssign =
+          draftPlayType === 'RUN' && p.slot === 'RB' ? ('RUN_CARRY' as const) : ('PASS_ROUTE' as const);
+        const makePrimary = !hasAnyPrimary && p.eligible && nextAssign === 'PASS_ROUTE' ? true : p.primaryTarget;
+        const prevWps = p.routeWaypoints ?? [];
+        if (isDragMove && prevWps.length > 0) {
+          const prevAnchor = prevWps.length >= 2 ? prevWps[prevWps.length - 2] : { dx: 0, dy: 0 };
+          const distFromLast = Math.hypot(wp.dx - prevAnchor.dx, wp.dy - prevAnchor.dy);
+          if (prevWps.length < 3 && distFromLast >= 4.5) {
+            return {
+              ...p,
+              assignment: nextAssign,
+              primaryTarget: makePrimary,
+              routeWaypoints: [...prevWps, wp].slice(-3),
+            };
+          }
+          const replaced = [...prevWps];
+          replaced[replaced.length - 1] = wp;
           return {
             ...p,
-            assignment: draftPlayType === 'RUN' && p.slot === 'RB' ? 'RUN_CARRY' : 'PASS_ROUTE',
-            routeWaypoints: [...prevWps, wp].slice(-3),
+            assignment: nextAssign,
+            primaryTarget: makePrimary,
+            routeWaypoints: replaced,
           };
         }
-        const replaced = [...prevWps];
-        replaced[replaced.length - 1] = wp;
+        const nextWps: RouteWaypoint[] = [...prevWps, wp].slice(-3);
         return {
           ...p,
-          assignment: draftPlayType === 'RUN' && p.slot === 'RB' ? 'RUN_CARRY' : 'PASS_ROUTE',
-          routeWaypoints: replaced,
+          assignment: nextAssign,
+          primaryTarget: makePrimary,
+          routeWaypoints: nextWps,
         };
-      }
-      const nextWps: RouteWaypoint[] = [...prevWps, wp].slice(-3);
-      return {
-        ...p,
-        assignment: draftPlayType === 'RUN' && p.slot === 'RB' ? 'RUN_CARRY' : 'PASS_ROUTE',
-        routeWaypoints: nextWps,
-      };
+      });
     });
   };
 
@@ -337,15 +356,49 @@ export const PlaybookView: React.FC<PlaybookViewProps> = ({
   };
 
   const handleSaveCustomOffense = () => {
-    if (!legality.valid) {
-      retroAudio.play('error');
-      setNotice('FIX ILLEGAL FORMATION ERRORS BEFORE SAVING!');
-      return;
+    let playersToSave: PlaybookPlayerAssignment[] = JSON.parse(JSON.stringify(draftPlayers));
+    const check = validateOffensivePlayLegality({ players: playersToSave, playType: draftPlayType });
+    if (!check.valid) {
+      playersToSave = autoFixFormationLegality(playersToSave);
+      const recheck = validateOffensivePlayLegality({ players: playersToSave, playType: draftPlayType });
+      if (!recheck.valid) {
+        retroAudio.play('error');
+        setNotice('FIX ILLEGAL FORMATION ERRORS BEFORE SAVING!');
+        return;
+      }
+      setDraftPlayers(playersToSave);
     }
+
+    // Ensure at least one eligible route runner is marked primary & has a route if saving a pass play from scratch
+    if (draftPlayType === 'PASS') {
+      const hasAnyRoute = playersToSave.some(
+        (p) => p.eligible && p.assignment === 'PASS_ROUTE' && (p.routeWaypoints?.length ?? 0) > 0
+      );
+      if (!hasAnyRoute) {
+        const wr1Idx = playersToSave.findIndex((p) => p.slot === 'WR1');
+        if (wr1Idx >= 0) {
+          playersToSave[wr1Idx] = {
+            ...playersToSave[wr1Idx],
+            assignment: 'PASS_ROUTE',
+            primaryTarget: true,
+            routeWaypoints: [{ dx: 6, dy: 0 }, { dx: 9, dy: 4 }],
+          };
+        }
+      } else if (!playersToSave.some((p) => p.eligible && p.primaryTarget)) {
+        const firstRouteIdx = playersToSave.findIndex(
+          (p) => p.eligible && p.assignment === 'PASS_ROUTE' && (p.routeWaypoints?.length ?? 0) > 0
+        );
+        const fallbackIdx = firstRouteIdx >= 0 ? firstRouteIdx : playersToSave.findIndex((p) => p.slot === 'WR1');
+        if (fallbackIdx >= 0) {
+          playersToSave[fallbackIdx] = { ...playersToSave[fallbackIdx], primaryTarget: true };
+        }
+      }
+    }
+
     retroAudio.play('success');
     const cleanName = draftName.trim().toUpperCase() || 'CUSTOM PLAY';
     const newPlay: CustomOffensivePlay = {
-      id: `cust_off_${Date.now()}`,
+      id: `cust_off_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
       name: cleanName.slice(0, 28),
       formation: draftFormation,
       playType: draftPlayType,
@@ -354,7 +407,7 @@ export const PlaybookView: React.FC<PlaybookViewProps> = ({
       isTrick: draftTrickType !== 'NONE',
       trickType: draftTrickType !== 'NONE' ? draftTrickType : undefined,
       motionRole: draftMotionRole === 'NONE' ? undefined : draftMotionRole,
-      players: JSON.parse(JSON.stringify(draftPlayers)),
+      players: playersToSave,
     };
     const nextBook: CustomPlaybookState = {
       ...safeBook,
@@ -363,7 +416,8 @@ export const PlaybookView: React.FC<PlaybookViewProps> = ({
     };
     onUpdatePlaybook(nextBook);
     onSelectOffensePlay?.(newPlay);
-    setNotice(`SAVED "${newPlay.name}" TO PLAYBOOK!`);
+    setOffFilter('ALL');
+    setNotice(`SAVED & ACTIVATED "${newPlay.name}" IN PLAYBOOK!`);
     setSubTab('OFFENSE');
   };
 
@@ -796,8 +850,8 @@ export const PlaybookView: React.FC<PlaybookViewProps> = ({
               onPointerCancel={handleFieldPointerUp}
               className="w-full bg-[#166534] border-2 border-white cursor-crosshair pixelated touch-none"
             >
-              {[-10, 0, 5, 10, 15, 20, 25, 30].map((xd) => {
-                const y = 150 - xd * 4.2;
+              {[-6, 0, 4, 8, 12, 16].map((xd) => {
+                const y = 150 - xd * 6.5;
                 return (
                   <g key={`yd_${xd}`}>
                     <line
@@ -827,7 +881,7 @@ export const PlaybookView: React.FC<PlaybookViewProps> = ({
                   const mp = draftPlayers.find((p) => p.slot === draftMotionRole);
                   if (!mp) return null;
                   const sx = 160 + mp.yOffYds * 5.8;
-                  const sy = 150 - mp.xOffYds * 4.2;
+                  const sy = 150 - mp.xOffYds * 6.5;
                   const motOff =
                     typeof mp.motionOffsetYds === 'number' && mp.motionOffsetYds !== 0
                       ? mp.motionOffsetYds
@@ -858,11 +912,11 @@ export const PlaybookView: React.FC<PlaybookViewProps> = ({
               {/* Routes */}
               {draftPlayers.map((p) => {
                 const sx = 160 + p.yOffYds * 5.8;
-                const sy = 150 - p.xOffYds * 4.2;
+                const sy = 150 - p.xOffYds * 6.5;
                 if (p.routeWaypoints.length === 0) return null;
                 const pts = [`${sx},${sy}`];
                 p.routeWaypoints.forEach((wp) => {
-                  pts.push(`${160 + (p.yOffYds + wp.dy) * 5.8},${150 - (p.xOffYds + wp.dx) * 4.2}`);
+                  pts.push(`${160 + (p.yOffYds + wp.dy) * 5.8},${150 - (p.xOffYds + wp.dx) * 6.5}`);
                 });
                 const isSel = p.slot === selectedSlot;
                 const col = p.primaryTarget ? '#EF4444' : isSel ? '#38BDF8' : '#E8C14B';
@@ -878,7 +932,7 @@ export const PlaybookView: React.FC<PlaybookViewProps> = ({
                       <circle
                         key={idx}
                         cx={160 + (p.yOffYds + wp.dy) * 5.8}
-                        cy={150 - (p.xOffYds + wp.dx) * 4.2}
+                        cy={150 - (p.xOffYds + wp.dx) * 6.5}
                         r={idx === p.routeWaypoints.length - 1 ? 3.5 : 2.2}
                         fill={col}
                       />
@@ -890,7 +944,7 @@ export const PlaybookView: React.FC<PlaybookViewProps> = ({
               {/* Players */}
               {draftPlayers.map((p) => {
                 const cx = 160 + p.yOffYds * 5.8;
-                const cy = 150 - p.xOffYds * 4.2;
+                const cy = 150 - p.xOffYds * 6.5;
                 const isSel = p.slot === selectedSlot;
                 return (
                   <g
@@ -937,8 +991,22 @@ export const PlaybookView: React.FC<PlaybookViewProps> = ({
             </svg>
 
             {!legality.valid && (
-              <div className="bg-[#7F1D1D] border-2 border-[#EF4444] p-2 space-y-1 text-[7px] text-white">
-                <div className="font-bold text-[#FCA5A5]">ILLEGAL FORMATION — CANNOT SAVE UNTIL FIXED:</div>
+              <div className="bg-[#7F1D1D] border-2 border-[#EF4444] p-2 space-y-1.5 text-[7px] text-white">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="font-bold text-[#FCA5A5]">ILLEGAL FORMATION:</div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      retroAudio.play('click');
+                      setDraftPlayers((prev) => autoFixFormationLegality(prev));
+                      setNotice('AUTO-FIXED FORMATION LEGALITY (7 ON LOS · 4 BACKFIELD)');
+                    }}
+                    className="rb-pixel-btn bg-[#E8C14B] text-black px-2 py-1 text-[7px]"
+                    style={{ textShadow: 'none' }}
+                  >
+                    AUTO-FIX FORMATION
+                  </button>
+                </div>
                 {legality.errors.map((err, i) => (
                   <div key={i}>• {err}</div>
                 ))}
@@ -1216,11 +1284,12 @@ export const PlaybookView: React.FC<PlaybookViewProps> = ({
 
             <button
               type="button"
-              disabled={!legality.valid}
               onClick={handleSaveCustomOffense}
-              className="rb-pixel-btn bg-[#39B44A] text-white w-full py-2.5 text-[9px] disabled:opacity-45 disabled:cursor-not-allowed"
+              className={`rb-pixel-btn w-full py-2.5 text-[9px] text-white ${
+                legality.valid ? 'bg-[#39B44A]' : 'bg-[#D97706]'
+              }`}
             >
-              {legality.valid ? 'SAVE LEGAL PLAY TO PLAYBOOK ✓' : 'FIX ILLEGAL FORMATION FIRST'}
+              {legality.valid ? 'SAVE LEGAL PLAY TO PLAYBOOK ✓' : 'AUTO-FIX & SAVE PLAY ✓'}
             </button>
           </div>
         </div>

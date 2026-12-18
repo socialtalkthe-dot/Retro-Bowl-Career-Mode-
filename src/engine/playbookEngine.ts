@@ -49,8 +49,8 @@ export function buildFormationTemplate(formation: OffensiveFormation): PlaybookP
     case 'SHOTGUN_SPREAD':
       return [
         ...ol,
-        { slot: 'WR1', label: 'WR1', eligible: true, onLos: true, xOffYds: 0, yOffYds: -15, assignment: 'PASS_ROUTE', routeWaypoints: [{ dx: 8, dy: 0 }, { dx: 15, dy: 4 }], primaryTarget: true },
-        { slot: 'WR2', label: 'WR2', eligible: true, onLos: true, xOffYds: 0, yOffYds: 15, assignment: 'PASS_ROUTE', routeWaypoints: [{ dx: 10, dy: 0 }, { dx: 16, dy: 0 }] },
+        { slot: 'WR1', label: 'WR1', eligible: true, onLos: true, xOffYds: 0, yOffYds: -15, assignment: 'PASS_ROUTE', routeWaypoints: [{ dx: 7, dy: 0 }, { dx: 14, dy: 4 }], primaryTarget: true },
+        { slot: 'WR2', label: 'WR2', eligible: true, onLos: true, xOffYds: 0, yOffYds: 15, assignment: 'PASS_ROUTE', routeWaypoints: [{ dx: 9, dy: 0 }, { dx: 15, dy: 0 }] },
         { slot: 'TE', label: 'SLOT', eligible: true, onLos: false, xOffYds: -1.6, yOffYds: -9, assignment: 'PASS_ROUTE', routeWaypoints: [{ dx: 5, dy: 0 }, { dx: 8, dy: 6 }] },
         { slot: 'QB', label: 'QB', eligible: false, onLos: false, xOffYds: -5, yOffYds: 0, assignment: 'QB_READ', routeWaypoints: [] },
         { slot: 'RB', label: 'RB', eligible: true, onLos: false, xOffYds: -5.2, yOffYds: 2.8, assignment: 'PASS_ROUTE', routeWaypoints: [{ dx: 2, dy: 5 }, { dx: 5, dy: 8 }] },
@@ -69,9 +69,9 @@ export function buildFormationTemplate(formation: OffensiveFormation): PlaybookP
     case 'EMPTY_5_WIDE':
       return [
         ...ol,
-        { slot: 'WR1', label: 'WR1', eligible: true, onLos: true, xOffYds: 0, yOffYds: -16, assignment: 'PASS_ROUTE', routeWaypoints: [{ dx: 10, dy: 0 }, { dx: 18, dy: 0 }], primaryTarget: true },
+        { slot: 'WR1', label: 'WR1', eligible: true, onLos: true, xOffYds: 0, yOffYds: -16, assignment: 'PASS_ROUTE', routeWaypoints: [{ dx: 8, dy: 0 }, { dx: 15, dy: 0 }], primaryTarget: true },
         { slot: 'WR2', label: 'WR2', eligible: true, onLos: true, xOffYds: 0, yOffYds: 16, assignment: 'PASS_ROUTE', routeWaypoints: [{ dx: 6, dy: 0 }, { dx: 9, dy: -6 }] },
-        { slot: 'TE', label: 'TE', eligible: true, onLos: false, xOffYds: -1.6, yOffYds: -8, assignment: 'PASS_ROUTE', routeWaypoints: [{ dx: 9, dy: 0 }, { dx: 14, dy: 5 }] },
+        { slot: 'TE', label: 'TE', eligible: true, onLos: false, xOffYds: -1.6, yOffYds: -8, assignment: 'PASS_ROUTE', routeWaypoints: [{ dx: 8, dy: 0 }, { dx: 13, dy: 5 }] },
         { slot: 'FB_WR3', label: 'WR3', eligible: true, onLos: false, xOffYds: -1.6, yOffYds: 9.5, assignment: 'PASS_ROUTE', routeWaypoints: [{ dx: 5, dy: 0 }, { dx: 5, dy: -6 }] },
         { slot: 'RB', label: 'SLOT', eligible: true, onLos: false, xOffYds: -2.2, yOffYds: -12, assignment: 'PASS_ROUTE', routeWaypoints: [{ dx: 3, dy: 3 }, { dx: 10, dy: 1 }] },
         { slot: 'QB', label: 'QB', eligible: false, onLos: false, xOffYds: -5.2, yOffYds: 0, assignment: 'QB_READ', routeWaypoints: [] },
@@ -81,7 +81,7 @@ export function buildFormationTemplate(formation: OffensiveFormation): PlaybookP
         ...ol,
         { slot: 'TE', label: 'TE1', eligible: true, onLos: true, xOffYds: 0, yOffYds: 6.4, assignment: 'PASS_ROUTE', routeWaypoints: [{ dx: 7, dy: 0 }, { dx: 12, dy: -4 }], primaryTarget: true },
         { slot: 'FB_WR3', label: 'TE2', eligible: true, onLos: true, xOffYds: 0, yOffYds: -6.4, assignment: 'PASS_BLOCK', routeWaypoints: [] },
-        { slot: 'WR1', label: 'WR1', eligible: true, onLos: false, xOffYds: -1.6, yOffYds: -14, assignment: 'PASS_ROUTE', routeWaypoints: [{ dx: 11, dy: 0 }, { dx: 17, dy: 4 }] },
+        { slot: 'WR1', label: 'WR1', eligible: true, onLos: false, xOffYds: -1.6, yOffYds: -14, assignment: 'PASS_ROUTE', routeWaypoints: [{ dx: 9, dy: 0 }, { dx: 15, dy: 4 }] },
         { slot: 'WR2', label: 'WR2', eligible: true, onLos: false, xOffYds: -1.6, yOffYds: 14, assignment: 'PASS_ROUTE', routeWaypoints: [{ dx: 8, dy: 0 }, { dx: 12, dy: 0 }] },
         { slot: 'QB', label: 'QB', eligible: false, onLos: false, xOffYds: -2.0, yOffYds: 0, assignment: 'QB_READ', routeWaypoints: [] },
         { slot: 'RB', label: 'RB', eligible: true, onLos: false, xOffYds: -5.8, yOffYds: 0, assignment: 'PASS_ROUTE', routeWaypoints: [{ dx: 2, dy: 6 }, { dx: 5, dy: 9 }] },
@@ -93,7 +93,7 @@ export function buildFormationTemplate(formation: OffensiveFormation): PlaybookP
         { slot: 'TE', label: 'TE', eligible: true, onLos: true, xOffYds: 0, yOffYds: 6.4, assignment: 'PASS_ROUTE', routeWaypoints: [{ dx: 6, dy: 0 }, { dx: 10, dy: -5 }] },
         { slot: 'WR1', label: 'WR1', eligible: true, onLos: true, xOffYds: 0, yOffYds: -14.5, assignment: 'PASS_ROUTE', routeWaypoints: [{ dx: 8, dy: 0 }, { dx: 14, dy: 5 }], primaryTarget: true },
         { slot: 'WR2', label: 'WR2', eligible: true, onLos: false, xOffYds: -1.6, yOffYds: 14, assignment: 'PASS_ROUTE', routeWaypoints: [{ dx: 5, dy: 0 }, { dx: 5, dy: -6 }] },
-        { slot: 'FB_WR3', label: 'WR3', eligible: true, onLos: false, xOffYds: -1.6, yOffYds: -9.5, assignment: 'PASS_ROUTE', routeWaypoints: [{ dx: 10, dy: 0 }, { dx: 16, dy: 0 }] },
+        { slot: 'FB_WR3', label: 'WR3', eligible: true, onLos: false, xOffYds: -1.6, yOffYds: -9.5, assignment: 'PASS_ROUTE', routeWaypoints: [{ dx: 9, dy: 0 }, { dx: 14, dy: 0 }] },
         { slot: 'QB', label: 'QB', eligible: false, onLos: false, xOffYds: -2.2, yOffYds: 0, assignment: 'QB_READ', routeWaypoints: [] },
         { slot: 'RB', label: 'RB', eligible: true, onLos: false, xOffYds: -6.0, yOffYds: 0, assignment: 'PASS_ROUTE', routeWaypoints: [{ dx: 1, dy: 5 }, { dx: 4, dy: 8 }] },
       ];
@@ -114,6 +114,63 @@ export function clearAllRoutesTemplate(formation: OffensiveFormation): PlaybookP
       routeWaypoints: [],
       primaryTarget: false,
     };
+  });
+}
+
+export function autoFixFormationLegality(players: PlaybookPlayerAssignment[]): PlaybookPlayerAssignment[] {
+  const base = players.length === 11 ? players : buildFormationTemplate('SINGLEBACK');
+  const skills = base.filter((p) => !OL_SLOTS.has(p.slot) && p.slot !== 'QB');
+  const sortedByLat = [...skills].sort((a, b) => a.yOffYds - b.yOffYds);
+  const leftEndSlot = sortedByLat[0]?.slot;
+  const rightEndSlot = sortedByLat[sortedByLat.length - 1]?.slot;
+
+  const fixed = base.map((p) => {
+    if (OL_SLOTS.has(p.slot)) {
+      return {
+        ...p,
+        onLos: true,
+        xOffYds: 0,
+        assignment: 'PASS_BLOCK' as const,
+        routeWaypoints: [],
+        primaryTarget: false,
+      };
+    }
+    if (p.slot === 'QB') {
+      return {
+        ...p,
+        onLos: false,
+        xOffYds: Math.min(-1.8, p.xOffYds || -2.2),
+        assignment: 'QB_READ' as const,
+        routeWaypoints: [],
+        primaryTarget: false,
+      };
+    }
+    const isEnd = p.slot === leftEndSlot || p.slot === rightEndSlot;
+    let clampedY = Math.max(-20, Math.min(20, p.yOffYds));
+    if (p.slot === leftEndSlot && clampedY > -5.5) clampedY = -12;
+    if (p.slot === rightEndSlot && clampedY < 5.5) clampedY = 12;
+    const clampedWps = (p.routeWaypoints ?? []).map((wp) => {
+      const nextDx = Math.max(-3, Math.min(16, wp.dx));
+      const nextDy = Math.max(-22 - clampedY, Math.min(22 - clampedY, wp.dy));
+      return { dx: nextDx, dy: nextDy };
+    });
+    return {
+      ...p,
+      onLos: isEnd,
+      xOffYds: isEnd ? 0 : Math.min(-1.5, p.xOffYds || -1.8),
+      yOffYds: clampedY,
+      routeWaypoints: clampedWps,
+    };
+  });
+
+  // Ensure exactly one motion player max
+  let seenMotion = false;
+  return fixed.map((p) => {
+    if (Math.abs(p.motionOffsetYds ?? 0) > 0.1) {
+      if (seenMotion) return { ...p, motionOffsetYds: 0 };
+      seenMotion = true;
+    }
+    return p;
   });
 }
 
@@ -147,7 +204,7 @@ export function serializeOffensivePlayForEngine(play: CustomOffensivePlay): Seri
       blockAssignment: isBlock,
       motionOffsetYds: typeof p.motionOffsetYds === 'number' ? p.motionOffsetYds : 0,
       waypoints: (p.routeWaypoints ?? []).map((wp) => ({
-        dxYds: wp.dx,
+        dxYds: Math.max(-4, Math.min(16, wp.dx)),
         dyYds: wp.dy,
       })),
     });
@@ -228,7 +285,7 @@ export function validateOffensivePlayLegality(play: {
     // Bounds check on route waypoints
     for (const wp of p.routeWaypoints) {
       const targetY = p.yOffYds + wp.dy;
-      if (Math.abs(targetY) > 24.5 || wp.dx < -4 || wp.dx > 45) {
+      if (Math.abs(targetY) > 24.5 || wp.dx < -6 || wp.dx > 28) {
         errors.push(`OUT-OF-BOUNDS ROUTE ON ${p.label}.`);
         break;
       }
@@ -260,156 +317,113 @@ export function validateOffensivePlayLegality(play: {
   };
 }
 
+export const DEPRECATED_STOCK_PLAY_IDS = new Set([
+  'stock_spread_stick',
+  'stock_iform_pa_post',
+  'stock_empty_slants',
+  'stock_twinte_power',
+]);
+
 export function getDefaultStockOffensivePlays(): CustomOffensivePlay[] {
+  // === 7 BASIC PASSING PLAYS (ALL ROUTES <= 16 YARDS) ===
   const sbackSlant = buildFormationTemplate('SINGLEBACK');
   const spreadVerts = buildFormationTemplate('SHOTGUN_SPREAD').map((p) =>
     p.slot === 'WR1' || p.slot === 'WR2' || p.slot === 'TE' || p.slot === 'FB_WR3'
-      ? { ...p, assignment: 'PASS_ROUTE' as const, routeWaypoints: [{ dx: 10, dy: 0 }, { dx: 24, dy: 0 }] }
+      ? { ...p, assignment: 'PASS_ROUTE' as const, routeWaypoints: [{ dx: 8, dy: 0 }, { dx: 15, dy: 0 }] }
       : p
   );
   const spreadMesh = buildFormationTemplate('SHOTGUN_SPREAD').map((p) => {
-    if (p.slot === 'TE') return { ...p, routeWaypoints: [{ dx: 4, dy: 4 }, { dx: 6, dy: 14 }], primaryTarget: true };
-    if (p.slot === 'FB_WR3') return { ...p, routeWaypoints: [{ dx: 5, dy: -4 }, { dx: 7, dy: -14 }] };
-    if (p.slot === 'WR1') return { ...p, routeWaypoints: [{ dx: 8, dy: 0 }, { dx: 15, dy: 6 }] };
-    if (p.slot === 'WR2') return { ...p, routeWaypoints: [{ dx: 12, dy: 0 }, { dx: 18, dy: 0 }] };
+    if (p.slot === 'TE') return { ...p, routeWaypoints: [{ dx: 4, dy: 4 }, { dx: 6, dy: 12 }], primaryTarget: true };
+    if (p.slot === 'FB_WR3') return { ...p, routeWaypoints: [{ dx: 5, dy: -4 }, { dx: 7, dy: -12 }] };
+    if (p.slot === 'WR1') return { ...p, routeWaypoints: [{ dx: 8, dy: 0 }, { dx: 14, dy: 5 }] };
+    if (p.slot === 'WR2') return { ...p, routeWaypoints: [{ dx: 10, dy: 0 }, { dx: 15, dy: 0 }] };
     return p;
   });
-  const iFormSweep = buildFormationTemplate('I_FORM');
   const emptyQuick = buildFormationTemplate('EMPTY_5_WIDE');
   const twinTePost = buildFormationTemplate('TWIN_TE');
+  const sbPaBoot = buildFormationTemplate('SINGLEBACK').map((p) => {
+    if (p.slot === 'WR1') return { ...p, routeWaypoints: [{ dx: 8, dy: 0 }, { dx: 14, dy: 7 }], primaryTarget: true };
+    if (p.slot === 'TE') return { ...p, routeWaypoints: [{ dx: 3, dy: 3 }, { dx: 5, dy: 8 }] };
+    if (p.slot === 'WR2') return { ...p, routeWaypoints: [{ dx: 10, dy: 0 }, { dx: 15, dy: -4 }] };
+    if (p.slot === 'RB') return { ...p, assignment: 'PASS_BLOCK' as const, routeWaypoints: [] };
+    return p;
+  });
+  const twinTeCurlFlat = buildFormationTemplate('TWIN_TE').map((p) => {
+    if (p.slot === 'WR1') return { ...p, routeWaypoints: [{ dx: 11, dy: 0 }, { dx: 9, dy: 2 }], primaryTarget: true };
+    if (p.slot === 'WR2') return { ...p, routeWaypoints: [{ dx: 11, dy: 0 }, { dx: 9, dy: -2 }] };
+    if (p.slot === 'TE') return { ...p, routeWaypoints: [{ dx: 3, dy: 4 }, { dx: 4, dy: 8 }] };
+    if (p.slot === 'RB') return { ...p, routeWaypoints: [{ dx: 1, dy: -5 }, { dx: 3, dy: -8 }] };
+    return p;
+  });
 
-  // 4 Signature Trick Plays
+  // === 4 BASIC RUN PLAYS ===
+  const iFormSweep = buildFormationTemplate('I_FORM');
+  const sbInsideZone = buildFormationTemplate('SINGLEBACK').map((p) => {
+    if (p.slot === 'RB') return { ...p, assignment: 'RUN_CARRY' as const, routeWaypoints: [{ dx: 2, dy: 0 }, { dx: 10, dy: 2 }], primaryTarget: true };
+    if (p.slot === 'TE') return { ...p, assignment: 'RUN_BLOCK' as const, routeWaypoints: [] };
+    return p;
+  });
+  const sbCounter = buildFormationTemplate('SINGLEBACK').map((p) => {
+    if (p.slot === 'RB') return { ...p, assignment: 'RUN_CARRY' as const, routeWaypoints: [{ dx: 0, dy: -3 }, { dx: 9, dy: -5 }], primaryTarget: true };
+    if (p.slot === 'TE') return { ...p, assignment: 'RUN_BLOCK' as const, routeWaypoints: [] };
+    return p;
+  });
+  const spreadRbDraw = buildFormationTemplate('SHOTGUN_SPREAD').map((p) => {
+    if (p.slot === 'RB') return { ...p, assignment: 'RUN_CARRY' as const, routeWaypoints: [{ dx: 1, dy: 1 }, { dx: 11, dy: 2 }], primaryTarget: true };
+    if (p.slot === 'WR1') return { ...p, routeWaypoints: [{ dx: 10, dy: 0 }], primaryTarget: false };
+    if (p.slot === 'WR2') return { ...p, routeWaypoints: [{ dx: 10, dy: 0 }] };
+    return p;
+  });
+
+  // === 4 SIGNATURE TRICK PLAYS (ALL ROUTES <= 16 YARDS) ===
   const fleaFlicker = buildFormationTemplate('SINGLEBACK').map((p) => {
-    if (p.slot === 'WR1') return { ...p, routeWaypoints: [{ dx: 9, dy: 0 }, { dx: 26, dy: 3 }], primaryTarget: true };
-    if (p.slot === 'WR2') return { ...p, routeWaypoints: [{ dx: 12, dy: 0 }, { dx: 24, dy: -6 }] };
-    if (p.slot === 'TE') return { ...p, routeWaypoints: [{ dx: 7, dy: 0 }, { dx: 14, dy: -5 }] };
+    if (p.slot === 'WR1') return { ...p, routeWaypoints: [{ dx: 8, dy: 0 }, { dx: 16, dy: 3 }], primaryTarget: true };
+    if (p.slot === 'WR2') return { ...p, routeWaypoints: [{ dx: 9, dy: 0 }, { dx: 15, dy: -5 }] };
+    if (p.slot === 'TE') return { ...p, routeWaypoints: [{ dx: 6, dy: 0 }, { dx: 12, dy: -4 }] };
     if (p.slot === 'RB') return { ...p, assignment: 'RUN_CARRY' as const, routeWaypoints: [{ dx: -2, dy: 2 }, { dx: 2, dy: 6 }] };
     return p;
   });
 
   const halfbackPass = buildFormationTemplate('I_FORM').map((p) => {
-    if (p.slot === 'WR1') return { ...p, assignment: 'PASS_ROUTE' as const, routeWaypoints: [{ dx: 10, dy: 0 }, { dx: 24, dy: 2 }], primaryTarget: true };
-    if (p.slot === 'WR2') return { ...p, assignment: 'PASS_ROUTE' as const, routeWaypoints: [{ dx: 8, dy: 0 }, { dx: 18, dy: -6 }] };
+    if (p.slot === 'WR1') return { ...p, assignment: 'PASS_ROUTE' as const, routeWaypoints: [{ dx: 8, dy: 0 }, { dx: 16, dy: 2 }], primaryTarget: true };
+    if (p.slot === 'WR2') return { ...p, assignment: 'PASS_ROUTE' as const, routeWaypoints: [{ dx: 7, dy: 0 }, { dx: 14, dy: -5 }] };
     if (p.slot === 'TE') return { ...p, assignment: 'PASS_ROUTE' as const, routeWaypoints: [{ dx: 6, dy: 0 }, { dx: 11, dy: -3 }] };
     if (p.slot === 'RB') return { ...p, assignment: 'PASS_ROUTE' as const, routeWaypoints: [{ dx: 0, dy: 7 }, { dx: 2, dy: 9 }] };
     return p;
   });
 
   const doubleReversePass = buildFormationTemplate('SHOTGUN_SPREAD').map((p) => {
-    if (p.slot === 'WR2') return { ...p, assignment: 'PASS_ROUTE' as const, routeWaypoints: [{ dx: 8, dy: -2 }, { dx: 22, dy: -4 }], primaryTarget: true };
-    if (p.slot === 'WR1') return { ...p, assignment: 'PASS_ROUTE' as const, routeWaypoints: [{ dx: 2, dy: 10 }, { dx: 16, dy: 12 }] };
-    if (p.slot === 'TE') return { ...p, assignment: 'PASS_ROUTE' as const, routeWaypoints: [{ dx: 10, dy: 0 }, { dx: 20, dy: 5 }] };
+    if (p.slot === 'WR2') return { ...p, assignment: 'PASS_ROUTE' as const, routeWaypoints: [{ dx: 7, dy: -2 }, { dx: 15, dy: -4 }], primaryTarget: true };
+    if (p.slot === 'WR1') return { ...p, assignment: 'PASS_ROUTE' as const, routeWaypoints: [{ dx: 2, dy: 9 }, { dx: 13, dy: 11 }] };
+    if (p.slot === 'TE') return { ...p, assignment: 'PASS_ROUTE' as const, routeWaypoints: [{ dx: 8, dy: 0 }, { dx: 14, dy: 4 }] };
     if (p.slot === 'RB') return { ...p, assignment: 'RUN_BLOCK' as const, routeWaypoints: [] };
     return p;
   });
 
   const hookAndLadder = buildFormationTemplate('SHOTGUN_SPREAD').map((p) => {
-    if (p.slot === 'WR1') return { ...p, routeWaypoints: [{ dx: 9, dy: 0 }, { dx: 8, dy: 4 }], primaryTarget: true };
-    if (p.slot === 'TE') return { ...p, routeWaypoints: [{ dx: 5, dy: -2 }, { dx: 9, dy: -7 }, { dx: 22, dy: -9 }] };
-    if (p.slot === 'WR2') return { ...p, routeWaypoints: [{ dx: 14, dy: 0 }, { dx: 22, dy: 2 }] };
-    if (p.slot === 'FB_WR3') return { ...p, routeWaypoints: [{ dx: 8, dy: 0 }, { dx: 16, dy: -6 }] };
+    if (p.slot === 'WR1') return { ...p, routeWaypoints: [{ dx: 8, dy: 0 }, { dx: 7, dy: 4 }], primaryTarget: true };
+    if (p.slot === 'TE') return { ...p, routeWaypoints: [{ dx: 5, dy: -2 }, { dx: 9, dy: -7 }, { dx: 15, dy: -9 }] };
+    if (p.slot === 'WR2') return { ...p, routeWaypoints: [{ dx: 10, dy: 0 }, { dx: 15, dy: 2 }] };
+    if (p.slot === 'FB_WR3') return { ...p, routeWaypoints: [{ dx: 7, dy: 0 }, { dx: 13, dy: -5 }] };
     return p;
   });
 
   return [
-    {
-      id: 'stock_sb_slant_corner',
-      name: 'SINGLEBACK SLANT POST',
-      formation: 'SINGLEBACK',
-      playType: 'PASS',
-      createdAt: 1,
-      isStock: true,
-      players: sbackSlant,
-    },
-    {
-      id: 'stock_spread_verts',
-      name: 'SPREAD FOUR VERTICALS',
-      formation: 'SHOTGUN_SPREAD',
-      playType: 'PASS',
-      createdAt: 2,
-      isStock: true,
-      players: spreadVerts,
-    },
-    {
-      id: 'stock_spread_mesh',
-      name: 'SHOTGUN MESH CROSS',
-      formation: 'SHOTGUN_SPREAD',
-      playType: 'PASS',
-      createdAt: 3,
-      isStock: true,
-      players: spreadMesh,
-    },
-    {
-      id: 'stock_iform_sweep',
-      name: 'I-FORM TOSS SWEEP',
-      formation: 'I_FORM',
-      playType: 'RUN',
-      createdAt: 4,
-      isStock: true,
-      players: iFormSweep,
-    },
-    {
-      id: 'stock_empty_quick',
-      name: 'EMPTY 5-WIDE QUICK GAME',
-      formation: 'EMPTY_5_WIDE',
-      playType: 'PASS',
-      createdAt: 5,
-      isStock: true,
-      players: emptyQuick,
-    },
-    {
-      id: 'stock_twinte_seam',
-      name: 'TWIN TE SEAM FLOOD',
-      formation: 'TWIN_TE',
-      playType: 'PASS',
-      createdAt: 6,
-      isStock: true,
-      players: twinTePost,
-    },
-    {
-      id: 'trick_flea_flicker',
-      name: 'FLEA FLICKER',
-      formation: 'SINGLEBACK',
-      playType: 'PASS',
-      createdAt: 7,
-      isStock: true,
-      isTrick: true,
-      trickType: 'FLEA_FLICKER',
-      players: fleaFlicker,
-    },
-    {
-      id: 'trick_halfback_pass',
-      name: 'HALFBACK PASS',
-      formation: 'I_FORM',
-      playType: 'PASS',
-      createdAt: 8,
-      isStock: true,
-      isTrick: true,
-      trickType: 'HALFBACK_PASS',
-      players: halfbackPass,
-    },
-    {
-      id: 'trick_double_reverse_pass',
-      name: 'DOUBLE REVERSE PASS',
-      formation: 'SHOTGUN_SPREAD',
-      playType: 'PASS',
-      createdAt: 9,
-      isStock: true,
-      isTrick: true,
-      trickType: 'DOUBLE_REVERSE_PASS',
-      players: doubleReversePass,
-    },
-    {
-      id: 'trick_hook_and_ladder',
-      name: 'HOOK & LADDER',
-      formation: 'SHOTGUN_SPREAD',
-      playType: 'PASS',
-      createdAt: 10,
-      isStock: true,
-      isTrick: true,
-      trickType: 'HOOK_AND_LADDER',
-      players: hookAndLadder,
-    },
+    { id: 'stock_sb_slant_corner', name: 'SINGLEBACK SLANT POST', formation: 'SINGLEBACK', playType: 'PASS', createdAt: 1, isStock: true, players: sbackSlant },
+    { id: 'stock_spread_verts', name: 'SPREAD FOUR VERTICALS', formation: 'SHOTGUN_SPREAD', playType: 'PASS', createdAt: 2, isStock: true, players: spreadVerts },
+    { id: 'stock_spread_mesh', name: 'SHOTGUN MESH CROSS', formation: 'SHOTGUN_SPREAD', playType: 'PASS', createdAt: 3, isStock: true, players: spreadMesh },
+    { id: 'stock_empty_quick', name: 'EMPTY 5-WIDE QUICK GAME', formation: 'EMPTY_5_WIDE', playType: 'PASS', createdAt: 5, isStock: true, players: emptyQuick },
+    { id: 'stock_twinte_seam', name: 'TWIN TE SEAM FLOOD', formation: 'TWIN_TE', playType: 'PASS', createdAt: 6, isStock: true, players: twinTePost },
+    { id: 'stock_sb_pa_boot', name: 'PA BOOTLEG CROSS', formation: 'SINGLEBACK', playType: 'PASS', createdAt: 11, isStock: true, players: sbPaBoot },
+    { id: 'stock_twinte_curl_flat', name: 'TWIN TE CURL FLAT', formation: 'TWIN_TE', playType: 'PASS', createdAt: 15, isStock: true, players: twinTeCurlFlat },
+    { id: 'stock_iform_sweep', name: 'I-FORM TOSS SWEEP', formation: 'I_FORM', playType: 'RUN', createdAt: 4, isStock: true, players: iFormSweep },
+    { id: 'stock_sb_inside_zone', name: 'INSIDE ZONE DIVE', formation: 'SINGLEBACK', playType: 'RUN', createdAt: 7, isStock: true, players: sbInsideZone },
+    { id: 'stock_sb_counter', name: 'WEAK COUNTER TRAP', formation: 'SINGLEBACK', playType: 'RUN', createdAt: 8, isStock: true, players: sbCounter },
+    { id: 'stock_spread_draw', name: 'SHOTGUN RB DRAW', formation: 'SHOTGUN_SPREAD', playType: 'RUN', createdAt: 9, isStock: true, players: spreadRbDraw },
+    { id: 'trick_flea_flicker', name: 'FLEA FLICKER', formation: 'SINGLEBACK', playType: 'PASS', createdAt: 16, isStock: true, isTrick: true, trickType: 'FLEA_FLICKER', players: fleaFlicker },
+    { id: 'trick_halfback_pass', name: 'HALFBACK PASS', formation: 'I_FORM', playType: 'PASS', createdAt: 17, isStock: true, isTrick: true, trickType: 'HALFBACK_PASS', players: halfbackPass },
+    { id: 'trick_double_reverse_pass', name: 'DOUBLE REVERSE PASS', formation: 'SHOTGUN_SPREAD', playType: 'PASS', createdAt: 18, isStock: true, isTrick: true, trickType: 'DOUBLE_REVERSE_PASS', players: doubleReversePass },
+    { id: 'trick_hook_and_ladder', name: 'HOOK & LADDER', formation: 'SHOTGUN_SPREAD', playType: 'PASS', createdAt: 19, isStock: true, isTrick: true, trickType: 'HOOK_AND_LADDER', players: hookAndLadder },
   ];
 }
 

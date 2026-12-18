@@ -1,13 +1,16 @@
 import {
   collection,
   doc,
+  type DocumentData,
   getDoc,
   getDocs,
   limit,
   orderBy,
   query,
+  type QueryDocumentSnapshot,
   serverTimestamp,
   setDoc,
+  startAfter,
   updateDoc,
   where,
 } from 'firebase/firestore';
@@ -266,7 +269,7 @@ function readLocalRankings(): RankingProfile[] {
 
 function writeLocalRankings(list: RankingProfile[]): void {
   try {
-    localStorage.setItem(RANKINGS_STORAGE_KEY, JSON.stringify(list.slice(0, 200)));
+    localStorage.setItem(RANKINGS_STORAGE_KEY, JSON.stringify(list.slice(0, 2000)));
   } catch {
     // Ignore storage issues
   }
@@ -360,30 +363,77 @@ export async function fetchMyRankingFromFirestore(uid: string): Promise<RankingP
   }
 }
 
-export async function fetchFirestoreRankings(
-  region: 'ALL' | GlobalRegion = 'ALL',
-  myUidHint?: string | null
-): Promise<RankingProfile[]> {
-  if (!db) return getAllSeededAndLocalRankings(region);
+export type LeaderboardSortKey = 'ELO' | 'LEGACY';
+
+export interface RankingsPageResult {
+  profiles: RankingProfile[];
+  nextCursor: QueryDocumentSnapshot<DocumentData> | null;
+  hasMore: boolean;
+  usedFallback: boolean;
+}
+
+export async function fetchFirestoreRankingsPage(params: {
+  region?: 'ALL' | GlobalRegion;
+  board?: LeaderboardSortKey;
+  pageSize?: number;
+  cursor?: QueryDocumentSnapshot<DocumentData> | null;
+  forceFallbackQuery?: boolean;
+  myUidHint?: string | null;
+}): Promise<RankingsPageResult> {
+  const region = params.region ?? 'ALL';
+  const board = params.board ?? 'ELO';
+  const safeLimit = Math.max(1, Math.min(100, Math.round(params.pageSize ?? 100)));
+  const orderField = board === 'LEGACY' ? 'legacyScore' : 'onlineElo';
+
+  if (!db) {
+    return {
+      profiles: params.cursor ? [] : getAllSeededAndLocalRankings(region),
+      nextCursor: null,
+      hasMore: false,
+      usedFallback: true,
+    };
+  }
   await ensureFirebaseAnonymousSession().catch(() => null);
   try {
     let snap;
-    try {
-      const orderedQ = query(
-        collection(db, 'rankings'),
-        where('isPublic', '==', true),
-        orderBy('onlineElo', 'desc'),
-        limit(100)
-      );
-      snap = await getDocs(orderedQ);
-    } catch {
-      const fallbackQ = query(
-        collection(db, 'rankings'),
-        where('isPublic', '==', true),
-        limit(100)
-      );
+    let usedFallback = Boolean(params.forceFallbackQuery);
+    if (!usedFallback) {
+      try {
+        const orderedQ = params.cursor
+          ? query(
+              collection(db, 'rankings'),
+              where('isPublic', '==', true),
+              orderBy(orderField, 'desc'),
+              startAfter(params.cursor),
+              limit(safeLimit)
+            )
+          : query(
+              collection(db, 'rankings'),
+              where('isPublic', '==', true),
+              orderBy(orderField, 'desc'),
+              limit(safeLimit)
+            );
+        snap = await getDocs(orderedQ);
+      } catch {
+        usedFallback = true;
+      }
+    }
+    if (!snap) {
+      const fallbackQ = params.cursor
+        ? query(
+            collection(db, 'rankings'),
+            where('isPublic', '==', true),
+            startAfter(params.cursor),
+            limit(safeLimit)
+          )
+        : query(
+            collection(db, 'rankings'),
+            where('isPublic', '==', true),
+            limit(safeLimit)
+          );
       snap = await getDocs(fallbackQ);
     }
+
     const remote: RankingProfile[] = [];
     snap.forEach((docSnap) => {
       const data = docSnap.data() as RankingProfile;
@@ -391,34 +441,71 @@ export async function fetchFirestoreRankings(
         remote.push(data);
       }
     });
-    remote.sort((a, b) => (Number(b.onlineElo) || 0) - (Number(a.onlineElo) || 0));
 
-    // Cache remote global top 100 locally as offline fallback only
+    const nextCursor =
+      snap.docs.length > 0 ? snap.docs[snap.docs.length - 1] : null;
+    const hasMore = snap.docs.length === safeLimit;
+
     if (region === 'ALL') {
-      const myActorUid = myUidHint ? resolveFirestoreActorUid(myUidHint) : '';
-      const myLocal = myActorUid
-        ? readLocalRankings().find((p) => p.uid === myActorUid || p.uid === myUidHint)
-        : undefined;
-      const merged =
-        myLocal && !remote.some((r) => r.uid === myLocal.uid)
-          ? [...remote, myLocal].sort((a, b) => (Number(b.onlineElo) || 0) - (Number(a.onlineElo) || 0))
-          : remote;
-      writeLocalRankings(merged);
-      return merged;
+      const existingLocal = readLocalRankings();
+      const remoteIds = new Set(remote.map((r) => r.uid));
+      const mergedLocal = [
+        ...remote,
+        ...existingLocal.filter((p) => !remoteIds.has(p.uid)),
+      ];
+      const myActorUid = params.myUidHint ? resolveFirestoreActorUid(params.myUidHint) : '';
+      const myLocal =
+        !params.cursor && myActorUid
+          ? existingLocal.find((p) => p.uid === myActorUid || p.uid === params.myUidHint)
+          : undefined;
+      writeLocalRankings(mergedLocal);
+
+      const pageRows =
+        myLocal && !remoteIds.has(myLocal.uid) ? [...remote, myLocal] : remote;
+      pageRows.sort((a, b) =>
+        board === 'LEGACY'
+          ? (Number(b.legacyScore) || 0) - (Number(a.legacyScore) || 0)
+          : (Number(b.onlineElo) || 0) - (Number(a.onlineElo) || 0)
+      );
+      return { profiles: pageRows, nextCursor, hasMore, usedFallback };
     }
 
     for (const r of remote) {
       upsertLocalRankingRecord(r);
     }
-    return remote.filter((p) => p.region === region);
+    const filtered = remote.filter((p) => p.region === region);
+    filtered.sort((a, b) =>
+      board === 'LEGACY'
+        ? (Number(b.legacyScore) || 0) - (Number(a.legacyScore) || 0)
+        : (Number(b.onlineElo) || 0) - (Number(a.onlineElo) || 0)
+    );
+    return { profiles: filtered, nextCursor, hasMore, usedFallback };
   } catch (err) {
     try {
       handleFirestoreError(err, OperationType.LIST, 'rankings');
     } catch {
       // Fallback safely to cached rankings
     }
-    return getAllSeededAndLocalRankings(region);
+    return {
+      profiles: params.cursor ? [] : getAllSeededAndLocalRankings(region),
+      nextCursor: null,
+      hasMore: false,
+      usedFallback: true,
+    };
   }
+}
+
+export async function fetchFirestoreRankings(
+  region: 'ALL' | GlobalRegion = 'ALL',
+  myUidHint?: string | null
+): Promise<RankingProfile[]> {
+  const page = await fetchFirestoreRankingsPage({
+    region,
+    board: 'ELO',
+    pageSize: 100,
+    myUidHint,
+  });
+  return page.profiles;
 }
 
 export async function recordOnlineMatchToFirestore(params: {

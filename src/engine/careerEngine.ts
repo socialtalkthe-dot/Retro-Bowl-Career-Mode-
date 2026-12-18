@@ -37,7 +37,11 @@ import { generatePlayerDilemma } from '../data/dilemmas';
 import { getLifestylePerks } from '../data/shopping';
 import { REAL_ROSTERS_BY_TEAM } from '../data/realRosters';
 import { evaluateEarnedBadgeIds, getBadgeById, MAX_EQUIPPED_BADGES } from './badges';
-import { getDefaultCustomPlaybook } from './playbookEngine';
+import {
+  DEPRECATED_STOCK_PLAY_IDS,
+  getDefaultCustomPlaybook,
+  getDefaultStockOffensivePlays,
+} from './playbookEngine';
 
 export const POSITIONS: {
   id: Position;
@@ -2576,8 +2580,11 @@ export function applyMatchOutcome(
     next.standings = simulateLeagueWeek(next, next.week, opp.id);
   }
 
-  // Merge stats
-  const fullGameStats: Partial<StatLine> = { ...matchStats, games: 1 };
+  // Merge stats (do not count a 0-stat injured DNP week as a game played)
+  const fullGameStats: Partial<StatLine> = {
+    ...matchStats,
+    games: matchStats.games === 0 ? 0 : 1,
+  };
   next.seasonStats = addStats(next.seasonStats, fullGameStats);
   next.careerStats = addStats(next.careerStats, fullGameStats);
   if (next.era !== 'RETIRED') {
@@ -2591,6 +2598,10 @@ export function applyMatchOutcome(
   const tmRehabTick = foEarly.rehabLevel >= 7 ? 2 : 1;
 
   // Update teammates' simulated season stats, morale, condition, injuries & young player in-season growth
+  // Cap simultaneous injured teammates realistically (~9% of active roster, max 3)
+  const maxInjuredTeammates = Math.min(3, Math.max(1, Math.round(next.roster.length * 0.09)));
+  let activeInjuredCount = next.roster.filter((r) => (Number(r.injuryWeeks) || 0) > 1).length;
+
   next.roster = next.roster.map((tm) => {
     const wasInjured = (Number(tm.injuryWeeks) || 0) > 0;
     const isInactive = wasInjured || Boolean(tm.benched) || Boolean(tm.redshirt) || Boolean(tm.reserve);
@@ -2617,7 +2628,7 @@ export function applyMatchOutcome(
       }
     }
 
-    // Condition drain / rest recovery & injury ticks tied to Condition < 45% + Rehab Facilities
+    // Condition drain / rest recovery & realistic injury rate capped to ~14% of roster
     let nextInjuryWeeks = Math.max(0, Math.round(Number(tm.injuryWeeks) || 0));
     let nextInjuryType = tm.injuryType || '';
     let nextCond = Number(tm.condition) || 85;
@@ -2625,19 +2636,24 @@ export function applyMatchOutcome(
       nextInjuryWeeks = Math.max(0, nextInjuryWeeks - tmRehabTick);
       if (nextInjuryWeeks === 0) {
         nextInjuryType = '';
-        nextCond = Math.min(92, Math.max(68, nextCond + 18 + foEarly.rehabLevel * 2));
+        nextCond = Math.min(94, Math.max(72, nextCond + 20 + foEarly.rehabLevel * 2));
       } else {
-        nextCond = Math.min(82, nextCond + 8 + foEarly.rehabLevel);
+        nextCond = Math.min(86, nextCond + 10 + foEarly.rehabLevel);
       }
     } else if (isInactive) {
-      nextCond = Math.min(100, nextCond + 10 + foEarly.rehabLevel * 2);
+      nextCond = Math.min(100, nextCond + 12 + foEarly.rehabLevel * 2);
     } else {
-      const drain = Math.max(2, 5 + Math.floor(Math.random() * 10) - Math.floor(foEarly.rehabLevel / 2));
+      const drain = Math.max(1, 2 + Math.floor(Math.random() * 4) - Math.floor(foEarly.rehabLevel / 2));
       nextCond = Math.max(26, Math.min(100, nextCond - drain));
-      if (nextCond < 45 && Math.random() < (nextCond < 35 ? 0.32 : 0.18)) {
-        const baseWks = 1 + Math.floor(Math.random() * 4);
+      if (
+        nextCond < 32 &&
+        activeInjuredCount < maxInjuredTeammates &&
+        Math.random() < (nextCond < 22 ? 0.055 : 0.025)
+      ) {
+        const baseWks = 1 + Math.floor(Math.random() * 3);
         nextInjuryWeeks = calcInjuryRecoveryWeeks(baseWks, foEarly.rehabLevel);
         nextInjuryType = RETRO_INJURY_TYPES[Math.floor(Math.random() * RETRO_INJURY_TYPES.length)];
+        activeInjuredCount += 1;
       }
     }
 
@@ -2770,13 +2786,18 @@ export function applyMatchOutcome(
         next.player.condition = Math.min(82, next.player.condition + 10 + fo.rehabLevel);
       }
     } else {
-      const staminaFactor = Math.max(0.5, 1.15 - (next.player.attributes.stamina + perks.attrBoost.stamina) * 0.05);
-      const condDrain = Math.max(3, Math.round(13 * staminaFactor - (perks.conditionRegenBonus + facilityRehabBonus) * 0.45));
-      next.player.condition = Math.max(24, Math.min(100, next.player.condition - condDrain));
-      if (next.player.condition < 45) {
-        const injRisk = next.player.condition < 30 ? 0.45 : next.player.condition < 38 ? 0.30 : 0.18;
+      const staminaFactor = Math.max(0.45, 1.05 - (next.player.attributes.stamina + perks.attrBoost.stamina) * 0.05);
+      const isStarterToday = (next.depthChartString ?? 1) === 1;
+      const condDrain = isStarterToday
+        ? Math.max(2, Math.round(9 * staminaFactor - (perks.conditionRegenBonus + facilityRehabBonus) * 0.45))
+        : 0;
+      next.player.condition = isStarterToday
+        ? Math.max(24, Math.min(100, next.player.condition - condDrain))
+        : Math.min(100, next.player.condition + 10 + fo.rehabLevel);
+      if (isStarterToday && next.player.condition < 32) {
+        const injRisk = next.player.condition < 22 ? 0.08 : 0.035;
         if (Math.random() < injRisk) {
-          const baseWeeks = 1 + Math.floor(Math.random() * 4);
+          const baseWeeks = 1 + Math.floor(Math.random() * 3);
           const injWeeks = calcInjuryRecoveryWeeks(baseWeeks, fo.rehabLevel);
           const injType = RETRO_INJURY_TYPES[Math.floor(Math.random() * RETRO_INJURY_TYPES.length)];
           next.player.injuryWeeks = injWeeks;
@@ -4203,25 +4224,101 @@ export function finishSeason(save: CareerSave, finishLabel: string): CareerSave 
 }
 
 export function generateCoachCarouselOffers(save: CareerSave, preferredEra?: Exclude<CareerEra, 'RETIRED'>): OfferOption[] {
-  const era = preferredEra ?? (save.era === 'RETIRED' ? 'NFL' : save.era);
-  const pool = (
-    era === 'HIGH_SCHOOL'
-      ? HIGH_SCHOOL_TEAMS.filter((t) => t.era === 'HIGH_SCHOOL' && t.state === (save.selectedState || t.state))
-      : era === 'COLLEGE'
+  const baseEra = preferredEra ?? (save.era === 'RETIRED' ? 'NFL' : save.era);
+  const myRow = save.standings?.[save.teamId] ?? { wins: 0, losses: 0, ties: 0 };
+  const totalG = Math.max(1, myRow.wins + myRow.losses + myRow.ties);
+  const winPct = myRow.wins / totalG;
+  const sec = Number(save.coachSecurity ?? 75);
+  const strongYear = winPct >= 0.6 || sec >= 80 || myRow.wins >= 7;
+  const eliteYear = winPct >= 0.78 || (save.trophies?.length ?? 0) > 0;
+  const strugglingYear = winPct < 0.42 || Boolean(save.coachFired);
+
+  const poolForEra = (e: Exclude<CareerEra, 'RETIRED'>) =>
+    (e === 'HIGH_SCHOOL'
+      ? HIGH_SCHOOL_TEAMS.filter(
+          (t) => t.era === 'HIGH_SCHOOL' && (!save.selectedState || t.state === save.selectedState)
+        )
+      : e === 'COLLEGE'
         ? COLLEGE_TEAMS.filter((t) => t.era === 'COLLEGE')
         : NFL_TEAMS.filter((t) => t.era === 'NFL')
-  ).filter((t) => t.id !== save.teamId);
-  const picked = shuffleArr(pool).slice(0, 5);
-  return picked.map((t, i) => ({
-    id: `hc_offer_${t.id}_${i}`,
-    teamId: t.id,
-    type: era === 'NFL' ? 'NFL_CONTRACT' : era === 'COLLEGE' ? 'SCHOLARSHIP' : 'SCHOLARSHIP',
-    pitch: `Head Coaching Contract · ${t.division} (${t.prestige}★ Program)`,
-    role: 'Franchise Star',
-    salaryOrNil: era === 'HIGH_SCHOOL' ? 65000 : era === 'COLLEGE' ? 2400000 : 8500000,
-    years: 3,
-    tdBonus: era === 'HIGH_SCHOOL' ? 1000 : era === 'COLLEGE' ? 25000 : 100000,
-  }));
+    ).filter((t) => t.id !== save.teamId);
+
+  const plan: Array<{ era: Exclude<CareerEra, 'RETIRED'>; count: number; maxPrestige?: number; minPrestige?: number }> = [];
+  if (baseEra === 'HIGH_SCHOOL') {
+    if (eliteYear) {
+      plan.push({ era: 'NFL', count: 1, maxPrestige: 2 });
+      plan.push({ era: 'COLLEGE', count: 2, maxPrestige: 4 });
+      plan.push({ era: 'HIGH_SCHOOL', count: 3 });
+    } else if (strongYear) {
+      plan.push({ era: 'NFL', count: 1, maxPrestige: 2 });
+      plan.push({ era: 'COLLEGE', count: 2, maxPrestige: 3 });
+      plan.push({ era: 'HIGH_SCHOOL', count: 3 });
+    } else {
+      plan.push({ era: 'HIGH_SCHOOL', count: 4 });
+      plan.push({ era: 'COLLEGE', count: 1, maxPrestige: 2 });
+    }
+  } else if (baseEra === 'COLLEGE') {
+    if (strugglingYear) {
+      plan.push({ era: 'COLLEGE', count: 3, maxPrestige: 3 });
+      plan.push({ era: 'HIGH_SCHOOL', count: 3 });
+    } else if (strongYear) {
+      plan.push({ era: 'NFL', count: 2 });
+      plan.push({ era: 'COLLEGE', count: 2 });
+      plan.push({ era: 'HIGH_SCHOOL', count: 3 });
+    } else {
+      plan.push({ era: 'NFL', count: 1, maxPrestige: 3 });
+      plan.push({ era: 'COLLEGE', count: 3 });
+      plan.push({ era: 'HIGH_SCHOOL', count: 2 });
+    }
+  } else {
+    // NFL Coach can move sideways, or get plentiful offers down to College & High School
+    if (strugglingYear) {
+      plan.push({ era: 'NFL', count: 1, maxPrestige: 3 });
+      plan.push({ era: 'COLLEGE', count: 3 });
+      plan.push({ era: 'HIGH_SCHOOL', count: 3 });
+    } else {
+      plan.push({ era: 'NFL', count: 3 });
+      plan.push({ era: 'COLLEGE', count: 3 });
+      plan.push({ era: 'HIGH_SCHOOL', count: 2 });
+    }
+  }
+
+  const offers: OfferOption[] = [];
+  const usedTeamIds = new Set<string>();
+  let idx = 0;
+  for (const step of plan) {
+    let candidates = poolForEra(step.era).filter((t) => !usedTeamIds.has(t.id));
+    if (typeof step.maxPrestige === 'number') {
+      const filtered = candidates.filter((t) => t.prestige <= step.maxPrestige!);
+      if (filtered.length >= step.count) candidates = filtered;
+    }
+    if (typeof step.minPrestige === 'number') {
+      const filtered = candidates.filter((t) => t.prestige >= step.minPrestige!);
+      if (filtered.length >= step.count) candidates = filtered;
+    }
+    const chosen = shuffleArr(candidates).slice(0, step.count);
+    for (const t of chosen) {
+      usedTeamIds.add(t.id);
+      const tierBadge =
+        step.era === 'HIGH_SCHOOL' ? 'HS VARSITY' : step.era === 'COLLEGE' ? 'COLLEGE' : 'NFL';
+      const moveHint =
+        step.era !== baseEra
+          ? (step.era === 'NFL' || (baseEra === 'HIGH_SCHOOL' && step.era === 'COLLEGE') ? 'PROMOTION · ' : 'TIER CHANGE · ')
+          : '';
+      offers.push({
+        id: `hc_offer_${step.era}_${t.id}_${idx++}`,
+        teamId: t.id,
+        targetEra: step.era,
+        type: step.era === 'NFL' ? 'NFL_CONTRACT' : 'SCHOLARSHIP',
+        pitch: `${moveHint}${tierBadge} HC · ${t.division} (${t.prestige}★ Program)`,
+        role: 'Franchise Star',
+        salaryOrNil: step.era === 'HIGH_SCHOOL' ? 68000 : step.era === 'COLLEGE' ? 2600000 : 8800000,
+        years: 3,
+        tdBonus: step.era === 'HIGH_SCHOOL' ? 1000 : step.era === 'COLLEGE' ? 25000 : 100000,
+      });
+    }
+  }
+  return offers;
 }
 
 export function proceedFromSeasonRecap(save: CareerSave): CareerSave {
@@ -4324,10 +4421,12 @@ export function acceptMidseasonCutOffer(save: CareerSave, offer: OfferOption): C
 }
 
 export function acceptCoachCarouselOffer(save: CareerSave, offer: OfferOption, targetEra?: Exclude<CareerEra, 'RETIRED'>): CareerSave {
-  const era = targetEra ?? (save.era === 'RETIRED' ? 'NFL' : save.era);
+  const era = offer.targetEra ?? targetEra ?? (save.era === 'RETIRED' ? 'NFL' : save.era);
   const updated = startNextSeasonSameTeam(save, offer.teamId, era);
   updated.careerMode = 'COACH';
+  updated.era = era;
   updated.coachFired = false;
+  updated.coachSecurity = Math.max(72, Number(updated.coachSecurity ?? 75));
   updated.pendingOffers = [];
   updated.phase = 'REGULAR_SEASON';
   return updated;
@@ -4699,8 +4798,31 @@ export function evaluateHighSchoolRecruiting(save: CareerSave): RecruitingEvalua
     highlightsSummary = `${hs.fgMade}/${hs.fgAtt} FG (Long ${hs.fgLong} yds)`;
   }
 
+  const sampleWeight = Math.min(1, hs.games / 6);
+  const prodDamp = 0.65 + 0.35 * sampleWeight;
+  prodPoints = Math.round(prodPoints * prodDamp * 10) / 10;
+
+  const myTeam = getTeamByIdForEra(save.teamId, 'HIGH_SCHOOL', save.selectedState);
+  const myOvr = myTeam.offense + myTeam.defense + myTeam.prestige * 2;
+  const beatenIds = myRow.opponentsBeaten ?? [];
+  let qualityWinBonus = 0;
+  let upsetWins = 0;
+  for (const oppId of beatenIds) {
+    const oppT = getTeamByIdForEra(oppId, 'HIGH_SCHOOL', save.selectedState);
+    const oppOvr = oppT.offense + oppT.defense + oppT.prestige * 2;
+    const diff = oppOvr - myOvr;
+    if (diff >= 3 || oppT.prestige >= 4) {
+      qualityWinBonus += Math.min(4.5, 1.5 + Math.max(0, diff) * 0.45 + (oppT.prestige >= 4 ? 1 : 0));
+      upsetWins += 1;
+    } else {
+      qualityWinBonus += 0.45;
+    }
+  }
+  qualityWinBonus = Math.min(12, qualityWinBonus);
+
   const starComponent = save.player.starRating * 6.5;
-  const teamSuccess = winPct * 12 + hsTitles * 8 + allStateCount * 7;
+  const winPctEffective = winPct * (0.35 + 0.65 * sampleWeight);
+  const teamSuccess = winPctEffective * 9 + qualityWinBonus + hsTitles * 8 + allStateCount * 7;
   const gpaAdj = gpa >= 3.2 ? 4 : gpa < 2.2 ? -14 : 0;
   const rawScore = Math.max(20, Math.min(100, Math.round(prodPoints + starComponent + teamSuccess + gpaAdj)));
 
@@ -4722,7 +4844,9 @@ export function evaluateHighSchoolRecruiting(save: CareerSave): RecruitingEvalua
     ? `Academic GPA (${gpa.toFixed(2)}) limited offers primarily to D2 & FCS qualifiers.`
     : hsTitles > 0
       ? `State Championship pedigree & ${highlightsSummary} drove strong college recruiting interest.`
-      : `Evaluation based on ${hs.games} varsity games (${highlightsSummary}) and ${myRow.wins}-${myRow.losses} record.`;
+      : upsetWins > 0
+        ? `${upsetWins} quality/upset win${upsetWins > 1 ? 's' : ''} & ${highlightsSummary} (${hs.games} gms) boosted recruiting stock.`
+        : `Evaluation based on ${hs.games} varsity games (${highlightsSummary}) and ${myRow.wins}-${myRow.losses} record.`;
 
   return { score: rawScore, stars, tierLabel, gpaEligible, highlightsSummary, productionNote };
 }
@@ -5118,10 +5242,19 @@ export function sanitizeCareerSave(save: CareerSave): CareerSave {
   const stateMismatch =
     targetEra === 'HIGH_SCHOOL' && Boolean(effectiveState) && save.selectedState !== effectiveState;
 
+  const defaultStockOff = getDefaultStockOffensivePlays();
+  const currentOff = save.customPlaybook?.offensive ?? [];
+  const hasDeprecatedStock = currentOff.some((p) => p.isStock && DEPRECATED_STOCK_PLAY_IDS.has(p.id));
+  const filteredOff = currentOff.filter((p) => !(p.isStock && DEPRECATED_STOCK_PLAY_IDS.has(p.id)));
+  const existingOffIds = new Set(filteredOff.map((p) => p.id));
+  const missingStockOff = defaultStockOff.filter((p) => !existingOffIds.has(p.id));
+
   const missingNewFields =
     !save.careerMode ||
     !save.cfpPlayoffTeams ||
     !save.customPlaybook ||
+    hasDeprecatedStock ||
+    missingStockOff.length > 0 ||
     !save.duoChemistry ||
     typeof save.depthChartString !== 'number' ||
     typeof save.coachTrustGrade !== 'number';
@@ -5133,7 +5266,18 @@ export function sanitizeCareerSave(save: CareerSave): CareerSave {
   const next: CareerSave = JSON.parse(JSON.stringify(save));
   if (!next.careerMode) next.careerMode = 'PLAYER';
   if (!next.cfpPlayoffTeams) next.cfpPlayoffTeams = 12;
-  if (!next.customPlaybook) next.customPlaybook = getDefaultCustomPlaybook();
+  if (!next.customPlaybook) {
+    next.customPlaybook = getDefaultCustomPlaybook();
+  } else if (hasDeprecatedStock || missingStockOff.length > 0) {
+    const cleanOff = (next.customPlaybook.offensive ?? []).filter(
+      (p) => !(p.isStock && DEPRECATED_STOCK_PLAY_IDS.has(p.id))
+    );
+    const cleanIds = new Set(cleanOff.map((p) => p.id));
+    next.customPlaybook.offensive = [
+      ...cleanOff,
+      ...defaultStockOff.filter((p) => !cleanIds.has(p.id)),
+    ];
+  }
   if (!next.duoChemistry || next.duoChemistry.length === 0) next.duoChemistry = initDuoChemistry(next.roster || []);
   if (typeof next.depthChartString !== 'number') next.depthChartString = 1;
   if (typeof next.coachTrustGrade !== 'number') next.coachTrustGrade = 78;

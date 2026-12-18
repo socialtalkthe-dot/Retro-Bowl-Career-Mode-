@@ -306,6 +306,7 @@ export interface PlayerRecords {
 export interface OfferOption {
   id: string;
   teamId: string;
+  targetEra?: Exclude<CareerEra, 'RETIRED'>;
   type: 'SCHOLARSHIP' | 'TRANSFER_PORTAL' | 'NFL_CONTRACT';
   pitch: string;
   role: 'Starter' | 'Backup' | 'Captain' | 'Franchise Star';
@@ -738,6 +739,7 @@ export interface CareerSave {
   replaysMode?: 'OFF' | 'BIG_PLAYS' | 'ALL';
   manualRbControl?: boolean;
   customPlaybook?: CustomPlaybookState;
+  useCustomPlaybook?: boolean;
   depthChartString?: 1 | 2 | 3;
   coachTrustGrade?: number;
   isCutFreeAgent?: boolean;

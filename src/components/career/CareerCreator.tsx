@@ -382,7 +382,7 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
       quarterLength,
       playClockSeconds,
       age,
-      manualRbControl,
+      manualRbControl: !isCoachMode && position === 'RB' ? manualRbControl : true,
       careerMode,
       coachScheme: isCoachMode ? coachScheme : undefined,
       cfpPlayoffTeams,
@@ -1401,39 +1401,41 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
                 </div>
               )}
 
-              <div>
-                <div className="text-[7px] text-white/80 mb-1">RB RUN CONTROL</div>
-                <div className="grid grid-cols-2 gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      retroAudio.play('click');
-                      setManualRbControl(true);
-                    }}
-                    className={`py-1.5 border-2 text-[7px] cursor-pointer ${
-                      manualRbControl
-                        ? 'bg-[#E8C14B] text-black border-white font-bold'
-                        : 'bg-[#062B66] text-white border-white/45'
-                    }`}
-                  >
-                    MANUAL
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      retroAudio.play('click');
-                      setManualRbControl(false);
-                    }}
-                    className={`py-1.5 border-2 text-[7px] cursor-pointer ${
-                      !manualRbControl
-                        ? 'bg-[#E8C14B] text-black border-white font-bold'
-                        : 'bg-[#062B66] text-white border-white/45'
-                    }`}
-                  >
-                    CPU AI
-                  </button>
+              {position === 'RB' && (
+                <div>
+                  <div className="text-[7px] text-white/80 mb-1">RB RUN CONTROL</div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        retroAudio.play('click');
+                        setManualRbControl(true);
+                      }}
+                      className={`py-1.5 border-2 text-[7px] cursor-pointer ${
+                        manualRbControl
+                          ? 'bg-[#E8C14B] text-black border-white font-bold'
+                          : 'bg-[#062B66] text-white border-white/45'
+                      }`}
+                    >
+                      MANUAL
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        retroAudio.play('click');
+                        setManualRbControl(false);
+                      }}
+                      className={`py-1.5 border-2 text-[7px] cursor-pointer ${
+                        !manualRbControl
+                          ? 'bg-[#E8C14B] text-black border-white font-bold'
+                          : 'bg-[#062B66] text-white border-white/45'
+                      }`}
+                    >
+                      CPU AI
+                    </button>
+                  </div>
                 </div>
-              </div>
+              )}
             </WireBox>
           </div>
         )}

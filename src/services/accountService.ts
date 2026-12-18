@@ -1,16 +1,27 @@
 import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
-import { doc, getDoc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
+import {
+  doc,
+  type DocumentData,
+  getDoc,
+  type QueryDocumentSnapshot,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+} from 'firebase/firestore';
 import { auth, db, handleFirestoreError, OperationType } from '../firebase';
 import { CareerSave, Position } from '../types/career';
 import {
   calculateLegacyScore,
   calculateNewElo,
   fetchFirestoreRankings,
+  fetchFirestoreRankingsPage,
   fetchMyRankingFromFirestore,
   getAllSeededAndLocalRankings,
   getCareerLeague,
   getEloLeague,
   GlobalRegion,
+  LeaderboardSortKey,
+  RankingsPageResult,
   RankLeague,
   RankingProfile,
   sanitizeFirestoreId,
@@ -843,6 +854,73 @@ export async function recordOnlineEloToServer(params: {
   writeAccountsDb(localDb);
   syncAccountToLeaderboard(updated, true);
   return { account: updated, eloDelta: nextElo - prevElo };
+}
+
+export async function fetchServerRankingsPage(params: {
+  region?: 'ALL' | GlobalRegion;
+  board?: LeaderboardSortKey;
+  pageSize?: number;
+  cursor?: QueryDocumentSnapshot<DocumentData> | null;
+  forceFallbackQuery?: boolean;
+  myUidHint?: string | null;
+}): Promise<RankingsPageResult> {
+  const region = params.region ?? 'ALL';
+  const board = params.board ?? 'ELO';
+  const isFirstPage = !params.cursor;
+
+  const [fbRes, apiRes] = await Promise.allSettled([
+    fetchFirestoreRankingsPage(params),
+    isFirstPage
+      ? (async () => {
+          const res = await fetch(`/api/rankings?region=${encodeURIComponent(region)}`);
+          const parsed = await safeReadApiJson<{ profiles?: RankingProfile[] }>(res);
+          return parsed.isJson && parsed.ok && Array.isArray(parsed.data?.profiles)
+            ? parsed.data.profiles
+            : [];
+        })()
+      : Promise.resolve([] as RankingProfile[]),
+  ]);
+
+  const byId = new Map<string, RankingProfile>();
+  let nextCursor: QueryDocumentSnapshot<DocumentData> | null = null;
+  let hasMore = false;
+  let usedFallback = Boolean(params.forceFallbackQuery);
+
+  if (fbRes.status === 'fulfilled') {
+    for (const p of fbRes.value.profiles) {
+      byId.set(p.uid, p);
+    }
+    nextCursor = fbRes.value.nextCursor;
+    hasMore = fbRes.value.hasMore;
+    usedFallback = fbRes.value.usedFallback;
+  } else if (isFirstPage) {
+    for (const p of getAllSeededAndLocalRankings(region)) {
+      byId.set(p.uid, p);
+    }
+  }
+
+  if (apiRes.status === 'fulfilled') {
+    for (const p of apiRes.value) {
+      if (!byId.has(p.uid)) {
+        byId.set(p.uid, p);
+      }
+    }
+  }
+
+  const rawList = Array.from(byId.values());
+  const filtered = region === 'ALL' ? rawList : rawList.filter((p) => p.region === region);
+  filtered.sort((a, b) =>
+    board === 'LEGACY'
+      ? (Number(b.legacyScore) || 0) - (Number(a.legacyScore) || 0)
+      : (Number(b.onlineElo) || 0) - (Number(a.onlineElo) || 0)
+  );
+
+  return {
+    profiles: filtered,
+    nextCursor,
+    hasMore,
+    usedFallback,
+  };
 }
 
 export async function fetchServerRankings(

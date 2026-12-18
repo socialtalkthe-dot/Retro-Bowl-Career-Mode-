@@ -809,10 +809,13 @@ export const OffseasonView: React.FC<OffseasonViewProps> = ({
                 </div>
               </WireBox>
 
-              <WireBox title="COACHING CAROUSEL OFFERS (SWITCH PROGRAMS)">
+              <WireBox title="COACHING CAROUSEL OFFERS (MOVE UP, DOWN, OR SWITCH PROGRAMS)">
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 pt-1">
                   {save.pendingOffers.map((off) => {
-                    const t = getTeamByIdForEra(off.teamId, targetEra, save.selectedState);
+                    const offerEra = off.targetEra ?? targetEra;
+                    const t = getTeamByIdForEra(off.teamId, offerEra, save.selectedState);
+                    const tierLabel =
+                      offerEra === 'HIGH_SCHOOL' ? 'HS' : offerEra === 'COLLEGE' ? 'COLLEGE' : 'NFL';
                     return (
                       <div
                         key={off.id}
@@ -821,21 +824,27 @@ export const OffseasonView: React.FC<OffseasonViewProps> = ({
                         <div className="flex items-center gap-2.5">
                           <TeamLogo team={t} size="sm" />
                           <div className="min-w-0">
-                            <div className="text-[10px] text-white truncate">{t.name.toUpperCase()}</div>
+                            <div className="flex items-center gap-1.5">
+                              <span className="px-1 py-0.5 bg-[#38BDF8] text-black text-[6px] font-bold shrink-0">
+                                {tierLabel}
+                              </span>
+                              <span className="text-[10px] text-white truncate">{t.name.toUpperCase()}</span>
+                            </div>
                             <div className="text-[8px] text-[#E8C14B] mt-0.5">
                               {t.conference} · {t.prestige}★
                             </div>
+                            <div className="text-[7px] text-white/75 mt-0.5 truncate">{off.pitch}</div>
                           </div>
                         </div>
                         <button
                           type="button"
                           onClick={() => {
                             retroAudio.play('starrating');
-                            onUpdateSave(acceptCoachCarouselOffer(save, off, targetEra));
+                            onUpdateSave(acceptCoachCarouselOffer(save, off, offerEra));
                           }}
                           className="rb-pixel-btn bg-[#2855FF] text-white w-full py-2 text-[9px]"
                         >
-                          ACCEPT HC JOB ▶
+                          ACCEPT {tierLabel} HC JOB ▶
                         </button>
                       </div>
                     );
@@ -1534,9 +1543,12 @@ export const OffseasonView: React.FC<OffseasonViewProps> = ({
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {save.pendingOffers.map((off) => {
-              const targetEra: Exclude<CareerEra, 'RETIRED'> =
+              const fallbackEra: Exclude<CareerEra, 'RETIRED'> =
                 save.era === 'RETIRED' ? 'NFL' : save.era;
+              const targetEra = off.targetEra ?? fallbackEra;
               const t = getTeamByIdForEra(off.teamId, targetEra, save.selectedState);
+              const tierLabel =
+                targetEra === 'HIGH_SCHOOL' ? 'HS' : targetEra === 'COLLEGE' ? 'COLLEGE' : 'NFL';
               return (
                 <div
                   key={off.id}
@@ -1545,7 +1557,12 @@ export const OffseasonView: React.FC<OffseasonViewProps> = ({
                   <div className="flex items-center gap-3">
                     <TeamLogo team={t} size="sm" />
                     <div className="min-w-0">
-                      <div className="text-xs text-white truncate">{t.name.toUpperCase()}</div>
+                      <div className="flex items-center gap-1.5">
+                        <span className="px-1 py-0.5 bg-[#38BDF8] text-black text-[6px] font-bold shrink-0">
+                          {tierLabel}
+                        </span>
+                        <span className="text-xs text-white truncate">{t.name.toUpperCase()}</span>
+                      </div>
                       <div className="text-[8px] text-[#E8C14B] mt-0.5">
                         {t.conference} · {t.division} · {t.prestige}★
                       </div>
@@ -1565,7 +1582,7 @@ export const OffseasonView: React.FC<OffseasonViewProps> = ({
                     className="rb-pixel-btn bg-[#E8C14B] text-black w-full py-2.5 text-[10px]"
                     style={{ textShadow: 'none' }}
                   >
-                    {save.phase === 'MIDSEASON_CUT_OFFERS' ? 'SIGN WITH TEAM ▶' : 'ACCEPT HC JOB ▶'}
+                    {save.phase === 'MIDSEASON_CUT_OFFERS' ? 'SIGN WITH TEAM ▶' : `ACCEPT ${tierLabel} HC JOB ▶`}
                   </button>
                 </div>
               );

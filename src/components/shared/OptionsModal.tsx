@@ -315,6 +315,19 @@ export const OptionsModal: React.FC<OptionsModalProps> = ({
 
             <button
               type="button"
+              onClick={() =>
+                onUpdateSettings({ useCustomPlaybook: !(settings.useCustomPlaybook ?? true) })
+              }
+              className="rb-pixel-btn bg-[#2855FF] text-white w-full py-3.5 px-3 text-[11px] sm:text-xs flex items-center justify-between"
+            >
+              <span>CUSTOM PLAYBOOK</span>
+              <span className="text-[#E8C14B]">
+                {(settings.useCustomPlaybook ?? true) ? 'ON' : 'OFF'}
+              </span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => setSubPanel(subPanel === 'PRIVACY' ? 'NONE' : 'PRIVACY')}
               className="rb-pixel-btn bg-[#2855FF] text-white w-full py-3.5 px-3 text-[11px] sm:text-xs"
             >

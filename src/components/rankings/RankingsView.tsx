@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import type { DocumentData, QueryDocumentSnapshot } from 'firebase/firestore';
 import { CareerSave } from '../../types/career';
 import { getTeamById } from '../../data/teams';
 import {
@@ -12,7 +13,7 @@ import {
   resolveFirestoreActorUid,
 } from '../../services/rankingsService';
 import {
-  fetchServerRankings,
+  fetchServerRankingsPage,
   getOrCreateDefaultGuestHandle,
   PlayerAccount,
   updateServerAccountProfile,
@@ -58,6 +59,11 @@ export const RankingsView: React.FC<RankingsViewProps> = ({
   const [regionFilter, setRegionFilter] = useState<'ALL' | GlobalRegion>('ALL');
   const [profiles, setProfiles] = useState<RankingProfile[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [hasMore, setHasMore] = useState(false);
+  const [usedFallbackQuery, setUsedFallbackQuery] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const nextCursorRef = useRef<QueryDocumentSnapshot<DocumentData> | null>(null);
   const [syncing, setSyncing] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
 
@@ -85,19 +91,55 @@ export const RankingsView: React.FC<RankingsViewProps> = ({
     }
   }, [account?.id, account?.displayName, account?.region, account?.countryCode]);
 
-  const loadRankings = async (reg: 'ALL' | GlobalRegion) => {
+  const loadRankings = async (reg: 'ALL' | GlobalRegion, activeBoard: LeaderboardBoard = board) => {
     setLoading(true);
+    nextCursorRef.current = null;
     try {
-      const list = await fetchServerRankings(reg, account?.id);
-      setProfiles(list);
+      const page = await fetchServerRankingsPage({
+        region: reg,
+        board: activeBoard,
+        pageSize: 100,
+        cursor: null,
+        myUidHint: account?.id,
+      });
+      setProfiles(page.profiles);
+      nextCursorRef.current = page.nextCursor;
+      setHasMore(page.hasMore);
+      setUsedFallbackQuery(page.usedFallback);
     } finally {
       setLoading(false);
     }
   };
 
+  const handleLoadMore = async () => {
+    if (loadingMore || !hasMore || !nextCursorRef.current) return;
+    setLoadingMore(true);
+    try {
+      const page = await fetchServerRankingsPage({
+        region: regionFilter,
+        board,
+        pageSize: 100,
+        cursor: nextCursorRef.current,
+        forceFallbackQuery: usedFallbackQuery,
+        myUidHint: account?.id,
+      });
+      setProfiles((prev) => {
+        const byUid = new Map<string, RankingProfile>();
+        for (const p of prev) byUid.set(p.uid, p);
+        for (const p of page.profiles) byUid.set(p.uid, p);
+        return Array.from(byUid.values());
+      });
+      nextCursorRef.current = page.nextCursor;
+      setHasMore(page.hasMore);
+      setUsedFallbackQuery(page.usedFallback);
+    } finally {
+      setLoadingMore(false);
+    }
+  };
+
   useEffect(() => {
-    void loadRankings(regionFilter);
-  }, [regionFilter, account?.id]);
+    void loadRankings(regionFilter, board);
+  }, [regionFilter, board, account?.id]);
 
   const handleSyncProfile = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -115,7 +157,7 @@ export const RankingsView: React.FC<RankingsViewProps> = ({
         onAccountUpdated?.(updated);
         setStatusMsg('COMPETITOR PROFILE UPDATED.');
       }
-      await loadRankings(regionFilter);
+      await loadRankings(regionFilter, board);
     } finally {
       setSyncing(false);
     }
@@ -128,6 +170,18 @@ export const RankingsView: React.FC<RankingsViewProps> = ({
         : (Number(b.legacyScore) || 0) - (Number(a.legacyScore) || 0)
     );
   }, [profiles, board]);
+
+  const indexedProfiles = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return sortedProfiles
+      .map((profile, idx) => ({ profile, rank: idx + 1 }))
+      .filter(({ profile }) =>
+        !q
+          ? true
+          : (profile.displayName || '').toLowerCase().includes(q) ||
+            (profile.countryCode || '').toLowerCase().includes(q)
+      );
+  }, [sortedProfiles, searchQuery]);
 
   const myUid = account?.id ? resolveFirestoreActorUid(account.id) || account.id : null;
   const myRankIndex = useMemo(() => {
@@ -184,7 +238,7 @@ export const RankingsView: React.FC<RankingsViewProps> = ({
                         setStatusMsg('LEADERBOARD NAME UPDATED.');
                       }
                       setEditingHeaderName(false);
-                      await loadRankings(regionFilter);
+                      await loadRankings(regionFilter, board);
                     } finally {
                       setSavingHeaderName(false);
                     }
@@ -341,10 +395,14 @@ export const RankingsView: React.FC<RankingsViewProps> = ({
         </div>
 
         {/* Board & Filter Table */}
-        <WireBox title="GLOBAL STANDINGS" stageBg="#2855FF">
+        <WireBox
+          title="GLOBAL STANDINGS"
+          rightLabel={`SHOWING ${sortedProfiles.length}${hasMore ? '+' : ''} PLAYERS`}
+          stageBg="#2855FF"
+        >
           <div className="bg-[#062B66] border-2 border-white p-4 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b-2 border-white pb-3">
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   onClick={() => setBoard('ELO')}
@@ -365,6 +423,13 @@ export const RankingsView: React.FC<RankingsViewProps> = ({
                 >
                   LEGACY
                 </button>
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="SEARCH PLAYER..."
+                  className="bg-[#031A40] border-2 border-white/70 px-2.5 py-1.5 text-[8px] text-white placeholder:text-white/50 w-36 sm:w-44 focus:outline-none focus:border-[#E8C14B]"
+                />
               </div>
 
               <div className="flex items-center gap-2">
@@ -383,7 +448,7 @@ export const RankingsView: React.FC<RankingsViewProps> = ({
                 ))}
                 <button
                   type="button"
-                  onClick={() => void loadRankings(regionFilter)}
+                  onClick={() => void loadRankings(regionFilter, board)}
                   className="rb-pixel-btn bg-[#2855FF] text-white px-2.5 py-1.5 text-[8px]"
                 >
                   {loading ? '...' : 'SYNC'}
@@ -414,18 +479,20 @@ export const RankingsView: React.FC<RankingsViewProps> = ({
                   </tr>
                 </thead>
                 <tbody>
-                  {sortedProfiles.length === 0 ? (
+                  {indexedProfiles.length === 0 ? (
                     <tr>
                       <td
                         colSpan={board === 'ELO' ? 6 : 7}
                         className="py-10 px-4 text-center text-[9px] text-white/75"
                       >
-                        NO PLAYERS REGISTERED YET — PLAY A MATCH TO POST YOUR RANK!
+                        {searchQuery.trim()
+                          ? 'NO MATCHING PLAYERS IN LOADED STANDINGS.'
+                          : 'NO PLAYERS REGISTERED YET — PLAY A MATCH TO POST YOUR RANK!'}
                       </td>
                     </tr>
                   ) : (
-                    sortedProfiles.map((p, idx) => {
-                      const isMe = myUid === p.uid;
+                    indexedProfiles.map(({ profile: p, rank }) => {
+                      const isMe = myUid === p.uid || account?.id === p.uid;
                       const league = board === 'ELO' ? p.onlineLeague : p.careerLeague;
                       const favTeam = getTeamById(p.favoriteTeamId);
                       return (
@@ -435,7 +502,7 @@ export const RankingsView: React.FC<RankingsViewProps> = ({
                             isMe ? 'bg-[#39B44A]/35' : 'hover:bg-[#062B66]'
                           }`}
                         >
-                          <td className="py-2.5 px-2 text-[#E8C14B] tabular-nums">#{idx + 1}</td>
+                          <td className="py-2.5 px-2 text-[#E8C14B] tabular-nums">#{rank}</td>
                           <td className="py-2.5 px-2">
                             <div className="text-white flex items-center gap-2">
                               <span>{(p.displayName || 'PLAYER').toUpperCase()}</span>
@@ -488,6 +555,28 @@ export const RankingsView: React.FC<RankingsViewProps> = ({
                 </tbody>
               </table>
             </div>
+
+            {hasMore ? (
+              <div className="pt-2 flex flex-wrap items-center justify-between gap-2 border-t-2 border-white/25">
+                <span className="text-[8px] text-white/75">
+                  LOADED TOP {sortedProfiles.length} RANKED PLAYERS — MORE BEYOND #{sortedProfiles.length}
+                </span>
+                <button
+                  type="button"
+                  disabled={loadingMore}
+                  onClick={() => void handleLoadMore()}
+                  className="rb-pixel-btn bg-[#39B44A] text-[#E8C14B] px-4 py-2 text-[8px] disabled:opacity-60"
+                >
+                  {loadingMore ? 'LOADING MORE...' : `LOAD NEXT 100 (PAST #${sortedProfiles.length})`}
+                </button>
+              </div>
+            ) : (
+              sortedProfiles.length > 100 && (
+                <div className="pt-2 text-center text-[8px] text-[#E8C14B] border-t-2 border-white/25">
+                  ALL {sortedProfiles.length} RANKED PLAYERS LOADED
+                </div>
+              )
+            )}
           </div>
         </WireBox>
       </div>

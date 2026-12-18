@@ -64,8 +64,9 @@ interface MatchDayViewProps {
     matchMeta?: { redRouteCompletions?: number; redRouteInts?: number }
   ) => void;
   onAbortMatch: () => void;
-  onUpdateSave?: (next: CareerSave) => void;
+  onUpdateSave?: (next: CareerSave | ((prev: CareerSave) => CareerSave)) => void;
   onOpenOptions?: () => void;
+  useCustomPlaybook?: boolean;
 }
 
 type MatchStage = 'PREGAME' | 'ENGINE_LIVE' | 'POSTGAME';
@@ -97,6 +98,7 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
   onAbortMatch,
   onUpdateSave,
   onOpenOptions,
+  useCustomPlaybook,
 }) => {
   const [lockedGame] = useState(() => game);
   const myTeam = useMemo(
@@ -282,7 +284,10 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
         longestPlay: directStats.longestPlay,
       } : undefined)
     );
-    onSaveMatchResult(myScore, oppScore, built.stats, built.gameRating);
+    onSaveMatchResult(myScore, oppScore, built.stats, built.gameRating, {
+      redRouteCompletions: rawTelemetry?.redRouteCompletions ?? 0,
+      redRouteInts: rawTelemetry?.redRouteInts ?? 0,
+    });
     setFinalResult({
       myScore,
       oppScore,
@@ -347,12 +352,18 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
         playoffRoundName={lockedGame.playoffRoundName}
         onChangeNetwork={(net) => {
           setPreferredNetwork(net);
-          onUpdateSave?.({ ...save, preferredNetwork: net });
+          onUpdateSave?.((prev) => ({ ...prev, preferredNetwork: net }));
         }}
         initialSnapshot={initialSnapshot}
         careerMode={save.careerMode ?? 'PLAYER'}
+        isUserStarter={
+          (save.careerMode ?? 'PLAYER') === 'COACH' ||
+          ((save.depthChartString ?? 1) === 1 && (save.player.injuryWeeks ?? 0) <= 0)
+        }
+        userDepthString={save.depthChartString ?? 1}
         playBothSides={(save.careerMode ?? 'PLAYER') === 'COACH'}
         playbook={save.customPlaybook ?? getDefaultCustomPlaybook()}
+        useCustomPlaybook={useCustomPlaybook ?? save.useCustomPlaybook ?? true}
         stadiumPulse={
           lockedGame.isHome
             ? 15
@@ -367,7 +378,9 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
                 )
               )
         }
-        onUpdatePlaybook={(nextPb) => onUpdateSave?.({ ...save, customPlaybook: nextPb })}
+        onUpdatePlaybook={(nextPb) =>
+          onUpdateSave?.((prev) => ({ ...prev, customPlaybook: nextPb }))
+        }
         onSyncCompletedMatch={handleSyncCompletedMatch}
         onAbort={onAbortMatch}
         onOpenOptions={onOpenOptions}
