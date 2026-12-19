@@ -48,6 +48,31 @@ export function getCollegeFieldPreset(team: LeagueTeam): Partial<CustomFieldConf
     };
   }
 
+  if (idLower === 'col_uconn' || (nameUpper.includes('UCONN') && nameUpper.includes('HUSKIES'))) {
+    return {
+      surface: 'TURF',
+      mowedStripes: true,
+      turfPrimary: '#2f8236',
+      turfSecondary: '#29722f',
+      endzoneBg: '#000e2f',
+      endzoneTextColor: '#ffffff',
+      endzoneBorderColor: '#e4002b',
+      endzoneText: 'UCONN',
+    };
+  }
+  if (idLower === 'col_nd' || nameUpper.includes('NOTRE DAME')) {
+    return {
+      surface: 'TURF',
+      mowedStripes: true,
+      turfPrimary: '#2f8236',
+      turfSecondary: '#29722f',
+      endzoneBg: '#0c2340',
+      endzoneTextColor: '#ffffff',
+      endzoneBorderColor: '#ae9142',
+      endzoneText: 'NOTRE DAME',
+    };
+  }
+
   return {
     surface: team.roof === 1 ? 'TURF' : 'GRASS',
     mowedStripes: true,

@@ -85,6 +85,7 @@ export type FieldCommemorativeStamp =
   | 'SUPER_BOWL';
 
 export interface CustomFieldConfig {
+  ownerTeamId?: string;
   surface?: 'GRASS' | 'TURF';
   turfType?: 'GRASS' | 'ARTIFICIAL_TURF';
   mowedStripes: boolean;

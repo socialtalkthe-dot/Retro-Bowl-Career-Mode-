@@ -43,6 +43,9 @@ function resolveEmblemPalette(
   if (up.includes('AMERICAN') || up === 'AAC') {
     return { label: 'AAC', bg: '#0C2340', fg: '#38BDF8', border: '#C8102E' };
   }
+  if (up.includes('INDEP') || up === 'IND') {
+    return { label: 'IND', bg: '#0C2340', fg: '#FFFFFF', border: '#E8C14B' };
+  }
   if (up.includes('AFC')) {
     return { label: 'AFC', bg: '#D50A0A', fg: '#FFFFFF', border: '#FFFFFF' };
   }

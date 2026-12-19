@@ -730,12 +730,12 @@ export function generateRoster(
     const age = baseAge + Math.floor(Math.random() * (era === 'NFL' ? 9 : 3));
     const isYoung = age <= baseAge + 2;
     const targetStars = Math.max(
-      2.0,
-      Math.min(5.0, Math.round((2.0 + teamOverall * 2.5 + (Math.random() * 1.4 - 0.6)) * 2) / 2)
+      1.5,
+      Math.min(4.0, Math.round((1.7 + teamOverall * 2.0 + (Math.random() * 1.1 - 0.5)) * 2) / 2)
     );
     const potStars = Math.max(
       targetStars,
-      Math.min(5.0, targetStars + (isYoung ? (Math.random() < 0.7 ? 1.0 : 0.5) : Math.random() < 0.35 ? 0.5 : 0))
+      Math.min(4.5, targetStars + (isYoung ? (Math.random() < 0.65 ? 1.0 : 0.5) : Math.random() < 0.3 ? 0.5 : 0))
     );
 
     const targetSum = Math.max(12, Math.round((targetStars * 2 * caps.maxSum) / 10));
@@ -831,12 +831,13 @@ export function generateRoster(
     filtered.forEach((rp, idx) => {
       const pos = ((rp.p as Position) || 'WR');
       const caps = POSITION_RATING_CAPS[pos] ?? POSITION_RATING_CAPS.WR;
-      const skill = Math.max(1, Math.min(caps.skill, Math.round(rp.s || 5)));
-      const speed = Math.max(1, Math.min(caps.speed, Math.round(rp.sp || 5)));
-      const strength = Math.max(1, Math.min(caps.strength, Math.round(rp.st || 5)));
-      const stamina = Math.max(1, Math.min(caps.stamina, Math.round(rp.stm || 5)));
-      const iq = Math.max(3, Math.min(caps.footballIq, Math.round((skill + 5) / 2)));
-      const clutch = Math.max(3, Math.min(caps.clutch, Math.round((skill + stamina) / 2)));
+      const npcScale = 0.84;
+      const skill = Math.max(1, Math.min(caps.skill, Math.round((rp.s || 5) * npcScale)));
+      const speed = Math.max(1, Math.min(caps.speed, Math.round((rp.sp || 5) * npcScale)));
+      const strength = Math.max(1, Math.min(caps.strength, Math.round((rp.st || 5) * npcScale)));
+      const stamina = Math.max(1, Math.min(caps.stamina, Math.round((rp.stm || 5) * npcScale)));
+      const iq = Math.max(2, Math.min(caps.footballIq, Math.round((skill + 4) / 2)));
+      const clutch = Math.max(2, Math.min(caps.clutch, Math.round((skill + stamina) / 2)));
       const attrs: PlayerAttributes = {
         speed,
         strength,
@@ -853,8 +854,10 @@ export function generateRoster(
         footballIq: Math.min(caps.footballIq, iq + 1),
         clutch: Math.min(caps.clutch, clutch + 1),
       };
-      const rating = Math.max(1, Math.min(5, Number(rp.r) || calculateStarRating(attrs, pos)));
-      const potential = Math.max(rating, Math.min(5, Number(rp.pr) || rating));
+      const rawStar = Number(rp.r) || calculateStarRating(attrs, pos);
+      const rating = Math.max(1, Math.min(4.0, Math.round(rawStar * 0.82 * 2) / 2));
+      const rawPot = Number(rp.pr) || rawStar;
+      const potential = Math.max(rating, Math.min(4.5, Math.round(rawPot * 0.88 * 2) / 2));
       const jersey =
         rp.j > 0 && !usedJerseys.has(rp.j)
           ? (usedJerseys.add(rp.j), rp.j)
@@ -1668,7 +1671,7 @@ export function generateSchedule(
         }
         if (fcsOthers[0] && Math.random() < 0.55) {
           usedIds.add(fcsOthers[0].id);
-          nonConfGames.push({ opp: fcsOthers[0], isHome: true, tag: 'NONCONF' });
+          nonConfGames.push({ opp: fcsOthers[0], isHome: Math.random() < 0.75, tag: 'NONCONF' });
         }
         for (const opp of nonConfPool) {
           if (confGames.length + nonConfGames.length >= 12) break;
@@ -1684,17 +1687,17 @@ export function generateSchedule(
         const rival = nonConfPool.find((t) => t.id === myTeam.rivalId);
         if (rival && !usedIds.has(rival.id)) {
           usedIds.add(rival.id);
-          nonConfGames.push({ opp: rival, isHome: true, tag: 'RIVAL' });
+          nonConfGames.push({ opp: rival, isHome: Math.random() > 0.5, tag: 'RIVAL' });
         }
         if (fcsOthers[0] && confGames.length + nonConfGames.length < 12) {
           usedIds.add(fcsOthers[0].id);
-          nonConfGames.push({ opp: fcsOthers[0], isHome: true, tag: 'NONCONF' });
+          nonConfGames.push({ opp: fcsOthers[0], isHome: nonConfGames.length % 2 === 1, tag: 'NONCONF' });
         }
         for (const opp of nonConfPool) {
           if (confGames.length + nonConfGames.length >= 12) break;
           if (usedIds.has(opp.id)) continue;
           usedIds.add(opp.id);
-          nonConfGames.push({ opp, isHome: (confGames.length + nonConfGames.length) % 2 === 0, tag: 'NONCONF' });
+          nonConfGames.push({ opp, isHome: (confGames.length + nonConfGames.length) % 2 === 1, tag: 'NONCONF' });
         }
       }
 
@@ -1791,6 +1794,40 @@ export function generateSchedule(
   const tierSafeMatchups = matchups.filter(
     (m) => m.opp && m.opp.era === era && m.opp.id !== myTeam.id
   );
+
+  // Guarantee balanced ~50/50 Home & Away schedule across ALL eras (including Indep./G5/FCS/HS)
+  if (tierSafeMatchups.length >= 2) {
+    const targetHome = Math.round(tierSafeMatchups.length / 2);
+    let homeCount = tierSafeMatchups.filter((m) => m.isHome).length;
+    for (let i = tierSafeMatchups.length - 1; i >= 0 && homeCount > targetHome + 1; i--) {
+      if (tierSafeMatchups[i].isHome && tierSafeMatchups[i].tag !== 'DIV_H') {
+        tierSafeMatchups[i] = { ...tierSafeMatchups[i], isHome: false };
+        homeCount -= 1;
+      }
+    }
+    for (let i = tierSafeMatchups.length - 1; i >= 0 && homeCount < targetHome - 1; i--) {
+      if (!tierSafeMatchups[i].isHome && tierSafeMatchups[i].tag !== 'DIV_A' && tierSafeMatchups[i].tag !== 'MONEY') {
+        tierSafeMatchups[i] = { ...tierSafeMatchups[i], isHome: true };
+        homeCount += 1;
+      }
+    }
+    // Avoid extreme streaks of 4+ consecutive home or away games
+    for (let i = 3; i < tierSafeMatchups.length; i++) {
+      const a = tierSafeMatchups[i - 3].isHome;
+      const b = tierSafeMatchups[i - 2].isHome;
+      const c = tierSafeMatchups[i - 1].isHome;
+      if (a === b && b === c && tierSafeMatchups[i].isHome === a) {
+        const swapIdx = tierSafeMatchups.findIndex(
+          (cand, j) => j > i && cand.isHome !== a && !cand.tag.startsWith('DIV')
+        );
+        if (swapIdx >= 0) {
+          const tmp = tierSafeMatchups[i];
+          tierSafeMatchups[i] = tierSafeMatchups[swapIdx];
+          tierSafeMatchups[swapIdx] = tmp;
+        }
+      }
+    }
+  }
 
   const schedule: ScheduleGame[] = tierSafeMatchups.map((m, idx) => {
     const homeTeam = m.isHome ? myTeam : m.opp;

@@ -1171,6 +1171,20 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
         );
       } else if (data.type === 'RB_PHASE_SUMMARY' && typeof data.summary === 'string') {
         setPhaseSummary(data.summary);
+      } else if (data.type === 'RB_BENCH_STATUS') {
+        const rawBench = data as unknown as {
+          benched?: boolean;
+          reason?: string;
+          label?: string;
+        };
+        if (typeof rawBench.benched === 'boolean') {
+          setSidelineWatch(rawBench.benched);
+        }
+        if (typeof rawBench.label === 'string' && rawBench.label) {
+          setPhaseSummary(rawBench.label);
+        } else if (typeof rawBench.reason === 'string' && rawBench.reason) {
+          setPhaseSummary(rawBench.reason);
+        }
       } else if (data.type === 'RB_PHASE_BUFFER' && typeof data.until === 'number') {
         setBufferState({
           label: typeof data.label === 'string' && data.label ? data.label : 'READY',

@@ -138,8 +138,15 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
     save.useMaxPrepsSpreads ?? save.era !== 'HIGH_SCHOOL'
   );
   const [customField, setCustomField] = useState<CustomFieldConfig>(() => {
+    const ownedSaveField =
+      lockedGame.isHome &&
+      save.customField &&
+      save.customField.ownerTeamId === homeTeam.id &&
+      !(homeTeam.era === 'COLLEGE' && (save.customField.conferenceBadge === 'HS' || save.customField.conferenceBadge === 'HS STATE'))
+        ? save.customField
+        : null;
     return (
-      save.customField ??
+      ownedSaveField ??
       loadSavedFieldPreset(homeTeam.id) ??
       buildDefaultFieldConfig(homeTeam, lockedGame.weather)
     );
@@ -192,16 +199,17 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
 
   const handleLaunchPlay = () => {
     retroAudio.play('click');
+    const stampedField: CustomFieldConfig = { ...customField, ownerTeamId: homeTeam.id };
     const updatedSave: CareerSave = {
       ...save,
       uniformChoice,
       preferredNetwork,
       useMaxPrepsSpreads: showHsSpreads,
-      customField,
+      customField: lockedGame.isHome ? stampedField : save.customField,
       customPlaybook: save.customPlaybook ?? getDefaultCustomPlaybook(),
     };
     onUpdateSave?.(updatedSave);
-    saveFieldPreset(homeTeam.id, customField);
+    saveFieldPreset(homeTeam.id, stampedField);
     const prep = prepareRetroBowlCareerMatch(updatedSave, lockedGame);
     setInitialSnapshot(prep.snapshot);
     setStage('ENGINE_LIVE');
@@ -896,8 +904,12 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
           homeTeam={homeTeam}
           initialConfig={customField}
           onSave={(cfg) => {
-            setCustomField(cfg);
-            saveFieldPreset(homeTeam.id, cfg);
+            const stamped: CustomFieldConfig = { ...cfg, ownerTeamId: homeTeam.id };
+            setCustomField(stamped);
+            saveFieldPreset(homeTeam.id, stamped);
+            if (lockedGame.isHome) {
+              onUpdateSave?.({ ...save, customField: stamped });
+            }
           }}
           onClose={() => setShowFieldDesigner(false)}
         />

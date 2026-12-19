@@ -103,6 +103,10 @@
     dpiEvaluatedThisPlay: false,
     facemaskTriggered: false,
     sidelineWatch: false,
+    blowoutRotationApplied: false,
+    performanceBenchApplied: false,
+    garbageTimeSubbedIn: false,
+    justScoredTdAt: 0,
     crowdCheerUntil: 0,
     snowPatches: null,
     lastPlayCalledWasRedPrimary: false,
@@ -555,8 +559,17 @@
       } catch (e) {}
     } else if (msg.type === 'RB_SET_SIDELINE_WATCH') {
       var cfgSw = readBridgeConfig();
-      var lockedOutNonStarter = Boolean(cfgSw && cfgSw.careerMode !== 'COACH' && cfgSw.isUserStarter === false);
-      bridgeState.sidelineWatch = lockedOutNonStarter ? true : Boolean(msg.enabled);
+      var lockedOutNonStarter = Boolean(
+        cfgSw &&
+          cfgSw.careerMode !== 'COACH' &&
+          cfgSw.isUserStarter === false &&
+          !bridgeState.garbageTimeSubbedIn
+      );
+      if (bridgeState.performanceBenchApplied || bridgeState.blowoutRotationApplied && cfgSw && cfgSw.isUserStarter !== false) {
+        bridgeState.sidelineWatch = true;
+      } else {
+        bridgeState.sidelineWatch = lockedOutNonStarter ? true : Boolean(msg.enabled);
+      }
     } else if (msg.type === 'RB_SWITCH_PLAYER') {
       bridgeState.switchPlayerRequested = true;
     } else if (msg.type === 'RB_REMOTE_P2_INPUT') {
@@ -1749,6 +1762,7 @@
     if (c.indexOf('XII') >= 0 || c.indexOf('BIG 12') >= 0 || c.indexOf('BIG12') >= 0) return { tag: 'XII', bg: '#c8102e', fg: '#ffffff', border: '#111827' };
     if (c.indexOf('PAC') >= 0) return { tag: 'PAC', bg: '#002244', fg: '#38bdf8', border: '#ffffff' };
     if (c.indexOf('AAC') >= 0 || c.indexOf('AMERICAN') >= 0) return { tag: 'AAC', bg: '#0b2149', fg: '#ef4444', border: '#ffffff' };
+    if (c.indexOf('INDEP') >= 0 || c === 'IND') return { tag: 'IND', bg: '#0c2340', fg: '#ffffff', border: '#e8c14b' };
     if (c.indexOf('CUSA') >= 0 || c.indexOf('C-USA') >= 0 || c.indexOf('CONFERENCE USA') >= 0) return { tag: 'CUSA', bg: '#0a2240', fg: '#facc15', border: '#ef4444' };
     if (c.indexOf('MAC') >= 0) return { tag: 'MAC', bg: '#046a38', fg: '#ffffff', border: '#facc15' };
     if (c === 'MW' || c === 'MWC' || c.indexOf('MOUNTAIN') >= 0) return { tag: 'MW', bg: '#311b6b', fg: '#d4d4d8', border: '#ffffff' };
@@ -2060,7 +2074,11 @@
     var homeEraUpper = String(cfg.homeEra || cfg.era || '').toUpperCase();
     if (!allowAnyEra && homeEraUpper !== 'COLLEGE') return null;
     var cf = cfg.customField || {};
-    var confInput = (cf.conferenceBadge && cf.conferenceBadge !== 'AUTO' ? cf.conferenceBadge : '') || cfg.homeConference || '';
+    var rawBadge = cf.conferenceBadge && cf.conferenceBadge !== 'AUTO' ? String(cf.conferenceBadge).toUpperCase().trim() : '';
+    if (homeEraUpper === 'COLLEGE' && (rawBadge === 'HS' || rawBadge === 'HS STATE')) {
+      rawBadge = '';
+    }
+    var confInput = rawBadge || cfg.homeConference || '';
     var info = normalizeConfBadgeLabel(confInput, cfg.homeEra || cfg.era, cfg.homeSubdivision);
     var sheetSpr = buildSheetConfSprite(info.tag);
     if (sheetSpr) return sheetSpr;
@@ -2764,7 +2782,10 @@
 
   function findLockedUserInstance(cfg, ctrl) {
     if (!cfg || !ctrl || cfg.controlMode === 'CPU_VS_CPU') return null;
-    if (bridgeState.sidelineWatch || (cfg.careerMode !== 'COACH' && cfg.isUserStarter === false)) return null;
+    if (
+      bridgeState.sidelineWatch ||
+      (cfg.careerMode !== 'COACH' && cfg.isUserStarter === false && !bridgeState.garbageTimeSubbedIn)
+    ) return null;
     var pos = cfg.position || 'QB';
     var onUserOffense = Number(ctrl.gmlpossession) === Number(ctrl.gmlhuman_team);
 
@@ -2975,6 +2996,10 @@
           bridgeState.twoMinSnapSeen = false;
           bridgeState.practiceCompletedPosted = false;
           bridgeState.sidelineWatch = Boolean(cfg.careerMode !== 'COACH' && cfg.isUserStarter === false);
+          bridgeState.blowoutRotationApplied = false;
+          bridgeState.performanceBenchApplied = false;
+          bridgeState.garbageTimeSubbedIn = false;
+          bridgeState.justScoredTdAt = 0;
           bridgeState.enginePaused = false;
           bridgeState.fourthDownPending = false;
           bridgeState.thirdDownPending = false;
@@ -3292,17 +3317,31 @@
       }
     }
 
-    // 2a-ter. Hook s_obj_player_draw_begin & s_check_human_control for authentic under-player RED circle & sideline lock
+    // 2a-ter. Hook s_obj_player_draw_begin & s_check_human_control for authentic under-player RED circle, sideline lock & clean possession transitions
     hookGmlScript('gml_Script_s_obj_player_draw_begin', 'kgml_Script_s_obj_player_draw_begin', function (origPlayerDrawBegin) {
       return function (_inst, _other) {
+        // Hide leftover players cleanly whenever possession is over / inter-possession commentary is active (gmlstate === 1)
+        try {
+          var ctrlVis = yyInst(_inst, _other, OBJ_CONTROLLER);
+          var ctrlStVis = ctrlVis ? Number(ctrlVis.gmlstate) : 2;
+          if (_inst && !bridgeState.replayPlaying && ctrlStVis === 1) {
+            _inst.visible = false;
+            return;
+          }
+          if (_inst && ctrlStVis !== 1 && !_inst.visible) {
+            _inst.visible = true;
+          }
+        } catch (eVis) {}
         var resPdb = origPlayerDrawBegin.apply(this, arguments);
         try {
           var cfgRing = readBridgeConfig();
-          if (
+          var allowedRing =
             cfgRing &&
             cfgRing.controlMode !== 'CPU_VS_CPU' &&
             !bridgeState.sidelineWatch &&
-            !(cfgRing.careerMode !== 'COACH' && cfgRing.isUserStarter === false) &&
+            !(cfgRing.careerMode !== 'COACH' && cfgRing.isUserStarter === false && !bridgeState.garbageTimeSubbedIn);
+          if (
+            allowedRing &&
             (!cfgRing.practiceMode || Number(cfgRing.practiceMode) === 4) &&
             _inst &&
             _inst.id === bridgeState.activePlayerId &&
@@ -3348,7 +3387,7 @@
           cfgHc &&
           (cfgHc.controlMode === 'CPU_VS_CPU' ||
             bridgeState.sidelineWatch ||
-            (cfgHc.careerMode !== 'COACH' && cfgHc.isUserStarter === false))
+            (cfgHc.careerMode !== 'COACH' && cfgHc.isUserStarter === false && !bridgeState.garbageTimeSubbedIn))
         ) {
           return;
         }
@@ -3570,8 +3609,73 @@
     });
 
     // 3. Hook s_set_up_play: 4th down modal + auto-sim punt/FG, special-teams routing (K/P), defense alignment, and kit sync
+    function sanitizeDownSpotAndLines(ctrl) {
+      if (!ctrl) return;
+      var dNow = Number(ctrl.gmldown);
+      // Leave kickoff (99) and PAT/2PT (6) untouched except finite check
+      if (dNow === 99 || dNow === 6) {
+        if (!isFinite(Number(ctrl.gmlscrimmage))) ctrl.gmlscrimmage = dNow === 6 ? 48 : -15;
+        return;
+      }
+      var dirNow = Number(ctrl.gmldrivedir) === -1 ? -1 : 1;
+      var sNow = Number(ctrl.gmlscrimmage);
+      if (!isFinite(sNow)) sNow = -25;
+      // Never spawn scrimmage inside an end zone (causes end-zone crash & 3rd and 42!)
+      if (sNow > 49) sNow = 49;
+      if (sNow < -49) sNow = -49;
+      sNow = Math.round(sNow);
+      ctrl.gmlscrimmage = sNow;
+      if (!isFinite(dNow) || dNow < 1 || dNow > 4) {
+        ctrl.gmldown = 1;
+      } else {
+        ctrl.gmldown = Math.round(dNow);
+      }
+      var maxPossibleToGo = Math.max(1, 50 - sNow);
+      var yNow = Number(ctrl.gmlyards);
+      if (!isFinite(yNow) || yNow < 1) {
+        yNow = Math.min(10, maxPossibleToGo);
+      } else if (yNow > maxPossibleToGo || yNow > 35) {
+        yNow = Math.min(maxPossibleToGo, Math.max(1, Math.min(10, maxPossibleToGo)));
+      }
+      ctrl.gmlyards = Math.round(yNow);
+      ctrl.gmlx_scrim = 1300 + sNow * 20 * dirNow;
+      ctrl.gmlx_yards = ctrl.gmlx_scrim + ctrl.gmlyards * 20 * dirNow;
+    }
+
+    hookGmlScript('gml_Script_s_change_possession', 'kgml_Script_s_change_possession', function (origChangePoss) {
+      return function (_inst, _other) {
+        var ctrlPreC = yyInst(_inst, _other, OBJ_CONTROLLER);
+        var wasTdRecent = bridgeState.justScoredTdAt > 0 && (Date.now() - bridgeState.justScoredTdAt < 5000);
+        var preLastPlay = ctrlPreC ? Number(ctrlPreC.gmllast_play) || 0 : 0;
+        var resC = origChangePoss.apply(this, arguments);
+        try {
+          var ctrlPostC = yyInst(_inst, _other, OBJ_CONTROLLER);
+          if (ctrlPostC) {
+            bridgeState.simDrive = { poss: -1, down: 1, toGo: 10 };
+            bridgeState.simDriveClockUsed = 0;
+            // After a TD, always start the opponent on a clean kickoff / own 25 (NEVER opp 5!)
+            if (wasTdRecent && preLastPlay !== 1 && Number(ctrlPostC.gmldown) !== 99) {
+              ctrlPostC.gmlscrimmage = -25;
+              bridgeState.justScoredTdAt = 0;
+            }
+            if (Number(ctrlPostC.gmldown) !== 99) {
+              var sAfterC = Number(ctrlPostC.gmlscrimmage);
+              if (!isFinite(sAfterC) || sAfterC <= -50 || sAfterC >= 46) {
+                ctrlPostC.gmlscrimmage = sAfterC >= 46 ? -25 : Math.max(-45, Math.min(45, sAfterC));
+              }
+              ctrlPostC.gmldown = 1;
+              ctrlPostC.gmlyards = Math.min(10, Math.max(1, 50 - Math.round(Number(ctrlPostC.gmlscrimmage) || 0)));
+              sanitizeDownSpotAndLines(ctrlPostC);
+            }
+          }
+        } catch (eCp) {}
+        return resC;
+      };
+    });
+
     hookGmlScript('gml_Script_s_set_up_play', 'kgml_Script_s_set_up_play', function (origSetUpPlay) {
       return function (_inst, _other, argument0) {
+        sanitizeDownSpotAndLines(_inst);
         var cfg = readBridgeConfig();
         var mastSup = yyInst(_inst, _other, OBJ_MASTER);
         var isKickDrillSup = Boolean((cfg && Number(cfg.practiceMode) === 1) || (mastSup && Number(mastSup.gmlgamepractice) === 1));
@@ -4626,6 +4730,7 @@
             }
           }
           if (isTdAct) {
+            bridgeState.justScoredTdAt = Date.now();
             bridgeState.crowdCheerUntil = Date.now() + 3400;
             saveInstantReplayClip('TOUCHDOWN REPLAY', true);
           } else if (isIntAct) {
@@ -5021,7 +5126,7 @@
                 return;
               }
 
-              var nextScrim = Math.max(-49, curScrim + yds);
+              var nextScrim = Math.max(-49, Math.min(50, curScrim + yds));
               _inst.gmlscrimmage = nextScrim;
 
               if (!isPass || yds !== 0) {
@@ -5036,6 +5141,7 @@
               // Check Touchdown
               if (nextScrim >= 50) {
                 sd.poss = -1;
+                bridgeState.justScoredTdAt = Date.now();
                 if (isHumanPoss && typeof gml_Script_s_sim_stat_touchdown === 'function') {
                   try { gml_Script_s_sim_stat_touchdown(_inst, _other, isPass ? 2 : 1, yds); } catch (se2) {}
                 }
@@ -5047,19 +5153,21 @@
                 _inst.gmlcomm_stage = 1;
                 _inst.gmldown = 1;
                 _inst.gmlyards = 10;
+                _inst.gmlscrimmage = -25;
                 if (typeof gml_Script_s_is_quarter_over === 'function' && yyGetBool(gml_Script_s_is_quarter_over(_inst, _other))) {
                   origUpdateComm.apply(this, arguments);
                 }
                 return;
               }
 
-              // Down & distance progression
+              // Down & distance progression (strictly bounded inside field limits)
+              var maxToGoHere = Math.max(1, 50 - nextScrim);
               if (yds >= sd.toGo) {
                 sd.down = 1;
-                sd.toGo = Math.min(10, Math.max(1, 50 - nextScrim));
+                sd.toGo = Math.min(10, maxToGoHere);
               } else {
                 sd.down += 1;
-                sd.toGo = Math.max(1, sd.toGo - yds);
+                sd.toGo = Math.max(1, Math.min(maxToGoHere, Math.min(30, sd.toGo - yds)));
               }
 
               // 4th down decision
@@ -5193,6 +5301,7 @@
 
               _inst.gmldown = sd.down;
               _inst.gmlyards = sd.toGo;
+              sanitizeDownSpotAndLines(_inst);
               _inst.gmlcomm_stage = 2;
               return;
             }
@@ -5234,6 +5343,68 @@
             postToParent({ type: 'RB_REPLAY_STATUS', playing: false, label: '', ts: Date.now() });
           } else {
             return;
+          }
+        }
+
+        // Enforce down/distance/spot sanity + trigger garbage-time blowout rotation / rare warranted benching
+        if (cfg && Number(_inst.gmlstate) === 2) {
+          sanitizeDownSpotAndLines(_inst);
+        }
+        if (
+          cfg &&
+          cfg.careerMode !== 'COACH' &&
+          cfg.controlMode !== 'CPU_VS_CPU' &&
+          !cfg.practiceMode &&
+          !bridgeState.twoMinDrill &&
+          _inst.gmlteam_score &&
+          Number(_inst.gmlstate) === 1
+        ) {
+          var qB = Number(_inst.gmlquarter) || 1;
+          var minsB = Number(_inst.gmlminutes) || 0;
+          var hIdxB = Number(_inst.gmlhuman_team) === 1 ? 1 : 0;
+          var myScB = Number(_inst.gmlteam_score[hIdxB]) || 0;
+          var oppScB = Number(_inst.gmlteam_score[hIdxB === 1 ? 0 : 1]) || 0;
+          var marginB = Math.abs(myScB - oppScB);
+          var isGarbageTime = (qB === 4 && marginB >= 21) || (qB === 3 && minsB <= 1 && marginB >= 28);
+          if (isGarbageTime && !bridgeState.blowoutRotationApplied && !bridgeState.performanceBenchApplied) {
+            bridgeState.blowoutRotationApplied = true;
+            if (cfg.isUserStarter === false) {
+              bridgeState.garbageTimeSubbedIn = true;
+              bridgeState.sidelineWatch = false;
+              postToParent({
+                type: 'RB_BENCH_STATUS',
+                benched: false,
+                label: 'GARBAGE TIME · YOU ARE IN!',
+                reason: 'COACH PUT BACKUPS IN (' + myScB + '-' + oppScB + ')',
+                ts: Date.now(),
+              });
+            } else {
+              bridgeState.sidelineWatch = true;
+              postToParent({
+                type: 'RB_BENCH_STATUS',
+                benched: true,
+                label: 'RESTING STARTER · BLOWOUT',
+                reason: 'COACH RESTING YOU FOR LATE GAME (' + myScB + '-' + oppScB + ')',
+                ts: Date.now(),
+              });
+            }
+          } else if (
+            !bridgeState.performanceBenchApplied &&
+            cfg.isUserStarter !== false &&
+            (cfg.position === 'QB' || cfg.position === 'RB' || cfg.position === 'WR') &&
+            (Number(bridgeState.matchTelemetry.ints) || 0) >= 3 &&
+            oppScB - myScB >= 10 &&
+            qB >= 2
+          ) {
+            bridgeState.performanceBenchApplied = true;
+            bridgeState.sidelineWatch = true;
+            postToParent({
+              type: 'RB_BENCH_STATUS',
+              benched: true,
+              label: 'BENCHED BY COACH · TURNOVERS',
+              reason: 'PULLED AFTER ' + bridgeState.matchTelemetry.ints + ' INTERCEPTIONS',
+              ts: Date.now(),
+            });
           }
         }
 
@@ -5807,9 +5978,9 @@
                     : 0.55;
                   var curDown = Number(_inst.gmldown) || 1;
                   var rusherDist = minDefDist;
-                  var heavyPressure = (rusherDist < (effDiffQ >= 3 ? 28 : 24) && elapsedSinceSnap > 1250) || (rusherDist < 20 && elapsedSinceSnap > 750);
-                  var pocketExpired = elapsedSinceSnap >= 2250 || now >= bridgeState.aiPocketDeadlineAt;
-                  var readyToScan = elapsedSinceSnap >= 650 || bridgeState.callForBall || heavyPressure || rusherDist < 24;
+                  var heavyPressure = (rusherDist < (effDiffQ >= 3 ? 32 : 26) && elapsedSinceSnap > 950) || (rusherDist < 22 && elapsedSinceSnap > 600);
+                  var pocketExpired = elapsedSinceSnap >= 2150 || now >= bridgeState.aiPocketDeadlineAt;
+                  var readyToScan = elapsedSinceSnap >= 420 || bridgeState.callForBall || heavyPressure || rusherDist < 26;
 
                   if (readyToScan && targets.length > 0) {
                     var ordered = targets.slice().sort(function (a, b) {
@@ -6002,23 +6173,27 @@
                       // 1. Receiver arrival probability
                       var pRec = recDist <= 14 ? 1.0 : Math.max(0.14, 1.0 - (recDist - 14) / 28);
 
-                      // 2. Primary 1-on-1 coverage contest probability (20px = 1 yard)
-                      // Refined so defender slightly in front still gives realistic catch fight, while undercut deep balls are avoided
+                      // 2. Primary 1-on-1 coverage contest probability + open-space cushion (20px = 1 yard)
+                      // Explicitly rewards open space/cushion even when a receiver didn't vertically beat his DB!
+                      var openSpaceCushion = Math.max(0, Math.min(48, d1));
                       var pPrimary;
                       if (trailingOrAlongside) {
-                        if (d1 <= 10) pPrimary = 0.44;
-                        else if (d1 < 16) pPrimary = 0.56 + (d1 - 10) * 0.035;
-                        else if (d1 < 24) pPrimary = 0.77 + (d1 - 16) * 0.025;
-                        else pPrimary = Math.min(0.99, 0.93 + (d1 - 24) * 0.006);
+                        if (d1 <= 10) pPrimary = 0.48;
+                        else if (d1 < 16) pPrimary = 0.62 + (d1 - 10) * 0.036;
+                        else if (d1 < 24) pPrimary = 0.82 + (d1 - 16) * 0.022;
+                        else pPrimary = Math.min(0.99, 0.95 + (d1 - 24) * 0.005);
                         if (isBehindDef && d1 >= 12) {
-                          pPrimary = Math.min(0.99, pPrimary + 0.06);
+                          pPrimary = Math.min(0.99, pPrimary + 0.05);
                         }
                       } else {
-                        var isUnderneathThrow = ((aimX - (Number(_inst.gmlx_scrim) || qb.x)) * driveDir) <= 230;
-                        if (d1 <= 10) pPrimary = isUnderneathThrow ? 0.60 : 0.42;
-                        else if (d1 < 16) pPrimary = (isUnderneathThrow ? 0.73 : 0.58) + (d1 - 10) * 0.025;
-                        else if (d1 < 24) pPrimary = 0.75 + (d1 - 16) * 0.026;
-                        else pPrimary = Math.min(0.98, 0.89 + (d1 - 24) * 0.008);
+                        var isUnderneathThrow = ((aimX - (Number(_inst.gmlx_scrim) || qb.x)) * driveDir) <= 260;
+                        if (d1 <= 10) pPrimary = isUnderneathThrow ? 0.64 : 0.44;
+                        else if (d1 < 16) pPrimary = (isUnderneathThrow ? 0.77 : 0.62) + (d1 - 10) * 0.026;
+                        else if (d1 < 24) pPrimary = 0.80 + (d1 - 16) * 0.022;
+                        else pPrimary = Math.min(0.98, 0.92 + (d1 - 24) * 0.006);
+                      }
+                      if (openSpaceCushion >= 20) {
+                        pPrimary = Math.min(0.99, pPrimary + Math.min(0.14, (openSpaceCushion - 18) * 0.007));
                       }
 
                       // 3. Multi-defender crowding penalty
@@ -6188,14 +6363,16 @@
 
                       var canThrowHere = !bestEvalForCand.hardUnsafe && bestEvalForCand.catchProb >= minProbReq;
 
-                      // Primary ranking = highest catch probability + strong underneath preference over covered deep routes
+                      // Primary ranking = highest catch probability + open-space cushion + strong underneath/checkdown preference
                       var gainedYdsEst = ((bestEvalForCand.aimX - (Number(_inst.gmlx_scrim) || qb.x)) * driveDir) / 20;
-                      var isUnderneathWindow = gainedYdsEst >= 1.5 && gainedYdsEst <= 12 && bestEvalForCand.laneMinDist >= 15;
+                      var isUnderneathWindow = gainedYdsEst >= 0.5 && gainedYdsEst <= 14 && bestEvalForCand.laneMinDist >= 14;
+                      var spaceBonus = bestEvalForCand.d1 >= 18 ? Math.min(18, (bestEvalForCand.d1 - 16) * 0.9) : 0;
                       var sc =
                         bestEvalForCand.catchProb * 100 +
-                        (isUnderneathWindow && bestEvalForCand.catchProb >= 0.48 ? 17 : 0) +
-                        (bestEvalForCand.catchProb >= 0.60 ? Math.min(8, Math.max(-2, gainedYdsEst * 0.35)) : 0) +
-                        (bestEvalForCand.trailingOrAlongside && bestEvalForCand.d1 >= 15 ? 5 : 0) +
+                        spaceBonus +
+                        (isUnderneathWindow && bestEvalForCand.catchProb >= 0.42 ? 20 : 0) +
+                        (bestEvalForCand.catchProb >= 0.56 ? Math.min(8, Math.max(-1, gainedYdsEst * 0.35)) : 0) +
+                        (bestEvalForCand.trailingOrAlongside && bestEvalForCand.d1 >= 14 ? 5 : 0) +
                         (passAggr > 0.68 && bestEvalForCand.catchProb >= 0.60 && gainedYdsEst >= 10 ? 3 : 0);
                       if (isUserTarget && canThrowHere && (userHasLeverage || bridgeState.callForBall)) {
                         sc += bridgeState.callForBall ? 28 : 16;
@@ -6209,7 +6386,8 @@
                       // Track best available contested receiver for 4th-down must-make situations
                       var anySc =
                         bestEvalForCand.catchProb * 100 +
-                        (isUnderneathWindow ? 12 : 0) +
+                        spaceBonus * 0.7 +
+                        (isUnderneathWindow ? 14 : 0) +
                         (isUserTarget && userHasLeverage ? 12 : 0) -
                         (bestEvalForCand.crowd75 >= 4 ? 30 : bestEvalForCand.crowd75 >= 3 ? 12 : 0);
                       if (anySc > bestAnyScore) {
@@ -6217,15 +6395,19 @@
                         bestAnyEval = bestEvalForCand;
                       }
 
-                      // RB/TE Checkdown & underneath safety valve (up to 11 yds underneath)
+                      // RB/TE Checkdown & underneath safety valve (up to 13 yds underneath, accepts open space)
                       if (
-                        (isRbOrTeCheck || gainedYdsEst <= 11) &&
+                        (isRbOrTeCheck || gainedYdsEst <= 13) &&
                         bestEvalForCand.crowd75 <= 2 &&
                         bestEvalForCand.crowd105 <= 3 &&
-                        bestEvalForCand.laneMinDist >= 13 &&
-                        bestEvalForCand.catchProb >= 0.22
+                        bestEvalForCand.laneMinDist >= 12 &&
+                        bestEvalForCand.catchProb >= 0.20
                       ) {
-                        var checkSc = bestEvalForCand.catchProb * 100 + (isRbOrTeCheck ? 18 : 12) + (isUserTarget && userHasLeverage ? 12 : 0);
+                        var checkSc =
+                          bestEvalForCand.catchProb * 100 +
+                          spaceBonus * 0.8 +
+                          (isRbOrTeCheck ? 20 : 14) +
+                          (isUserTarget && userHasLeverage ? 12 : 0);
                         if (checkSc > bestCheckScore) {
                           bestCheckScore = checkSc;
                           checkdown = bestEvalForCand;
@@ -6237,11 +6419,11 @@
 
                     if (
                       checkdown &&
-                      checkdown.catchProb >= 0.48 &&
-                      (!chosenEval || (chosenEval.catchProb < 0.58 && elapsedSinceSnap > 520))
+                      checkdown.catchProb >= 0.42 &&
+                      (!chosenEval || (chosenEval.catchProb < 0.62 && elapsedSinceSnap > 420) || (heavyPressure && checkdown.d1 >= 14))
                     ) {
                       chosenEval = checkdown;
-                    } else if (!chosenEval && checkdown && (elapsedSinceSnap > 560 || heavyPressure || pocketExpired || rusherDist < 26)) {
+                    } else if (!chosenEval && checkdown && (elapsedSinceSnap > 440 || heavyPressure || pocketExpired || rusherDist < 28)) {
                       chosenEval = checkdown;
                     }
 
@@ -6386,7 +6568,7 @@
                         firePassToEval(checkdown);
                       } else if (allowScrambleRoll() && typeof gml_Script_s_qb_run === 'function') {
                         triggerQbScramble(bestScrambleLaneY);
-                      } else if (bestAnyEval && bestAnyEval.catchProb >= 0.09 && typeof gml_Script_s_throw_ball === 'function') {
+                      } else if (bestAnyEval && bestAnyEval.catchProb >= 0.08 && typeof gml_Script_s_throw_ball === 'function') {
                         firePassToEval(bestAnyEval);
                       } else if (typeof gml_Script_s_throw_ball === 'function') {
                         var oobX = Math.max(200, Math.min(2400, qb.x + 125 * driveDir));
@@ -6993,7 +7175,7 @@
           }
         }
 
-        // Ball-in-flight tracking: defenders break toward landing spot (OBJ_BOUNCE) scaled by difficulty
+        // Ball-in-flight tracking: defenders break faster & wider toward landing spot (OBJ_BOUNCE) scaled by difficulty
         if (bState === 3 && (dp === 7 || dp === 8 || dp === 9)) {
           try {
             var bounceRef = YYASSET_REF(0x0000005C);
@@ -7005,14 +7187,25 @@
               var bdy = bounceInst.gmlbounce_y - _inst.y;
               var bdist = Math.hypot(bdx, bdy);
               var diffD = cfg && typeof cfg.difficulty === 'number' ? cfg.difficulty : 0;
-              var maxReact = (diffD === 4 || diffD === 3) ? 145 : 115;
+              var reactMultD = (cfg && cfg.difficultyProfile && typeof cfg.difficultyProfile.defenseReactionMult === 'number')
+                ? cfg.difficultyProfile.defenseReactionMult
+                : 1.08;
+              var maxReact = ((diffD === 4 || diffD === 3) ? 195 : 155) * Math.min(1.25, reactMultD);
               if (bdist <= maxReact) {
                 _inst.gmljdir = ((Math.atan2(-bdy, bdx) * 180) / Math.PI + 360) % 360;
-                _inst.gmljforce = Math.max(0.45, Math.min(0.95, bdist / 50));
+                _inst.gmljforce = Math.max(0.68, Math.min(1.0, (bdist / 36) * reactMultD));
                 return;
               }
             }
           } catch (e) {}
+        }
+
+        // Apply slight difficulty-scaled defensive agility/pursuit boost when closing on the ball carrier
+        if ((bState === 2 || bState === 4 || bState === 18) && cfg && cfg.difficultyProfile) {
+          var spdBoostD = Number(cfg.difficultyProfile.defenseSpeedMult) || 1.04;
+          if (spdBoostD > 1.0 && _inst.gmljforce > 0) {
+            _inst.gmljforce = Math.min(1.0, _inst.gmljforce * Math.min(1.18, spdBoostD));
+          }
         }
 
         return origDefAi.apply(this, arguments);
@@ -7516,7 +7709,7 @@
               var vw0 = camV !== undefined && typeof camera_get_view_width === 'function' ? camera_get_view_width(camV) : 720;
               var vh0 = camV !== undefined && typeof camera_get_view_height === 'function' ? camera_get_view_height(camV) : 400;
 
-              if (typeof draw_ellipse_colour === 'function') {
+              if (typeof draw_ellipse_colour === 'function' && Number(_inst.gmlstate) !== 1) {
                 draw_set_alpha(tod === 'SUNSET' ? 0.36 : 0.28);
                 var allSh = collectPlayers(OBJ_PLAYER_OF).concat(collectPlayers(OBJ_PLAYER_DF));
                 for (var shi = 0; shi < allSh.length; shi++) {

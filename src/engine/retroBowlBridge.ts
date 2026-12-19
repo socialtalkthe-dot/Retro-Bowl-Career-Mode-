@@ -992,10 +992,25 @@ export function prepareRetroBowlCareerMatch(
   const collegeTheme = homeTeamObj.era === 'COLLEGE'
     ? resolveCollegeSpecialField(homeTeamObj, isNeutralSite, game.playoffRoundName)
     : {};
-  const useUserCustomField = Boolean(save.customField) && Boolean(game.isHome) && !isNeutralSite;
+  const customFieldMatchesHome =
+    Boolean(save.customField) &&
+    (!save.customField?.ownerTeamId || save.customField.ownerTeamId === homeTeamObj.id) &&
+    // Reject legacy unowned presets whose conferenceBadge contradicts the home era (e.g. HS badge on a College team)
+    !(
+      homeTeamObj.era === 'COLLEGE' &&
+      (save.customField?.conferenceBadge === 'HS' || save.customField?.conferenceBadge === 'HS STATE')
+    ) &&
+    // Reject legacy unowned presets whose endzoneText doesn't match the home team when no ownerTeamId is stamped
+    Boolean(
+      save.customField?.ownerTeamId === homeTeamObj.id ||
+        (save.customField?.endzoneText &&
+          homeTeamObj.name.toUpperCase().includes(save.customField.endzoneText.trim().toUpperCase().slice(0, 5)))
+    );
+  const useUserCustomField = customFieldMatchesHome && Boolean(game.isHome) && !isNeutralSite;
   const mergedCustomField: CustomFieldConfig | undefined = useUserCustomField && save.customField
     ? {
         ...save.customField,
+        ownerTeamId: homeTeamObj.id,
         turfPrimary:
           save.customField.turfPrimary === '#2f8236' && collegeTheme.turfPrimary
             ? collegeTheme.turfPrimary
@@ -1009,11 +1024,20 @@ export function prepareRetroBowlCareerMatch(
       }
     : isNeutralSite
       ? {
-          ...(save.customField || ({} as CustomFieldConfig)),
+          surface: 'TURF',
+          mowedStripes: true,
           turfPrimary: '#2f8236',
           turfSecondary: '#29722f',
           endzoneBg: homeTeamObj.uniforms.endzone || homeKit.shirt,
+          endzoneTextColor: '#ffffff',
+          endzoneBorderColor: homeKit.stripe || '#ffffff',
           endzoneText: (homeTeamObj.endzoneText || homeTeamObj.mascot || homeTeamObj.name).toUpperCase().slice(0, 14),
+          midfieldType: 'TEAM_LOGO',
+          midfieldText: homeTeamObj.shortName,
+          sponsorText: (game.playoffRoundName || 'CHAMPIONSHIP').toUpperCase().slice(0, 22),
+          conferenceBadge: 'AUTO',
+          atmosphere: 'DAY',
+          ownerTeamId: homeTeamObj.id,
           commemorativeStamp:
             era === 'NFL'
               ? 'SUPER_BOWL'
