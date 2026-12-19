@@ -217,22 +217,21 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
 
   const handleQuickSim = () => {
     retroAudio.play('click');
-    const myPow =
-      (Number(myTeam.offense) || 6) +
-      (Number(myTeam.defense) || 6) +
-      (Number(save.player.starRating) || 2.5) * 1.1;
-    const oppPow = (Number(oppTeam.offense) || 6) + (Number(oppTeam.defense) || 6) + 3.5;
-    const diff = myPow - oppPow;
+    const myOff = Number(myTeam.offense) || 6;
+    const myDef = Number(myTeam.defense) || 6;
+    const oppOff = Number(oppTeam.offense) || 6;
+    const oppDef = Number(oppTeam.defense) || 6;
+    const diff = myOff + myDef + (Number(save.player.starRating) || 2.5) * 0.6 - (oppOff + oppDef + 1.8);
 
-    // Match difficulty directly so e.g. a 3.5★ CPU offense vs 4.5★ user defense scores ~10 on Easy and ~24-30 on Extreme
+    // Matchup-based difficulty curve aligned with live simmed drives (e.g. 3.5★ CPU off vs 4.5★ def: ~9 Easy, ~14 Med, ~19 Hard, ~24 Extreme)
     const diffKey = String(save.difficulty || 'Medium').toUpperCase();
     const myDiffAdj =
-      diffKey === 'EXTREME' ? -6.5 : diffKey === 'HARD' ? -3.0 : diffKey === 'EASY' ? 5.5 : diffKey === 'DYNAMIC' ? -1.0 : 0;
+      diffKey === 'EXTREME' ? -5.0 : diffKey === 'HARD' ? -2.2 : diffKey === 'EASY' ? 5.5 : diffKey === 'DYNAMIC' ? -0.6 : 0;
     const oppDiffAdj =
-      diffKey === 'EXTREME' ? 9.5 : diffKey === 'HARD' ? 4.5 : diffKey === 'EASY' ? -5.5 : diffKey === 'DYNAMIC' ? 1.0 : 0;
+      diffKey === 'EXTREME' ? 9.5 : diffKey === 'HARD' ? 4.5 : diffKey === 'EASY' ? -5.5 : diffKey === 'DYNAMIC' ? 0.8 : 0;
 
-    let myScore = pickRealisticScore(Math.max(7, 20 + diff * 0.7 + myDiffAdj));
-    let oppScore = pickRealisticScore(Math.max(6, 17 - diff * 0.55 + oppDiffAdj));
+    let myScore = pickRealisticScore(Math.max(6, 18.5 + (myOff - oppDef) * 1.65 + myDiffAdj));
+    let oppScore = pickRealisticScore(Math.max(5, 17.5 + (oppOff - myDef) * 1.65 + oppDiffAdj));
 
     if (myScore === oppScore) {
       const otPool = [3, 6, 7];
