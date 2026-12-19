@@ -107,6 +107,11 @@
     performanceBenchApplied: false,
     garbageTimeSubbedIn: false,
     justScoredTdAt: 0,
+    inTwoPtAttempt: false,
+    twoPtSnapSeen: false,
+    lastCpuTimeoutAt: 0,
+    lastCpuTimeoutClock: 0,
+    lastCpuTimeoutQuarter: 0,
     crowdCheerUntil: 0,
     snowPatches: null,
     lastPlayCalledWasRedPrimary: false,
@@ -536,8 +541,35 @@
           var cArr = GetWithArray(OBJ_CTRL_T);
           for (var tk in cArr) {
             if (Object.prototype.hasOwnProperty.call(cArr, tk) && cArr[tk]) {
+              var cTo = cArr[tk];
+              var beforeTo = typeof gml_Script_s_count_timeouts === 'function'
+                ? Math.max(0, Math.round(Number(gml_Script_s_count_timeouts(cTo, cTo)) || 0))
+                : Math.max(0, Math.round(Number(cTo.gmltimeouts) || 0));
               if (typeof gml_Script_s_do_timeout === 'function') {
-                gml_Script_s_do_timeout(cArr[tk], cArr[tk]);
+                gml_Script_s_do_timeout(cTo, cTo);
+              }
+              var afterTo = typeof gml_Script_s_count_timeouts === 'function'
+                ? Math.max(0, Math.round(Number(gml_Script_s_count_timeouts(cTo, cTo)) || 0))
+                : Math.max(0, Math.round(Number(cTo.gmltimeouts) || 0));
+              if (afterTo < beforeTo) {
+                var tInfoNow = typeof bridgeState.getTeamTimeouts === 'function' ? bridgeState.getTeamTimeouts(cTo) : null;
+                postToParent({
+                  type: 'RB_LIVE_STATE',
+                  awayScore: cTo.gmlteam_score ? Math.round(Number(cTo.gmlteam_score[0]) || 0) : 0,
+                  homeScore: cTo.gmlteam_score ? Math.round(Number(cTo.gmlteam_score[1]) || 0) : 0,
+                  quarter: Number(cTo.gmlquarter) || 1,
+                  clockSeconds: Math.max(0, Math.round((Number(cTo.gmlminutes) || 0) * 60 + (Number(cTo.gmlseconds) || 0))),
+                  down: Number(cTo.gmldown) || 1,
+                  yardsToGo: Math.max(1, Math.round(Number(cTo.gmlyards) || 10)),
+                  scrimmage: Math.round(Number(cTo.gmlscrimmage) || 0),
+                  possession: Number(cTo.gmlpossession) === 1 ? 'home' : 'away',
+                  humanTeam: Number(cTo.gmlhuman_team) === 1 ? 'home' : 'away',
+                  driveDir: Number(cTo.gmldrivedir) === -1 ? -1 : 1,
+                  timeoutsLeft: afterTo,
+                  awayTimeouts: tInfoNow ? tInfoNow.away : undefined,
+                  homeTimeouts: tInfoNow ? tInfoNow.home : undefined,
+                  ts: Date.now(),
+                });
               }
               break;
             }
@@ -766,6 +798,8 @@
               if (convChoice === 2) {
                 if ((isCpuConv || ((isOffensivePosition(convPos) || cfgConv.playBothSides || cfgConv.careerMode === 'COACH') && !bridgeState.sidelineWatch)) && typeof gml_Script_s_set_up_play === 'function') {
                   bridgeState.suppressBufferOnce = true;
+                  bridgeState.inTwoPtAttempt = true;
+                  bridgeState.twoPtSnapSeen = false;
                   cCtrl.gmlkicking = 0;
                   cCtrl.gmldown = 6;
                   cCtrl.gmlyards = 2;
@@ -3608,13 +3642,121 @@
       };
     });
 
+    // Real-time timeout helpers synced with GML gmltimeouts / gmltimeouts_p2 + tactical CPU timeouts
+    function isSplitExhibitionTimeouts() {
+      try {
+        var m = typeof yyInst === 'function' ? yyInst(null, null, OBJ_MASTER) : null;
+        return Boolean(global.gmlexhibition && m && Number(m.gmlplayerteamindex) === -1);
+      } catch (e) {
+        return false;
+      }
+    }
+
+    function getTeamTimeouts(ctrl) {
+      if (!ctrl) return { away: 3, home: 3, human: 3, cpu: 3 };
+      var humanIdx = Number(ctrl.gmlhuman_team) === 1 ? 1 : 0;
+      var t0 = Math.max(0, Math.min(3, Math.round(Number(ctrl.gmltimeouts) || 0)));
+      var t1 = Math.max(0, Math.min(3, Math.round(Number(ctrl.gmltimeouts_p2) || 0)));
+      if (isSplitExhibitionTimeouts()) {
+        return {
+          away: t0,
+          home: t1,
+          human: humanIdx === 1 ? t1 : t0,
+          cpu: humanIdx === 1 ? t0 : t1,
+        };
+      }
+      return {
+        away: humanIdx === 0 ? t0 : t1,
+        home: humanIdx === 1 ? t0 : t1,
+        human: t0,
+        cpu: t1,
+      };
+    }
+    bridgeState.getTeamTimeouts = getTeamTimeouts;
+
+    function decrementCpuTimeout(ctrl) {
+      if (!ctrl) return false;
+      if (isSplitExhibitionTimeouts()) {
+        var humanIdx = Number(ctrl.gmlhuman_team) === 1 ? 1 : 0;
+        if (humanIdx === 0) {
+          var c1 = Math.max(0, Math.round(Number(ctrl.gmltimeouts_p2) || 0));
+          if (c1 <= 0) return false;
+          ctrl.gmltimeouts_p2 = c1 - 1;
+          return true;
+        }
+        var c0 = Math.max(0, Math.round(Number(ctrl.gmltimeouts) || 0));
+        if (c0 <= 0) return false;
+        ctrl.gmltimeouts = c0 - 1;
+        return true;
+      }
+      var cur = Math.max(0, Math.round(Number(ctrl.gmltimeouts_p2) || 0));
+      if (cur <= 0) return false;
+      ctrl.gmltimeouts_p2 = cur - 1;
+      return true;
+    }
+
+    function tryCallCpuTimeout(ctrl, cfg, context) {
+      if (!ctrl || !cfg) return false;
+      if (bridgeState.twoMinDrill || (cfg.practiceMode && Number(cfg.practiceMode) > 0 && Number(cfg.practiceMode) !== 4)) return false;
+      if (yyGetBool(ctrl.gmltimeout_called)) return false;
+      var q = Number(ctrl.gmlquarter) || 1;
+      if (q !== 2 && q !== 4) return false;
+      var clockSecs = Math.max(0, Math.round((Number(ctrl.gmlminutes) || 0) * 60 + (Number(ctrl.gmlseconds) || 0)));
+      if (clockSecs < 5 || clockSecs > 115) return false;
+      var now = Date.now();
+      if (now - (bridgeState.lastCpuTimeoutAt || 0) < 12000) return false;
+      if (bridgeState.lastCpuTimeoutQuarter === q && bridgeState.lastCpuTimeoutClock > 0 && bridgeState.lastCpuTimeoutClock - clockSecs < 9) return false;
+      var toInfo = getTeamTimeouts(ctrl);
+      if (toInfo.cpu <= 0) return false;
+      var humanIdx = Number(ctrl.gmlhuman_team) === 1 ? 1 : 0;
+      var cpuIdx = humanIdx === 1 ? 0 : 1;
+      var humanS = ctrl.gmlteam_score ? Number(ctrl.gmlteam_score[humanIdx]) || 0 : 0;
+      var cpuS = ctrl.gmlteam_score ? Number(ctrl.gmlteam_score[cpuIdx]) || 0 : 0;
+      var scoreDiffCpu = cpuS - humanS;
+      var shouldCall = false;
+      if (context === 'DEFENSE') {
+        if (scoreDiffCpu <= 0 && Math.abs(scoreDiffCpu) <= 17 && clockSecs <= 115) {
+          shouldCall = Math.random() < (clockSecs <= 45 ? 0.82 : 0.42);
+        } else if (scoreDiffCpu > 0 && scoreDiffCpu <= 7 && q === 2 && clockSecs <= 60) {
+          shouldCall = Math.random() < 0.3;
+        }
+      } else if (context === 'OFFENSE_SIM') {
+        if (scoreDiffCpu <= 0 && clockSecs <= 90 && clockSecs >= 6) {
+          shouldCall = Math.random() < (clockSecs <= 40 ? 0.88 : 0.5);
+        }
+      }
+      if (!shouldCall) return false;
+      if (!decrementCpuTimeout(ctrl)) return false;
+      ctrl.gmltimeout_called = true;
+      bridgeState.lastCpuTimeoutAt = now;
+      bridgeState.lastCpuTimeoutClock = clockSecs;
+      bridgeState.lastCpuTimeoutQuarter = q;
+      var cpuName = '';
+      try {
+        if (ctrl.gmlteam_name && ctrl.gmlteam_name[cpuIdx]) cpuName = String(ctrl.gmlteam_name[cpuIdx]);
+      } catch (en) {}
+      var label = (cpuName ? cpuName.toUpperCase() : 'OPP') + ' TIMEOUT!';
+      try {
+        if (typeof audio_play_sound === 'function' && typeof YYASSET_REF === 'function') {
+          audio_play_sound(YYASSET_REF(0x02000007), 1, false);
+          audio_play_sound(YYASSET_REF(0x0200001A), 1, false);
+        }
+      } catch (es) {}
+      postToParent({
+        type: 'RB_PHASE_SUMMARY',
+        summary: label,
+        ts: now,
+      });
+      return true;
+    }
+
     // 3. Hook s_set_up_play: 4th down modal + auto-sim punt/FG, special-teams routing (K/P), defense alignment, and kit sync
     function sanitizeDownSpotAndLines(ctrl) {
       if (!ctrl) return;
       var dNow = Number(ctrl.gmldown);
-      // Leave kickoff (99) and PAT/2PT (6) untouched except finite check
-      if (dNow === 99 || dNow === 6) {
-        if (!isFinite(Number(ctrl.gmlscrimmage))) ctrl.gmlscrimmage = dNow === 6 ? 48 : -15;
+      // Leave kickoff (99), turnover-on-downs (5), PAT/2PT (6), and missed 2PT (7) untouched!
+      if (dNow === 99 || dNow === 5 || dNow === 6 || dNow === 7) {
+        if (!isFinite(Number(ctrl.gmlscrimmage))) ctrl.gmlscrimmage = (dNow === 6 || dNow === 7) ? 48 : -15;
         return;
       }
       var dirNow = Number(ctrl.gmldrivedir) === -1 ? -1 : 1;
@@ -3647,6 +3789,8 @@
         var ctrlPreC = yyInst(_inst, _other, OBJ_CONTROLLER);
         var wasTdRecent = bridgeState.justScoredTdAt > 0 && (Date.now() - bridgeState.justScoredTdAt < 5000);
         var preLastPlay = ctrlPreC ? Number(ctrlPreC.gmllast_play) || 0 : 0;
+        bridgeState.inTwoPtAttempt = false;
+        bridgeState.twoPtSnapSeen = false;
         var resC = origChangePoss.apply(this, arguments);
         try {
           var ctrlPostC = yyInst(_inst, _other, OBJ_CONTROLLER);
@@ -3676,6 +3820,37 @@
     hookGmlScript('gml_Script_s_set_up_play', 'kgml_Script_s_set_up_play', function (origSetUpPlay) {
       return function (_inst, _other, argument0) {
         sanitizeDownSpotAndLines(_inst);
+        var rawDownSup = Number(_inst.gmldown);
+        // Hard guard: a missed 2-point conversion (down=7) or repeated 2pt entry after snap MUST end the try and kick off!
+        if (rawDownSup === 7 || (bridgeState.inTwoPtAttempt && (rawDownSup !== 6 || bridgeState.twoPtSnapSeen))) {
+          bridgeState.inTwoPtAttempt = false;
+          bridgeState.twoPtSnapSeen = false;
+          bridgeState.awaitingConversionChoice = false;
+          _inst.gmldown = 6;
+          if (typeof gml_Script_s_action_result === 'function') {
+            gml_Script_s_action_result(_inst, _other, 4);
+          } else {
+            _inst.gmldown = 1;
+            _inst.gmlyards = 10;
+            _inst.gmlscrimmage = -25;
+            _inst.gmlcomm_stage = 1;
+            _inst.gmlstate = 1;
+            _inst.gmlcomm_proceed = true;
+          }
+          if (Number(_inst.gmlcomm_stage) !== 17) {
+            _inst.gmldown = 1;
+            _inst.gmlyards = 10;
+            _inst.gmlscrimmage = -25;
+            _inst.gmlcomm_stage = 1;
+            _inst.gmlstate = 1;
+            _inst.gmlcomm_proceed = true;
+          }
+          return;
+        }
+        // Hard guard: turnover on downs (down=5) must NEVER be reset to 1st down!
+        if (rawDownSup === 5) {
+          return origSetUpPlay.apply(this, arguments);
+        }
         var cfg = readBridgeConfig();
         var mastSup = yyInst(_inst, _other, OBJ_MASTER);
         var isKickDrillSup = Boolean((cfg && Number(cfg.practiceMode) === 1) || (mastSup && Number(mastSup.gmlgamepractice) === 1));
@@ -3979,6 +4154,17 @@
                 dfInit[di2].__rbLockedPreSnapX = dfInit[di2].x;
                 dfInit[di2].__rbLockedPreSnapY = dfInit[di2].y;
               }
+            }
+            // Allow CPU opponent to tactically call timeout late in Q2/Q4 to stop the clock on live defense
+            if (
+              Number(_inst.gmldown) >= 1 &&
+              Number(_inst.gmldown) <= 4 &&
+              !yyGetBool(_inst.gmlkicking) &&
+              Number(_inst.gmlpossession) === Number(_inst.gmlhuman_team) &&
+              cfg &&
+              cfg.controlMode !== 'CPU_VS_CPU'
+            ) {
+              tryCallCpuTimeout(_inst, cfg, 'DEFENSE');
             }
           }
         } catch (e) {}
@@ -4750,6 +4936,7 @@
         var isIntAct = actNum === 3;
         var isFumbleAct = actNum === 4;
         var downBefore = ctrlPre ? Number(ctrlPre.gmldown) || 1 : 1;
+        var isTwoPtPlay = downBefore >= 6 && downBefore < 99;
         var kickingBefore = ctrlPre ? Number(ctrlPre.gmlkicking) || 0 : 0;
         var humanIdx = ctrlPre ? (Number(ctrlPre.gmlhuman_team) || 0) : 0;
         var isHumanPre = ctrlPre ? Number(ctrlPre.gmlpossession) === humanIdx : true;
@@ -4839,7 +5026,28 @@
               });
             }
           }
-          if (isTdAct) {
+          if (isTwoPtPlay && ctrlPre) {
+            bridgeState.inTwoPtAttempt = false;
+            bridgeState.twoPtSnapSeen = false;
+            bridgeState.awaitingConversionChoice = false;
+            if (Number(ctrlPre.gmlcomm_stage) !== 17 && !yyGetBool(ctrlPre.gmlcollege_overtime)) {
+              ctrlPre.gmldown = 1;
+              ctrlPre.gmlyards = 10;
+              ctrlPre.gmlscrimmage = -25;
+              ctrlPre.gmlcomm_stage = 1;
+              ctrlPre.gmlstate = 1;
+              ctrlPre.gmlcomm_proceed = true;
+            }
+            if (actNum === 1) {
+              bridgeState.crowdCheerUntil = Date.now() + 2600;
+              postToParent({ type: 'RB_PHASE_SUMMARY', summary: '2-PT CONVERSION GOOD (+2)', ts: Date.now() });
+            } else if (actNum === 2) {
+              bridgeState.crowdCheerUntil = Date.now() + 2600;
+              postToParent({ type: 'RB_PHASE_SUMMARY', summary: 'DEFENSIVE 2-PT RETURN (+2)', ts: Date.now() });
+            } else if (actNum === 3 || actNum === 4) {
+              postToParent({ type: 'RB_PHASE_SUMMARY', summary: '2-PT CONVERSION FAILED', ts: Date.now() });
+            }
+          } else if (isTdAct) {
             bridgeState.justScoredTdAt = Date.now();
             bridgeState.crowdCheerUntil = Date.now() + 3400;
             saveInstantReplayClip('TOUCHDOWN REPLAY', true);
@@ -5244,6 +5452,10 @@
               var rawPlaySec = clockMin + Math.random() * Math.max(1, clockMax - clockMin);
               var remBudget = Math.max(0, driveBudgetSec - (bridgeState.simDriveClockUsed || 0));
               var cappedSlice = remBudget > 0 ? Math.min(remBudget, Math.max(2, Math.round(rawPlaySec * lenScale))) : 1;
+              if (!isHumanPoss && !turnover && !(isPass && yds === 0) && curScrim + yds < 50 && tryCallCpuTimeout(_inst, cfg, 'OFFENSE_SIM')) {
+                cappedSlice = 1;
+                _inst.gmlcomm_txt = String(_inst.gmlcomm_txt || '') + ' · TIMEOUT!';
+              }
               bridgeState.simDriveClockUsed = (bridgeState.simDriveClockUsed || 0) + cappedSlice;
               _inst.gmltime_subtract = (Number(_inst.gmltime_subtract) || 0) + cappedSlice;
 
@@ -6846,11 +7058,15 @@
 
             var liveBInst = hasBall ? yyInst(_inst, _other, ball) : null;
             var preSnapLocked = Boolean(Number(_inst.gmlstate) === 2 && isFieldPreSnap(_inst, liveBInst));
+            if (bridgeState.inTwoPtAttempt && Number(_inst.gmldown) === 6 && Number(_inst.gmlstate) === 2 && !preSnapLocked) {
+              bridgeState.twoPtSnapSeen = true;
+            }
             var bufLeft = bridgeState.simBufferUntil > now ? Math.ceil((bridgeState.simBufferUntil - now) / 1000) : 0;
 
+            var toInfo = getTeamTimeouts(_inst);
             var timeoutsLeft = typeof gml_Script_s_count_timeouts === 'function'
               ? Math.max(0, Math.round(Number(gml_Script_s_count_timeouts(_inst, _other)) || 0))
-              : Math.max(0, Math.round(Number(_inst.gmltimeouts) || 0));
+              : toInfo.human;
             var audiblesLeft = typeof gml_Script_s_count_audibles === 'function'
               ? Math.max(0, Math.round(Number(gml_Script_s_count_audibles(_inst, _other)) || 0))
               : Math.max(0, Math.round(Number(_inst.gmlaudibles) || 0));
@@ -6918,6 +7134,8 @@
               humanTeam: humanIdx === 1 ? 'home' : 'away',
               driveDir: Number(_inst.gmldrivedir) === -1 ? -1 : 1,
               timeoutsLeft: timeoutsLeft,
+              awayTimeouts: toInfo.away,
+              homeTimeouts: toInfo.home,
               audiblesLeft: audiblesLeft,
               isLivePlay: Number(_inst.gmlstate) === 2 && !preSnapLocked,
               isPreSnapLock: preSnapLocked,

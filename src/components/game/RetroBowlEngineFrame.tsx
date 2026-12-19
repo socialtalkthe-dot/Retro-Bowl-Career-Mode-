@@ -128,6 +128,8 @@ interface LiveEngineState {
   humanTeam: 'away' | 'home';
   driveDir: 1 | -1;
   timeoutsLeft: number;
+  awayTimeouts: number;
+  homeTimeouts: number;
   audiblesLeft: number;
   isLivePlay: boolean;
   isPreSnapLock: boolean;
@@ -370,6 +372,8 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
     humanTeam: isHome ? 'home' : 'away',
     driveDir: -1,
     timeoutsLeft: 3,
+    awayTimeouts: 3,
+    homeTimeouts: 3,
     audiblesLeft: 3,
     isLivePlay: false,
     isPreSnapLock: false,
@@ -1145,6 +1149,8 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
         humanTeam?: 'away' | 'home';
         driveDir?: number;
         timeoutsLeft?: number;
+        awayTimeouts?: number;
+        homeTimeouts?: number;
         audiblesLeft?: number;
         isLivePlay?: boolean;
         isPreSnapLock?: boolean;
@@ -1392,6 +1398,8 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
           humanTeam: data.humanTeam === 'home' ? 'home' : 'away',
           driveDir: data.driveDir === 1 ? 1 : -1,
           timeoutsLeft: typeof data.timeoutsLeft === 'number' ? Math.max(0, Math.round(data.timeoutsLeft)) : prev.timeoutsLeft,
+          awayTimeouts: typeof data.awayTimeouts === 'number' ? Math.max(0, Math.min(3, Math.round(data.awayTimeouts))) : prev.awayTimeouts,
+          homeTimeouts: typeof data.homeTimeouts === 'number' ? Math.max(0, Math.min(3, Math.round(data.homeTimeouts))) : prev.homeTimeouts,
           audiblesLeft: typeof data.audiblesLeft === 'number' ? Math.max(0, Math.round(data.audiblesLeft)) : prev.audiblesLeft,
           isLivePlay: Boolean(data.isLivePlay),
           isPreSnapLock: Boolean(data.isPreSnapLock),
@@ -1499,6 +1507,8 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
     yardsToGo: Math.round(liveState.yardsToGo),
     ballOnLabel,
     possession: liveState.possession,
+    awayTimeouts: liveState.awayTimeouts,
+    homeTimeouts: liveState.homeTimeouts,
     era,
     week,
     isPlayoff,
