@@ -4485,7 +4485,42 @@
       };
     });
 
-    // 3h. Contested-Catch & Defender-in-Front Refinement (prevents automatic picks whenever a DB is in front of a receiver)
+    // 3h. Contested-Catch, Tipped-Pass Pops & Realistic Tip-Drill Interceptions
+    hookGmlScript('gml_Script_s_check_tipped', 'kgml_Script_s_check_tipped', function (origCheckTipped) {
+      return function (_inst, _other) {
+        var ballT = global.gmlmaster_ball;
+        var bInstT = ballT && typeof instance_exists === 'function' && yyGetBool(instance_exists(ballT))
+          ? yyInst(_inst, _other, ballT)
+          : null;
+        var wasLiveThrow = Boolean(
+          bInstT &&
+            Number(bInstT.gmlstate) === 3 &&
+            Number(bInstT.gmlbouncecount) === 0 &&
+            !yyGetBool(bInstT.gmlis_dead) &&
+            !bInstT.__rbTippedAt
+        );
+        var tipRes = origCheckTipped.apply(this, arguments);
+        try {
+          // ~28% of native low-catch tips pop into the air alive so nearby defenders/receivers can play the tip drill!
+          if (tipRes && wasLiveThrow && bInstT && Math.random() < 0.28) {
+            bInstT.gmlis_dead = false;
+            bInstT.gmlstate = 3;
+            bInstT.gmlbouncecount = 0;
+            bInstT.gmlzvel = 2.5 + Math.random() * 0.9;
+            bInstT.gmlvelocity = Math.max(0.8, Math.min(2.2, (Number(bInstT.gmlvelocity) || 2) * 0.34));
+            bInstT.gmldirec = ((Number(bInstT.gmldirec) || 0) + (Math.random() * 90 - 45) + 360) % 360;
+            bInstT.__rbTippedAt = Date.now();
+            bInstT.__rbTippedById = _inst ? _inst.id : -4;
+            bInstT.gmldropped_time = 0;
+            if (typeof gml_Script_s_fieldtxt === 'function') {
+              gml_Script_s_fieldtxt(_inst, _other, 'TIPPED!');
+            }
+          }
+        } catch (eTip) {}
+        return tipRes;
+      };
+    });
+
     hookGmlScript('gml_Script_s_check_ball_collision', 'kgml_Script_s_check_ball_collision', function (origCheckBallCol) {
       return function (_inst, _other) {
         try {
@@ -4500,61 +4535,136 @@
             !cfgC.practiceMode &&
             ctrlC &&
             bInstC &&
-            !yyGetBool(_inst.gmloffense) &&
             Number(bInstC.gmlstate) === 3 &&
             Number(bInstC.gmlbouncecount) === 0 &&
             !yyGetBool(bInstC.gmlis_dead) &&
-            Number(_inst.gmlballdist) <= 22 &&
             typeof gml_Script_s_is_kickoff === 'function' &&
             !yyGetBool(gml_Script_s_is_kickoff(_inst, _other, true))
           ) {
-            var ofC = collectPlayers(OBJ_PLAYER_OF);
-            var nearWr = null;
-            var nearWrBallDist = 999;
-            for (var wiC = 0; wiC < ofC.length; wiC++) {
-              var candWr = ofC[wiC];
-              var cpW = Number(candWr.gmlposition);
-              if (cpW !== 2 && cpW !== 3 && cpW !== 4) continue;
-              var wd = Math.hypot(candWr.x - bInstC.x, candWr.y - bInstC.y);
-              if (wd < nearWrBallDist) {
-                nearWrBallDist = wd;
-                nearWr = candWr;
-              }
-            }
-            // If an eligible receiver is right at the catch point (<= 28px = ~1.4 yds) even with defender in front, resolve realistically!
-            if (nearWr && nearWrBallDist <= 28 && Number(bInstC.gmlheight) <= 32) {
-              var dirC = Number(ctrlC.gmldrivedir) || 1;
-              var defInFrontOfWr = (_inst.x - nearWr.x) * dirC >= -3;
-              var wrSkillC = 6;
-              try {
-                if (nearWr.gmlpmap && typeof ds_map_find_value === 'function') {
-                  wrSkillC = Number(ds_map_find_value(nearWr.gmlpmap, 'skill') || 6) || 6;
+            var nowTip = Date.now();
+            // 1) Resolve LIVE tipped/deflected pass (gives defenders a realistic tip-drill interception chance!)
+            if (bInstC.__rbTippedAt && nowTip - bInstC.__rbTippedAt <= 2200) {
+              var tipAge = nowTip - bInstC.__rbTippedAt;
+              var isDefTip = !yyGetBool(_inst.gmloffense);
+              var sameTipper = _inst.id === bInstC.__rbTippedById;
+              if (tipAge >= (sameTipper ? 240 : 120) && Number(_inst.gmlballdist) <= (isDefTip ? 24 : 20) && Number(bInstC.gmlheight) <= 36) {
+                var tipDiff = cfgC && typeof cfgC.difficulty === 'number' ? cfgC.difficulty : 0;
+                var effTipDiff = tipDiff === 0 ? 2 : tipDiff;
+                var actorSkillT = 6;
+                try {
+                  if (_inst.gmlpmap && typeof ds_map_find_value === 'function') {
+                    actorSkillT = Number(ds_map_find_value(_inst.gmlpmap, 'skill') || 6) || 6;
+                  }
+                } catch (ets) {}
+                if (isDefTip) {
+                  var tipPickOdds = Math.max(0.28, Math.min(0.56, 0.30 + actorSkillT * 0.02 + (effTipDiff - 2) * 0.04));
+                  if (Math.random() < tipPickOdds && typeof gml_Script_s_receive_ball === 'function') {
+                    bInstC.__rbTippedAt = 0;
+                    gml_Script_s_receive_ball(_inst, _other);
+                    if (typeof gml_Script_s_fieldtxt === 'function') {
+                      gml_Script_s_fieldtxt(_inst, _other, 'TIPPED PICK!');
+                    }
+                    return true;
+                  }
+                } else if (Number(_inst.gmlposition) >= 2 && Number(_inst.gmlposition) <= 4) {
+                  var tipSaveOdds = Math.max(0.18, Math.min(0.38, 0.18 + actorSkillT * 0.02));
+                  if (Math.random() < tipSaveOdds && typeof gml_Script_s_receive_ball === 'function') {
+                    bInstC.__rbTippedAt = 0;
+                    gml_Script_s_receive_ball(_inst, _other);
+                    if (typeof gml_Script_s_fieldtxt === 'function') {
+                      gml_Script_s_fieldtxt(_inst, _other, 'TIPPED CATCH!');
+                    }
+                    return true;
+                  }
                 }
-              } catch (ewc) {}
-              var chemBoostC = Number(cfgC.duoChemistryBoost) || 0;
-              var catchOdds = Math.max(0.34, Math.min(0.76, 0.38 + wrSkillC * 0.028 + chemBoostC - (defInFrontOfWr ? 0.04 : 0)));
-              var deflectOdds = defInFrontOfWr ? 0.34 : 0.30;
-              var rollC = Math.random();
-              if (rollC < catchOdds && nearWrBallDist <= 24 && typeof gml_Script_s_receive_ball === 'function') {
-                // Contested WR catch right over/through defender in front!
-                gml_Script_s_receive_ball(nearWr, _other);
-                if (typeof gml_Script_s_fieldtxt === 'function') {
-                  gml_Script_s_fieldtxt(nearWr, _other, 'CONTESTED CATCH!');
-                }
-                return true;
-              } else if (rollC < catchOdds + deflectOdds) {
-                // Realistic Pass Deflection / Knockdown instead of automatic pick
+                // Otherwise let it deflect incomplete to the turf
+                bInstC.__rbTippedAt = 0;
                 bInstC.gmlbouncecount = 1;
                 bInstC.gmlstate = 7;
-                bInstC.gmlzvel = 1.6;
-                bInstC.gmlvelocity = Math.max(1.2, (Number(bInstC.gmlvelocity) || 2) * 0.35);
-                if (typeof gml_Script_s_fieldtxt === 'function') {
-                  gml_Script_s_fieldtxt(_inst, _other, 'DEFLECTED!');
-                }
+                bInstC.gmlzvel = 1.2;
+                bInstC.gmlvelocity = Math.max(0.9, (Number(bInstC.gmlvelocity) || 1.5) * 0.35);
                 if (typeof gml_Script_s_sound_bounce === 'function') {
                   gml_Script_s_sound_bounce(_inst, _other);
                 }
                 return false;
+              }
+              return false;
+            }
+
+            // 2) Contested-catch resolution when defender contests a receiver right at the catch point
+            if (!yyGetBool(_inst.gmloffense) && Number(_inst.gmlballdist) <= 22) {
+              var ofC = collectPlayers(OBJ_PLAYER_OF);
+              var nearWr = null;
+              var nearWrBallDist = 999;
+              for (var wiC = 0; wiC < ofC.length; wiC++) {
+                var candWr = ofC[wiC];
+                var cpW = Number(candWr.gmlposition);
+                if (cpW !== 2 && cpW !== 3 && cpW !== 4) continue;
+                var wd = Math.hypot(candWr.x - bInstC.x, candWr.y - bInstC.y);
+                if (wd < nearWrBallDist) {
+                  nearWrBallDist = wd;
+                  nearWr = candWr;
+                }
+              }
+              // Resolve contested catch realistically using BOTH WR & DB skill, leverage, and difficulty
+              if (nearWr && nearWrBallDist <= 28 && Number(bInstC.gmlheight) <= 32) {
+                var dirC = Number(ctrlC.gmldrivedir) || 1;
+                var defInFrontOfWr = (_inst.x - nearWr.x) * dirC >= -3;
+                var wrSkillC = 6;
+                var defSkillC = 6;
+                try {
+                  if (nearWr.gmlpmap && typeof ds_map_find_value === 'function') {
+                    wrSkillC = Number(ds_map_find_value(nearWr.gmlpmap, 'skill') || 6) || 6;
+                  }
+                  if (_inst.gmlpmap && typeof ds_map_find_value === 'function') {
+                    defSkillC = Number(ds_map_find_value(_inst.gmlpmap, 'skill') || 6) || 6;
+                  }
+                } catch (ewc) {}
+                var diffC = cfgC && typeof cfgC.difficulty === 'number' ? cfgC.difficulty : 0;
+                var effDiffC = diffC === 0 ? 2 : diffC;
+                var chemBoostC = Number(cfgC.duoChemistryBoost) || 0;
+                var skillEdgeC = (wrSkillC - defSkillC) * 0.03;
+                var userOffContestPen = Number(ctrlC.gmlpossession) === Number(ctrlC.gmlhuman_team) && effDiffC >= 3 ? (effDiffC - 2) * 0.05 : (effDiffC - 2) * 0.03;
+                var catchOdds = Math.max(
+                  0.18,
+                  Math.min(0.58, 0.35 + skillEdgeC + chemBoostC - (defInFrontOfWr ? 0.09 : 0.01) - userOffContestPen)
+                );
+                var deflectOdds = defInFrontOfWr ? 0.39 : 0.36;
+                var rollC = Math.random();
+                if (rollC < catchOdds && nearWrBallDist <= 24 && typeof gml_Script_s_receive_ball === 'function') {
+                  gml_Script_s_receive_ball(nearWr, _other);
+                  if (typeof gml_Script_s_fieldtxt === 'function') {
+                    gml_Script_s_fieldtxt(nearWr, _other, 'CONTESTED CATCH!');
+                  }
+                  return true;
+                } else if (rollC < catchOdds + deflectOdds) {
+                  // ~30% of deflections pop UP alive as a tip-drill chance (can be picked off!); rest knock down incomplete
+                  if (Math.random() < 0.30) {
+                    bInstC.gmlstate = 3;
+                    bInstC.gmlbouncecount = 0;
+                    bInstC.gmlzvel = 2.6 + Math.random() * 0.85;
+                    bInstC.gmlvelocity = Math.max(0.85, Math.min(2.2, (Number(bInstC.gmlvelocity) || 2) * 0.32));
+                    bInstC.gmldirec = ((Number(bInstC.gmldirec) || 0) + (Math.random() * 110 - 55) + 360) % 360;
+                    bInstC.__rbTippedAt = nowTip;
+                    bInstC.__rbTippedById = _inst.id;
+                    if (typeof gml_Script_s_fieldtxt === 'function') {
+                      gml_Script_s_fieldtxt(_inst, _other, 'TIPPED!');
+                    }
+                  } else {
+                    bInstC.gmlbouncecount = 1;
+                    bInstC.gmlstate = 7;
+                    bInstC.gmlzvel = 1.6;
+                    bInstC.gmlvelocity = Math.max(1.2, (Number(bInstC.gmlvelocity) || 2) * 0.35);
+                    if (typeof gml_Script_s_fieldtxt === 'function') {
+                      gml_Script_s_fieldtxt(_inst, _other, 'DEFLECTED!');
+                    }
+                  }
+                  if (typeof gml_Script_s_sound_bounce === 'function') {
+                    gml_Script_s_sound_bounce(_inst, _other);
+                  }
+                  return false;
+                }
+                // Otherwise fall through to native interception check so defender can win contested balls!
               }
             }
           }
@@ -5035,7 +5145,12 @@
               var defRat = _inst.gmlteam_defense ? Number(_inst.gmlteam_defense[defSide]) || 6 : 6;
               var diffLv = typeof cfg.difficulty === 'number' ? cfg.difficulty : 0;
               var effDiff = diffLv === 0 ? 2 : diffLv;
-              var edge = (offRat - defRat) * 0.45 + (isHumanPoss ? -(effDiff - 2) * 0.35 : (effDiff - 2) * 0.35);
+              // Scale simmed drives realistically by difficulty:
+              // vs a 4.5★ def, a 3.5★ CPU offense averages ~10 pts on Easy, ~16 Med, ~21 Hard, and ~24-34 on Extreme (1-3 stops).
+              var diffEdgeSim = isHumanPoss
+                ? (effDiff === 4 ? -2.2 : effDiff === 3 ? -1.0 : effDiff === 2 ? 0.0 : 1.4)
+                : (effDiff === 4 ? 3.2 : effDiff === 3 ? 1.5 : effDiff === 2 ? 0.0 : -1.8);
+              var edge = (offRat - defRat) * (isHumanPoss ? 0.38 : 0.30) + diffEdgeSim;
 
               // Check if quarter already expired
               if (typeof gml_Script_s_is_quarter_over === 'function' && yyGetBool(gml_Script_s_is_quarter_over(_inst, _other))) {
@@ -5043,7 +5158,7 @@
               }
 
               // Decide play type
-              var runProb = sd.toGo <= 2 ? 0.64 : (sd.down >= 3 && sd.toGo >= 7) ? 0.16 : 0.42;
+              var runProb = sd.toGo <= 2 ? 0.62 : (sd.down >= 3 && sd.toGo >= 7) ? 0.16 : 0.40;
               var isPass = Math.random() >= runProb;
               _inst.gmlrunorpass = isPass ? 2 : 1;
 
@@ -5055,16 +5170,16 @@
               var clockMax = 27;
 
               if (isPass) {
-                var compRate = Math.max(0.46, Math.min(0.72, 0.59 + edge * 0.025));
-                var sackRate = 0.055;
-                var intRate = Math.max(0.018, Math.min(0.055, 0.032 - edge * 0.004));
+                var compRate = Math.max(0.46, Math.min(0.79, 0.63 + edge * 0.036));
+                var sackRate = Math.max(0.025, Math.min(0.085, 0.048 - edge * 0.008));
+                var intRate = Math.max(0.011, Math.min(0.062, 0.026 - edge * 0.006));
                 if (outcomeRoll < intRate) {
                   turnover = true;
                   turnoverText = 'INTERCEPTED';
                   clockMin = 6;
                   clockMax = 10;
                 } else if (outcomeRoll < intRate + sackRate) {
-                  yds = -(4 + Math.floor(Math.random() * 5));
+                  yds = -(3 + Math.floor(Math.random() * 5));
                   clockMin = 18;
                   clockMax = 26;
                   _inst.gmlcomm_txt = 'QB sacked for ' + Math.abs(yds) + ' yds.';
@@ -5074,34 +5189,36 @@
                   clockMax = 8;
                   _inst.gmlcomm_txt = 'Pass falls incomplete.';
                 } else {
-                  var expPass = Math.random() < 0.14;
+                  var expPassChance = Math.max(0.10, Math.min(0.28, 0.16 + edge * 0.025));
+                  var expPass = Math.random() < expPassChance;
                   yds = expPass
-                    ? Math.round(14 + Math.random() * 14 + Math.max(0, edge))
-                    : Math.round(3 + Math.random() * 10 + edge * 0.5);
-                  yds = Math.max(2, Math.min(34, yds));
-                  clockMin = 16;
-                  clockMax = 25;
+                    ? Math.round(15 + Math.random() * 16 + Math.max(0, edge * 1.4))
+                    : Math.round(4 + Math.random() * 10 + edge * 0.75);
+                  yds = Math.max(2, Math.min(42, yds));
+                  clockMin = 15;
+                  clockMax = 23;
                   _inst.gmlcomm_txt = 'Pass complete for ' + yds + ' yds.';
                 }
               } else {
-                var fumbleRate = 0.015;
+                var fumbleRate = Math.max(0.008, Math.min(0.024, 0.013 - edge * 0.002));
+                var stuffedCut = Math.max(0.07, Math.min(0.22, 0.13 - edge * 0.02));
                 if (outcomeRoll < fumbleRate) {
                   turnover = true;
                   turnoverText = 'FUMBLE LOST';
                   clockMin = 8;
                   clockMax = 14;
-                } else if (outcomeRoll < 0.16) {
-                  yds = -Math.floor(Math.random() * 3);
+                } else if (outcomeRoll < stuffedCut) {
+                  yds = -Math.floor(Math.random() * 2);
                   _inst.gmlcomm_txt = yds < 0 ? 'Stuffed for a loss of ' + Math.abs(yds) + '.' : 'Stopped for no gain.';
-                } else if (outcomeRoll < 0.91) {
-                  yds = Math.max(1, Math.min(9, Math.round(2 + Math.random() * 6 + edge * 0.35)));
+                } else if (outcomeRoll < 0.89 - Math.max(0, edge * 0.018)) {
+                  yds = Math.max(1, Math.min(12, Math.round(3 + Math.random() * 6 + edge * 0.55)));
                   _inst.gmlcomm_txt = 'Rush up the middle for ' + yds + ' yds.';
                 } else {
-                  yds = Math.max(9, Math.min(24, Math.round(10 + Math.random() * 11 + edge * 0.5)));
+                  yds = Math.max(9, Math.min(30, Math.round(11 + Math.random() * 12 + Math.max(0, edge * 1.1))));
                   _inst.gmlcomm_txt = 'Breakaway run for ' + yds + ' yds!';
                 }
-                clockMin = 19;
-                clockMax = 29;
+                clockMin = 18;
+                clockMax = 27;
               }
 
               // Bound per-drive clock consumption (~56s on 3:00 QTR, ~48s on 2:30 QTR, ~38s on 2:00 QTR)
@@ -7175,7 +7292,8 @@
           }
         }
 
-        // Ball-in-flight tracking: defenders break faster & wider toward landing spot (OBJ_BOUNCE) scaled by difficulty
+        // Ball-in-flight tracking: tighter break-on-ball when CPU defense faces the user's offense on Hard/Extreme
+        var defVsUserOff = Boolean(ctrl && Number(ctrl.gmlpossession) === Number(ctrl.gmlhuman_team));
         if (bState === 3 && (dp === 7 || dp === 8 || dp === 9)) {
           try {
             var bounceRef = YYASSET_REF(0x0000005C);
@@ -7189,22 +7307,27 @@
               var diffD = cfg && typeof cfg.difficulty === 'number' ? cfg.difficulty : 0;
               var reactMultD = (cfg && cfg.difficultyProfile && typeof cfg.difficultyProfile.defenseReactionMult === 'number')
                 ? cfg.difficultyProfile.defenseReactionMult
-                : 1.08;
-              var maxReact = ((diffD === 4 || diffD === 3) ? 195 : 155) * Math.min(1.25, reactMultD);
+                : 1.0;
+              var baseReact = defVsUserOff
+                ? ((diffD === 4 || diffD === 3) ? 185 : 130)
+                : ((diffD === 4 || diffD === 3) ? 145 : 115);
+              var maxReact = baseReact * Math.min(defVsUserOff ? 1.24 : 1.12, reactMultD);
               if (bdist <= maxReact) {
                 _inst.gmljdir = ((Math.atan2(-bdy, bdx) * 180) / Math.PI + 360) % 360;
-                _inst.gmljforce = Math.max(0.68, Math.min(1.0, (bdist / 36) * reactMultD));
+                var minForceD = defVsUserOff && diffD >= 3 ? 0.65 : 0.48;
+                _inst.gmljforce = Math.max(minForceD, Math.min(1.0, (bdist / (defVsUserOff ? 38 : 44)) * reactMultD));
                 return;
               }
             }
           } catch (e) {}
         }
 
-        // Apply slight difficulty-scaled defensive agility/pursuit boost when closing on the ball carrier
+        // Apply sharper difficulty-scaled pursuit boost against the user's offense on Hard/Extreme
         if ((bState === 2 || bState === 4 || bState === 18) && cfg && cfg.difficultyProfile) {
-          var spdBoostD = Number(cfg.difficultyProfile.defenseSpeedMult) || 1.04;
+          var spdBoostD = Number(cfg.difficultyProfile.defenseSpeedMult) || 1.0;
+          var capBoostD = defVsUserOff ? 1.2 : 1.08;
           if (spdBoostD > 1.0 && _inst.gmljforce > 0) {
-            _inst.gmljforce = Math.min(1.0, _inst.gmljforce * Math.min(1.18, spdBoostD));
+            _inst.gmljforce = Math.min(1.0, _inst.gmljforce * Math.min(capBoostD, spdBoostD));
           }
         }
 

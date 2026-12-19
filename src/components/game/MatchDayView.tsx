@@ -224,8 +224,15 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
     const oppPow = (Number(oppTeam.offense) || 6) + (Number(oppTeam.defense) || 6) + 3.5;
     const diff = myPow - oppPow;
 
-    let myScore = pickRealisticScore(19 + diff * 0.9);
-    let oppScore = pickRealisticScore(18 - diff * 0.85);
+    // Match difficulty directly so e.g. a 3.5★ CPU offense vs 4.5★ user defense scores ~10 on Easy and ~24-30 on Extreme
+    const diffKey = String(save.difficulty || 'Medium').toUpperCase();
+    const myDiffAdj =
+      diffKey === 'EXTREME' ? -6.5 : diffKey === 'HARD' ? -3.0 : diffKey === 'EASY' ? 5.5 : diffKey === 'DYNAMIC' ? -1.0 : 0;
+    const oppDiffAdj =
+      diffKey === 'EXTREME' ? 9.5 : diffKey === 'HARD' ? 4.5 : diffKey === 'EASY' ? -5.5 : diffKey === 'DYNAMIC' ? 1.0 : 0;
+
+    let myScore = pickRealisticScore(Math.max(7, 20 + diff * 0.7 + myDiffAdj));
+    let oppScore = pickRealisticScore(Math.max(6, 17 - diff * 0.55 + oppDiffAdj));
 
     if (myScore === oppScore) {
       const otPool = [3, 6, 7];
