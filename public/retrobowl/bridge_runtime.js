@@ -1023,6 +1023,28 @@
       } catch (ePbCfg) {}
     } else if (msg.type === 'RB_SET_PLAYBOOK_OPEN') {
       bridgeState.playbookOpen = Boolean(msg.open);
+    } else if (msg.type === 'RB_SET_DRIVE_DIRECTION') {
+      try {
+        var dirVal = String(msg.driveDirection || 'BOTH').toUpperCase();
+        var nextDd = dirVal === 'RIGHT' ? 'RIGHT' : dirVal === 'LEFT' ? 'LEFT' : 'BOTH';
+        var ddRaw = localStorage.getItem(BRIDGE_CFG_KEY);
+        if (ddRaw) {
+          var cfgDd = JSON.parse(ddRaw);
+          cfgDd.driveDirection = nextDd;
+          localStorage.setItem(BRIDGE_CFG_KEY, JSON.stringify(cfgDd));
+          _bridgeCfgRaw = JSON.stringify(cfgDd);
+          _bridgeCfgParsed = cfgDd;
+        }
+        if (typeof bridgeState.applyDriveDirectionOption === 'function' && typeof GetWithArray === 'function') {
+          var OBJ_CTRL_DD = YYASSET_REF(0x0000002B);
+          var ddArr = GetWithArray(OBJ_CTRL_DD);
+          for (var ddk in ddArr) {
+            if (Object.prototype.hasOwnProperty.call(ddArr, ddk) && ddArr[ddk]) {
+              bridgeState.applyDriveDirectionOption(ddArr[ddk], { driveDirection: nextDd });
+            }
+          }
+        }
+      } catch (eDd) {}
     } else if (msg.type === 'RB_OFFENSE_SET_READY') {
       bridgeState.offenseSetReady = true;
     } else if (msg.type === 'RB_TRIGGER_MOTION') {
@@ -3784,6 +3806,64 @@
       ctrl.gmlx_yards = ctrl.gmlx_scrim + ctrl.gmlyards * 20 * dirNow;
     }
 
+    function getConfiguredDriveDir(cfg) {
+      var raw = '';
+      if (cfg && typeof cfg.driveDirection === 'string') {
+        raw = cfg.driveDirection.toUpperCase();
+      } else {
+        try {
+          var optsRaw = localStorage.getItem('rb_retro_options_v1');
+          if (optsRaw) {
+            var parsedOpts = JSON.parse(optsRaw);
+            if (parsedOpts && typeof parsedOpts.driveDirection === 'string') {
+              raw = parsedOpts.driveDirection.toUpperCase();
+            }
+          }
+        } catch (eOpt) {}
+      }
+      if (raw === 'RIGHT') return 1;
+      if (raw === 'LEFT') return -1;
+      return 0; // BOTH
+    }
+
+    function applyDriveDirectionOption(ctrl, cfg) {
+      var dd = getConfiguredDriveDir(cfg);
+      try {
+        var mastDd = typeof yyInst === 'function' ? yyInst(ctrl, ctrl, OBJ_MASTER) : null;
+        if (mastDd && mastDd.gmlmap_options && typeof ds_map_set === 'function') {
+          ds_map_set(mastDd.gmlmap_options, 'op_drivedir', dd);
+          ds_map_set(mastDd.gmlmap_options, 'exh_op_drivedir', dd);
+        }
+      } catch (eMd) {}
+      if (ctrl && dd !== 0 && Number(ctrl.gmldrivedir) !== dd) {
+        ctrl.gmldrivedir = dd;
+        var sDd = Number(ctrl.gmlscrimmage);
+        var yDd = Number(ctrl.gmlyards);
+        if (isFinite(sDd)) {
+          ctrl.gmlx_scrim = 1300 + sDd * 20 * dd;
+          if (isFinite(yDd)) {
+            ctrl.gmlx_yards = ctrl.gmlx_scrim + yDd * 20 * dd;
+          }
+        }
+      }
+      return dd;
+    }
+    bridgeState.applyDriveDirectionOption = applyDriveDirectionOption;
+
+    hookGmlScript('gml_Script_s_switch_drivedirection', 'kgml_Script_s_switch_drivedirection', function (origSwitchDd) {
+      return function (_inst, _other) {
+        var cfgDd = readBridgeConfig();
+        var ctrlDd = typeof yyInst === 'function' ? yyInst(_inst, _other, OBJ_CONTROLLER) : _inst;
+        var ddPref = getConfiguredDriveDir(cfgDd);
+        if (ddPref !== 0) {
+          applyDriveDirectionOption(ctrlDd, cfgDd);
+          return;
+        }
+        applyDriveDirectionOption(ctrlDd, cfgDd);
+        return origSwitchDd.apply(this, arguments);
+      };
+    });
+
     hookGmlScript('gml_Script_s_change_possession', 'kgml_Script_s_change_possession', function (origChangePoss) {
       return function (_inst, _other) {
         var ctrlPreC = yyInst(_inst, _other, OBJ_CONTROLLER);
@@ -3819,6 +3899,8 @@
 
     hookGmlScript('gml_Script_s_set_up_play', 'kgml_Script_s_set_up_play', function (origSetUpPlay) {
       return function (_inst, _other, argument0) {
+        var cfgPreDd = readBridgeConfig();
+        applyDriveDirectionOption(_inst, cfgPreDd);
         sanitizeDownSpotAndLines(_inst);
         var rawDownSup = Number(_inst.gmldown);
         // Hard guard: a missed 2-point conversion (down=7) or repeated 2pt entry after snap MUST end the try and kick off!
@@ -4176,6 +4258,7 @@
     hookGmlScript('gml_Script_s_kick_off', 'kgml_Script_s_kick_off', function (origKickOff) {
       return function (_inst, _other) {
         var cfg = readBridgeConfig();
+        applyDriveDirectionOption(_inst, cfg);
         if (!cfg) {
           return origKickOff.apply(this, arguments);
         }

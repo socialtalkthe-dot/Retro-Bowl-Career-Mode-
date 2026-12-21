@@ -24,6 +24,7 @@ import {
   loadCustomLeagues,
   loadCustomTeamRecords,
   recordCustomLeagueResult,
+  resizeImageFileToDataUrl,
   upsertCustomTeam,
 } from '../../services/customLeagueService';
 import { RetroSprite } from '../shared/RetroSprite';
@@ -67,10 +68,13 @@ export const CustomLeagueBuilderView: React.FC<CustomLeagueBuilderViewProps> = (
   const [pantsColor, setPantsColor] = useState('#FFFFFF');
   const [trimColor, setTrimColor] = useState('#E8C14B');
   const [endzoneColor, setEndzoneColor] = useState('#0F172A');
+  const [logoUrl, setLogoUrl] = useState<string>('');
+  const [expandedPlayerId, setExpandedPlayerId] = useState<string | null>(null);
   const [roster, setRoster] = useState<CustomRosterPlayer[]>(() =>
     generateDefaultCustomRoster('METRO TITANS')
   );
   const [teamNotice, setTeamNotice] = useState<string | null>(null);
+  const [teamError, setTeamError] = useState<string | null>(null);
 
   // League Builder & Active League State
   const [selectedLeagueId, setSelectedLeagueId] = useState<string | null>(
@@ -134,6 +138,7 @@ export const CustomLeagueBuilderView: React.FC<CustomLeagueBuilderViewProps> = (
       snowfall: 10,
       uniforms: previewUniforms,
       stadium: stadium || 'STADIUM',
+      logoUrl: logoUrl || undefined,
     }),
     [
       editingTeamId,
@@ -149,6 +154,7 @@ export const CustomLeagueBuilderView: React.FC<CustomLeagueBuilderViewProps> = (
       roof,
       previewUniforms,
       stadium,
+      logoUrl,
     ]
   );
 
@@ -172,8 +178,11 @@ export const CustomLeagueBuilderView: React.FC<CustomLeagueBuilderViewProps> = (
     setPantsColor(t.uniforms.home.pants);
     setTrimColor(t.uniforms.home.stripe);
     setEndzoneColor(t.uniforms.endzone);
+    setLogoUrl(t.logoUrl || '');
+    setExpandedPlayerId(null);
     setRoster(rec.roster.length > 0 ? rec.roster : generateDefaultCustomRoster(t.name));
     setTeamNotice(null);
+    setTeamError(null);
   };
 
   const handleResetEditor = () => {
@@ -183,13 +192,98 @@ export const CustomLeagueBuilderView: React.FC<CustomLeagueBuilderViewProps> = (
     setShortName('NEW');
     setMascot('HAWKS');
     setCity('METRO');
+    setLogoUrl('');
+    setExpandedPlayerId(null);
+    setRoster(generateDefaultCustomRoster('NEW FRANCHISE'));
     setTeamNotice(null);
+    setTeamError(null);
+  };
+
+  const handleImportTeamLogo = async (file: File | undefined) => {
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      setTeamError('PLEASE PICK A VALID IMAGE FILE (PNG, JPG, WEBP).');
+      return;
+    }
+    try {
+      const dataUrl = await resizeImageFileToDataUrl(file, {
+        maxSize: 192,
+        squareCrop: false,
+        format: 'image/png',
+      });
+      setLogoUrl(dataUrl);
+      setTeamError(null);
+      setTeamNotice('LOGO IMPORTED! CLICK SAVE TO KEEP.');
+      retroAudio.play('success');
+    } catch {
+      setTeamError('COULD NOT IMPORT LOGO IMAGE.');
+    }
+  };
+
+  const handleImportPlayerFace = async (idx: number, file: File | undefined) => {
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      setTeamError('PLEASE PICK A VALID IMAGE FILE FOR THE PLAYER FACE.');
+      return;
+    }
+    try {
+      const dataUrl = await resizeImageFileToDataUrl(file, {
+        maxSize: 112,
+        squareCrop: true,
+        format: 'image/jpeg',
+        quality: 0.78,
+      });
+      setRoster((prev) =>
+        prev.map((item, i) => (i === idx ? { ...item, faceUrl: dataUrl } : item))
+      );
+      setTeamError(null);
+      retroAudio.play('success');
+    } catch {
+      setTeamError('COULD NOT IMPORT PLAYER FACE.');
+    }
+  };
+
+  const handleSyncTeamRatingsFromRoster = () => {
+    retroAudio.play('click');
+    const offPos = new Set<Position>(['QB', 'RB', 'WR', 'TE', 'OL']);
+    const defPos = new Set<Position>(['DL', 'LB', 'DB']);
+    const offPlayers = roster.filter((p) => offPos.has(p.position));
+    const defPlayers = roster.filter((p) => defPos.has(p.position));
+    if (offPlayers.length > 0) {
+      const avgOff = offPlayers.reduce((s, p) => s + (Number(p.rating) || 3), 0) / offPlayers.length;
+      setOffense(Math.max(2, Math.min(10, Math.round(avgOff * 2))));
+    }
+    if (defPlayers.length > 0) {
+      const avgDef = defPlayers.reduce((s, p) => s + (Number(p.rating) || 3), 0) / defPlayers.length;
+      setDefense(Math.max(2, Math.min(10, Math.round(avgDef * 2))));
+    }
+    setTeamNotice('TEAM OFF/DEF SYNCED TO ROSTER ★!');
+  };
+
+  const handleAddRosterPlayer = () => {
+    if (roster.length >= 16) return;
+    retroAudio.play('click');
+    setRoster((prev) => [
+      ...prev,
+      {
+        id: `cr_${Date.now().toString(36)}_${prev.length}`,
+        name: 'New Star',
+        position: 'WR',
+        jersey: 10 + (prev.length % 80),
+        rating: 3.5,
+        age: 22,
+        speed: 7,
+        strength: 6,
+        skill: 7,
+        stamina: 7,
+      },
+    ]);
   };
 
   const handleSaveTeam = () => {
     if (!teamName.trim()) return;
     retroAudio.play('success');
-    const saved = upsertCustomTeam({
+    const { record: saved, savedToStorage } = upsertCustomTeam({
       id: editingTeamId,
       name: teamName,
       shortName,
@@ -207,8 +301,14 @@ export const CustomLeagueBuilderView: React.FC<CustomLeagueBuilderViewProps> = (
       pantsColor,
       trimColor,
       endzoneColor,
+      logoUrl,
       roster,
     });
+    if (!savedToStorage) {
+      setTeamError('STORAGE FULL! REMOVE OLD CUSTOM IMAGES OR TEAMS TO SAVE.');
+      return;
+    }
+    setTeamError(null);
     const nextRecords = loadCustomTeamRecords();
     setTeamRecords(nextRecords);
     setEditingTeamId(saved.team.id);
@@ -426,6 +526,11 @@ export const CustomLeagueBuilderView: React.FC<CustomLeagueBuilderViewProps> = (
               stageBg="#2855FF"
               className="bg-[#062B66]/85 space-y-3"
             >
+              {teamError && (
+                <div className="border-2 border-[#EF4444] bg-[#450A0A] px-3 py-1.5 text-[8px] text-[#FCA5A5]">
+                  {teamError}
+                </div>
+              )}
               {teamNotice && (
                 <div className="border-2 border-[#4ADE80] bg-[#062B66] px-3 py-1.5 text-[8px] text-[#4ADE80]">
                   {teamNotice}
@@ -585,9 +690,9 @@ export const CustomLeagueBuilderView: React.FC<CustomLeagueBuilderViewProps> = (
                 ))}
               </div>
 
-              {/* Live Preview Strip */}
+              {/* Live Preview + Custom Logo Import */}
               <div
-                className="border-2 border-white p-3 flex items-center justify-between gap-3"
+                className="border-2 border-white p-3 flex flex-wrap items-center justify-between gap-3"
                 style={{ backgroundColor: endzoneColor }}
               >
                 <div className="flex items-center gap-3">
@@ -606,46 +711,289 @@ export const CustomLeagueBuilderView: React.FC<CustomLeagueBuilderViewProps> = (
                     fieldPalette={{ uniform: previewUniforms.away, skin: '#c68642' }}
                   />
                 </div>
-                <div className="text-right">
+                <div className="flex flex-col items-end gap-1.5">
                   <div className="text-[10px] text-white rb-shadow">{previewTeam.name.toUpperCase()}</div>
-                  <div className="text-[8px] text-[#E8C14B] mt-1">HOME &amp; AWAY PREVIEW</div>
+                  <div className="flex items-center gap-1.5">
+                    <label className="rb-pixel-btn bg-[#2855FF] text-white px-2.5 py-1 text-[7px] cursor-pointer">
+                      {logoUrl ? 'CHANGE LOGO' : 'IMPORT LOGO'}
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={(e) => {
+                          void handleImportTeamLogo(e.target.files?.[0]);
+                          e.currentTarget.value = '';
+                        }}
+                      />
+                    </label>
+                    {logoUrl && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setLogoUrl('');
+                          setTeamNotice('LOGO RESET TO DEFAULT CREST.');
+                        }}
+                        className="rb-pixel-btn bg-[#C82323] text-white px-2 py-1 text-[7px]"
+                      >
+                        CLEAR
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
 
-              {/* Quick Roster Editor (Editable Starters) */}
+              {/* Full Custom Roster Editor: Face Import, Position, Name, Jersey, Age, Star Rating & Attributes */}
               <div className="border-2 border-white/60 bg-[#062B66] p-2.5 space-y-2">
-                <div className="text-[8px] text-[#E8C14B]">CUSTOM ROSTER STARS</div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-40 overflow-y-auto pr-1">
-                  {roster.map((rp, idx) => (
-                    <div key={rp.id} className="flex items-center gap-1.5 text-[8px]">
-                      <span className="w-7 text-[#E8C14B] shrink-0">{rp.position}</span>
-                      <input
-                        type="text"
-                        maxLength={18}
-                        value={rp.name}
-                        onChange={(e) =>
-                          setRoster((prev) =>
-                            prev.map((item, i) => (i === idx ? { ...item, name: e.target.value } : item))
-                          )
-                        }
-                        className="flex-1 min-w-0 bg-[#062B66] border border-white/50 px-1.5 py-1 text-[8px] text-white"
-                      />
-                      <input
-                        type="number"
-                        min={0}
-                        max={99}
-                        value={rp.jersey}
-                        onChange={(e) =>
-                          setRoster((prev) =>
-                            prev.map((item, i) =>
-                              i === idx ? { ...item, jersey: Number(e.target.value) } : item
-                            )
-                          )
-                        }
-                        className="w-10 bg-[#062B66] border border-white/50 px-1 py-1 text-[8px] text-[#E8C14B] text-center"
-                      />
-                    </div>
-                  ))}
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-[8px] text-[#E8C14B]">
+                    CUSTOM ROSTER ({roster.length}/16) · FACES &amp; ★ RATINGS
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={handleSyncTeamRatingsFromRoster}
+                      className="rb-pixel-btn bg-[#2855FF] text-white px-2 py-1 text-[7px]"
+                    >
+                      SYNC TEAM ★
+                    </button>
+                    {roster.length < 16 && (
+                      <button
+                        type="button"
+                        onClick={handleAddRosterPlayer}
+                        className="rb-pixel-btn bg-[#39B44A] text-white px-2 py-1 text-[7px]"
+                      >
+                        + PLAYER
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <div className="space-y-1.5 max-h-72 overflow-y-auto pr-1">
+                  {roster.map((rp, idx) => {
+                    const isExpanded = expandedPlayerId === rp.id;
+                    const fallbackAttr = Math.max(2, Math.min(10, Math.round((Number(rp.rating) || 3) * 1.9)));
+                    const spd = rp.speed ?? fallbackAttr;
+                    const str = rp.strength ?? fallbackAttr;
+                    const skl = rp.skill ?? fallbackAttr;
+                    const stm = rp.stamina ?? fallbackAttr;
+                    return (
+                      <div key={rp.id} className="border border-white/35 bg-[#041C44] p-1.5 space-y-1.5">
+                        <div className="flex flex-wrap items-center gap-1.5 text-[8px]">
+                          {/* Custom Face Portrait Import */}
+                          <div className="relative shrink-0">
+                            <label
+                              title="Import custom player face"
+                              className="w-9 h-9 border border-white/80 bg-[#0A2558] flex items-center justify-center overflow-hidden cursor-pointer hover:border-[#E8C14B]"
+                            >
+                              {rp.faceUrl ? (
+                                <img
+                                  src={rp.faceUrl}
+                                  alt={rp.name}
+                                  className="w-full h-full object-cover"
+                                />
+                              ) : (
+                                <span className="text-[6px] text-white/75 text-center leading-tight px-0.5">
+                                  +FACE
+                                </span>
+                              )}
+                              <input
+                                type="file"
+                                accept="image/*"
+                                className="hidden"
+                                onChange={(e) => {
+                                  void handleImportPlayerFace(idx, e.target.files?.[0]);
+                                  e.currentTarget.value = '';
+                                }}
+                              />
+                            </label>
+                            {rp.faceUrl && (
+                              <button
+                                type="button"
+                                title="Remove face"
+                                onClick={() =>
+                                  setRoster((prev) =>
+                                    prev.map((item, i) => (i === idx ? { ...item, faceUrl: undefined } : item))
+                                  )
+                                }
+                                className="absolute -top-1 -right-1 w-3.5 h-3.5 bg-[#C82323] text-white text-[7px] leading-none flex items-center justify-center border border-white"
+                              >
+                                ×
+                              </button>
+                            )}
+                          </div>
+
+                          <select
+                            value={rp.position}
+                            onChange={(e) =>
+                              setRoster((prev) =>
+                                prev.map((item, i) =>
+                                  i === idx ? { ...item, position: e.target.value as Position } : item
+                                )
+                              )
+                            }
+                            className="bg-[#062B66] border border-white/50 px-1 py-1 text-[7px] text-[#E8C14B] w-12"
+                          >
+                            {POSITIONS.map((p) => (
+                              <option key={p.id} value={p.id}>
+                                {p.id}
+                              </option>
+                            ))}
+                          </select>
+
+                          <input
+                            type="text"
+                            maxLength={20}
+                            value={rp.name}
+                            onChange={(e) =>
+                              setRoster((prev) =>
+                                prev.map((item, i) => (i === idx ? { ...item, name: e.target.value } : item))
+                              )
+                            }
+                            className="flex-1 min-w-[90px] bg-[#062B66] border border-white/50 px-1.5 py-1 text-[8px] text-white"
+                          />
+
+                          <input
+                            type="number"
+                            min={0}
+                            max={99}
+                            title="Jersey #"
+                            value={rp.jersey}
+                            onChange={(e) =>
+                              setRoster((prev) =>
+                                prev.map((item, i) =>
+                                  i === idx ? { ...item, jersey: Number(e.target.value) } : item
+                                )
+                              )
+                            }
+                            className="w-9 bg-[#062B66] border border-white/50 px-1 py-1 text-[7px] text-[#E8C14B] text-center"
+                          />
+
+                          <input
+                            type="number"
+                            min={14}
+                            max={45}
+                            title="Age"
+                            value={rp.age}
+                            onChange={(e) =>
+                              setRoster((prev) =>
+                                prev.map((item, i) =>
+                                  i === idx ? { ...item, age: Number(e.target.value) } : item
+                                )
+                              )
+                            }
+                            className="w-9 bg-[#062B66] border border-white/50 px-1 py-1 text-[7px] text-white/90 text-center"
+                          />
+
+                          <button
+                            type="button"
+                            onClick={() => setExpandedPlayerId(isExpanded ? null : rp.id)}
+                            className={`px-1.5 py-1 border text-[6px] cursor-pointer ${
+                              isExpanded
+                                ? 'bg-[#E8C14B] text-black border-white'
+                                : 'bg-[#062B66] text-white/90 border-white/50'
+                            }`}
+                          >
+                            {isExpanded ? 'HIDE' : 'STATS'}
+                          </button>
+
+                          {roster.length > 1 && (
+                            <button
+                              type="button"
+                              title="Remove player"
+                              onClick={() =>
+                                setRoster((prev) => prev.filter((_, i) => i !== idx))
+                              }
+                              className="px-1.5 py-1 bg-[#7F1D1D] text-white border border-white/40 text-[6px] cursor-pointer"
+                            >
+                              DEL
+                            </button>
+                          )}
+                        </div>
+
+                        {/* Star Rating Row */}
+                        <div className="flex items-center justify-between gap-2 pl-10">
+                          <div className="flex items-center gap-1.5">
+                            <PixelStars rating={rp.rating} color="#E8C14B" />
+                            <span className="text-[7px] text-[#E8C14B] tabular-nums">
+                              {Number(rp.rating).toFixed(1)}★
+                            </span>
+                          </div>
+                          <input
+                            type="range"
+                            min={1}
+                            max={5}
+                            step={0.5}
+                            value={rp.rating}
+                            onChange={(e) => {
+                              const nextRat = Number(e.target.value);
+                              const autoAttr = Math.max(2, Math.min(10, Math.round(nextRat * 1.9)));
+                              setRoster((prev) =>
+                                prev.map((item, i) =>
+                                  i === idx
+                                    ? {
+                                        ...item,
+                                        rating: nextRat,
+                                        speed: autoAttr,
+                                        strength: autoAttr,
+                                        skill: autoAttr,
+                                        stamina: autoAttr,
+                                      }
+                                    : item
+                                )
+                              );
+                            }}
+                            className="w-32 sm:w-40 cursor-pointer"
+                          />
+                        </div>
+
+                        {/* Expandable 1-10 Individual Attributes */}
+                        {isExpanded && (
+                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1 pl-10 pr-1 border-t border-white/20">
+                            {[
+                              { key: 'speed' as const, label: 'SPD', val: spd },
+                              { key: 'strength' as const, label: 'STR', val: str },
+                              { key: 'skill' as const, label: 'SKL', val: skl },
+                              { key: 'stamina' as const, label: 'STM', val: stm },
+                            ].map((attr) => (
+                              <div key={attr.key} className="space-y-0.5">
+                                <div className="flex justify-between text-[6px] text-white/85">
+                                  <span>{attr.label}</span>
+                                  <span className="text-[#38BDF8] tabular-nums">{attr.val}</span>
+                                </div>
+                                <input
+                                  type="range"
+                                  min={1}
+                                  max={10}
+                                  step={1}
+                                  value={attr.val}
+                                  onChange={(e) => {
+                                    const v = Number(e.target.value);
+                                    setRoster((prev) =>
+                                      prev.map((item, i) => {
+                                        if (i !== idx) return item;
+                                        const nextItem = { ...item, [attr.key]: v };
+                                        const avgAttr =
+                                          ((nextItem.speed ?? fallbackAttr) +
+                                            (nextItem.strength ?? fallbackAttr) +
+                                            (nextItem.skill ?? fallbackAttr) +
+                                            (nextItem.stamina ?? fallbackAttr)) /
+                                          4;
+                                        nextItem.rating = Math.max(
+                                          1,
+                                          Math.min(5, Math.round((avgAttr / 2) * 2) / 2)
+                                        );
+                                        return nextItem;
+                                      })
+                                    );
+                                  }}
+                                  className="w-full cursor-pointer"
+                                />
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
 

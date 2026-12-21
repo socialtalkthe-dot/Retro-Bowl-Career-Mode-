@@ -562,6 +562,20 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
   }, [showPlaybookModal, sendCommandToEngine]);
 
   useEffect(() => {
+    const onSettingsChanged = (evt: Event) => {
+      const detail = (evt as CustomEvent<{ driveDirection?: 'RIGHT' | 'LEFT' | 'BOTH' }>).detail;
+      if (detail?.driveDirection) {
+        sendCommandToEngine({
+          type: 'RB_SET_DRIVE_DIRECTION',
+          driveDirection: detail.driveDirection,
+        });
+      }
+    };
+    window.addEventListener('rb_retro_settings_changed', onSettingsChanged);
+    return () => window.removeEventListener('rb_retro_settings_changed', onSettingsChanged);
+  }, [sendCommandToEngine]);
+
+  useEffect(() => {
     if (!fourthDownPrompt?.autoCpuChoice) return;
     const choice = fourthDownPrompt.autoCpuChoice;
     const timer = window.setTimeout(() => {

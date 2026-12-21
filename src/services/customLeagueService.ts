@@ -5,8 +5,13 @@ export interface CustomRosterPlayer {
   name: string;
   position: Position;
   jersey: number;
-  rating: number; // 1 - 5
+  rating: number; // 1 - 5 (supports 0.5 steps)
   age: number;
+  faceUrl?: string;
+  speed?: number; // 1 - 10
+  strength?: number; // 1 - 10
+  skill?: number; // 1 - 10
+  stamina?: number; // 1 - 10
 }
 
 export interface CustomTeamRecord {
@@ -152,16 +157,67 @@ export function loadCustomTeams(): LeagueTeam[] {
   return loadCustomTeamRecords().map((r) => r.team);
 }
 
-export function getCustomTeamById(id: string): LeagueTeam | undefined {
+export function getCustomTeamRecordById(id: string): CustomTeamRecord | undefined {
   if (!id) return undefined;
-  return loadCustomTeamRecords().find((r) => r.team.id === id)?.team;
+  return loadCustomTeamRecords().find((r) => r.team.id === id);
 }
 
-export function saveCustomTeamRecords(records: CustomTeamRecord[]): void {
+export function getCustomTeamById(id: string): LeagueTeam | undefined {
+  return getCustomTeamRecordById(id)?.team;
+}
+
+export function resizeImageFileToDataUrl(
+  file: File,
+  options: { maxSize: number; squareCrop?: boolean; format?: 'image/png' | 'image/jpeg' | 'image/webp'; quality?: number }
+): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Could not read image file.'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('Unsupported image format.'));
+      img.onload = () => {
+        const maxSize = Math.max(32, options.maxSize || 160);
+        const canvas = document.createElement('canvas');
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          reject(new Error('Canvas unavailable.'));
+          return;
+        }
+        if (options.squareCrop) {
+          canvas.width = maxSize;
+          canvas.height = maxSize;
+          const minDim = Math.min(img.naturalWidth, img.naturalHeight);
+          const sx = Math.max(0, (img.naturalWidth - minDim) / 2);
+          const sy = Math.max(0, (img.naturalHeight - minDim) / 2);
+          ctx.drawImage(img, sx, sy, minDim, minDim, 0, 0, maxSize, maxSize);
+        } else {
+          const scale = Math.min(1, maxSize / Math.max(img.naturalWidth, img.naturalHeight));
+          canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+          canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+          ctx.clearRect(0, 0, canvas.width, canvas.height);
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        }
+        const fmt = options.format ?? (options.squareCrop ? 'image/jpeg' : 'image/png');
+        const q = typeof options.quality === 'number' ? options.quality : 0.82;
+        try {
+          resolve(canvas.toDataURL(fmt, q));
+        } catch {
+          resolve(canvas.toDataURL('image/png'));
+        }
+      };
+      img.src = String(reader.result || '');
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+export function saveCustomTeamRecords(records: CustomTeamRecord[]): boolean {
   try {
     localStorage.setItem(CUSTOM_TEAMS_KEY, JSON.stringify(records.slice(0, 64)));
+    return true;
   } catch {
-    // Ignore quota errors
+    return false;
   }
 }
 
@@ -184,8 +240,9 @@ export function upsertCustomTeam(params: {
   pantsColor: string;
   trimColor: string;
   endzoneColor: string;
+  logoUrl?: string;
   roster?: CustomRosterPlayer[];
-}): CustomTeamRecord {
+}): { record: CustomTeamRecord; savedToStorage: boolean } {
   const existing = loadCustomTeamRecords();
   const cleanName = params.name.trim().slice(0, 24) || 'Custom Franchise';
   const cleanShort =
@@ -212,6 +269,11 @@ export function upsertCustomTeam(params: {
 
   const offense = Math.max(2, Math.min(10, Math.round(Number(params.offense) || 7)));
   const defense = Math.max(2, Math.min(10, Math.round(Number(params.defense) || 7)));
+  const prevRec = existing.find((r) => r.team.id === id);
+  const resolvedLogoUrl =
+    params.logoUrl !== undefined
+      ? (params.logoUrl.trim() || undefined)
+      : prevRec?.team.logoUrl;
 
   const team: LeagueTeam = {
     id,
@@ -231,18 +293,39 @@ export function upsertCustomTeam(params: {
     uniforms,
     stadium: params.stadium.trim().slice(0, 28) || `${cleanName} Field`,
     endzoneText: (params.endzoneText || cleanName).trim().toUpperCase().slice(0, 16),
+    logoUrl: resolvedLogoUrl,
   };
 
-  const prevRec = existing.find((r) => r.team.id === id);
+  const sanitizedRoster =
+    params.roster && params.roster.length > 0
+      ? params.roster.map((rp, idx) => {
+          const rating = Math.max(1, Math.min(5, Math.round((Number(rp.rating) || 3) * 2) / 2));
+          const defAttr = Math.max(2, Math.min(10, Math.round(rating * 1.9)));
+          return {
+            id: rp.id || `cr_${idx}_${rp.position}`,
+            name: String(rp.name || 'Player').trim().slice(0, 22) || 'Player',
+            position: rp.position,
+            jersey: Math.max(0, Math.min(99, Math.round(Number(rp.jersey) || 0))),
+            rating,
+            age: Math.max(14, Math.min(45, Math.round(Number(rp.age) || 22))),
+            faceUrl: rp.faceUrl && /^data:image\//i.test(rp.faceUrl) ? rp.faceUrl : undefined,
+            speed: Math.max(1, Math.min(10, Math.round(Number(rp.speed) || defAttr))),
+            strength: Math.max(1, Math.min(10, Math.round(Number(rp.strength) || defAttr))),
+            skill: Math.max(1, Math.min(10, Math.round(Number(rp.skill) || defAttr))),
+            stamina: Math.max(1, Math.min(10, Math.round(Number(rp.stamina) || defAttr))),
+          };
+        })
+      : prevRec?.roster ?? generateDefaultCustomRoster(cleanName);
+
   const record: CustomTeamRecord = {
     team,
-    roster: params.roster && params.roster.length > 0 ? params.roster : prevRec?.roster ?? generateDefaultCustomRoster(cleanName),
+    roster: sanitizedRoster,
     createdAt: prevRec?.createdAt ?? Date.now(),
   };
 
   const next = [record, ...existing.filter((r) => r.team.id !== id)];
-  saveCustomTeamRecords(next);
-  return record;
+  const savedToStorage = saveCustomTeamRecords(next);
+  return { record, savedToStorage };
 }
 
 export function deleteCustomTeam(teamId: string): CustomTeamRecord[] {

@@ -34,6 +34,8 @@ import { getTeamPixelCrestDataUrl } from './pixelCrests';
 import { emptyStats } from './careerEngine';
 import { serializeOffensivePlayForEngine } from './playbookEngine';
 import { DifficultyProfile, getBadgeIdsForPlayer, getDifficultyProfile } from './badges';
+import { loadGlobalRetroSettings } from './globalSettings';
+import { getCustomTeamRecordById } from '../services/customLeagueService';
 
 export const GM_SAVE_INI_KEY = 'RetroBowl.0.savedata.ini';
 export const GM_CUSTOM_UNIFORMS_KEY = 'RetroBowl.0.uniforms_custom_1.txt';
@@ -128,6 +130,7 @@ export interface BridgeConfigPayload {
   awayEra?: string;
   homeEra?: string;
   difficultyProfile?: DifficultyProfile;
+  driveDirection?: 'RIGHT' | 'LEFT' | 'BOTH';
   onlineRole?: 'HOST' | 'GUEST';
   careerMode?: CareerModeRole;
   useCustomPlaybook?: boolean;
@@ -856,6 +859,24 @@ function buildBridgeRosterSlots(params: {
         rating: Number(tm.rating) || 3,
       });
     }
+  } else if (params.teamId && getCustomTeamRecordById(params.teamId)?.roster?.length) {
+    const customRec = getCustomTeamRecordById(params.teamId)!;
+    for (const cp of customRec.roster) {
+      const parts = String(cp.name || '').trim().split(/\s+/);
+      const firstName = parts[0] || 'Player';
+      const lastName = parts.slice(1).join(' ') || parts[0] || 'One';
+      const baseAttr = Math.max(2, Math.min(10, Math.round((Number(cp.rating) || 3) * 1.9)));
+      candidatePool.push({
+        gmPos: mapPositionToGm(cp.position),
+        firstName,
+        lastName,
+        speed: Math.max(1, Math.min(10, Math.round((cp.speed ?? baseAttr) * scale))),
+        strength: Math.max(1, Math.min(10, Math.round((cp.strength ?? baseAttr) * scale))),
+        skill: Math.max(1, Math.min(10, Math.round((cp.skill ?? baseAttr) * scale))),
+        stamina: Math.max(1, Math.min(10, Math.round((cp.stamina ?? baseAttr) * scale))),
+        rating: Number(cp.rating) || 3,
+      });
+    }
   } else if (params.teamId && Array.isArray(REAL_ROSTERS_BY_TEAM[params.teamId])) {
     for (const rp of REAL_ROSTERS_BY_TEAM[params.teamId]) {
       if (rp.f === 'TBD' && rp.l === 'TBD') continue;
@@ -1156,6 +1177,7 @@ export function prepareRetroBowlCareerMatch(
     awayEra: awayTeamObj.era,
     homeEra: homeTeamObj.era,
     difficultyProfile: diffProfile,
+    driveDirection: save.driveDirection ?? loadGlobalRetroSettings().driveDirection,
     careerMode: save.careerMode ?? 'PLAYER',
     useCustomPlaybook: save.useCustomPlaybook ?? true,
     activeOffensivePlay: (() => {
@@ -1414,6 +1436,7 @@ export function prepareRetroBowlExhibitionMatch(params: {
     awayEra: awayTeamObj.era,
     homeEra: homeTeamObj.era,
     difficultyProfile: diffProfile,
+    driveDirection: loadGlobalRetroSettings().driveDirection,
     onlineRole: params.onlineRole,
     autoLaunchMatch: true,
     teamsTxt,
@@ -1560,6 +1583,7 @@ export function prepareRetroBowlPracticeDrill(params: {
             : 'KICK'),
     activeBadges: getBadgeIdsForPlayer(params.position, 4, attrs),
     difficultyProfile: getDifficultyProfile('Medium'),
+    driveDirection: loadGlobalRetroSettings().driveDirection,
     autoLaunchMatch: true,
     teamsTxt,
     uniformsDefaultTxt,

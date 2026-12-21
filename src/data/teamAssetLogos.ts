@@ -451,6 +451,10 @@ export function resolveNormalizedTeamLogoUrl(
 ): string | undefined {
   if (!team) return undefined;
 
+  if (team.logoUrl && /^data:image\//i.test(team.logoUrl.trim())) {
+    return team.logoUrl.trim();
+  }
+
   if (team.era === 'NFL') {
     const fromId = (team.id || '').replace(/^nfl_/i, '').toLowerCase();
     if (NFL_LOGO_ABBRS.has(fromId)) return `/assets/nfl/${fromId}.png`;
