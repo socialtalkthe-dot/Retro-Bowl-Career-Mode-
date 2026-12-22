@@ -6,7 +6,6 @@ import {
   OffensiveFormation,
   PlaybookPlayerAssignment,
   PlaybookRoleSlot,
-  RouteWaypoint,
 } from '../types/career';
 
 export const OFFENSIVE_FORMATIONS: Array<{

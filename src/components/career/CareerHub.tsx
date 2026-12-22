@@ -595,7 +595,12 @@ export const CareerHub: React.FC<CareerHubProps> = ({
                   <span className="text-[8px] sm:text-[9px] text-white rb-shadow mt-0.5 inline-flex items-center justify-center gap-1 max-w-full truncate">
                     <TeamLogo team={opp} size="xs" />
                     <span className="truncate">
-                      {wk.isHome ? 'vs' : 'at'} {opp.shortName}
+                      {wk.scheduleContract === 'NEUTRAL'
+                        ? 'vs'
+                        : wk.isHome
+                          ? 'vs'
+                          : 'at'}{' '}
+                      {opp.shortName}
                     </span>
                   </span>
 
@@ -693,6 +698,34 @@ export const CareerHub: React.FC<CareerHubProps> = ({
               type="button"
               onClick={() => setDilemmaFeedback(null)}
               className="text-[#E8C14B] ml-3 cursor-pointer"
+            >
+              OK
+            </button>
+          </div>
+        )}
+
+        {save.coachReunionNotice && (
+          <div
+            className={`border-2 px-4 py-2.5 text-[8px] sm:text-[9px] text-white flex items-start justify-between gap-3 shadow-[3px_3px_0_#000] ${
+              save.coachReunionNotice.stance === 'GRUDGE'
+                ? 'border-[#EF4444] bg-[#7F1D1D]'
+                : save.coachReunionNotice.stance === 'SKEPTICAL'
+                  ? 'border-[#F59E0B] bg-[#451A03]'
+                  : save.coachReunionNotice.stance === 'LEGEND' || save.coachReunionNotice.stance === 'WARM'
+                    ? 'border-[#4ADE80] bg-[#14532D]'
+                    : 'border-[#38BDF8] bg-[#062B66]'
+            }`}
+          >
+            <div className="min-w-0">
+              <div className="text-[#E8C14B]">{save.coachReunionNotice.headline}</div>
+              <div className="text-white/90 mt-1 leading-relaxed">
+                {save.coachReunionNotice.body.toUpperCase()}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => onUpdateSave?.({ ...save, coachReunionNotice: null })}
+              className="text-[#E8C14B] shrink-0 cursor-pointer"
             >
               OK
             </button>
@@ -848,11 +881,21 @@ export const CareerHub: React.FC<CareerHubProps> = ({
                               : `WEEK ${save.week}`}
                         </div>
                         <div className="text-[10px] sm:text-xs text-white truncate mt-0.5">
-                          {nextGame.isHome ? 'VS ' : 'AT '}
+                          {nextGame.scheduleContract === 'NEUTRAL'
+                            ? 'VS (N) '
+                            : nextGame.isHome
+                              ? 'VS '
+                              : 'AT '}
                           {getTeamByIdForEra(nextGame.opponentId, save.era, save.selectedState).name.toUpperCase()}
                         </div>
                         <div className="text-[8px] text-white/75 mt-0.5">
-                          {hsOffers.length > 0 ? `${hsOffers.length} COLLEGE OFFERS ACTIVE` : 'NO OFFERS YET'}
+                          {nextGame.scheduleContract === 'NEUTRAL'
+                            ? 'NEUTRAL-SITE SHOWDOWN'
+                            : nextGame.isNonConf
+                              ? `NON-CONF · ${nextGame.scheduleContract ?? (nextGame.isHome ? 'HOME' : 'AWAY')}`
+                              : hsOffers.length > 0
+                                ? `${hsOffers.length} COLLEGE OFFERS ACTIVE`
+                                : 'NO OFFERS YET'}
                         </div>
                       </div>
                       <TeamLogo

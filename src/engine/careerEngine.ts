@@ -6,6 +6,7 @@ import {
   CareerSave,
   CfpBracketSize,
   CoachObjective,
+  CoachReunionNotice,
   CombineDrillResults,
   Coordinator,
   DuoChemistryEntry,
@@ -21,6 +22,8 @@ import {
   SeasonRecapSummary,
   StandingsRow,
   StatLine,
+  TeamCoachMemory,
+  TeamMemoryStance,
   Teammate,
   WeatherType,
 } from '../types/career';
@@ -3123,6 +3126,7 @@ export function applyMatchOutcome(
         headline: `RELEASED MID-SEASON BY ${team.shortName}!`,
         body: `After falling to the bench (${newTrust} Trust), ${next.player.firstName} ${next.player.lastName} must sign a second-chance deal with a rebuilding team.`,
       });
+      recordTeamDepartureMemory(next, 'CUT', next.teamId, next.era === 'RETIRED' ? 'NFL' : next.era);
       next.updatedAt = Date.now();
       return next;
     }
@@ -4488,7 +4492,7 @@ export function proceedFromSeasonRecap(save: CareerSave): CareerSave {
       next.phase = 'OFFSEASON_FREE_AGENCY';
       next.pendingOffers =
         next.player.contract.yearsLeft <= 0
-          ? generateNflFreeAgencyOffers(next.player.starRating, next.teamId)
+          ? generateNflFreeAgencyOffers(next.player.starRating, next.teamId, next.teamMemories)
           : [];
     }
   }
@@ -4502,6 +4506,10 @@ export function acceptMidseasonCutOffer(save: CareerSave, offer: OfferOption): C
     save.era === 'RETIRED' ? 'NFL' : save.era;
   const newTeam = getTeamByIdForEra(offer.teamId, targetEra, save.selectedState);
   const next: CareerSave = JSON.parse(JSON.stringify(save));
+  const prevTeamId = next.teamId;
+  if (prevTeamId && prevTeamId !== newTeam.id) {
+    recordTeamDepartureMemory(next, 'CUT', prevTeamId, targetEra);
+  }
   next.teamId = newTeam.id;
   next.phase = 'REGULAR_SEASON';
   next.isCutFreeAgent = false;
@@ -4528,6 +4536,7 @@ export function acceptMidseasonCutOffer(save: CareerSave, offer: OfferOption): C
     headline: `SIGNED BY ${newTeam.name.toUpperCase()} FOR SECOND CHANCE`,
     body: `${next.player.firstName} ${next.player.lastName} joins ${newTeam.shortName} mid-season. Earn back the starting job!`,
   });
+  applyTeamReturnMemory(next, newTeam.id, targetEra);
   next.updatedAt = Date.now();
   return next;
 }
@@ -4655,8 +4664,8 @@ export function getEligibleNonConfOpponents(save: CareerSave): NonConfOpponentOp
 
   const fullPool =
     targetEra === 'HIGH_SCHOOL'
-      ? HIGH_SCHOOL_TEAMS.filter((t) => t.era === 'HIGH_SCHOOL')
-      : COLLEGE_TEAMS.filter((t) => t.era === 'COLLEGE');
+      ? getTeamsForEra('HIGH_SCHOOL').filter((t) => t.era === 'HIGH_SCHOOL')
+      : getTeamsForEra('COLLEGE').filter((t) => t.era === 'COLLEGE');
 
   const ELITE_HS_IDS = new Set([
     'img_academy',
@@ -4801,8 +4810,28 @@ export function negotiateNonConfGame(
 
   const next: CareerSave = JSON.parse(JSON.stringify(save));
   const myTeam = getTeamByIdForEra(next.teamId, next.era, next.selectedState);
+  const isNeutral = contract === 'NEUTRAL';
   const isHome = contract === 'HOME' || contract === 'HOME_AND_HOME';
   const prevGame = next.schedule[slotIdx];
+  const displacedOppId = prevGame.opponentId;
+
+  // Prevent duplicate unplayed matchup on another regular-season week by swapping in the displaced opponent
+  const dupIdx = next.schedule.findIndex(
+    (g, idx) => idx !== slotIdx && !g.played && !g.isPlayoff && g.opponentId === opt.team.id
+  );
+  if (dupIdx !== -1 && displacedOppId && displacedOppId !== opt.team.id && displacedOppId !== myTeam.id) {
+    const dupGame = next.schedule[dupIdx];
+    const displacedTeam = getTeamByIdForEra(displacedOppId, next.era, next.selectedState);
+    next.schedule[dupIdx] = {
+      ...dupGame,
+      opponentId: displacedOppId,
+      weather: getWeatherForTeam(dupGame.isHome ? myTeam : displacedTeam, {
+        week: dupGame.week,
+        isPlayoff: false,
+      }),
+    };
+  }
+
   next.schedule[slotIdx] = {
     ...prevGame,
     opponentId: opt.team.id,
@@ -4812,12 +4841,18 @@ export function negotiateNonConfGame(
     sosBoost: opt.sosBoost,
     rivalryBoost: opt.rivalryBoost,
     contractPayout: payout,
-    weather: getWeatherForTeam(contract === 'AWAY' ? opt.team : myTeam),
+    weather: getWeatherForTeam(isNeutral ? myTeam : contract === 'AWAY' ? opt.team : myTeam, {
+      week,
+      isPlayoff: false,
+    }),
   };
 
   if (!next.standings) next.standings = {};
   if (!next.standings[opt.team.id]) {
     next.standings[opt.team.id] = safeStandingsRow(next.standings, opt.team.id);
+  }
+  if (displacedOppId && !next.standings[displacedOppId]) {
+    next.standings[displacedOppId] = safeStandingsRow(next.standings, displacedOppId);
   }
   if (payout !== 0) {
     next.player.cash = Math.max(0, (Number(next.player.cash) || 0) + payout);
@@ -4830,6 +4865,7 @@ export function negotiateNonConfGame(
         : contract === 'AWAY'
           ? 'ROAD GUARANTEE'
           : 'HOME GAME';
+  const matchupSep = isNeutral ? 'VS (NEUTRAL)' : isHome ? 'VS' : '@';
   const payoutText =
     payout > 0
       ? ` (+$${payout.toLocaleString()} PAYOUT)`
@@ -4837,10 +4873,11 @@ export function negotiateNonConfGame(
         ? ` (-$${Math.abs(payout).toLocaleString()} GUARANTEE)`
         : '';
 
+  if (!Array.isArray(next.newsFeed)) next.newsFeed = [];
   next.newsFeed.unshift({
     id: `sched_${Date.now()}`,
     week: next.week,
-    headline: `WEEK ${week} BOOKED: ${myTeam.shortName} ${isHome ? 'VS' : '@'} ${opt.team.shortName} (${contractLabel})`,
+    headline: `WEEK ${week} BOOKED: ${myTeam.shortName} ${matchupSep} ${opt.team.shortName} (${contractLabel})`,
     body: `Agreed on ${contractLabel} terms${payoutText}. SOS +${opt.sosBoost} · Rivalry +${opt.rivalryBoost}.`,
   });
   next.updatedAt = Date.now();
@@ -5028,7 +5065,7 @@ export function generateTransferPortalOffers(save: CareerSave): OfferOption[] {
   const portalScore = save.player.starRating * 10 + prod;
 
   const current = getTeamByIdForEra(save.teamId, 'COLLEGE');
-  const eligible = COLLEGE_TEAMS.filter((t) => t.era === 'COLLEGE' && t.id !== save.teamId);
+  const eligible = getTeamsForEra('COLLEGE').filter((t) => t.era === 'COLLEGE' && t.id !== save.teamId);
   const pool =
     portalScore >= 62
       ? eligible.filter((t) => (!t.subdivision || t.subdivision === 'FBS') && t.offense + t.defense >= 15)
@@ -5036,17 +5073,54 @@ export function generateTransferPortalOffers(save: CareerSave): OfferOption[] {
         ? eligible.filter((t) => t.subdivision !== 'D2' && t.offense + t.defense >= 13)
         : eligible.filter((t) => t.subdivision === 'FCS' || t.subdivision === 'D2' || t.offense + t.defense <= 14 || t.conference === current.conference);
 
-  const chosen = (pool.length >= 5 ? pool : eligible).sort(() => Math.random() - 0.5).slice(0, 5);
-  return chosen.map((t, i) => ({
-    id: `tp_off_${t.id}_${i}`,
-    teamId: t.id,
-    type: 'TRANSFER_PORTAL',
-    pitch: `${t.subdivision ?? 'FBS'} ${t.conference} · Projected ${save.player.starRating >= 3.5 ? 'Captain' : 'Starter'}`,
-    role: save.player.starRating >= 3.5 ? 'Captain' : 'Starter',
-    salaryOrNil: Math.round((t.subdivision === 'D2' ? 4500 : t.subdivision === 'FCS' ? 8500 : 18500) * t.prestige + save.player.starRating * 12000),
-    years: 2,
-    tdBonus: t.subdivision === 'D2' ? 250 : t.subdivision === 'FCS' ? 450 : 1000,
-  }));
+  const randomChosen = (pool.length >= 5 ? pool : eligible).sort(() => Math.random() - 0.5).slice(0, 5);
+  // Allow up to 2 former college programs to come calling again so coaches can remember your exit!
+  const formerIds = Object.values(save.teamMemories || {})
+    .filter((m) => m.era === 'COLLEGE' && m.teamId !== save.teamId)
+    .sort((a, b) => b.lastSeasonLeft - a.lastSeasonLeft)
+    .map((m) => m.teamId)
+    .slice(0, 2);
+  const chosen: LeagueTeam[] = [...randomChosen];
+  formerIds.forEach((fId) => {
+    if (chosen.some((t) => t.id === fId)) return;
+    const fTeam = eligible.find((t) => t.id === fId);
+    if (fTeam) {
+      if (chosen.length >= 5) chosen.pop();
+      chosen.unshift(fTeam);
+    }
+  });
+
+  return chosen.map((t, i) => {
+    const mem = save.teamMemories?.[t.id];
+    const isGrudge = mem?.stance === 'GRUDGE';
+    const isSkeptical = mem?.stance === 'SKEPTICAL';
+    const baseRole: OfferOption['role'] =
+      isGrudge ? 'Backup' : save.player.starRating >= 3.5 ? 'Captain' : 'Starter';
+    const baseNil = Math.round(
+      (t.subdivision === 'D2' ? 4500 : t.subdivision === 'FCS' ? 8500 : 18500) * t.prestige +
+        save.player.starRating * 12000
+    );
+    const adjNil = isGrudge ? Math.round(baseNil * 0.78) : isSkeptical ? Math.round(baseNil * 0.9) : mem?.stance === 'LEGEND' ? Math.round(baseNil * 1.15) : baseNil;
+    const memPitch = mem
+      ? isGrudge
+        ? `REUNION · ${mem.coachName || 'Coach'} remembers your exit (Backup leash)`
+        : isSkeptical
+          ? `2ND STINT · ${mem.coachName || 'Coach'} wants proof you matured`
+          : mem.stance === 'LEGEND' || mem.stance === 'WARM'
+            ? `HOMECOMING · ${mem.coachName || 'Coach'} welcomes you back`
+            : `FORMER TEAM · ${t.conference}`
+      : `${t.subdivision ?? 'FBS'} ${t.conference} · Projected ${baseRole}`;
+    return {
+      id: `tp_off_${t.id}_${i}`,
+      teamId: t.id,
+      type: 'TRANSFER_PORTAL',
+      pitch: memPitch,
+      role: baseRole,
+      salaryOrNil: adjNil,
+      years: 2,
+      tdBonus: t.subdivision === 'D2' ? 250 : t.subdivision === 'FCS' ? 450 : 1000,
+    };
+  });
 }
 
 export interface DraftBoardPick {
@@ -5217,26 +5291,216 @@ export function getPlayerLegacyScore(save: CareerSave): number {
   );
 }
 
-export function generateNflFreeAgencyOffers(starRating: number, currentTeamId: string): OfferOption[] {
-  const pool = NFL_TEAMS.filter((t) => t.id !== currentTeamId).sort(() => Math.random() - 0.5).slice(0, 5);
-  return pool.map((t, i) => ({
-    id: `nfl_fa_${t.id}_${i}`,
-    teamId: t.id,
-    type: 'NFL_CONTRACT',
-    pitch: `${t.division} Contender · Guaranteed Starting Role`,
-    role: starRating >= 4.0 ? 'Franchise Star' : 'Starter',
-    salaryOrNil: Math.round((starRating * 4200000) + Math.random() * 2500000),
-    years: 3 + (i % 2),
-    tdBonus: Math.round(25000 + starRating * 10000),
-  }));
+export function generateNflFreeAgencyOffers(
+  starRating: number,
+  currentTeamId: string,
+  teamMemories?: Record<string, TeamCoachMemory>
+): OfferOption[] {
+  const eligible = getTeamsForEra('NFL').filter((t) => t.era === 'NFL' && t.id !== currentTeamId);
+  const pool = eligible.sort(() => Math.random() - 0.5).slice(0, 5);
+  const formerIds = Object.values(teamMemories || {})
+    .filter((m) => m.era === 'NFL' && m.teamId !== currentTeamId)
+    .sort((a, b) => b.lastSeasonLeft - a.lastSeasonLeft)
+    .map((m) => m.teamId)
+    .slice(0, 2);
+  formerIds.forEach((fId) => {
+    if (pool.some((t) => t.id === fId)) return;
+    const fTeam = eligible.find((t) => t.id === fId);
+    if (fTeam) {
+      if (pool.length >= 5) pool.pop();
+      pool.unshift(fTeam);
+    }
+  });
+  return pool.map((t, i) => {
+    const mem = teamMemories?.[t.id];
+    const isGrudge = mem?.stance === 'GRUDGE';
+    const isSkeptical = mem?.stance === 'SKEPTICAL';
+    const baseSalary = Math.round((starRating * 4200000) + Math.random() * 2500000);
+    const adjSalary = isGrudge ? Math.round(baseSalary * 0.8) : isSkeptical ? Math.round(baseSalary * 0.92) : mem?.stance === 'LEGEND' ? Math.round(baseSalary * 1.12) : baseSalary;
+    const role: OfferOption['role'] = isGrudge ? 'Backup' : starRating >= 4.0 ? 'Franchise Star' : 'Starter';
+    const pitch = mem
+      ? isGrudge
+        ? `REUNION · ${mem.coachName || 'Coach'} remembers your rocky exit`
+        : isSkeptical
+          ? `2ND STINT · Prove yourself to ${mem.coachName || 'the staff'}`
+          : mem.stance === 'LEGEND' || mem.stance === 'WARM'
+            ? `HOMECOMING · Former franchise favorite`
+            : `FORMER TEAM · ${t.division}`
+      : `${t.division} Contender · Guaranteed Starting Role`;
+    return {
+      id: `nfl_fa_${t.id}_${i}`,
+      teamId: t.id,
+      type: 'NFL_CONTRACT',
+      pitch,
+      role,
+      salaryOrNil: adjSalary,
+      years: isGrudge ? 1 : 3 + (i % 2),
+      tdBonus: Math.round(25000 + starRating * 10000),
+    };
+  });
+}
+
+function getHeadCoachName(save: CareerSave): string {
+  return save.coaches?.hc?.name || 'Head Coach';
+}
+
+export function recordTeamDepartureMemory(
+  save: CareerSave,
+  reason: TeamCoachMemory['departedReason'],
+  teamId?: string,
+  era?: Exclude<CareerEra, 'RETIRED'>
+): void {
+  const targetEra: Exclude<CareerEra, 'RETIRED'> =
+    era ?? (save.era === 'RETIRED' ? 'NFL' : save.era);
+  const tid = teamId ?? save.teamId;
+  if (!tid) return;
+  const team = getTeamByIdForEra(tid, targetEra, save.selectedState);
+  const prev = save.teamMemories?.[tid];
+  const trust = Math.max(0, Math.min(100, Math.round(Number(save.coachTrustGrade ?? 78))));
+  const rel = Math.max(0, Math.min(100, Math.round(Number(save.player?.relationships?.coach ?? 75))));
+  const depth = ((save.depthChartString ?? 1) === 3 ? 3 : (save.depthChartString ?? 1) === 2 ? 2 : 1) as 1 | 2 | 3;
+  const wasBenched = Boolean(prev?.wasBenched) || depth >= 2;
+  const wasCut = Boolean(prev?.wasCut) || reason === 'CUT';
+  const coachName = getHeadCoachName(save) || prev?.coachName || 'Head Coach';
+
+  let stance: TeamMemoryStance = 'NEUTRAL';
+  if (wasCut || reason === 'FIRED' || trust < 38 || rel < 35 || (depth >= 2 && trust < 50)) {
+    stance = 'GRUDGE';
+  } else if (trust < 58 || rel < 52 || depth >= 2) {
+    stance = 'SKEPTICAL';
+  } else if (trust >= 88 && rel >= 84 && depth === 1) {
+    stance = 'LEGEND';
+  } else if (trust >= 74 && rel >= 68) {
+    stance = 'WARM';
+  }
+
+  const note =
+    stance === 'GRUDGE'
+      ? reason === 'CUT'
+        ? `${coachName} still remembers cutting you in Season ${save.seasonNumber} (${trust} Trust).`
+        : `${coachName} hasn't forgotten your rough exit (${trust} Trust, #${depth} string).`
+      : stance === 'SKEPTICAL'
+        ? `${coachName} remembers doubts around your last stint (${trust} Trust).`
+        : stance === 'LEGEND'
+          ? `${coachName} still raves about your legendary run at ${team.shortName}!`
+          : stance === 'WARM'
+            ? `${coachName} remembers you fondly from your time with ${team.shortName}.`
+            : `${coachName} remembers your prior stint with ${team.shortName}.`;
+
+  if (!save.teamMemories) save.teamMemories = {};
+  save.teamMemories[tid] = {
+    teamId: tid,
+    teamName: team.name,
+    era: targetEra,
+    coachName,
+    lastSeasonLeft: save.seasonNumber,
+    seasonsPlayed: (prev?.seasonsPlayed ?? 0) + 1,
+    departedReason: reason,
+    lastTrustGrade: trust,
+    lastCoachRel: rel,
+    lastDepthString: depth,
+    wasBenched,
+    wasCut,
+    stance,
+    note,
+    timesReturned: prev?.timesReturned ?? 0,
+    lastReturnSeason: prev?.lastReturnSeason,
+  };
+}
+
+export function applyTeamReturnMemory(
+  next: CareerSave,
+  targetTeamId: string,
+  targetEra: Exclude<CareerEra, 'RETIRED'>
+): void {
+  const mem = next.teamMemories?.[targetTeamId];
+  if (!mem || mem.era !== targetEra) return;
+  const team = getTeamByIdForEra(targetTeamId, targetEra, next.selectedState);
+  const coachName = mem.coachName || 'Head Coach';
+
+  mem.timesReturned = (mem.timesReturned ?? 0) + 1;
+  mem.lastReturnSeason = next.seasonNumber;
+  if (!next.teamMemories) next.teamMemories = {};
+  next.teamMemories[targetTeamId] = mem;
+
+  // Keep the same coach on the sideline so the reunion actually feels remembered!
+  if (next.coaches?.hc && mem.coachName) {
+    next.coaches.hc = { ...next.coaches.hc, name: mem.coachName };
+  }
+
+  let headline = '';
+  let body = '';
+  if (mem.stance === 'GRUDGE') {
+    next.coachTrustGrade = Math.max(18, Math.min(44, mem.lastTrustGrade));
+    if (next.player?.relationships) {
+      next.player.relationships.coach = Math.max(20, Math.min(46, mem.lastCoachRel));
+    }
+    next.depthChartString = (mem.lastDepthString >= 3 ? 3 : 2) as 1 | 2 | 3;
+    next.player.morale = Math.max(25, (Number(next.player.morale) || 70) - 8);
+    headline = `${coachName.toUpperCase()} STILL REMEMBERS YOUR LAST STINT!`;
+    body = `Back at ${team.name} — ${mem.note} You're starting on a short leash (#${next.depthChartString} string, ${next.coachTrustGrade} Trust).`;
+  } else if (mem.stance === 'SKEPTICAL') {
+    next.coachTrustGrade = Math.max(46, Math.min(58, mem.lastTrustGrade + 6));
+    if (next.player?.relationships) {
+      next.player.relationships.coach = Math.max(48, Math.min(60, mem.lastCoachRel + 4));
+    }
+    next.depthChartString = (mem.wasBenched ? 2 : 1) as 1 | 2 | 3;
+    headline = `${coachName.toUpperCase()}: "SHOW ME YOU'VE GROWN"`;
+    body = `Returning to ${team.name}. ${mem.note} Trust starts at ${next.coachTrustGrade}.`;
+  } else if (mem.stance === 'LEGEND' || mem.stance === 'WARM') {
+    next.coachTrustGrade = Math.max(next.coachTrustGrade ?? 78, mem.stance === 'LEGEND' ? 92 : 84);
+    if (next.player?.relationships) {
+      next.player.relationships.coach = Math.max(next.player.relationships.coach, mem.stance === 'LEGEND' ? 92 : 82);
+    }
+    next.player.morale = Math.min(100, (Number(next.player.morale) || 75) + 8);
+    headline = `${coachName.toUpperCase()} WELCOMES YOU HOME!`;
+    body = `Back at ${team.name} for stint #${mem.timesReturned + 1}. ${mem.note}`;
+  } else {
+    headline = `RETURN TO ${team.name.toUpperCase()}`;
+    body = `${coachName} remembers your prior stint at ${team.shortName} (Season ${mem.lastSeasonLeft}).`;
+  }
+
+  const notice: CoachReunionNotice = {
+    teamId: targetTeamId,
+    teamName: team.name,
+    coachName,
+    stance: mem.stance,
+    headline,
+    body,
+  };
+  next.coachReunionNotice = notice;
+  if (!Array.isArray(next.newsFeed)) next.newsFeed = [];
+  next.newsFeed.unshift({
+    id: `reunion_${Date.now()}`,
+    week: 1,
+    headline: `COACH MEMORY: ${headline}`,
+    body,
+  });
 }
 
 export function startNextSeasonSameTeam(save: CareerSave, newTeamId?: string, newEra?: Exclude<CareerEra, 'RETIRED'>): CareerSave {
   const next: CareerSave = JSON.parse(JSON.stringify(save));
-  const targetEra = newEra ?? (next.era === 'RETIRED' ? 'NFL' : next.era);
+  const prevTeamId = next.teamId;
+  const prevEra: Exclude<CareerEra, 'RETIRED'> = next.era === 'RETIRED' ? 'NFL' : next.era;
+  const targetEra = newEra ?? prevEra;
   const rawTeamId = newTeamId ?? next.teamId;
   const team = getTeamByIdForEra(rawTeamId, targetEra, next.selectedState);
   const targetTeamId = team.id;
+
+  // Record coach memory when leaving a team for a different team or era
+  const isChangingTeam = Boolean(newTeamId && targetTeamId !== prevTeamId);
+  const isChangingEra = Boolean(newEra && targetEra !== prevEra);
+  if (isChangingTeam || isChangingEra) {
+    const depReason: TeamCoachMemory['departedReason'] = next.coachFired
+      ? 'FIRED'
+      : isChangingEra
+        ? 'GRADUATED'
+        : prevEra === 'NFL'
+          ? 'FREE_AGENCY'
+          : 'TRANSFERRED';
+    recordTeamDepartureMemory(next, depReason, prevTeamId, prevEra);
+  }
+  next.coachReunionNotice = null;
 
   next.era = targetEra;
   if (targetEra === 'HIGH_SCHOOL' && team.state) {
@@ -5271,6 +5535,9 @@ export function startNextSeasonSameTeam(save: CareerSave, newTeamId?: string, ne
         footballIq: Math.min(10, (next.player.maxAttributes.footballIq ?? 8) + 1),
         clutch: Math.min(10, (next.player.maxAttributes.clutch ?? 8) + 1),
       };
+    }
+    if (isChangingTeam && !isChangingEra) {
+      applyTeamReturnMemory(next, targetTeamId, targetEra);
     }
   } else {
     // Realistic offseason teammate development & veteran regression

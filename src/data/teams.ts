@@ -12,7 +12,6 @@ import { getRealRivalryName, REAL_RIVALRIES } from './rivalriesReal';
 import { getCustomTeamById, loadCustomTeams } from '../services/customLeagueService';
 import {
   isWhiteOrWashedGray,
-  NFL_LOGO_ABBRS,
   normalizeHexColor,
   resolveNormalizedTeamLogoUrl,
   resolveTeamColors,

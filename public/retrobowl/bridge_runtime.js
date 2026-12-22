@@ -252,6 +252,16 @@
     });
   }
 
+  function isUserCurrentlySitting(cfgObj) {
+    var c = cfgObj || readBridgeConfig();
+    if (!c || c.careerMode === 'COACH' || c.controlMode === 'CPU_VS_CPU') return false;
+    if (c.isUserStarter === false && !bridgeState.garbageTimeSubbedIn) return true;
+    if (bridgeState.performanceBenchApplied) return true;
+    if (bridgeState.blowoutRotationApplied && c.isUserStarter !== false) return true;
+    if (bridgeState.sidelineWatch) return true;
+    return false;
+  }
+
   var _bridgeCfgRaw = null;
   var _bridgeCfgParsed = null;
 
@@ -929,7 +939,20 @@
               var oppScore = humanIdx === 1 ? awayS : homeS;
               if (!bridgeState.postedFinish) {
                 bridgeState.postedFinish = true;
-                var simRemFrac = Math.max(0, Math.min(1, qLeft / 4));
+                var cfgFinSim = readBridgeConfig();
+                var sitSimNow = isUserCurrentlySitting(cfgFinSim);
+                var wasBenchedSim = Boolean(
+                  bridgeState.performanceBenchApplied ||
+                  (bridgeState.blowoutRotationApplied && cfgFinSim && cfgFinSim.isUserStarter !== false) ||
+                  sitSimNow
+                );
+                var didNotPlaySim = Boolean(
+                  cfgFinSim &&
+                  cfgFinSim.careerMode !== 'COACH' &&
+                  cfgFinSim.isUserStarter === false &&
+                  !bridgeState.garbageTimeSubbedIn
+                );
+                var simRemFrac = wasBenchedSim || didNotPlaySim ? 0 : Math.max(0, Math.min(1, qLeft / 4));
                 postToParent({
                   type: 'RB_MATCH_FINISHED',
                   myScore: Math.round(myScore),
@@ -937,6 +960,9 @@
                   rosterEntries: [],
                   telemetry: Object.assign({}, bridgeState.matchTelemetry, {
                     simRemainingFraction: simRemFrac,
+                    userWasSitting: sitSimNow,
+                    userDidNotPlay: didNotPlaySim,
+                    blockSimProjection: wasBenchedSim || didNotPlaySim,
                   }),
                   ts: Date.now(),
                 });
@@ -4570,9 +4596,12 @@
               }
               oppScrim = Math.max(-46, Math.min(45, Math.round(oppScrim)));
               if (isPunt) {
-                bridgeState.livePunts += 1;
-                bridgeState.livePuntYds += yds;
-                if (oppScrim <= -30) bridgeState.livePuntIn20 += 1;
+                var cfgPunt = readBridgeConfig();
+                if (!isUserCurrentlySitting(cfgPunt) && cfgPunt && (cfgPunt.careerMode === 'COACH' || cfgPunt.position === 'P')) {
+                  bridgeState.livePunts += 1;
+                  bridgeState.livePuntYds += yds;
+                  if (oppScrim <= -30) bridgeState.livePuntIn20 += 1;
+                }
                 postToParent({
                   type: 'RB_PHASE_SUMMARY',
                   summary: 'PUNT ' + yds + ' YDS · BALL AT ' + formatScrimSpot(oppScrim),
@@ -4825,7 +4854,7 @@
             var isNonQbOffT = Boolean(
               cfgT && !cfgT.playBothSides && isOffensivePosition(cfgT.position) && cfgT.position !== 'QB'
             );
-            if (isHumanPossT) {
+            if (isHumanPossT && !isUserCurrentlySitting(cfgT)) {
               bridgeState.matchTelemetry.passAtt += 1;
               if (bestTarget) {
                 if (isNonQbOffT) {
@@ -4860,24 +4889,26 @@
           if (ctrlR && cfgR && isRegPlay && !isKoR && yyGetBool(_inst.gmloffense) && !yyGetBool(ctrlR.gmlrunning_play) && (posR === 2 || posR === 3 || posR === 4)) {
             if (isHumanPossR && bridgeState.playBallWasThrown) {
               bridgeState.playBallWasThrown = false;
-              bridgeState.matchTelemetry.passComp += 1;
-              // Sync GML pmap stat_complete strictly on the actual catching receiver
-              if (_inst.gmlpmap && typeof ds_map_find_value === 'function' && typeof ds_map_set === 'function') {
-                var prevComp = Number(ds_map_find_value(_inst.gmlpmap, 'stat_complete') || 0) || 0;
-                ds_map_set(_inst.gmlpmap, 'stat_complete', prevComp + 1);
-              }
-              var userIsReceiver = Boolean(
-                cfgR && (cfgR.position === 'WR' || cfgR.position === 'TE' || cfgR.position === 'RB')
-              );
-              var isMyCatch = userIsReceiver && (_inst.id === bridgeState.activePlayerId || _inst.id === bridgeState.userLockedPlayerId);
-              if (isMyCatch) {
-                bridgeState.matchTelemetry.receptions += 1;
-                bridgeState.matchTelemetry.targets = Math.max(
-                  bridgeState.matchTelemetry.targets,
-                  bridgeState.matchTelemetry.receptions
+              if (!isUserCurrentlySitting(cfgR)) {
+                bridgeState.matchTelemetry.passComp += 1;
+                // Sync GML pmap stat_complete strictly on the actual catching receiver
+                if (_inst.gmlpmap && typeof ds_map_find_value === 'function' && typeof ds_map_set === 'function') {
+                  var prevComp = Number(ds_map_find_value(_inst.gmlpmap, 'stat_complete') || 0) || 0;
+                  ds_map_set(_inst.gmlpmap, 'stat_complete', prevComp + 1);
+                }
+                var userIsReceiver = Boolean(
+                  cfgR && (cfgR.position === 'WR' || cfgR.position === 'TE' || cfgR.position === 'RB')
                 );
-                if (bridgeState.lastPlayCalledWasRedPrimary && _inst.id === bridgeState.__rbPrimaryWrId) {
-                  bridgeState.matchTelemetry.redRouteCompletions += 1;
+                var isMyCatch = userIsReceiver && (_inst.id === bridgeState.activePlayerId || _inst.id === bridgeState.userLockedPlayerId);
+                if (isMyCatch) {
+                  bridgeState.matchTelemetry.receptions += 1;
+                  bridgeState.matchTelemetry.targets = Math.max(
+                    bridgeState.matchTelemetry.targets,
+                    bridgeState.matchTelemetry.receptions
+                  );
+                  if (bridgeState.lastPlayCalledWasRedPrimary && _inst.id === bridgeState.__rbPrimaryWrId) {
+                    bridgeState.matchTelemetry.redRouteCompletions += 1;
+                  }
                 }
               }
             }
@@ -5106,7 +5137,7 @@
               hInst && (hInst.id === bridgeState.activePlayerId || hInst.id === bridgeState.userLockedPlayerId)
             );
 
-            if (isHumanY && Number(ctrlY.gmldown) < 5 && hInst && yyGetBool(hInst.gmloffense)) {
+            if (isHumanY && !isUserCurrentlySitting(cfgY) && Number(ctrlY.gmldown) < 5 && hInst && yyGetBool(hInst.gmloffense)) {
               if ((isUserCarrier || isTeamCoachCtrl) && gainY > bridgeState.matchTelemetry.longestPlay) {
                 bridgeState.matchTelemetry.longestPlay = gainY;
               }
@@ -5161,7 +5192,7 @@
         bridgeState.customPuntActive = false;
         bridgeState.customKickoffActive = false;
 
-        if (isIntAct) {
+        if (isIntAct && !isUserCurrentlySitting(cfg)) {
           if (isHumanPre) {
             bridgeState.matchTelemetry.ints += 1;
             if (bridgeState.lastPlayCalledWasRedPrimary) {
@@ -7203,7 +7234,8 @@
               longestPlay: mt.longestPlay,
             };
             try {
-              var hRoster = _inst.gmlteam_roster ? _inst.gmlteam_roster[humanIdx] : -4;
+              var sitLiveNow = isUserCurrentlySitting(cfg);
+              var hRoster = !sitLiveNow && _inst.gmlteam_roster ? _inst.gmlteam_roster[humanIdx] : -4;
               if (hRoster && hRoster !== -4 && ds_exists(hRoster, 2)) {
                 var sz = ds_list_size(hRoster);
                 var targetLast = String((cfg && cfg.playerLastName) || '').toLowerCase();
@@ -8129,7 +8161,7 @@
                 bridgeState.callForBall = true;
               } else if ((pos === 'WR' || pos === 'TE' || pos === 'RB' || pos === 'OL') && typeof gml_Script_s_do_dive === 'function') {
                 gml_Script_s_do_dive(_inst, _other);
-                if (pos === 'OL') bridgeState.liveBlocks += 1;
+                if (pos === 'OL' && !isUserCurrentlySitting(cfg)) bridgeState.liveBlocks += 1;
               }
             }
           }
@@ -8514,12 +8546,29 @@
                 });
               }
             }
+            var cfgEnd = readBridgeConfig();
+            var sitEndNow = isUserCurrentlySitting(cfgEnd);
+            var wasBenchedEnd = Boolean(
+              bridgeState.performanceBenchApplied ||
+              (bridgeState.blowoutRotationApplied && cfgEnd && cfgEnd.isUserStarter !== false) ||
+              sitEndNow
+            );
+            var didNotPlayEnd = Boolean(
+              cfgEnd &&
+              cfgEnd.careerMode !== 'COACH' &&
+              cfgEnd.isUserStarter === false &&
+              !bridgeState.garbageTimeSubbedIn
+            );
             payload = {
               type: 'RB_MATCH_FINISHED',
               myScore: myScore,
               oppScore: oppScore,
               rosterEntries: rosterEntries,
-              telemetry: bridgeState.matchTelemetry,
+              telemetry: Object.assign({}, bridgeState.matchTelemetry, {
+                userWasSitting: sitEndNow,
+                userDidNotPlay: didNotPlayEnd,
+                blockSimProjection: wasBenchedEnd || didNotPlayEnd,
+              }),
               ts: Date.now(),
             };
           }

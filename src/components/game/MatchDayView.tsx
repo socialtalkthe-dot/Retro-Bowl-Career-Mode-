@@ -789,9 +789,11 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
           <div className="text-[9px] text-white text-center tracking-wide">
             {lockedGame.isPlayoff
               ? 'POSTSEASON GAME'
-              : isConferenceGame
-                ? `${myTeam.conference.toUpperCase()} GAME`
-                : 'NON-CONFERENCE GAME'}
+              : lockedGame.scheduleContract === 'NEUTRAL'
+                ? 'NEUTRAL-SITE SHOWDOWN'
+                : isConferenceGame
+                  ? `${myTeam.conference.toUpperCase()} GAME`
+                  : 'NON-CONFERENCE GAME'}
           </div>
         </div>
 

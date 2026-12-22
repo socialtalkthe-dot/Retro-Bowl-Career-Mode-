@@ -1105,10 +1105,19 @@ export const OffseasonView: React.FC<OffseasonViewProps> = ({
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 pt-1">
                 {save.pendingOffers.map((off) => {
                   const t = getTeamByIdForEra(off.teamId, 'COLLEGE');
+                  const mem = save.teamMemories?.[off.teamId];
                   return (
                     <div
                       key={off.id}
-                      className="bg-[#062B66] border-2 border-white shadow-[3px_3px_0_#000] p-4 flex flex-col justify-between gap-3"
+                      className={`bg-[#062B66] border-2 shadow-[3px_3px_0_#000] p-4 flex flex-col justify-between gap-3 ${
+                        mem?.stance === 'GRUDGE'
+                          ? 'border-[#EF4444]'
+                          : mem?.stance === 'LEGEND' || mem?.stance === 'WARM'
+                            ? 'border-[#4ADE80]'
+                            : mem
+                              ? 'border-[#F59E0B]'
+                              : 'border-white'
+                      }`}
                     >
                       <div className="flex items-center gap-3">
                         <PixelJerseyPreview
@@ -1119,7 +1128,7 @@ export const OffseasonView: React.FC<OffseasonViewProps> = ({
                           size={58}
                         />
                         <div className="min-w-0">
-                          <div className="text-[10px] text-[#E8C14B] flex items-center gap-1.5">
+                          <div className="text-[10px] text-[#E8C14B] flex items-center gap-1.5 flex-wrap">
                             <ConferenceEmblem
                               conference={t.conference}
                               era={t.era}
@@ -1130,11 +1139,39 @@ export const OffseasonView: React.FC<OffseasonViewProps> = ({
                               {t.subdivision ?? 'FBS'}
                             </span>
                             <span>{t.conference.toUpperCase()}</span>
+                            {mem && (
+                              <span
+                                className={`px-1.5 py-0.5 text-[7px] font-bold ${
+                                  mem.stance === 'GRUDGE'
+                                    ? 'bg-[#EF4444] text-white'
+                                    : mem.stance === 'SKEPTICAL'
+                                      ? 'bg-[#F59E0B] text-black'
+                                      : mem.stance === 'LEGEND' || mem.stance === 'WARM'
+                                        ? 'bg-[#4ADE80] text-black'
+                                        : 'bg-[#38BDF8] text-black'
+                                }`}
+                              >
+                                {mem.stance === 'GRUDGE'
+                                  ? 'COACH GRUDGE'
+                                  : mem.stance === 'SKEPTICAL'
+                                    ? '2ND CHANCE'
+                                    : mem.stance === 'LEGEND'
+                                      ? 'LEGEND RETURN'
+                                      : mem.stance === 'WARM'
+                                        ? 'WELCOME BACK'
+                                        : 'FORMER TEAM'}
+                              </span>
+                            )}
                           </div>
                           <div className="text-xs sm:text-sm text-white mt-1 truncate">{t.name.toUpperCase()}</div>
                           <div className="text-[10px] sm:text-[11px] text-[#4ADE80] mt-1 tabular-nums">
-                            NIL: ${off.salaryOrNil.toLocaleString()}/YR
+                            NIL: ${off.salaryOrNil.toLocaleString()}/YR · {off.role.toUpperCase()}
                           </div>
+                          {mem && (
+                            <div className="text-[7px] text-[#FDE68A] mt-1 leading-relaxed">
+                              {mem.note.toUpperCase()}
+                            </div>
+                          )}
                         </div>
                       </div>
                       <button
@@ -1482,10 +1519,19 @@ export const OffseasonView: React.FC<OffseasonViewProps> = ({
                   {save.pendingOffers.map((off) => {
                     const t = getTeamByIdForEra(off.teamId, 'NFL');
                     const adjSalary = Math.round(off.salaryOrNil * (1 + negBonusPct / 100));
+                    const mem = save.teamMemories?.[off.teamId];
                     return (
                       <div
                         key={off.id}
-                        className="bg-[#062B66] border-2 border-white shadow-[3px_3px_0_#000] p-4 flex flex-col justify-between gap-3"
+                        className={`bg-[#062B66] border-2 shadow-[3px_3px_0_#000] p-4 flex flex-col justify-between gap-3 ${
+                          mem?.stance === 'GRUDGE'
+                            ? 'border-[#EF4444]'
+                            : mem?.stance === 'LEGEND' || mem?.stance === 'WARM'
+                              ? 'border-[#4ADE80]'
+                              : mem
+                                ? 'border-[#F59E0B]'
+                                : 'border-white'
+                        }`}
                       >
                         <div className="flex items-center gap-3">
                           <PixelJerseyPreview
@@ -1496,16 +1542,44 @@ export const OffseasonView: React.FC<OffseasonViewProps> = ({
                             size={58}
                           />
                           <div className="min-w-0 flex-1">
-                            <div className="flex items-center gap-1.5">
+                            <div className="flex items-center gap-1.5 flex-wrap">
                               <TeamLogo team={t} size="xs" />
                               <span className="text-[10px] text-[#E8C14B] truncate">
                                 {formatDivisionTitle(t.conference, t.division)}
                               </span>
+                              {mem && (
+                                <span
+                                  className={`px-1.5 py-0.5 text-[7px] font-bold ${
+                                    mem.stance === 'GRUDGE'
+                                      ? 'bg-[#EF4444] text-white'
+                                      : mem.stance === 'SKEPTICAL'
+                                        ? 'bg-[#F59E0B] text-black'
+                                        : mem.stance === 'LEGEND' || mem.stance === 'WARM'
+                                          ? 'bg-[#4ADE80] text-black'
+                                          : 'bg-[#38BDF8] text-black'
+                                  }`}
+                                >
+                                  {mem.stance === 'GRUDGE'
+                                    ? 'COACH GRUDGE'
+                                    : mem.stance === 'SKEPTICAL'
+                                      ? '2ND CHANCE'
+                                      : mem.stance === 'LEGEND'
+                                        ? 'LEGEND RETURN'
+                                        : mem.stance === 'WARM'
+                                          ? 'WELCOME BACK'
+                                          : 'FORMER TEAM'}
+                                </span>
+                              )}
                             </div>
                             <div className="text-xs sm:text-sm text-white mt-1 truncate">{t.name.toUpperCase()}</div>
                             <div className="text-[10px] sm:text-[11px] text-[#4ADE80] mt-1 tabular-nums">
-                              ${(adjSalary / 1000000).toFixed(2)}M/YR · {off.years}Y
+                              ${(adjSalary / 1000000).toFixed(2)}M/YR · {off.years}Y · {off.role.toUpperCase()}
                             </div>
+                            {mem && (
+                              <div className="text-[7px] text-[#FDE68A] mt-1 leading-relaxed">
+                                {mem.note.toUpperCase()}
+                              </div>
+                            )}
                           </div>
                         </div>
                         <button

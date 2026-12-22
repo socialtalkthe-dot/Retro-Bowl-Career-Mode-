@@ -751,5 +751,36 @@ export interface CareerSave {
   coachOfTheYearCount?: number;
   duoChemistry?: DuoChemistryEntry[] | Record<string, DuoChemistryEntry>;
   timeOfDayPreference?: TimeOfDayLighting;
+  teamMemories?: Record<string, TeamCoachMemory>;
+  coachReunionNotice?: CoachReunionNotice | null;
 }
 
+export type TeamMemoryStance = 'GRUDGE' | 'SKEPTICAL' | 'NEUTRAL' | 'WARM' | 'LEGEND';
+
+export interface TeamCoachMemory {
+  teamId: string;
+  teamName: string;
+  era: Exclude<CareerEra, 'RETIRED'>;
+  coachName?: string;
+  lastSeasonLeft: number;
+  seasonsPlayed: number;
+  departedReason: 'TRANSFERRED' | 'CUT' | 'FREE_AGENCY' | 'GRADUATED' | 'FIRED';
+  lastTrustGrade: number;
+  lastCoachRel: number;
+  lastDepthString: 1 | 2 | 3;
+  wasBenched: boolean;
+  wasCut: boolean;
+  stance: TeamMemoryStance;
+  note: string;
+  timesReturned: number;
+  lastReturnSeason?: number;
+}
+
+export interface CoachReunionNotice {
+  teamId: string;
+  teamName: string;
+  coachName: string;
+  stance: TeamMemoryStance;
+  headline: string;
+  body: string;
+}

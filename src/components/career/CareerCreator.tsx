@@ -31,7 +31,7 @@ import { getTeamByIdForEra } from '../../data/teams';
 import { PixelPortrait } from '../shared/PixelPortrait';
 import { PixelJerseyPreview } from '../shared/PixelJerseyPreview';
 import { TeamLogo } from '../shared/TeamLogo';
-import { PixelPlayArrow, PixelStars, PixelTrashIcon, RetroSectionTitle, TrackBar, WireBox } from '../shared/RetroUi';
+import { PixelPlayArrow, PixelStars, RetroSectionTitle, TrackBar, WireBox } from '../shared/RetroUi';
 import { retroAudio } from '../../audio/retroAudio';
 
 interface CareerCreatorProps {

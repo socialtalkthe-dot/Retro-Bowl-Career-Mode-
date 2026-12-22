@@ -286,6 +286,18 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
       .slice(0, 36);
   }, [eligibleNonConfOpps, nonConfSearch, nonConfFilter]);
 
+  useEffect(() => {
+    if (viewMode !== 'NON_CONF') return;
+    const activeOpp =
+      eligibleNonConfOpps.find((o) => o.team.id === selectedNonConfOppId) ??
+      filteredNonConfOpps[0] ??
+      null;
+    if (!activeOpp) return;
+    if (!activeOpp.allowedContracts.includes(nonConfContract)) {
+      setNonConfContract(activeOpp.allowedContracts[0] ?? 'AWAY');
+    }
+  }, [viewMode, selectedNonConfOppId, eligibleNonConfOpps, filteredNonConfOpps, nonConfContract]);
+
   const myTeam = getTeamByIdForEra(save.teamId, save.era, save.selectedState);
   const activeUni = myTeam.uniforms[save.uniformChoice];
 
@@ -1373,13 +1385,6 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
 
   // LEAGUE STANDINGS / SCHEDULE / PLAYOFFS SCREEN (Matches exact "* * * LEAGUE * * *" AFC/NFC Screenshot!)
   if (viewMode !== 'ROSTER') {
-    const tabsForEra =
-      save.era === 'NFL'
-        ? ['AFC', 'NFC']
-        : save.era === 'COLLEGE'
-          ? ['FBS', 'FCS', 'D2', 'TOP 25']
-          : ['HS', 'TOP 25'];
-
     return (
       <div className="flex-1 w-full p-4 sm:p-6 flex flex-col justify-between max-w-[1160px] mx-auto select-none">
         <div className="space-y-4">
@@ -1710,7 +1715,7 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
                   const isCurrent = g.week === save.week && !g.played;
                   return (
                     <div
-                      key={`${g.week}_${g.opponentId}`}
+                      key={`${g.week}_${g.opponentId}_${g.scheduleContract ?? ''}`}
                       className={`p-3 border-2 flex items-center justify-between gap-2 ${
                         isCurrent ? 'bg-[#062B66] border-[#E8C14B]' : 'bg-[#062B66]/80 border-white'
                       }`}
@@ -1722,7 +1727,7 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
                         <TeamLogo team={opp} size="xs" />
                         <div className="min-w-0">
                           <div className="text-[9px] text-white truncate">
-                            {g.isHome ? 'VS' : '@'} {opp.name.toUpperCase()}
+                            {g.scheduleContract === 'NEUTRAL' ? 'VS (N)' : g.isHome ? 'VS' : '@'} {opp.name.toUpperCase()}
                             {g.isNonConf && !g.isPlayoff && (
                               <span className="ml-1.5 text-[7px] text-[#38BDF8]">
                                 [{g.scheduleContract ?? 'NON-CONF'}]
@@ -1797,7 +1802,7 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
                             <TeamLogo team={opp} size="xs" />
                             <div className="min-w-0">
                               <div className="text-[8px] text-white truncate">
-                                {game.isHome ? 'VS' : '@'} {opp.shortName.toUpperCase()}
+                                {game.scheduleContract === 'NEUTRAL' ? 'VS (N)' : game.isHome ? 'VS' : '@'} {opp.shortName.toUpperCase()}
                               </div>
                               <div className="text-[7px] text-[#38BDF8] truncate">
                                 {game.scheduleContract ?? (game.isHome ? 'HOME' : 'AWAY')} · SOS +{game.sosBoost ?? 4}
@@ -1812,13 +1817,26 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
 
                 {nonConfMsg && (
                   <div
-                    className={`border-2 px-3 py-2 text-[8px] ${
+                    className={`border-2 px-3 py-2 text-[8px] flex flex-wrap items-center justify-between gap-2 ${
                       nonConfMsg.ok
                         ? 'bg-[#14532D] border-[#4ADE80] text-white'
                         : 'bg-[#7F1D1D] border-[#EF4444] text-white'
                     }`}
                   >
-                    {nonConfMsg.text}
+                    <span>{nonConfMsg.text}</span>
+                    {nonConfMsg.ok && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          retroAudio.play('click');
+                          setViewMode('SCHEDULE');
+                        }}
+                        className="rb-pixel-btn bg-[#E8C14B] text-black px-2.5 py-1 text-[7px]"
+                        style={{ textShadow: 'none' }}
+                      >
+                        VIEW SCHEDULE ▶
+                      </button>
+                    )}
                   </div>
                 )}
 
@@ -2553,12 +2571,32 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
             )}
           </div>
 
+          {save.teamMemories?.[save.teamId] && (() => {
+            const mem = save.teamMemories[save.teamId];
+            return (
+              <div
+                className={`border-2 px-3 py-2 text-[8px] text-white ${
+                  mem.stance === 'GRUDGE'
+                    ? 'bg-[#7F1D1D] border-[#EF4444]'
+                    : mem.stance === 'SKEPTICAL'
+                      ? 'bg-[#451A03] border-[#F59E0B]'
+                      : mem.stance === 'LEGEND' || mem.stance === 'WARM'
+                        ? 'bg-[#14532D] border-[#4ADE80]'
+                        : 'bg-[#062B66] border-[#38BDF8]'
+                }`}
+              >
+                <span className="text-[#E8C14B]">COACH MEMORY ({mem.stance}): </span>
+                {mem.note.toUpperCase()} · STINT #{(mem.timesReturned ?? 0) + 1}
+              </div>
+            );
+          })()}
+
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
             {depthChart.groups.map((grp) => (
               <WireBox
                 key={grp.position}
                 title={`${grp.position} · ${getPosFullName(grp.position)}`}
-                rightLabel={grp.starterInjuredOrOut ? 'NEXT MAN UP!' : 'MERIT ORDER'}
+                rightLabel={grp.starterInjuredOrOut ? 'NEXT MAN UP!' : 'DEPTH CHART'}
               >
                 <div className="space-y-1.5 pt-1">
                   {([

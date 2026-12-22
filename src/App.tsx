@@ -19,8 +19,6 @@ import { AccountGateView, ModeSelectView } from './components/auth/AccountGateVi
 import { AppRetroSettings, OptionsModal } from './components/shared/OptionsModal';
 import { getStageBgColor } from './components/shared/RetroUi';
 import { OfflineIndicator, PWAInstallButton } from './components/shared/PWAInstallButton';
-import { TeamLogo } from './components/shared/TeamLogo';
-import { getTeamByIdForEra } from './data/teams';
 import {
   clearStoredAccountToken,
   createOrLoadGuestAccount,
@@ -58,8 +56,6 @@ type NavTab =
   | 'TROPHY_CASE'
   | 'PLAYBOOK'
   | 'LIFE';
-
-const DEFAULT_SETTINGS: AppRetroSettings = DEFAULT_RETRO_SETTINGS;
 
 function loadRetroSettings(): AppRetroSettings {
   return loadGlobalRetroSettings();
@@ -605,8 +601,6 @@ export default function App() {
   }
 
   const isCareerMatchView = appMode === 'CAREER' && inMatch && Boolean(activeMatchGame);
-  const showCareerBottomNav =
-    appMode === 'CAREER' && Boolean(activeSave) && !inMatch && !isOffseason;
 
   // Full-bleed live engine / MatchDay wrapper
   if (isCareerMatchView && activeSave && activeMatchGame) {
