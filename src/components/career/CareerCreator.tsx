@@ -138,21 +138,46 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
 
   const [collegeSub, setCollegeSub] = useState<'FBS' | 'FCS' | 'D2'>('FBS');
   const [collegeConf, setCollegeConf] = useState<string>('ALL');
+  const [showCustomOnly, setShowCustomOnly] = useState<boolean>(false);
 
   const stateSchools = useMemo(
     () => getTeamsForEra('HIGH_SCHOOL', selectedState),
-    [selectedState]
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [selectedState, screen, showTeamPicker]
   );
   const pickerSchools = useMemo(
     () => getTeamsForEra('HIGH_SCHOOL', pickerState === 'ALL' ? undefined : pickerState),
-    [pickerState]
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [pickerState, screen, showTeamPicker]
   );
+  const allCollegeTeams = useMemo(
+    () => getTeamsForEra('COLLEGE'),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [screen, showTeamPicker]
+  );
+  const allNflTeams = useMemo(
+    () => getTeamsForEra('NFL'),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [screen, showTeamPicker]
+  );
+  const customTeamsInEra = useMemo(() => {
+    const pool =
+      startEra === 'HIGH_SCHOOL'
+        ? getTeamsForEra('HIGH_SCHOOL')
+        : startEra === 'COLLEGE'
+          ? allCollegeTeams
+          : allNflTeams;
+    return pool.filter((t) => t.id.startsWith('custom_team_'));
+  }, [startEra, allCollegeTeams, allNflTeams]);
   const stateDivisions = useMemo(() => {
     const divs = Array.from(new Set(pickerSchools.map((s) => s.division)));
     return ['ALL', ...divs];
   }, [pickerSchools]);
 
   const filteredSchools = useMemo(() => {
+    if (showCustomOnly) {
+      return customTeamsInEra;
+    }
     const q = hsQuery.trim().toLowerCase();
     return pickerSchools.filter((s) => {
       if (hsDivision !== 'ALL' && s.division !== hsDivision) return false;
@@ -164,20 +189,28 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
         s.division.toLowerCase().includes(q)
       );
     });
-  }, [pickerSchools, hsDivision, hsQuery]);
+  }, [pickerSchools, hsDivision, hsQuery, showCustomOnly, customTeamsInEra]);
 
   const collegeConferences = useMemo(() => {
-    const pool = COLLEGE_TEAMS.filter((t) => (t.subdivision ?? 'FBS') === collegeSub);
+    const pool = allCollegeTeams.filter((t) => (t.subdivision ?? 'FBS') === collegeSub);
     return ['ALL', ...Array.from(new Set(pool.map((t) => t.conference)))];
-  }, [collegeSub]);
+  }, [allCollegeTeams, collegeSub]);
 
   const filteredColleges = useMemo(() => {
-    return COLLEGE_TEAMS.filter((t) => {
+    if (showCustomOnly) {
+      return allCollegeTeams.filter((t) => t.id.startsWith('custom_team_'));
+    }
+    return allCollegeTeams.filter((t) => {
       if ((t.subdivision ?? 'FBS') !== collegeSub) return false;
       if (collegeConf !== 'ALL' && t.conference !== collegeConf) return false;
       return true;
     });
-  }, [collegeSub, collegeConf]);
+  }, [allCollegeTeams, collegeSub, collegeConf, showCustomOnly]);
+
+  const filteredNflTeams = useMemo(
+    () => (showCustomOnly ? allNflTeams.filter((t) => t.id.startsWith('custom_team_')) : allNflTeams),
+    [allNflTeams, showCustomOnly]
+  );
 
   const [highSchoolId, setHighSchoolId] = useState<string>(stateSchools[0]?.id ?? '');
   const [collegeTeamId, setCollegeTeamId] = useState<string>(COLLEGE_TEAMS[0].id);
@@ -313,13 +346,13 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
         setHighSchoolId(chosen.id);
       }
     } else if (targetEra === 'COLLEGE') {
-      const chosen = COLLEGE_TEAMS[Math.floor(Math.random() * COLLEGE_TEAMS.length)];
+      const chosen = allCollegeTeams[Math.floor(Math.random() * allCollegeTeams.length)] ?? COLLEGE_TEAMS[0];
       if (chosen) {
         setCollegeSub((chosen.subdivision as 'FBS' | 'FCS' | 'D2') || 'FBS');
         setCollegeTeamId(chosen.id);
       }
     } else {
-      const chosen = NFL_TEAMS[Math.floor(Math.random() * NFL_TEAMS.length)];
+      const chosen = allNflTeams[Math.floor(Math.random() * allNflTeams.length)] ?? NFL_TEAMS[0];
       if (chosen) setNflTeamId(chosen.id);
     }
   };
@@ -357,8 +390,8 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
     startEra === 'HIGH_SCHOOL'
       ? getTeamByIdForEra(highSchoolId, 'HIGH_SCHOOL', selectedState) ?? stateSchools[0]
       : startEra === 'COLLEGE'
-        ? COLLEGE_TEAMS.find((t) => t.id === collegeTeamId) ?? COLLEGE_TEAMS[0]
-        : NFL_TEAMS.find((t) => t.id === nflTeamId) ?? NFL_TEAMS[0];
+        ? allCollegeTeams.find((t) => t.id === collegeTeamId) ?? allCollegeTeams[0] ?? COLLEGE_TEAMS[0]
+        : allNflTeams.find((t) => t.id === nflTeamId) ?? allNflTeams[0] ?? NFL_TEAMS[0];
 
   const handleStart = (e: React.FormEvent) => {
     e.preventDefault();
@@ -408,7 +441,10 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <button
               type="button"
-              onClick={() => setShowTeamPicker(false)}
+              onClick={() => {
+                setShowCustomOnly(false);
+                setShowTeamPicker(false);
+              }}
               className="rb-pixel-btn bg-[#062B66] text-white px-3 py-1.5 text-[9px]"
             >
               ◀ BACK
@@ -416,12 +452,43 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
             <RetroSectionTitle title="CHOOSE TEAM" />
             <span className="text-[8px] text-[#E8C14B]">
               {startEra === 'HIGH_SCHOOL'
-                ? `${HIGH_SCHOOL_TEAMS.length}+ HS`
+                ? `${HIGH_SCHOOL_TEAMS.length}+ HS${customTeamsInEra.length ? ` · ${customTeamsInEra.length} CUSTOM` : ''}`
                 : startEra === 'COLLEGE'
-                  ? `${COLLEGE_TEAMS.length} NCAA`
-                  : '32 PRO'}
+                  ? `${allCollegeTeams.length} NCAA`
+                  : `${allNflTeams.length} PRO`}
             </span>
           </div>
+
+          {customTeamsInEra.length > 0 && (
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  retroAudio.play('click');
+                  setShowCustomOnly(false);
+                }}
+                className={`rb-pixel-btn px-3 py-1 text-[8px] ${
+                  !showCustomOnly ? 'bg-[#E8C14B] text-black' : 'bg-[#062B66] text-white'
+                }`}
+                style={!showCustomOnly ? { textShadow: 'none' } : undefined}
+              >
+                ALL {startEra === 'HIGH_SCHOOL' ? 'HS' : startEra === 'COLLEGE' ? 'NCAA' : 'NFL'} TEAMS
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  retroAudio.play('click');
+                  setShowCustomOnly(true);
+                }}
+                className={`rb-pixel-btn px-3 py-1 text-[8px] ${
+                  showCustomOnly ? 'bg-[#39B44A] text-black' : 'bg-[#062B66] text-[#39B44A]'
+                }`}
+                style={showCustomOnly ? { textShadow: 'none' } : undefined}
+              >
+                ★ TEAM BUILDER ({customTeamsInEra.length})
+              </button>
+            </div>
+          )}
 
           {startEra === 'COLLEGE' && (
             <div className="flex flex-wrap items-center justify-center gap-2">
@@ -586,12 +653,13 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
               ? filteredSchools.slice(0, hsRenderLimit)
               : startEra === 'COLLEGE'
                 ? filteredColleges
-                : NFL_TEAMS
+                : filteredNflTeams
             ).map((team) => {
               const selected =
                 (startEra === 'HIGH_SCHOOL' && highSchoolId === team.id) ||
                 (startEra === 'COLLEGE' && collegeTeamId === team.id) ||
                 (startEra === 'NFL' && nflTeamId === team.id);
+              const isCustom = team.id.startsWith('custom_team_');
               const ovrDisplay = team.ovr ?? Math.round(((team.offense + team.defense) / 2) * 10);
               return (
                 <button
@@ -604,20 +672,28 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
                       if (team.state) setSelectedState(team.state);
                     } else if (startEra === 'COLLEGE') setCollegeTeamId(team.id);
                     else setNflTeamId(team.id);
+                    setShowCustomOnly(false);
                     setShowTeamPicker(false);
                   }}
                   className={`rb-pixel-btn px-2.5 py-2 flex items-center justify-between gap-2 text-left ${
                     selected ? 'bg-[#E8C14B] text-black' : 'bg-[#062B66] text-white'
                   }`}
                   style={{
-                    borderColor: selected ? '#FFFFFF' : team.uniforms.home.stripe || '#FFFFFF',
+                    borderColor: selected ? '#FFFFFF' : isCustom ? '#39B44A' : team.uniforms.home.stripe || '#FFFFFF',
                     ...(selected ? { textShadow: 'none' } : {}),
                   }}
                 >
                   <div className="flex items-center gap-2 min-w-0">
                     <TeamLogo team={team} size="xs" />
                     <div className="min-w-0">
-                      <div className="text-[8px] truncate">{team.name.toUpperCase()}</div>
+                      <div className="text-[8px] truncate flex items-center gap-1">
+                        <span className="truncate">{team.name.toUpperCase()}</span>
+                        {isCustom && (
+                          <span className={`px-1 py-0.5 text-[6px] border shrink-0 ${selected ? 'bg-black text-[#39B44A] border-black' : 'bg-[#39B44A] text-black border-white'}`}>
+                            CUSTOM
+                          </span>
+                        )}
+                      </div>
                       <div className={`text-[7px] truncate mt-0.5 ${selected ? 'text-black/75' : 'text-[#E8C14B]'}`}>
                         {team.era === 'NFL'
                           ? formatDivisionTitle(team.conference, team.division)

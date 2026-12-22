@@ -9,7 +9,7 @@ import {
 import { NFL_2026_TEAMS } from './nfl2026Data';
 import { REAL_COLLEGE_TEAMS } from './collegeRealData';
 import { getRealRivalryName, REAL_RIVALRIES } from './rivalriesReal';
-import { getCustomTeamById } from '../services/customLeagueService';
+import { getCustomTeamById, loadCustomTeams } from '../services/customLeagueService';
 import {
   isWhiteOrWashedGray,
   NFL_LOGO_ABBRS,
@@ -219,12 +219,29 @@ export function getTeamByIdForEra(
 }
 
 export function getTeamsForEra(era: 'HIGH_SCHOOL' | 'COLLEGE' | 'NFL', state?: string): LeagueTeam[] {
+  const dedupe = (list: LeagueTeam[]): LeagueTeam[] => {
+    const seen = new Set<string>();
+    const out: LeagueTeam[] = [];
+    for (const t of list) {
+      if (!t || !t.id || seen.has(t.id)) continue;
+      seen.add(t.id);
+      out.push(t);
+    }
+    return out;
+  };
+  const customBuilder = loadCustomTeams().filter((t) => t.era === era);
   if (era === 'HIGH_SCHOOL') {
-    const custom = getCustomHighSchools().filter((t) => t.era === 'HIGH_SCHOOL');
-    const filteredCustom = state && state !== 'ALL' ? custom.filter((t) => t.state === state) : custom;
+    const customHs = getCustomHighSchools().filter((t) => t.era === 'HIGH_SCHOOL');
+    const filteredCustomHs = state && state !== 'ALL' ? customHs.filter((t) => t.state === state) : customHs;
+    const filteredBuilderHs =
+      state && state !== 'ALL'
+        ? customBuilder.filter((t) => !t.state || t.state === state)
+        : customBuilder;
     const base = getHighSchoolsByState(state).filter((t) => t.era === 'HIGH_SCHOOL');
-    return filteredCustom.length > 0 ? [...filteredCustom, ...base] : base;
+    return dedupe([...filteredBuilderHs, ...filteredCustomHs, ...base]);
   }
-  if (era === 'COLLEGE') return COLLEGE_TEAMS.filter((t) => t.era === 'COLLEGE');
-  return NFL_TEAMS.filter((t) => t.era === 'NFL');
+  if (era === 'COLLEGE') {
+    return dedupe([...customBuilder, ...COLLEGE_TEAMS.filter((t) => t.era === 'COLLEGE')]);
+  }
+  return dedupe([...customBuilder, ...NFL_TEAMS.filter((t) => t.era === 'NFL')]);
 }

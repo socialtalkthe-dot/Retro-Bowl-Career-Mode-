@@ -36,6 +36,7 @@ import {
 import { generatePlayerDilemma } from '../data/dilemmas';
 import { getLifestylePerks } from '../data/shopping';
 import { REAL_ROSTERS_BY_TEAM } from '../data/realRosters';
+import { getCustomTeamRecordById } from '../services/customLeagueService';
 import { evaluateEarnedBadgeIds, getBadgeById, MAX_EQUIPPED_BADGES } from './badges';
 import {
   DEPRECATED_STOCK_PLAY_IDS,
@@ -816,7 +817,76 @@ export function generateRoster(
   };
 
   const result: Teammate[] = [];
-  const realList = REAL_ROSTERS_BY_TEAM[team.id];
+  const customRecord = team.id.startsWith('custom_team_') ? getCustomTeamRecordById(team.id) : undefined;
+  if (customRecord && Array.isArray(customRecord.roster) && customRecord.roster.length > 0) {
+    let removedUserSpot = isCoach;
+    const posCount = customRecord.roster.filter((rp) => rp.position === normalizedPos).length;
+    const filteredCustom = customRecord.roster.filter((rp) => {
+      if (!removedUserSpot && posCount >= 2 && rp.position === normalizedPos) {
+        removedUserSpot = true;
+        return false;
+      }
+      return true;
+    });
+
+    filteredCustom.forEach((rp, idx) => {
+      const pos: Position =
+        rp.position === 'CB' || rp.position === 'S'
+          ? 'DB'
+          : rp.position === 'KR' || rp.position === 'PR'
+            ? 'WR'
+            : rp.position;
+      const caps = POSITION_RATING_CAPS[pos] ?? POSITION_RATING_CAPS.WR;
+      const rating = Math.max(1, Math.min(5, Math.round((Number(rp.rating) || 3) * 2) / 2));
+      const baseStat = Math.max(2, Math.min(10, Math.round(rating * 1.9)));
+      const speed = Math.max(1, Math.min(caps.speed, Math.round(Number(rp.speed) || baseStat)));
+      const strength = Math.max(1, Math.min(caps.strength, Math.round(Number(rp.strength) || baseStat)));
+      const stamina = Math.max(1, Math.min(caps.stamina, Math.round(Number(rp.stamina) || baseStat)));
+      const skill = Math.max(1, Math.min(caps.skill, Math.round(Number(rp.skill) || baseStat)));
+      const footballIq = Math.max(2, Math.min(caps.footballIq, Math.round((skill + baseStat) / 2)));
+      const clutch = Math.max(2, Math.min(caps.clutch, Math.round((skill + stamina) / 2)));
+      const attrs: PlayerAttributes = { speed, strength, stamina, skill, footballIq, clutch };
+      const maxAttrs: PlayerAttributes = {
+        speed: Math.min(caps.speed, Math.max(speed, speed + 1)),
+        strength: Math.min(caps.strength, Math.max(strength, strength + 1)),
+        stamina: Math.min(caps.stamina, Math.max(stamina, stamina + 1)),
+        skill: Math.min(caps.skill, Math.max(skill, skill + 1)),
+        footballIq: Math.min(caps.footballIq, Math.max(footballIq, footballIq + 1)),
+        clutch: Math.min(caps.clutch, Math.max(clutch, clutch + 1)),
+      };
+      const potential = Math.max(rating, Math.min(5, Math.round((calculateStarRating(maxAttrs, pos)) * 2) / 2));
+      const jersey =
+        rp.jersey > 0 && !usedJerseys.has(rp.jersey)
+          ? (usedJerseys.add(rp.jersey), rp.jersey)
+          : pickUniqueJersey(pos, idx);
+      const safeName = (rp.name || '').trim() || pickUniqueName();
+      usedNames.add(safeName);
+
+      result.push({
+        id: `custom_${team.id}_${pos}_${idx}`,
+        name: safeName,
+        position: pos,
+        jersey,
+        age: Math.max(14, Math.min(45, Math.round(Number(rp.age) || (era === 'NFL' ? 25 : era === 'COLLEGE' ? 20 : 17)))),
+        rating,
+        potential,
+        attributes: attrs,
+        maxAttributes: maxAttrs,
+        morale: 80 + ((idx * 5) % 15),
+        condition: 94 + ((idx * 2) % 6),
+        faceId: idx % 6,
+        faceUrl: rp.faceUrl && /^data:image\//i.test(rp.faceUrl) ? rp.faceUrl : undefined,
+        skinTone: SKIN_TONES[idx % SKIN_TONES.length],
+        hairColor: HAIR_COLORS[idx % HAIR_COLORS.length],
+        isStar: rating >= 3.5,
+        injuryWeeks: 0,
+        injuryType: '',
+        stats: { yards: 0, tds: 0, tackles: 0 },
+      });
+    });
+  }
+
+  const realList = result.length === 0 ? REAL_ROSTERS_BY_TEAM[team.id] : undefined;
   if (Array.isArray(realList) && realList.length > 0) {
     let removedUserSpot = isCoach;
     const posCount = realList.filter((rp) => rp.p === normalizedPos).length;
@@ -1446,7 +1516,12 @@ export function getNflConferenceSeeds(
   standings: Record<string, StandingsRow>,
   conference: string
 ): LeagueTeam[] {
-  const confTeams = NFL_TEAMS.filter((t) => t.conference === conference);
+  const targetConf = conference === 'AFC' || conference === 'NFC' ? conference : 'AFC';
+  const allNfl = getTeamsForEra('NFL');
+  const confTeams = allNfl.filter((t) => {
+    if (t.conference === targetConf) return true;
+    return targetConf === 'AFC' && t.conference !== 'AFC' && t.conference !== 'NFC';
+  });
   const divisions = Array.from(new Set(confTeams.map((t) => t.division)));
   const divWinners: StandingsRow[] = [];
   const divWinnerIds = new Set<string>();
@@ -1485,8 +1560,8 @@ export function generateSchedule(
     era === 'HIGH_SCHOOL'
       ? getTeamsForEra('HIGH_SCHOOL', effectiveState).filter((t) => t.era === 'HIGH_SCHOOL')
       : era === 'COLLEGE'
-        ? COLLEGE_TEAMS.filter((t) => t.era === 'COLLEGE')
-        : NFL_TEAMS.filter((t) => t.era === 'NFL');
+        ? getTeamsForEra('COLLEGE').filter((t) => t.era === 'COLLEGE')
+        : getTeamsForEra('NFL').filter((t) => t.era === 'NFL');
 
   const pool = rawPool.some((t) => t.id === myTeam.id)
     ? rawPool
@@ -5335,8 +5410,8 @@ export function sanitizeCareerSave(save: CareerSave): CareerSave {
     targetEra === 'HIGH_SCHOOL'
       ? getTeamsForEra('HIGH_SCHOOL', effectiveState).filter((t) => t.era === 'HIGH_SCHOOL')
       : targetEra === 'COLLEGE'
-        ? COLLEGE_TEAMS.filter((t) => t.era === 'COLLEGE')
-        : NFL_TEAMS.filter((t) => t.era === 'NFL');
+        ? getTeamsForEra('COLLEGE').filter((t) => t.era === 'COLLEGE')
+        : getTeamsForEra('NFL').filter((t) => t.era === 'NFL');
 
   for (const t of [myTeam, ...eraPool]) {
     if (t.era === targetEra && !cleanStandings[t.id]) {

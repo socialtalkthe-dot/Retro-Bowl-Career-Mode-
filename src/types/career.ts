@@ -245,6 +245,7 @@ export interface Teammate {
   hairColor: string;
   faceStyle?: number;
   faceId?: number;
+  faceUrl?: string;
   classYear?: string;
   gpa?: number;
   redshirt?: boolean;

@@ -127,6 +127,7 @@ type RosterCardItem = {
   skinTone: string;
   hairColor: string;
   faceStyle: number;
+  faceUrl?: string;
   redshirt: boolean;
   reserve: boolean;
   benched: boolean;
@@ -457,6 +458,7 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
         skinTone: tm.skinTone,
         hairColor: tm.hairColor,
         faceStyle: tm.faceStyle ?? tm.faceId ?? (i % 8),
+        faceUrl: tm.faceUrl,
         redshirt: Boolean(tm.redshirt),
         reserve: Boolean(tm.reserve),
         benched: Boolean(tm.benched),
@@ -2871,16 +2873,24 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
                     )}
 
                     <div className="mt-1">
-                      <PixelPortrait
-                        skinTone={card.skinTone}
-                        hairColor={card.hairColor}
-                        faceStyle={card.faceStyle}
-                        jerseyColor={activeUni.shirt}
-                        sleeveColor={activeUni.sleeve}
-                        helmetColor={activeUni.helmet}
-                        jerseyNumber={card.jersey}
-                        size={52}
-                      />
+                      {card.faceUrl ? (
+                        <img
+                          src={card.faceUrl}
+                          alt={card.fullName}
+                          className="w-[52px] h-[52px] object-cover border-2 border-white bg-[#0A2D6E] shadow-[2px_2px_0_#000]"
+                        />
+                      ) : (
+                        <PixelPortrait
+                          skinTone={card.skinTone}
+                          hairColor={card.hairColor}
+                          faceStyle={card.faceStyle}
+                          jerseyColor={activeUni.shirt}
+                          sleeveColor={activeUni.sleeve}
+                          helmetColor={activeUni.helmet}
+                          jerseyNumber={card.jersey}
+                          size={52}
+                        />
+                      )}
                     </div>
                   </div>
 

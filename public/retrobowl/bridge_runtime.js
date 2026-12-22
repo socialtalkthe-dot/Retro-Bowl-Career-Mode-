@@ -1469,18 +1469,28 @@
     if (!homeLogoUrl || !img || !img.complete || !img.naturalWidth || !img.naturalHeight) return null;
     if (!isGmlGraphicsReady()) return null;
     try {
-      var size = 116;
+      var size = 128;
       var cvs = document.createElement('canvas');
       cvs.width = size;
       cvs.height = size;
       var ctx = cvs.getContext('2d');
       if (!ctx) return null;
-      ctx.imageSmoothingEnabled = false;
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
       var scale = (size - 8) / Math.max(img.naturalWidth, img.naturalHeight);
       var dw = Math.max(1, Math.round(img.naturalWidth * scale));
       var dh = Math.max(1, Math.round(img.naturalHeight * scale));
       ctx.drawImage(img, Math.round((size - dw) * 0.5), Math.round((size - dh) * 0.5), dw, dh);
-      stripUniformBorderBackdrop(ctx, size, size, 32);
+      // Only strip opaque uniform backdrop on JPEG/solid-background logos so transparent crests/block letters stay crisp
+      var cData = ctx.getImageData(0, 0, size, size).data;
+      var cornerTransparent =
+        cData[3] < 24 &&
+        cData[(size - 1) * 4 + 3] < 24 &&
+        cData[((size - 1) * size) * 4 + 3] < 24 &&
+        cData[((size - 1) * size + (size - 1)) * 4 + 3] < 24;
+      if (!cornerTransparent) {
+        stripUniformBorderBackdrop(ctx, size, size, 32);
+      }
       var spr = createSpriteFromCanvas(cvs, 0, 0);
       if (spr < 0 || !isCachedSpriteValid(spr)) return null;
       var entry = { spr: spr, w: size, h: size, ready: true };
@@ -1846,21 +1856,25 @@
     var baseImgData = bridgeState.turfAtlasCache && bridgeState.turfAtlasCache[atlasKey];
     if (!baseImgData) return null;
 
-    var key = 'turf_clean_v3_' + atlasKey + '_' + raw1 + '_' + raw2 + '_' + (mowed ? 1 : 0);
-    return getOrCreatePixelFieldSprite(key, 1000, 168, function (ctx, w, h) {
+    var key = 'turf_hd_v4_' + atlasKey + '_' + raw1 + '_' + raw2 + '_' + (mowed ? 1 : 0);
+    return getOrCreatePixelFieldSprite(key, 2000, 336, function (ctx, w, h) {
       var rgb1 = parseHexBytes(raw1, '#2f8236');
       var rgb2 = parseHexBytes(raw2, '#29722f');
       var out = ctx.createImageData(w, h);
       var src = baseImgData.data;
       var dst = out.data;
+      var baseW = 1000;
+      var baseH = 168;
 
-      for (var py = 0; py < h; py++) {
-        for (var px = 0; px < w; px++) {
-          var idx = (py * w + px) * 4;
-          var r = src[idx];
-          var g = src[idx + 1];
-          var b = src[idx + 2];
-          var a = src[idx + 3];
+      for (var py = 0; py < baseH; py++) {
+        var edgeShadow = py < 6 ? 0.87 + (py / 6) * 0.13 : py > baseH - 7 ? 0.88 + ((baseH - 1 - py) / 6) * 0.12 : 1.0;
+        var inHashY = py >= 56 && py <= 112;
+        for (var px = 0; px < baseW; px++) {
+          var sIdx = (py * baseW + px) * 4;
+          var r = src[sIdx];
+          var g = src[sIdx + 1];
+          var b = src[sIdx + 2];
+          var a = src[sIdx + 3];
           // Mask ONLY the exact 25-yd RB/RBC emblem stamps & tiny 50-yd RBC mark while keeping all white/chalk lines & numbers untouched
           var inRb25Corner =
             ((py <= 26 || py >= 142) && ((px >= 224 && px <= 276) || (px >= 724 && px <= 776))) ||
@@ -1871,20 +1885,67 @@
           var isGrass = a > 128 && g > r + 20 && g > b + 24 && r < 140;
           var isMud = a > 128 && r >= 70 && r <= 110 && g >= 60 && g <= 96 && b <= 52;
           var isRbStampPixel = inRb25Corner && a > 120 && !isChalkLineOrNum && !isGrass;
-          if (isGrass || isMud || isRbStampPixel) {
-            var band = Math.floor(px / 50);
-            var col = mowed && band % 2 === 1 ? rgb2 : rgb1;
-            var shade = isRbStampPixel ? 1.0 : g < 134 ? 0.94 : g > 145 ? 1.06 : 1.0;
-            dst[idx] = Math.max(0, Math.min(255, Math.round(col[0] * shade)));
-            dst[idx + 1] = Math.max(0, Math.min(255, Math.round(col[1] * shade)));
-            dst[idx + 2] = Math.max(0, Math.min(255, Math.round(col[2] * shade)));
-            dst[idx + 3] = 255;
-          } else {
-            dst[idx + 3] = 0;
+
+          var isPaintTurf = isGrass || isMud || isRbStampPixel;
+          if (!isPaintTurf) continue;
+
+          var band = Math.floor(px / 50);
+          var bandPos = (px % 50) / 50;
+          var isAlt = mowed && band % 2 === 1;
+          var col = isAlt ? rgb2 : rgb1;
+          // Subtle directional mow sheen across each 5-yard stripe
+          var mowSheen = mowed ? (isAlt ? 0.985 + bandPos * 0.03 : 1.02 - bandPos * 0.03) : 1.0;
+          var baseShade = (isRbStampPixel ? 1.0 : g < 134 ? 0.95 : g > 145 ? 1.045 : 1.0) * mowSheen * edgeShadow;
+          // Very subtle center-field / between-the-hashes wear
+          var wearAmt = 0;
+          if (inHashY && px >= 220 && px <= 780) {
+            var cxD = 1.0 - Math.abs(px - 500) / 280;
+            var cyD = 1.0 - Math.abs(py - 84) / 28;
+            wearAmt = cxD * cyD * 0.045;
+          }
+
+          var baseR = col[0] * baseShade;
+          var baseG = col[1] * baseShade;
+          var baseB = col[2] * baseShade;
+
+          // Fill 2x2 HD sub-pixels with organic micro-blade turf grain
+          for (var sy = 0; sy < 2; sy++) {
+            var dy = py * 2 + sy;
+            for (var sx = 0; sx < 2; sx++) {
+              var dx = px * 2 + sx;
+              var dIdx = (dy * w + dx) * 4;
+              var h1 = ((dx * 374761393 + dy * 668265263) ^ (dx * 1274126177)) >>> 0;
+              var grain = (((h1 & 255) / 255) - 0.5) * 0.085;
+              // Vertical blade micro-streak
+              var blade = (((dx * 1103515245 + (dy >> 1) * 12345) & 31) / 31 - 0.5) * 0.035;
+              var mult = 1.0 + grain + blade;
+              var fr = baseR * mult + wearAmt * 18;
+              var fg = baseG * mult - wearAmt * 8;
+              var fb = baseB * mult - wearAmt * 14;
+              dst[dIdx] = fr < 0 ? 0 : fr > 255 ? 255 : fr | 0;
+              dst[dIdx + 1] = fg < 0 ? 0 : fg > 255 ? 255 : fg | 0;
+              dst[dIdx + 2] = fb < 0 ? 0 : fb > 255 ? 255 : fb | 0;
+              dst[dIdx + 3] = 255;
+            }
           }
         }
       }
       ctx.putImageData(out, 0, 0);
+
+      // Subtle painted chalk goal lines & crisp sideline apron borders (native 1:1 sharpness)
+      ctx.fillStyle = 'rgba(255,255,255,0.88)';
+      ctx.fillRect(0, 0, w, 3);
+      ctx.fillRect(0, h - 3, w, 3);
+      ctx.fillRect(0, 0, 4, h);
+      ctx.fillRect(w - 4, 0, 4, h);
+
+      // Crisp subtle 5-yard stripe seam highlights for broadcast readability
+      if (mowed) {
+        ctx.fillStyle = 'rgba(255,255,255,0.045)';
+        for (var seamX = 100; seamX < w; seamX += 200) {
+          ctx.fillRect(seamX - 1, 3, 2, h - 6);
+        }
+      }
     });
   }
 
@@ -1917,14 +1978,15 @@
         : '#ffffff';
     var outlineHex = secHex.toLowerCase() === textHex.toLowerCase() ? '#090d16' : secHex;
 
-    var key = 'ez_' + side + '_' + bgHex + '_' + secHex + '_' + textHex + '_' + pattern + '_' + label;
+    var key = 'ez_hd_v2_' + side + '_' + bgHex + '_' + secHex + '_' + textHex + '_' + pattern + '_' + label;
     return getOrCreatePixelFieldSprite(key, 200, 336, function (ctx, w, h) {
-      ctx.imageSmoothingEnabled = false;
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
       ctx.fillStyle = bgHex;
       ctx.fillRect(0, 0, w, h);
 
       if (pattern === 'CHECKERBOARD') {
-        var sq = 36;
+        var sq = 34;
         for (var ry = 6; ry < h - 6; ry += sq) {
           for (var rx = 6; rx < w - 6; rx += sq) {
             if ((Math.floor(rx / sq) + Math.floor(ry / sq)) % 2 === 1) {
@@ -1934,7 +1996,7 @@
           }
         }
         ctx.fillStyle = bgHex;
-        ctx.fillRect(54, 24, w - 108, h - 48);
+        ctx.fillRect(52, 24, w - 104, h - 48);
       } else if (pattern === 'DIAGONAL') {
         ctx.fillStyle = secHex;
         for (var d = -h; d < w + h; d += 36) {
@@ -1959,21 +2021,62 @@
           }
         }
         ctx.fillStyle = bgHex;
-        ctx.fillRect(54, 24, w - 108, h - 48);
+        ctx.fillRect(52, 24, w - 104, h - 48);
+      } else {
+        // Subtle diagonal turf sheen bars on solid endzones
+        ctx.fillStyle = 'rgba(255,255,255,0.04)';
+        for (var sb = 0; sb < w; sb += 40) {
+          ctx.fillRect(sb, 0, 20, h);
+        }
       }
 
-      // Secondary inner border trim & crisp chalk perimeter
+      // Painted turf blade grain so endzones look like real dyed stadium grass
+      var imgData = ctx.getImageData(0, 0, w, h);
+      var ed = imgData.data;
+      for (var gy = 0; gy < h; gy++) {
+        var ezEdge = gy < 12 ? 0.88 + (gy / 12) * 0.12 : gy > h - 13 ? 0.88 + ((h - 1 - gy) / 12) * 0.12 : 1.0;
+        for (var gx = 0; gx < w; gx++) {
+          var eIdx = (gy * w + gx) * 4;
+          var eh = ((gx * 374761393 + gy * 668265263) ^ (gx * 1274126177)) >>> 0;
+          var eNoise = (((eh & 255) / 255) - 0.5) * 18;
+          var er = ed[eIdx] * ezEdge + eNoise;
+          var eg = ed[eIdx + 1] * ezEdge + eNoise;
+          var eb = ed[eIdx + 2] * ezEdge + eNoise;
+          ed[eIdx] = er < 0 ? 0 : er > 255 ? 255 : er | 0;
+          ed[eIdx + 1] = eg < 0 ? 0 : eg > 255 ? 255 : eg | 0;
+          ed[eIdx + 2] = eb < 0 ? 0 : eb > 255 ? 255 : eb | 0;
+        }
+      }
+      ctx.putImageData(imgData, 0, 0);
+
+      // Secondary inner varsity frame + thin accent pinstripe + crisp chalk perimeter
       ctx.strokeStyle = secHex;
       ctx.lineWidth = 4;
       ctx.strokeRect(8, 8, w - 16, h - 16);
+      ctx.strokeStyle = 'rgba(255,255,255,0.28)';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(14, 14, w - 28, h - 28);
       ctx.fillStyle = 'rgba(255,255,255,0.92)';
-      ctx.fillRect(0, 0, w, 3);
-      ctx.fillRect(0, h - 3, w, 3);
-      ctx.fillRect(0, 0, 3, h);
-      ctx.fillRect(w - 3, 0, 3, h);
+      ctx.fillRect(0, 0, w, 4);
+      ctx.fillRect(0, h - 4, w, 4);
+      ctx.fillRect(0, 0, 4, h);
+      ctx.fillRect(w - 4, 0, 4, h);
 
-      // Bold uppercase rotated team lettering (strokeText + fillText)
-      var fontSize = label.length <= 7 ? 42 : label.length <= 10 ? 34 : label.length <= 12 ? 28 : 24;
+      // 3D-shaded orange corner pylons at the goal line
+      var pylonX = side === 'L' ? w - 9 : 2;
+      var pylonYs = [2, h - 10];
+      for (var pyi = 0; pyi < pylonYs.length; pyi++) {
+        var ply = pylonYs[pyi];
+        ctx.fillStyle = 'rgba(0,0,0,0.45)';
+        ctx.fillRect(pylonX + 1, ply + 2, 7, 8);
+        ctx.fillStyle = '#f97316';
+        ctx.fillRect(pylonX, ply, 7, 8);
+        ctx.fillStyle = '#fdba74';
+        ctx.fillRect(pylonX, ply, 3, 8);
+      }
+
+      // Bold uppercase rotated team lettering (sculpted shadow + thick varsity outline + subtle highlight)
+      var fontSize = label.length <= 6 ? 46 : label.length <= 9 ? 38 : label.length <= 12 ? 31 : 25;
       ctx.save();
       ctx.translate(w * 0.5, h * 0.5);
       ctx.rotate(side === 'L' ? -Math.PI * 0.5 : Math.PI * 0.5);
@@ -1981,12 +2084,21 @@
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.lineJoin = 'round';
-      ctx.fillStyle = 'rgba(9,13,22,0.75)';
-      ctx.fillText(label, 2, 2);
+      ctx.fillStyle = 'rgba(9,13,22,0.82)';
+      ctx.fillText(label, 3, 4);
+      ctx.strokeStyle = 'rgba(9,13,22,0.75)';
+      ctx.lineWidth = 10;
+      ctx.strokeText(label, 0, 0);
       ctx.strokeStyle = outlineHex;
       ctx.lineWidth = 6;
       ctx.strokeText(label, 0, 0);
       ctx.fillStyle = textHex;
+      ctx.fillText(label, 0, 0);
+      var lGrad = ctx.createLinearGradient(0, -fontSize * 0.45, 0, fontSize * 0.45);
+      lGrad.addColorStop(0, 'rgba(255,255,255,0.22)');
+      lGrad.addColorStop(0.5, 'rgba(255,255,255,0)');
+      lGrad.addColorStop(1, 'rgba(0,0,0,0.18)');
+      ctx.fillStyle = lGrad;
       ctx.fillText(label, 0, 0);
       ctx.restore();
     });
@@ -2196,16 +2308,37 @@
 
   function getMidfieldMonogramSprite(cfg) {
     var cf = cfg.customField || {};
-    var txt = String(cf.midfieldText || cfg.homeShortName || 'HS').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4) || 'HS';
+    var txt = String(cf.midfieldText || cfg.homeShortName || 'HS').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 3) || 'HS';
     var primary = cfg.homeEndzoneHex || (cfg.homeKit && cfg.homeKit.shirt) || '#1e3a8a';
     var secondary = cfg.homeEndzoneSecondaryHex || (cfg.homeKit && cfg.homeKit.sleeve) || '#ffffff';
     if (secondary.toLowerCase() === primary.toLowerCase()) {
       secondary = isLightColorHex(primary) ? '#0f172a' : '#ffffff';
     }
-    var pxScale = txt.length <= 2 ? 7 : txt.length === 3 ? 6 : 5;
-    return getOrCreatePixelFieldSprite('mid_hs_block_' + txt + '_' + primary + '_' + secondary, 132, 68, function (ctx, w, h) {
-      ctx.imageSmoothingEnabled = false;
-      drawPixelGlyphTextOutlined(ctx, txt, w * 0.5, h * 0.5, pxScale, primary, secondary, 'rgba(9,13,22,0.88)');
+    var outer = isLightColorHex(primary) && isLightColorHex(secondary) ? '#0f172a' : '#ffffff';
+    var fontSize = txt.length === 1 ? 94 : txt.length === 2 ? 74 : 54;
+    return getOrCreatePixelFieldSprite('mid_hs_varsity_v2_' + txt + '_' + primary + '_' + secondary, 168, 112, function (ctx, w, h) {
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.font = '900 ' + fontSize + 'px Georgia, "Times New Roman", Impact, serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.lineJoin = 'miter';
+      ctx.miterLimit = 2.5;
+      // Grounded drop shadow
+      ctx.lineWidth = 14;
+      ctx.strokeStyle = 'rgba(9,13,22,0.82)';
+      ctx.strokeText(txt, w * 0.5 + 3, h * 0.53 + 4);
+      // Outer high-contrast rim
+      ctx.lineWidth = 12;
+      ctx.strokeStyle = outer;
+      ctx.strokeText(txt, w * 0.5, h * 0.53);
+      // Secondary varsity trim
+      ctx.lineWidth = 7;
+      ctx.strokeStyle = secondary;
+      ctx.strokeText(txt, w * 0.5, h * 0.53);
+      // Primary fill
+      ctx.fillStyle = primary;
+      ctx.fillText(txt, w * 0.5, h * 0.53);
     });
   }
 
@@ -8068,11 +8201,11 @@
             var eraUpper = String(cfg.homeEra || cfg.era || '').toUpperCase();
             var isCoField = eraUpper === 'COLLEGE' || (typeof gml_Script_s_is_co_mode === 'function' && yyGetBool(gml_Script_s_is_co_mode(_inst, _other)));
 
-            // Layer 1: Custom Turf
+            // Layer 1: High-Resolution Custom Turf (native 2000x336 1:1 sharpness)
             try {
               var turfSpr = getCustomTurfSprite(cfg, isCoField);
               if (turfSpr && turfSpr.spr >= 0 && typeof draw_sprite_ext === 'function') {
-                draw_sprite_ext(_inst, turfSpr.spr, 0, 300, 132, 2, 2, 0, 16777215, 1);
+                draw_sprite_ext(_inst, turfSpr.spr, 0, 300, 132, 1, 1, 0, 16777215, 1);
               }
             } catch (eL1) {}
 
@@ -8227,14 +8360,23 @@
                 draw_set_alpha(tod === 'NIGHT' ? 0.44 : 0.32);
                 draw_rectangle_colour(vx0 - 20, Math.min(vy0, 0), vx0 + vw0 + 20, 122, standsScrim, standsScrim, standsScrim, standsScrim, false);
                 draw_rectangle_colour(vx0 - 20, 478, vx0 + vw0 + 20, Math.max(vy0 + vh0 + 20, 620), standsScrim, standsScrim, standsScrim, standsScrim, false);
+                // Soft sideline apron shadow framing the field
+                draw_set_alpha(tod === 'NIGHT' ? 0.24 : 0.14);
+                draw_rectangle_colour(vx0 - 20, 122, vx0 + vw0 + 20, 132, standsScrim, standsScrim, standsScrim, standsScrim, false);
+                draw_rectangle_colour(vx0 - 20, 468, vx0 + vw0 + 20, 478, standsScrim, standsScrim, standsScrim, standsScrim, false);
                 if (tod === 'SUNSET' || tod === 'NIGHT') {
                   var ambCol = tod === 'SUNSET' ? hexToGmColor('#ea580c') : hexToGmColor('#020617');
-                  draw_set_alpha(tod === 'SUNSET' ? 0.11 : 0.14);
+                  draw_set_alpha(tod === 'SUNSET' ? 0.12 : 0.15);
                   draw_rectangle_colour(vx0 - 20, vy0 - 20, vx0 + vw0 + 20, vy0 + vh0 + 20, ambCol, ambCol, ambCol, ambCol, false);
                   if (tod === 'NIGHT') {
                     var beamCol = hexToGmColor('#fef9c3');
+                    draw_set_alpha(0.055);
+                    draw_rectangle_colour(vx0 + vw0 * 0.12, vy0 + 18, vx0 + vw0 * 0.46, vy0 + vh0 - 18, beamCol, beamCol, beamCol, beamCol, false);
+                    draw_rectangle_colour(vx0 + vw0 * 0.54, vy0 + 18, vx0 + vw0 * 0.88, vy0 + vh0 - 18, beamCol, beamCol, beamCol, beamCol, false);
+                  } else if (tod === 'SUNSET') {
+                    var sunCol = hexToGmColor('#fde68a');
                     draw_set_alpha(0.05);
-                    draw_rectangle_colour(vx0 + vw0 * 0.18, vy0 + 20, vx0 + vw0 * 0.82, vy0 + vh0 - 20, beamCol, beamCol, beamCol, beamCol, false);
+                    draw_rectangle_colour(vx0 - 10, vy0 + 10, vx0 + vw0 * 0.52, vy0 + vh0 - 10, sunCol, sunCol, sunCol, sunCol, false);
                   }
                 }
                 draw_set_alpha(1);
