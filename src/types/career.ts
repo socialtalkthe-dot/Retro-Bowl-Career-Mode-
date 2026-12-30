@@ -85,7 +85,6 @@ export type FieldCommemorativeStamp =
   | 'SUPER_BOWL';
 
 export interface CustomFieldConfig {
-  ownerTeamId?: string;
   surface?: 'GRASS' | 'TURF';
   turfType?: 'GRASS' | 'ARTIFICIAL_TURF';
   mowedStripes: boolean;
@@ -245,7 +244,6 @@ export interface Teammate {
   hairColor: string;
   faceStyle?: number;
   faceId?: number;
-  faceUrl?: string;
   classYear?: string;
   gpa?: number;
   redshirt?: boolean;
@@ -308,7 +306,6 @@ export interface PlayerRecords {
 export interface OfferOption {
   id: string;
   teamId: string;
-  targetEra?: Exclude<CareerEra, 'RETIRED'>;
   type: 'SCHOLARSHIP' | 'TRANSFER_PORTAL' | 'NFL_CONTRACT';
   pitch: string;
   role: 'Starter' | 'Backup' | 'Captain' | 'Franchise Star';
@@ -741,7 +738,6 @@ export interface CareerSave {
   replaysMode?: 'OFF' | 'BIG_PLAYS' | 'ALL';
   manualRbControl?: boolean;
   customPlaybook?: CustomPlaybookState;
-  useCustomPlaybook?: boolean;
   depthChartString?: 1 | 2 | 3;
   coachTrustGrade?: number;
   isCutFreeAgent?: boolean;
@@ -751,36 +747,322 @@ export interface CareerSave {
   coachOfTheYearCount?: number;
   duoChemistry?: DuoChemistryEntry[] | Record<string, DuoChemistryEntry>;
   timeOfDayPreference?: TimeOfDayLighting;
-  teamMemories?: Record<string, TeamCoachMemory>;
-  coachReunionNotice?: CoachReunionNotice | null;
+  weeklyActionPoints?: number;
+  maxWeeklyActionPoints?: number;
+  lastWeekRecap?: WeeklyRecapDeltas;
+  life?: LifeHubState;
 }
 
-export type TeamMemoryStance = 'GRUDGE' | 'SKEPTICAL' | 'NEUTRAL' | 'WARM' | 'LEGEND';
+export type SocialAccountRole =
+  | 'PLAYER'
+  | 'TEAMMATE'
+  | 'COACH'
+  | 'REPORTER'
+  | 'FAN'
+  | 'BRAND'
+  | 'RIVAL'
+  | 'PARTNER';
 
-export interface TeamCoachMemory {
-  teamId: string;
-  teamName: string;
+export interface SocialAccount {
+  id: string;
+  handle: string;
+  displayName: string;
+  role: SocialAccountRole;
+  verified: boolean;
+  followers: number;
+  following: boolean;
+  affinity: number; // 0-100 relationship weight in feed algorithm
+  avatarColor: string;
+  accentColor: string;
+  bio: string;
+  badge?: string;
+}
+
+export type SnapgramCategory =
+  | 'HIGHLIGHT'
+  | 'TRAINING'
+  | 'LIFESTYLE'
+  | 'GAME_DAY'
+  | 'DRAMA'
+  | 'NIL_AD'
+  | 'FAN_EDIT';
+
+export interface SnapgramComment {
+  id: string;
+  handle: string;
+  displayName: string;
+  role: SocialAccountRole;
+  text: string;
+  likes: number;
+  isPositive: boolean;
+  isUser?: boolean;
+}
+
+export interface SnapgramPost {
+  id: string;
+  authorHandle: string;
+  authorName: string;
+  authorRole: SocialAccountRole;
+  verified?: boolean;
+  avatarColor: string;
+  category: SnapgramCategory;
+  caption: string;
+  week: number;
+  season: number;
   era: Exclude<CareerEra, 'RETIRED'>;
-  coachName?: string;
-  lastSeasonLeft: number;
-  seasonsPlayed: number;
-  departedReason: 'TRANSFERRED' | 'CUT' | 'FREE_AGENCY' | 'GRADUATED' | 'FIRED';
-  lastTrustGrade: number;
-  lastCoachRel: number;
-  lastDepthString: 1 | 2 | 3;
-  wasBenched: boolean;
-  wasCut: boolean;
-  stance: TeamMemoryStance;
-  note: string;
-  timesReturned: number;
-  lastReturnSeason?: number;
+  createdAt: number;
+  likes: number;
+  commentsCount: number;
+  shares: number;
+  viralScore: number; // 0-100
+  engagementRate: number; // percentage e.g. 6.4
+  algoTag?: 'VIRAL' | 'TRENDING' | 'HOT' | 'FOR YOU' | 'LOCAL' | 'SPONSORED';
+  likedByUser?: boolean;
+  repliedByUser?: boolean;
+  isUserPost?: boolean;
+  mediaBg: string;
+  mediaAccent: string;
+  mediaLabel: string;
+  isVideo?: boolean;
+  videoDuration?: string;
+  videoSoundTag?: string;
+  comments: SnapgramComment[];
+  followerGain?: number;
 }
 
-export interface CoachReunionNotice {
-  teamId: string;
-  teamName: string;
-  coachName: string;
-  stance: TeamMemoryStance;
-  headline: string;
-  body: string;
+export type PhoneMessageCategory =
+  | 'TEAM'
+  | 'COACH'
+  | 'FAMILY'
+  | 'DATING'
+  | 'NIL'
+  | 'MEDIA'
+  | 'RECRUITING';
+
+export interface PhoneMessageReply {
+  id: string;
+  label: string;
+  cost: number; // free action points spent
+  outcomeText: string;
+  effects: {
+    mood?: number;
+    coach?: number;
+    team?: number;
+    family?: number;
+    dating?: number;
+    gpa?: number;
+    cash?: number;
+    followers?: number;
+    condition?: number;
+  };
 }
+
+export interface PhoneMessage {
+  id: string;
+  category: PhoneMessageCategory;
+  senderName: string;
+  senderHandle?: string;
+  title: string;
+  preview: string;
+  body: string;
+  week: number;
+  season: number;
+  unread: boolean;
+  replied?: boolean;
+  chosenReplyLabel?: string;
+  outcomeText?: string;
+  replies: PhoneMessageReply[];
+}
+
+export interface PhoneCalendarEvent {
+  id: string;
+  week: number;
+  title: string;
+  kind: 'GAME' | 'RIVALRY' | 'PLAYOFF' | 'PRACTICE' | 'EXAM' | 'NIL' | 'SOCIAL';
+  note: string;
+  completed?: boolean;
+}
+
+export interface PhotoMemory {
+  id: string;
+  title: string;
+  caption: string;
+  week: number;
+  season: number;
+  era: Exclude<CareerEra, 'RETIRED'>;
+  kind: 'DEBUT' | 'WIN' | 'HIGHLIGHT' | 'AWARD' | 'RIVALRY' | 'VIRAL' | 'LIFESTYLE';
+  bgHex: string;
+  accentHex: string;
+}
+
+export interface WalletTransaction {
+  id: string;
+  week: number;
+  season: number;
+  label: string;
+  amount: number; // positive = income, negative = expense
+  category: 'STIPEND' | 'NIL' | 'BONUS' | 'MESSAGE' | 'LIFESTYLE' | 'SHOP' | 'DATING';
+}
+
+export interface NilOfferDeal {
+  id: string;
+  brandName: string;
+  handle: string;
+  title: string;
+  minFollowers: number;
+  signingCash: number;
+  weeklyCash: number;
+  minEra: 'HIGH_SCHOOL' | 'COLLEGE' | 'NFL';
+  accentColor: string;
+  perkText: string;
+  signed?: boolean;
+}
+
+export interface WeeklyRecapDeltas {
+  moodDelta: number;
+  moneyDelta: number;
+  followersDelta: number;
+  trustDelta: number;
+  conditionDelta: number;
+  note?: string;
+}
+
+export type DatingStage =
+  | 'SINGLE'
+  | 'TALKING'
+  | 'DATING'
+  | 'EXCLUSIVE'
+  | 'POWER_COUPLE';
+
+export interface DatingLook {
+  skin: string;
+  hairColor: string;
+  hairStyle: 'WAVY' | 'PONYTAIL' | 'BOB' | 'CURLS' | 'BRAIDS' | 'BUN' | 'LONG';
+  eyeColor: string;
+  outfitColor: string;
+  accessory: 'NONE' | 'EARRINGS' | 'GLASSES' | 'HEADBAND' | 'NECKLACE';
+  expression?: 'WARM' | 'HAPPY' | 'SHY';
+}
+
+export interface DatingCandidate {
+  id: string;
+  name: string;
+  handle: string;
+  archetype: 'ATHLETE' | 'INFLUENCER' | 'HONOR_ROLL' | 'TEAM_MGR' | 'MUSICIAN';
+  vibe: string;
+  perkHint: string;
+  accentColor: string;
+  chemistry: number; // 0-100
+  interest: number; // 0-100
+  bio: string;
+  isPartner?: boolean;
+  stage?: DatingStage;
+  age?: number;
+  location?: string;
+  interests?: string[];
+  lastMessage?: string;
+  look?: DatingLook;
+}
+
+export type TicTacCategory =
+  | 'DANCE'
+  | 'MICD_UP'
+  | 'TRICK_SHOT'
+  | 'LOCKER_ROOM'
+  | 'DAY_IN_LIFE';
+
+export interface TicTacVideo {
+  id: string;
+  handle: string;
+  authorName: string;
+  soundTag: string;
+  caption: string;
+  category: TicTacCategory;
+  views: number;
+  likes: number;
+  shares: number;
+  bgHex: string;
+  accentHex: string;
+  isUser?: boolean;
+  likedByUser?: boolean;
+  week: number;
+  duration?: string;
+  followerGain?: number;
+}
+
+export type UTubeCategory =
+  | 'FILM_ROOM'
+  | 'VLOG'
+  | 'HIGHLIGHTS'
+  | 'QNA'
+  | 'MICD_UP';
+
+export interface UTubeVideo {
+  id: string;
+  title: string;
+  category: UTubeCategory;
+  views: number;
+  watchHours: number;
+  adRevenue: number;
+  likes: number;
+  subGain: number;
+  week: number;
+  duration: string;
+  bgHex: string;
+  accentHex: string;
+}
+
+export interface DmMessage {
+  id: string;
+  sender: 'USER' | 'NPC';
+  text: string;
+  ts: number;
+  deltaLabel?: string;
+}
+
+export interface DmThread {
+  id: string;
+  contactId: string;
+  contactName: string;
+  contactHandle: string;
+  role: SocialAccountRole;
+  accentColor: string;
+  unread: boolean;
+  messages: DmMessage[];
+}
+
+export interface LifeHubState {
+  playerHandle: string;
+  bio: string;
+  followers: number;
+  followingCount: number;
+  hype: number; // 0-100 algorithmic momentum
+  familyBond: number; // 0-100
+  teamBond: number; // 0-100
+  datingLevel: number; // 0 = single (--), 1-100 = relationship score
+  datingPartnerName: string | null;
+  datingPartnerHandle: string | null;
+  datingStatus: 'SINGLE' | 'TALKING' | 'DATING' | 'SERIOUS';
+  datingStage?: DatingStage;
+  datingCandidates?: DatingCandidate[];
+  tictacVideos?: TicTacVideo[];
+  tictacFollowers?: number;
+  utubeVideos?: UTubeVideo[];
+  utubeSubscribers?: number;
+  utubeTotalEarned?: number;
+  dmThreads?: DmThread[];
+  winStreak: number;
+  accounts: SocialAccount[];
+  posts: SnapgramPost[];
+  messages: PhoneMessage[];
+  calendar: PhoneCalendarEvent[];
+  photos: PhotoMemory[];
+  transactions: WalletTransaction[];
+  nilOffers: NilOfferDeal[];
+  signedNilIds: string[];
+  weeklyPostCount: number;
+  actionsTakenThisWeek: number;
+}
+
+
+

@@ -34,8 +34,6 @@ import { getTeamPixelCrestDataUrl } from './pixelCrests';
 import { emptyStats } from './careerEngine';
 import { serializeOffensivePlayForEngine } from './playbookEngine';
 import { DifficultyProfile, getBadgeIdsForPlayer, getDifficultyProfile } from './badges';
-import { loadGlobalRetroSettings } from './globalSettings';
-import { getCustomTeamRecordById } from '../services/customLeagueService';
 
 export const GM_SAVE_INI_KEY = 'RetroBowl.0.savedata.ini';
 export const GM_CUSTOM_UNIFORMS_KEY = 'RetroBowl.0.uniforms_custom_1.txt';
@@ -106,7 +104,6 @@ export interface BridgeConfigPayload {
   awayShortName?: string;
   homeShortName?: string;
   homeLogoUrl?: string;
-  homePixelCrestUrl?: string;
   awayLogoUrl?: string;
   musicEnabled?: boolean;
   sfxEnabled?: boolean;
@@ -119,8 +116,6 @@ export interface BridgeConfigPayload {
   };
   controlMode?: 'PLAYER_LOCK' | 'TEAM_USER' | 'HUMAN_VS_HUMAN' | 'CPU_VS_CPU';
   playBothSides?: boolean;
-  isUserStarter?: boolean;
-  userDepthString?: 1 | 2 | 3;
   manualRbControl?: boolean;
   evenTeams?: boolean;
   replaysMode?: 'OFF' | 'BIG_PLAYS' | 'ALL';
@@ -130,10 +125,8 @@ export interface BridgeConfigPayload {
   awayEra?: string;
   homeEra?: string;
   difficultyProfile?: DifficultyProfile;
-  driveDirection?: 'RIGHT' | 'LEFT' | 'BOTH';
   onlineRole?: 'HOST' | 'GUEST';
   careerMode?: CareerModeRole;
-  useCustomPlaybook?: boolean;
   activeOffensivePlay?: CustomOffensivePlay;
   startInQ4GarbageTime?: boolean;
   garbageTimeClockSec?: number;
@@ -827,7 +820,6 @@ function buildBridgeRosterSlots(params: {
   teamId?: string;
   roster?: Teammate[];
   attrScale?: number;
-  isUserStarter?: boolean;
 }): BridgeRosterSlot[] {
   const scale = params.attrScale ?? 1;
   const minClamp = scale < 0.9 ? 1 : 4;
@@ -860,24 +852,6 @@ function buildBridgeRosterSlots(params: {
         skill: Math.max(1, Math.min(10, Math.round((tm.attributes?.skill ?? offBase) * scale))),
         stamina: Math.max(1, Math.min(10, Math.round((tm.attributes?.stamina ?? 7) * scale))),
         rating: Number(tm.rating) || 3,
-      });
-    }
-  } else if (params.teamId && getCustomTeamRecordById(params.teamId)?.roster?.length) {
-    const customRec = getCustomTeamRecordById(params.teamId)!;
-    for (const cp of customRec.roster) {
-      const parts = String(cp.name || '').trim().split(/\s+/);
-      const firstName = parts[0] || 'Player';
-      const lastName = parts.slice(1).join(' ') || parts[0] || 'One';
-      const baseAttr = Math.max(2, Math.min(10, Math.round((Number(cp.rating) || 3) * 1.9)));
-      candidatePool.push({
-        gmPos: mapPositionToGm(cp.position),
-        firstName,
-        lastName,
-        speed: Math.max(1, Math.min(10, Math.round((cp.speed ?? baseAttr) * scale))),
-        strength: Math.max(1, Math.min(10, Math.round((cp.strength ?? baseAttr) * scale))),
-        skill: Math.max(1, Math.min(10, Math.round((cp.skill ?? baseAttr) * scale))),
-        stamina: Math.max(1, Math.min(10, Math.round((cp.stamina ?? baseAttr) * scale))),
-        rating: Number(cp.rating) || 3,
       });
     }
   } else if (params.teamId && Array.isArray(REAL_ROSTERS_BY_TEAM[params.teamId])) {
@@ -919,7 +893,7 @@ function buildBridgeRosterSlots(params: {
     { gmPos: 10, firstName: fallbackFirsts[(seedHash + 10) % fallbackFirsts.length], lastName: fallbackLasts[(seedHash + 10) % fallbackLasts.length], off: true },
   ];
 
-  let replaced = params.isUserStarter === false;
+  let replaced = false;
   return slotTemplates.map((slot) => {
     const targetMatch =
       !replaced &&
@@ -1013,31 +987,14 @@ export function prepareRetroBowlCareerMatch(
             save.player.attributes as unknown as Record<string, number>
           );
 
-  const isNeutralSite =
-    game.scheduleContract === 'NEUTRAL' ||
-    isNeutralSiteMatchLabel(game.playoffRoundName, Boolean(game.isPlayoff));
+  const isNeutralSite = isNeutralSiteMatchLabel(game.playoffRoundName, Boolean(game.isPlayoff));
   const collegeTheme = homeTeamObj.era === 'COLLEGE'
     ? resolveCollegeSpecialField(homeTeamObj, isNeutralSite, game.playoffRoundName)
     : {};
-  const customFieldMatchesHome =
-    Boolean(save.customField) &&
-    (!save.customField?.ownerTeamId || save.customField.ownerTeamId === homeTeamObj.id) &&
-    // Reject legacy unowned presets whose conferenceBadge contradicts the home era (e.g. HS badge on a College team)
-    !(
-      homeTeamObj.era === 'COLLEGE' &&
-      (save.customField?.conferenceBadge === 'HS' || save.customField?.conferenceBadge === 'HS STATE')
-    ) &&
-    // Reject legacy unowned presets whose endzoneText doesn't match the home team when no ownerTeamId is stamped
-    Boolean(
-      save.customField?.ownerTeamId === homeTeamObj.id ||
-        (save.customField?.endzoneText &&
-          homeTeamObj.name.toUpperCase().includes(save.customField.endzoneText.trim().toUpperCase().slice(0, 5)))
-    );
-  const useUserCustomField = customFieldMatchesHome && Boolean(game.isHome) && !isNeutralSite;
+  const useUserCustomField = Boolean(save.customField) && Boolean(game.isHome) && !isNeutralSite;
   const mergedCustomField: CustomFieldConfig | undefined = useUserCustomField && save.customField
     ? {
         ...save.customField,
-        ownerTeamId: homeTeamObj.id,
         turfPrimary:
           save.customField.turfPrimary === '#2f8236' && collegeTheme.turfPrimary
             ? collegeTheme.turfPrimary
@@ -1051,20 +1008,11 @@ export function prepareRetroBowlCareerMatch(
       }
     : isNeutralSite
       ? {
-          surface: 'TURF',
-          mowedStripes: true,
+          ...(save.customField || ({} as CustomFieldConfig)),
           turfPrimary: '#2f8236',
           turfSecondary: '#29722f',
           endzoneBg: homeTeamObj.uniforms.endzone || homeKit.shirt,
-          endzoneTextColor: '#ffffff',
-          endzoneBorderColor: homeKit.stripe || '#ffffff',
           endzoneText: (homeTeamObj.endzoneText || homeTeamObj.mascot || homeTeamObj.name).toUpperCase().slice(0, 14),
-          midfieldType: 'TEAM_LOGO',
-          midfieldText: homeTeamObj.shortName,
-          sponsorText: (game.playoffRoundName || 'CHAMPIONSHIP').toUpperCase().slice(0, 22),
-          conferenceBadge: 'AUTO',
-          atmosphere: 'DAY',
-          ownerTeamId: homeTeamObj.id,
           commemorativeStamp:
             era === 'NFL'
               ? 'SUPER_BOWL'
@@ -1077,10 +1025,6 @@ export function prepareRetroBowlCareerMatch(
   const homeEzWord = (mergedCustomField?.endzoneText || homeTeamObj.endzoneText || homeTeamObj.mascot || homeTeamObj.name)
     .toUpperCase()
     .slice(0, 14);
-
-  const userInjured = (save.player.injuryWeeks ?? 0) > 0;
-  const userDepth = save.depthChartString ?? 1;
-  const isUserStarter = (save.careerMode ?? 'PLAYER') === 'COACH' || (userDepth === 1 && !userInjured);
 
   const config: BridgeConfigPayload = {
     era,
@@ -1147,7 +1091,6 @@ export function prepareRetroBowlCareerMatch(
     awayShortName: toGmTla(awayTeamObj.shortName),
     homeShortName: toGmTla(homeTeamObj.shortName),
     homeLogoUrl: buildPixelCrestDataUrl(homeTeamObj),
-    homePixelCrestUrl: getTeamPixelCrestDataUrl(homeTeamObj),
     awayLogoUrl: buildPixelCrestDataUrl(awayTeamObj),
     musicEnabled: save.musicEnabled ?? true,
     sfxEnabled: save.sfxEnabled ?? true,
@@ -1164,7 +1107,6 @@ export function prepareRetroBowlCareerMatch(
       teamDefense: myTeam.defense,
       teamId: myTeam.id,
       roster: save.roster,
-      isUserStarter,
     }),
     opponentTendencies: {
       runRate: Math.max(0.2, Math.min(0.65, 0.35 + (oppTeam.offense - oppTeam.defense) * 0.02)),
@@ -1173,8 +1115,6 @@ export function prepareRetroBowlCareerMatch(
     },
     controlMode: (save.careerMode ?? 'PLAYER') === 'COACH' ? 'TEAM_USER' : 'PLAYER_LOCK',
     playBothSides: (save.careerMode ?? 'PLAYER') === 'COACH',
-    isUserStarter,
-    userDepthString: userDepth,
     manualRbControl: save.manualRbControl ?? true,
     evenTeams: false,
     replaysMode: save.replaysMode ?? 'BIG_PLAYS',
@@ -1183,9 +1123,7 @@ export function prepareRetroBowlCareerMatch(
     awayEra: awayTeamObj.era,
     homeEra: homeTeamObj.era,
     difficultyProfile: diffProfile,
-    driveDirection: save.driveDirection ?? loadGlobalRetroSettings().driveDirection,
     careerMode: save.careerMode ?? 'PLAYER',
-    useCustomPlaybook: save.useCustomPlaybook ?? true,
     activeOffensivePlay: (() => {
       const selectedOff =
         save.customPlaybook?.offensive?.find(
@@ -1285,7 +1223,6 @@ export function prepareRetroBowlExhibitionMatch(params: {
   playBothSides?: boolean;
   evenTeams?: boolean;
   replaysMode?: 'OFF' | 'BIG_PLAYS' | 'ALL';
-  useCustomPlaybook?: boolean;
   onlineRole?: 'HOST' | 'GUEST';
   opponentTendencies?: {
     runRate: number;
@@ -1411,7 +1348,6 @@ export function prepareRetroBowlExhibitionMatch(params: {
     awayShortName: toGmTla(awayTeamObj.shortName),
     homeShortName: toGmTla(homeTeamObj.shortName),
     homeLogoUrl: buildPixelCrestDataUrl(homeTeamObj),
-    homePixelCrestUrl: getTeamPixelCrestDataUrl(homeTeamObj),
     awayLogoUrl: buildPixelCrestDataUrl(awayTeamObj),
     musicEnabled: true,
     sfxEnabled: true,
@@ -1428,7 +1364,6 @@ export function prepareRetroBowlExhibitionMatch(params: {
       teamDefense: teamA.defense,
       teamId: teamA.id,
       attrScale: scaledA.attrScale,
-      isUserStarter: true,
     }),
     opponentTendencies: params.opponentTendencies ?? {
       runRate: 0.38,
@@ -1437,16 +1372,13 @@ export function prepareRetroBowlExhibitionMatch(params: {
     },
     controlMode,
     playBothSides,
-    isUserStarter: true,
     evenTeams,
     replaysMode: params.replaysMode ?? 'BIG_PLAYS',
     practiceMode: 0,
-    useCustomPlaybook: params.useCustomPlaybook ?? true,
     activeBadges,
     awayEra: awayTeamObj.era,
     homeEra: homeTeamObj.era,
     difficultyProfile: diffProfile,
-    driveDirection: loadGlobalRetroSettings().driveDirection,
     onlineRole: params.onlineRole,
     autoLaunchMatch: true,
     teamsTxt,
@@ -1528,7 +1460,7 @@ export function prepareRetroBowlPracticeDrill(params: {
     weatherType: 0,
     position: params.position,
     gmPos,
-    qbMode: isTwoMin ? 1 : 0,
+    qbMode: 0,
     difficulty: 2,
     matchLength: isTwoMin ? 0 : 1,
     quarterMinutes: isTwoMin ? 2 : undefined,
@@ -1558,7 +1490,6 @@ export function prepareRetroBowlPracticeDrill(params: {
     awayShortName: toGmTla(oppTeam.shortName),
     homeShortName: toGmTla(myTeam.shortName),
     homeLogoUrl: buildPixelCrestDataUrl(myTeam),
-    homePixelCrestUrl: getTeamPixelCrestDataUrl(myTeam),
     awayLogoUrl: buildPixelCrestDataUrl(oppTeam),
     musicEnabled: params.musicEnabled ?? true,
     sfxEnabled: params.sfxEnabled ?? true,
@@ -1574,11 +1505,9 @@ export function prepareRetroBowlPracticeDrill(params: {
       teamOffense: myTeam.offense,
       teamDefense: myTeam.defense,
       teamId: myTeam.id,
-      isUserStarter: true,
     }),
     controlMode: 'TEAM_USER',
-    playBothSides: isTwoMin,
-    isUserStarter: true,
+    playBothSides: false,
     evenTeams: false,
     replaysMode: 'OFF',
     practiceMode: params.drillType,
@@ -1593,7 +1522,6 @@ export function prepareRetroBowlPracticeDrill(params: {
             : 'KICK'),
     activeBadges: getBadgeIdsForPlayer(params.position, 4, attrs),
     difficultyProfile: getDifficultyProfile('Medium'),
-    driveDirection: loadGlobalRetroSettings().driveDirection,
     autoLaunchMatch: true,
     teamsTxt,
     uniformsDefaultTxt,
@@ -1655,10 +1583,6 @@ export interface LiveMatchTelemetry {
   longestPlay?: number;
   redRouteCompletions?: number;
   redRouteInts?: number;
-  simRemainingFraction?: number;
-  userWasSitting?: boolean;
-  userDidNotPlay?: boolean;
-  blockSimProjection?: boolean;
 }
 
 export function buildStatLineFromTelemetry(
@@ -1667,14 +1591,8 @@ export function buildStatLineFromTelemetry(
   position?: Position
 ): StatLine {
   const stats = emptyStats();
-  const t = telemetry ?? {};
-  if (t.userDidNotPlay) {
-    stats.games = 0;
-    return stats;
-  }
-  const allowGm = !(t.blockSimProjection || t.userWasSitting);
   stats.games = 1;
-  const gmEntries = allowGm ? (gmAfter?.rosterEntries ?? []) : [];
+  const gmEntries = gmAfter?.rosterEntries ?? [];
   const gmQb = gmEntries.find((r) => r.pos === 1);
   const gmRb = gmEntries.find((r) => r.pos === 2);
   const gmTe = gmEntries.find((r) => r.pos === 3);
@@ -1683,6 +1601,7 @@ export function buildStatLineFromTelemetry(
   const gmDef = gmEntries.filter((r) => [6, 7, 8, 9].includes(r.pos));
   const gmK = gmEntries.find((r) => r.pos === 10 || r.pos === 11);
   const gmKr = gmEntries.find((r) => r.statReturnAttempts > 0 || r.statReturnYards > 0);
+  const t = telemetry ?? {};
 
   stats.passAtt = Math.round(Math.max(t.passAtt ?? 0, gmQb?.statAttempts ?? 0));
   stats.passComp = Math.round(Math.max(t.passComp ?? 0, gmQb?.statComplete ?? 0));
@@ -1741,17 +1660,6 @@ export function buildPositionStatsFromMatchScore(
   telemetry?: LiveMatchTelemetry
 ): { stats: StatLine; gameRating: number } {
   const stats = emptyStats();
-  const isCoachCareer = save.careerMode === 'COACH';
-  const userInjured = !isCoachCareer && (save.player.injuryWeeks ?? 0) > 0;
-  const tel = telemetry ?? {};
-  const depth = save.depthChartString ?? 1;
-  const isNonStarterBackup = !isCoachCareer && depth >= 2;
-  const sitLocked = !isCoachCareer && Boolean(tel.blockSimProjection || tel.userWasSitting);
-  if (userInjured || (!isCoachCareer && tel.userDidNotPlay)) {
-    stats.games = 0;
-    return { stats, gameRating: 5 };
-  }
-
   stats.games = 1;
   const pos = save.player.position;
   const skill = save.player.attributes.skill;
@@ -1759,70 +1667,20 @@ export function buildPositionStatsFromMatchScore(
   const strength = save.player.attributes.strength;
   const iq = save.player.attributes.footballIq ?? 5;
   const clutch = save.player.attributes.clutch ?? 5;
-  const stamina = save.player.attributes.stamina ?? 6;
-  const allowGmFallback = !isNonStarterBackup && !sitLocked;
-  const remFrac =
-    !allowGmFallback
-      ? 0
-      : typeof tel.simRemainingFraction === 'number' && tel.simRemainingFraction > 0.05
-        ? Math.min(1, Math.max(0.05, tel.simRemainingFraction))
-        : 0;
+  const tel = telemetry ?? {};
 
   // Match Retro Bowl's actual position IDs (1=QB, 2=RB, 3=TE, 4=WR, 5=OL, 6=DL, 7=LB, 8/9=DB, 10=K, 11=P)
   const gmEntries = gmAfter?.rosterEntries ?? [];
-  const gmQb = allowGmFallback ? gmEntries.find((r) => r.pos === 1) : undefined;
-  const gmRb = allowGmFallback ? gmEntries.find((r) => r.pos === 2) : undefined;
-  const gmTe = allowGmFallback ? gmEntries.find((r) => r.pos === 3) : undefined;
-  const gmWr = allowGmFallback ? gmEntries.find((r) => r.pos === 4) : undefined;
-  const gmOl = allowGmFallback ? gmEntries.find((r) => r.pos === 5) : undefined;
-  const gmDef = allowGmFallback ? gmEntries.filter((r) => [6, 7, 8, 9].includes(r.pos)) : [];
-  const gmK = allowGmFallback ? gmEntries.find((r) => r.pos === 10 || r.pos === 11) : undefined;
-  const gmKr = allowGmFallback
-    ? gmEntries.find((r) => r.statReturnAttempts > 0 || r.statReturnYards > 0)
-    : undefined;
+  const gmQb = gmEntries.find((r) => r.pos === 1);
+  const gmRb = gmEntries.find((r) => r.pos === 2);
+  const gmTe = gmEntries.find((r) => r.pos === 3);
+  const gmWr = gmEntries.find((r) => r.pos === 4);
+  const gmOl = gmEntries.find((r) => r.pos === 5);
+  const gmDef = gmEntries.filter((r) => [6, 7, 8, 9].includes(r.pos));
+  const gmK = gmEntries.find((r) => r.pos === 10 || r.pos === 11);
+  const gmKr = gmEntries.find((r) => r.statReturnAttempts > 0 || r.statReturnYards > 0);
 
   const estimatedTds = Math.max(1, Math.floor(myScore / 7));
-
-  const buildSimQbLine = () => {
-    const paceJitter = Math.round((Math.random() - 0.5) * 14);
-    const att = Math.max(
-      16,
-      Math.min(
-        44,
-        Math.round(
-          21 +
-            skill * 1.15 +
-            (oppScore >= 24 ? 4 : -1) +
-            (myScore < oppScore ? 3 : -2) +
-            paceJitter
-        )
-      )
-    );
-    const compRate = Math.max(
-      0.47,
-      Math.min(0.77, 0.53 + skill * 0.017 + iq * 0.008 + (Math.random() - 0.5) * 0.14)
-    );
-    const comp = Math.max(8, Math.min(att - 1, Math.round(att * compRate)));
-    const ypa = Math.max(5.4, Math.min(10.8, 6.2 + skill * 0.24 + (Math.random() - 0.5) * 2.4));
-    const yds = Math.max(
-      115,
-      Math.min(440, Math.round(att * ypa * 0.65 + myScore * 4.2 + (Math.random() - 0.5) * 48))
-    );
-    const td = Math.min(
-      estimatedTds,
-      Math.max(0, Math.round(estimatedTds * (0.52 + Math.random() * 0.44)))
-    );
-    const intProb = Math.max(
-      0.08,
-      0.42 - skill * 0.022 - iq * 0.015 + (myScore < oppScore ? 0.12 : 0)
-    );
-    const ints = Math.random() < intProb ? (Math.random() < 0.22 ? 2 : 1) : 0;
-    const rushAtt = Math.max(1, Math.round(2 + speed * 0.5 + (Math.random() - 0.5) * 4));
-    const rushYards = Math.max(0, Math.round(rushAtt * (2.5 + speed * 0.45) + (Math.random() - 0.5) * 14));
-    const rushTD = rushYards >= 18 && Math.random() < 0.24 ? 1 : 0;
-    const longest = Math.max(16, Math.round(20 + speed * 2.8 + (Math.random() - 0.5) * 16));
-    return { att, comp, yds, td, ints, rushAtt, rushYards, rushTD, longest };
-  };
 
   if (pos === 'QB') {
     const hasLiveQb =
@@ -1842,32 +1700,15 @@ export function buildPositionStatsFromMatchScore(
       stats.longestPlay = Math.round(
         Math.max(tel.longestPlay ?? 0, gmQb?.statLongest ?? 0, gmQb?.statRushLongest ?? 0)
       );
-      if (remFrac > 0 && allowGmFallback) {
-        const sim = buildSimQbLine();
-        stats.passAtt += Math.round(sim.att * remFrac);
-        stats.passComp = Math.min(stats.passAtt, stats.passComp + Math.round(sim.comp * remFrac));
-        stats.passYards += Math.round(sim.yds * remFrac);
-        stats.passTD += Math.round(sim.td * remFrac);
-        stats.interceptions += Math.round(sim.ints * remFrac);
-        stats.rushAtt += Math.round(sim.rushAtt * remFrac);
-        stats.rushYards += Math.round(sim.rushYards * remFrac);
-        stats.rushTD += Math.round(sim.rushTD * remFrac);
-        stats.longestPlay = Math.max(stats.longestPlay, sim.longest);
-      }
-    } else if (isNonStarterBackup || sitLocked) {
-      // Strictly NO stats accumulated while sitting on the depth chart, resting, or benched
-      stats.games = 0;
     } else {
-      const sim = buildSimQbLine();
-      stats.passAtt = sim.att;
-      stats.passComp = sim.comp;
-      stats.passYards = sim.yds;
-      stats.passTD = sim.td;
-      stats.interceptions = sim.ints;
-      stats.rushAtt = sim.rushAtt;
-      stats.rushYards = sim.rushYards;
-      stats.rushTD = sim.rushTD;
-      stats.longestPlay = sim.longest;
+      const tds = Math.max(1, Math.round(estimatedTds * 0.72));
+      stats.passAtt = Math.round(22 + skill * 1.4);
+      stats.passComp = Math.round(stats.passAtt * (0.58 + skill * 0.025));
+      stats.passYards = Math.round(Math.max(110, myScore * 9 + skill * 10 + Math.random() * 65));
+      stats.passTD = tds;
+      stats.rushAtt = Math.round(3 + speed * 0.5);
+      stats.rushYards = Math.round(12 + speed * 5);
+      stats.longestPlay = Math.round(24 + speed * 3);
     }
   } else if (pos === 'RB') {
     const hasLiveRb =
@@ -1875,13 +1716,6 @@ export function buildPositionStatsFromMatchScore(
       (tel.rushYds ?? 0) > 0 ||
       (tel.receptions ?? 0) > 0 ||
       Boolean(gmRb && (gmRb.statRushYards > 0 || gmRb.statYards > 0 || gmRb.statRushAttempts > 0));
-    const simRushAtt = Math.max(10, Math.round(14 + stamina * 1.1 + (Math.random() - 0.5) * 8));
-    const simRushYds = Math.max(42, Math.round(simRushAtt * (3.4 + speed * 0.25 + strength * 0.15) + myScore * 1.4 + (Math.random() - 0.5) * 32));
-    const simRushTd = Math.max(0, Math.round(estimatedTds * (0.35 + Math.random() * 0.35)));
-    const simRec = Math.max(1, 2 + Math.floor(skill / 3) + (Math.random() < 0.45 ? 1 : 0));
-    const simRecYds = Math.round(simRec * (6 + speed * 0.7 + Math.random() * 4));
-    const simLong = Math.round(15 + speed * 3.5 + (Math.random() - 0.5) * 12);
-
     if (hasLiveRb) {
       stats.rushAtt = Math.round(Math.max(tel.rushAtt ?? 0, gmRb?.statRushAttempts || gmRb?.statAttempts || 0));
       stats.rushYards = Math.round(Math.max(tel.rushYds ?? 0, gmRb?.statRushYards || gmRb?.statYards || 0));
@@ -1894,25 +1728,14 @@ export function buildPositionStatsFromMatchScore(
       stats.longestPlay = Math.round(
         Math.max(tel.longestPlay ?? 0, gmRb?.statRushLongest ?? 0, gmRb?.statLongest ?? 0)
       );
-      if (remFrac > 0 && allowGmFallback) {
-        stats.rushAtt += Math.round(simRushAtt * remFrac);
-        stats.rushYards += Math.round(simRushYds * remFrac);
-        stats.rushTD += Math.round(simRushTd * remFrac);
-        stats.receptions += Math.round(simRec * remFrac);
-        stats.targets = Math.max(stats.receptions, stats.targets + Math.round((simRec + 1) * remFrac));
-        stats.recYards += Math.round(simRecYds * remFrac);
-        stats.longestPlay = Math.max(stats.longestPlay, simLong);
-      }
-    } else if (isNonStarterBackup || sitLocked) {
-      stats.games = 0;
     } else {
-      stats.rushAtt = simRushAtt;
-      stats.rushYards = simRushYds;
-      stats.rushTD = simRushTd;
-      stats.receptions = simRec;
-      stats.targets = simRec + 1;
-      stats.recYards = simRecYds;
-      stats.longestPlay = simLong;
+      stats.rushAtt = Math.round(15 + save.player.attributes.stamina * 1.1);
+      stats.rushYards = Math.round(Math.max(55, myScore * 4 + speed * 8 + strength * 4));
+      stats.rushTD = Math.max(0, Math.floor(estimatedTds * 0.55));
+      stats.receptions = 2 + Math.floor(skill / 3);
+      stats.targets = stats.receptions + 1;
+      stats.recYards = Math.round(stats.receptions * (7 + speed * 0.7));
+      stats.longestPlay = Math.round(18 + speed * 4);
     }
   } else if (pos === 'WR' || pos === 'TE') {
     const src = pos === 'WR' ? gmWr : gmTe;
@@ -1921,10 +1744,6 @@ export function buildPositionStatsFromMatchScore(
       (tel.targets ?? 0) > 0 ||
       (tel.recYds ?? 0) > 0 ||
       Boolean(src && (src.statYards > 0 || src.statComplete > 0 || src.statAttempts > 0));
-    const simRec = Math.max(2, (pos === 'WR' ? 4 : 3) + Math.floor(skill * 0.5) + Math.round((Math.random() - 0.5) * 4));
-    const simRecYds = Math.max(24, Math.round(simRec * (11 + speed * 1.05 + (Math.random() - 0.5) * 4) + myScore * 1.2));
-    const simRecTd = Math.max(0, Math.round(estimatedTds * (0.28 + Math.random() * 0.32)));
-    const simLong = Math.round(18 + speed * 2.8 + (Math.random() - 0.5) * 14);
     if (hasLiveRec) {
       stats.receptions = Math.round(Math.max(tel.receptions ?? 0, src?.statComplete ?? 0));
       stats.targets = Math.round(Math.max(tel.targets ?? 0, stats.receptions, src?.statAttempts ?? 0));
@@ -1934,70 +1753,33 @@ export function buildPositionStatsFromMatchScore(
       if (pos === 'TE') {
         stats.blocks = Math.round(Math.max(tel.blocks ?? 0, 2));
       }
-      if (remFrac > 0 && allowGmFallback) {
-        stats.receptions += Math.round(simRec * remFrac);
-        stats.targets = Math.max(stats.receptions, stats.targets + Math.round((simRec + 2) * remFrac));
-        stats.recYards += Math.round(simRecYds * remFrac);
-        stats.recTD += Math.round(simRecTd * remFrac);
-        stats.longestPlay = Math.max(stats.longestPlay, simLong);
-        if (pos === 'TE') stats.blocks += Math.round((5 + strength) * remFrac);
-      }
-    } else if (isNonStarterBackup || sitLocked) {
-      stats.games = 0;
     } else {
-      stats.receptions = simRec;
-      stats.targets = simRec + 2;
-      stats.recYards = simRecYds;
-      stats.recTD = simRecTd;
-      stats.longestPlay = simLong;
+      stats.receptions = (pos === 'WR' ? 5 : 4) + Math.floor(skill * 0.5);
+      stats.targets = stats.receptions + 2;
+      stats.recYards = Math.round(stats.receptions * (12 + speed * 1.1) + myScore * 1.5);
+      stats.recTD = Math.max(0, Math.round(estimatedTds * 0.45));
+      stats.longestPlay = Math.round(22 + speed * 3);
       if (pos === 'TE') stats.blocks = Math.round(6 + strength);
     }
   } else if (pos === 'OL') {
-    const simBlk = Math.max(8, Math.round(13 + strength + iq + (Math.random() - 0.5) * 6));
-    const hasLiveOl = (tel.blocks ?? 0) > 0 || Boolean(gmOl && gmOl.statTackles > 0);
-    if (hasLiveOl) {
-      stats.blocks = Math.round(Math.max(tel.blocks ?? 0, gmOl?.statTackles ?? 0));
-      if (remFrac > 0 && allowGmFallback) stats.blocks += Math.round(simBlk * remFrac);
-    } else if (isNonStarterBackup || sitLocked) {
-      stats.games = 0;
-      stats.blocks = 0;
-    } else {
-      stats.blocks = simBlk;
-    }
-    stats.pancakes = stats.blocks > 0
-      ? (isNonStarterBackup || sitLocked ? 0 : Math.max(1, Math.floor((strength + skill) / 3)))
-      : 0;
-    stats.sacksAllowed = isNonStarterBackup || sitLocked ? 0 : oppScore > myScore + 14 ? 1 : 0;
+    stats.blocks = Math.round(Math.max(tel.blocks ?? 0, (gmOl?.statTackles ?? 0) > 0 ? gmOl!.statTackles : 14 + strength + iq));
+    stats.pancakes = Math.max(1, Math.floor((strength + skill) / 3));
+    stats.sacksAllowed = oppScore > myScore + 14 ? 1 : 0;
   } else if (pos === 'DL' || pos === 'LB' || pos === 'DB' || pos === 'CB' || pos === 'S') {
     const picked = gmDef[0];
-    const hasLiveDef =
-      (tel.tackles ?? 0) > 0 ||
-      (tel.sacks ?? 0) > 0 ||
-      (tel.defInts ?? 0) > 0 ||
-      Boolean(picked && picked.statTackles > 0);
-    const simTck = Math.max(3, (pos === 'LB' ? 6 : 4) + Math.floor((strength + iq) * 0.5) + Math.round((Math.random() - 0.5) * 4));
-    const simTfl = pos === 'DL' || pos === 'LB' ? 1 + Math.floor(skill / 4) : 1;
-    const simSacks = pos === 'DL' ? (Math.random() < 0.55 + skill * 0.04 ? 1 : 0) : pos === 'LB' && Math.random() < 0.35 ? 1 : 0;
-    const simInt = (pos === 'DB' || pos === 'CB' || pos === 'S') && Math.random() < 0.35 + clutch * 0.03 ? 1 : 0;
+    const hasLiveDef = (tel.tackles ?? 0) > 0 || (tel.sacks ?? 0) > 0 || (tel.defInts ?? 0) > 0 || Boolean(picked && picked.statTackles > 0);
     if (hasLiveDef) {
       stats.tackles = Math.round(Math.max(tel.tackles ?? 0, picked?.statTackles ?? 0));
       stats.sacks = Math.round(Math.max(tel.sacks ?? 0, picked?.statSacks ?? 0));
       stats.defInt = Math.round(Math.max(tel.defInts ?? 0, picked?.statInt ?? 0));
       stats.forcedFumbles = Math.round(picked?.statFumbles ?? 0);
-      if (remFrac > 0 && allowGmFallback) {
-        stats.tackles += Math.round(simTck * remFrac);
-        stats.sacks += Math.round(simSacks * remFrac);
-        stats.defInt += Math.round(simInt * remFrac);
-      }
-      stats.tfl = Math.max(stats.sacks, Math.floor(stats.tackles / 4));
+      stats.tfl = Math.max(1, Math.floor(stats.tackles / 4));
       stats.passDeflections = pos === 'DB' || pos === 'CB' || pos === 'S' ? 2 : 1;
-    } else if (isNonStarterBackup || sitLocked) {
-      stats.games = 0;
     } else {
-      stats.tackles = simTck;
-      stats.tfl = simTfl;
-      stats.sacks = simSacks;
-      stats.defInt = simInt;
+      stats.tackles = (pos === 'LB' ? 7 : 5) + Math.floor((strength + iq) * 0.5);
+      stats.tfl = pos === 'DL' || pos === 'LB' ? 1 + Math.floor(skill / 4) : 1;
+      stats.sacks = pos === 'DL' ? 1 + (skill >= 7 ? 1 : 0) : pos === 'LB' && Math.random() < 0.5 ? 1 : 0;
+      stats.defInt = (pos === 'DB' || pos === 'CB' || pos === 'S') && Math.random() < 0.45 + clutch * 0.03 ? 1 : 0;
       stats.passDeflections = pos === 'DB' || pos === 'CB' || pos === 'S' ? 2 : 1;
     }
   } else if (pos === 'K' || pos === 'P') {
@@ -2006,73 +1788,50 @@ export function buildPositionStatsFromMatchScore(
       (tel.xpAtt ?? 0) > 0 ||
       (tel.punts ?? 0) > 0 ||
       Boolean(gmK && (gmK.statAttempts > 0 || gmK.statComplete > 0));
-    const simFgAtt = pos === 'K' ? 1 + (myScore >= 17 ? 1 : 0) + (Math.random() < 0.4 ? 1 : 0) : 0;
-    const simFgMade = pos === 'K' ? Math.max(0, simFgAtt - (Math.random() < 0.28 - skill * 0.02 ? 1 : 0)) : 0;
-    const simXpMade = Math.floor(myScore / 7);
     if (hasLiveKick) {
       stats.fgAtt = Math.round(Math.max(tel.fgAtt ?? 0, gmK?.statAttempts ?? 0));
       stats.fgMade = Math.round(Math.max(tel.fgMade ?? 0, gmK?.statComplete ?? 0));
       stats.fgLong = Math.round(Math.max(tel.fgLong ?? 0, gmK?.statLongest ?? 0));
-      stats.xpAtt = Math.round(Math.max(tel.xpAtt ?? 0, simXpMade));
-      stats.xpMade = Math.round(Math.max(tel.xpMade ?? 0, Math.min(stats.xpAtt, simXpMade)));
+      stats.xpAtt = Math.round(Math.max(tel.xpAtt ?? 0, Math.floor(myScore / 7)));
+      stats.xpMade = Math.round(Math.max(tel.xpMade ?? 0, Math.min(stats.xpAtt, Math.floor(myScore / 7))));
       stats.punts = Math.round(tel.punts ?? 0);
       stats.puntYards = Math.round(tel.puntYds ?? 0);
       stats.puntIn20 = Math.round(tel.puntIn20 ?? 0);
-      if (remFrac > 0 && allowGmFallback && pos === 'K') {
-        stats.fgAtt += Math.round(simFgAtt * remFrac);
-        stats.fgMade = Math.min(stats.fgAtt, stats.fgMade + Math.round(simFgMade * remFrac));
-      }
-    } else if (!isNonStarterBackup && !sitLocked) {
-      stats.fgAtt = simFgAtt;
-      stats.fgMade = simFgMade;
-      stats.fgLong = pos === 'K' && simFgMade > 0 ? Math.round(35 + skill * 2 + Math.random() * 8) : 0;
-      stats.xpMade = simXpMade;
+    } else {
+      stats.fgAtt = pos === 'K' ? 2 + (myScore >= 17 ? 1 : 0) : 0;
+      stats.fgMade = pos === 'K' ? Math.max(1, stats.fgAtt - (skill < 6 ? 1 : 0)) : 0;
+      stats.fgLong = pos === 'K' ? Math.round(38 + skill * 2) : 0;
+      stats.xpMade = Math.floor(myScore / 7);
       stats.xpAtt = stats.xpMade;
       if (pos === 'P') {
-        stats.punts = 3 + Math.floor(Math.random() * 3);
-        stats.puntYards = stats.punts * Math.round(41 + strength * 1.4);
-        stats.puntIn20 = Math.floor(stats.punts / 2);
+        stats.tackles = 1;
         stats.longestPlay = Math.round(44 + strength * 2);
       }
-    } else {
-      stats.games = 0;
     }
   } else if (pos === 'KR' || pos === 'PR') {
     const hasLiveRet = (tel.retYds ?? 0) > 0 || Boolean(gmKr && gmKr.statReturnYards > 0);
-    const simRetCnt = 2 + Math.floor(oppScore / 14) + (Math.random() < 0.4 ? 1 : 0);
-    const simRetYds = Math.round(simRetCnt * (18 + speed * 1.9 + (Math.random() - 0.5) * 8));
     if (hasLiveRet) {
       stats.returnYards = Math.round(Math.max(tel.retYds ?? 0, gmKr?.statReturnYards ?? 0));
+      stats.recYards = stats.returnYards;
       stats.receptions = Math.round(gmKr?.statReturnAttempts || 3);
       stats.recTD = Math.round(gmKr?.statReturnTds ?? 0);
       stats.longestPlay = Math.round(Math.max(tel.longestPlay ?? 0, gmKr?.statReturnLongest ?? 0));
-      if (remFrac > 0 && allowGmFallback) {
-        stats.returnYards += Math.round(simRetYds * remFrac);
-        stats.receptions += Math.round(simRetCnt * remFrac);
-      }
-      stats.recYards = stats.returnYards;
-    } else if (isNonStarterBackup || sitLocked) {
-      stats.games = 0;
     } else {
-      stats.receptions = simRetCnt;
+      stats.receptions = 3 + Math.floor(oppScore / 14);
       stats.targets = stats.receptions;
-      stats.recYards = simRetYds;
+      stats.recYards = Math.round(stats.receptions * (20 + speed * 2));
       stats.returnYards = stats.recYards;
-      stats.recTD = speed >= 8 && Math.random() < 0.2 + clutch * 0.02 ? 1 : 0;
-      stats.longestPlay = Math.round(30 + speed * 3.5);
+      stats.recTD = speed >= 8 && Math.random() < 0.25 + clutch * 0.02 ? 1 : 0;
+      stats.longestPlay = Math.round(32 + speed * 4);
     }
   }
 
   const diff = myScore - oppScore;
   const ratingRaw =
-    stats.games === 0
-      ? 5
-      : isNonStarterBackup
-        ? 5.6 + (diff > 0 ? 0.8 : -0.4)
-        : 6.2 +
-          (diff > 0 ? Math.min(2.4, diff * 0.12) : Math.max(-2.0, diff * 0.08)) +
-          (clutch >= 7 && diff > 0 && diff <= 7 ? 0.9 : 0);
-  const gameRating = stats.games === 0 ? 5 : Math.max(3, Math.min(10, Math.round(ratingRaw)));
+    6.2 +
+    (diff > 0 ? Math.min(2.4, diff * 0.12) : Math.max(-2.0, diff * 0.08)) +
+    (clutch >= 7 && diff > 0 && diff <= 7 ? 0.9 : 0);
+  const gameRating = Math.max(3, Math.min(10, Math.round(ratingRaw)));
 
   return { stats, gameRating };
 }

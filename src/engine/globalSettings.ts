@@ -15,7 +15,6 @@ export interface AppRetroSettings {
   difficulty: DifficultyMode;
   replaysMode: 'OFF' | 'BIG_PLAYS' | 'ALL';
   broadcastNetwork: BroadcastNetwork;
-  useCustomPlaybook: boolean;
 }
 
 export const DEFAULT_RETRO_SETTINGS: AppRetroSettings = {
@@ -31,7 +30,6 @@ export const DEFAULT_RETRO_SETTINGS: AppRetroSettings = {
   difficulty: 'DYNAMIC',
   replaysMode: 'BIG_PLAYS',
   broadcastNetwork: 'AUTO',
-  useCustomPlaybook: true,
 };
 
 export function toSaveDifficulty(mode: DifficultyMode): CareerSave['difficulty'] {

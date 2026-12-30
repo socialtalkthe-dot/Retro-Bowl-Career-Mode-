@@ -20,6 +20,8 @@ import { AccountGateView, ModeSelectView } from './components/auth/AccountGateVi
 import { AppRetroSettings, OptionsModal } from './components/shared/OptionsModal';
 import { getStageBgColor } from './components/shared/RetroUi';
 import { OfflineIndicator, PWAInstallButton } from './components/shared/PWAInstallButton';
+import { TeamLogo } from './components/shared/TeamLogo';
+import { getTeamByIdForEra } from './data/teams';
 import {
   clearStoredAccountToken,
   createOrLoadGuestAccount,
@@ -58,6 +60,8 @@ type NavTab =
   | 'PLAYBOOK'
   | 'LIFE'
   | 'PHONE';
+
+const DEFAULT_SETTINGS: AppRetroSettings = DEFAULT_RETRO_SETTINGS;
 
 function loadRetroSettings(): AppRetroSettings {
   return loadGlobalRetroSettings();
@@ -99,11 +103,6 @@ export default function App() {
     null
   );
   const importInputRef = useRef<HTMLInputElement | null>(null);
-  const savesRef = useRef<CareerSave[]>(saves);
-  savesRef.current = saves;
-  const activeSaveIdRef = useRef<string | null>(activeSaveId);
-  activeSaveIdRef.current = activeSaveId;
-  const lastLocalMutationTsRef = useRef<number>(0);
 
   const persistSaves = (nextSaves: CareerSave[]) => {
     try {
@@ -113,18 +112,7 @@ export default function App() {
     }
   };
 
-  const commitSaves = (updater: (prev: CareerSave[]) => CareerSave[]) => {
-    lastLocalMutationTsRef.current = Date.now();
-    setSaves((prev) => {
-      const updated = updater(prev);
-      savesRef.current = updated;
-      persistSaves(updated);
-      return updated;
-    });
-  };
-
   const selectActiveSave = (id: string | null) => {
-    activeSaveIdRef.current = id;
     setActiveSaveId(id);
     try {
       if (id) {
@@ -176,9 +164,8 @@ export default function App() {
         acc = createOrLoadGuestAccount();
       }
       setAccount(acc);
-      if (acc.saves && acc.saves.length > 0 && Date.now() - lastLocalMutationTsRef.current > 15000) {
+      if (acc.saves && acc.saves.length > 0) {
         const cleanedSaves = acc.saves.map(sanitizeCareerSave);
-        savesRef.current = cleanedSaves;
         setSaves(cleanedSaves);
         persistSaves(cleanedSaves);
         let storedActiveId: string | null = null;
@@ -206,17 +193,11 @@ export default function App() {
     const ch = new BroadcastChannel(SYNC_CHANNEL_NAME);
     ch.onmessage = async (event: MessageEvent<{ type?: string }>) => {
       if (event.data?.type !== 'ACCOUNTS_UPDATED') return;
-      if (Date.now() - lastLocalMutationTsRef.current < 15000) return;
       const latest = await fetchCurrentAccount();
       if (latest) {
         setAccount(latest);
-        if (
-          latest.saves &&
-          latest.saves.length > 0 &&
-          Date.now() - lastLocalMutationTsRef.current >= 15000
-        ) {
+        if (latest.saves && latest.saves.length > 0) {
           const cleanedSaves = latest.saves.map(sanitizeCareerSave);
-          savesRef.current = cleanedSaves;
           setSaves(cleanedSaves);
           persistSaves(cleanedSaves);
         }
@@ -359,24 +340,21 @@ export default function App() {
     }
   };
 
-  const updateActiveSave = (nextOrFn: CareerSave | ((prev: CareerSave) => CareerSave)) => {
-    const targetId =
-      typeof nextOrFn === 'function' ? activeSaveIdRef.current : nextOrFn.id;
-    commitSaves((prev) =>
-      prev.map((s) => {
-        if (s.id !== targetId) return s;
-        return typeof nextOrFn === 'function' ? nextOrFn(s) : nextOrFn;
-      })
-    );
+  const updateActiveSave = (next: CareerSave) => {
+    setSaves((prev) => {
+      const updated = prev.map((s) => (s.id === next.id ? next : s));
+      persistSaves(updated);
+      return updated;
+    });
   };
 
   const handleUpdateRetroSettings = (patch: Partial<AppRetroSettings>) => {
     retroAudio.play('click');
     const merged = saveGlobalRetroSettings({ ...retroSettings, ...patch });
     setRetroSettings(merged);
-    if (activeSaveIdRef.current) {
-      updateActiveSave((s) => ({
-        ...s,
+    if (activeSave) {
+      updateActiveSave({
+        ...activeSave,
         quarterLength: merged.quarterMinutes,
         playClockSeconds: merged.playClockSeconds,
         camZoom: merged.camZoom,
@@ -389,17 +367,15 @@ export default function App() {
         difficulty: toSaveDifficulty(merged.difficulty),
         replaysMode: merged.replaysMode,
         preferredNetwork: merged.broadcastNetwork,
-        useCustomPlaybook: merged.useCustomPlaybook,
-      }));
+      });
     }
   };
 
   const handleSaveAndExitCareer = (dest: 'MAIN_MENU' | 'SLOTS' = 'MAIN_MENU') => {
     retroAudio.play('click');
-    const latestSaves = savesRef.current;
-    persistSaves(latestSaves);
+    persistSaves(saves);
     if (account) {
-      void syncSavesToServer(latestSaves);
+      void syncSavesToServer(saves);
     }
     selectActiveSave(null);
     setInMatch(false);
@@ -428,9 +404,8 @@ export default function App() {
       driveDirection: retroSettings.driveDirection,
       replaysMode: retroSettings.replaysMode,
       preferredNetwork: retroSettings.broadcastNetwork,
-      useCustomPlaybook: retroSettings.useCustomPlaybook ?? true,
     };
-    commitSaves((prev) => {
+    setSaves((prev) => {
       const next = [...prev];
       if (typeof targetSlotIndex === 'number' && targetSlotIndex >= 0 && targetSlotIndex < 5) {
         const clampedIdx = Math.min(targetSlotIndex, next.length);
@@ -438,7 +413,9 @@ export default function App() {
       } else {
         next.unshift(enriched);
       }
-      return next.slice(0, 5);
+      const updated = next.slice(0, 5);
+      persistSaves(updated);
+      return updated;
     });
     selectActiveSave(enriched.id);
     setAppMode('CAREER');
@@ -448,8 +425,12 @@ export default function App() {
 
   const handleDeleteSave = (saveId: string) => {
     retroAudio.play('click');
-    commitSaves((prev) => prev.filter((s) => s.id !== saveId));
-    if (activeSaveIdRef.current === saveId) {
+    setSaves((prev) => {
+      const updated = prev.filter((s) => s.id !== saveId);
+      persistSaves(updated);
+      return updated;
+    });
+    if (activeSaveId === saveId) {
       selectActiveSave(null);
       setInMatch(false);
     }
@@ -462,17 +443,13 @@ export default function App() {
     gameRating: number,
     matchMeta?: { redRouteCompletions?: number; redRouteInts?: number }
   ) => {
-    const currentId = activeSaveIdRef.current;
-    const latestActive = savesRef.current.find((s) => s.id === currentId);
-    if (!latestActive) return;
-    const updated = applyMatchOutcome(latestActive, myScore, oppScore, matchStats, gameRating, matchMeta);
-    let nextSavesSnapshot: CareerSave[] = savesRef.current;
-    commitSaves((prev) => {
-      nextSavesSnapshot = prev.map((s) => (s.id === updated.id ? updated : s));
-      return nextSavesSnapshot;
-    });
+    if (!activeSave) return;
+    const updated = applyMatchOutcome(activeSave, myScore, oppScore, matchStats, gameRating, matchMeta);
+    const nextSaves = saves.map((s) => (s.id === updated.id ? updated : s));
+    setSaves(nextSaves);
+    persistSaves(nextSaves);
     if (account) {
-      void syncSavesToServer(nextSavesSnapshot).then((updatedAcc) => {
+      void syncSavesToServer(nextSaves).then((updatedAcc) => {
         if (updatedAcc) setAccount(updatedAcc);
       });
       void upsertMyRankingProfile({
@@ -493,7 +470,7 @@ export default function App() {
     alreadySaved = false,
     matchMeta?: { redRouteCompletions?: number; redRouteInts?: number }
   ) => {
-    if (!alreadySaved) {
+    if (activeSave && !alreadySaved) {
       handleSaveMatchResult(myScore, oppScore, matchStats, gameRating, matchMeta);
     }
     setInMatch(false);
@@ -528,7 +505,6 @@ export default function App() {
         difficulty: (activeSave.difficulty?.toUpperCase() as DifficultyMode) || retroSettings.difficulty,
         replaysMode: activeSave.replaysMode ?? retroSettings.replaysMode,
         broadcastNetwork: activeSave.preferredNetwork ?? retroSettings.broadcastNetwork,
-        useCustomPlaybook: activeSave.useCustomPlaybook ?? retroSettings.useCustomPlaybook ?? true,
       }
     : retroSettings;
 
@@ -609,6 +585,8 @@ export default function App() {
   }
 
   const isCareerMatchView = appMode === 'CAREER' && inMatch && Boolean(activeMatchGame);
+  const showCareerBottomNav =
+    appMode === 'CAREER' && Boolean(activeSave) && !inMatch && !isOffseason;
 
   // Full-bleed live engine / MatchDay wrapper
   if (isCareerMatchView && activeSave && activeMatchGame) {
@@ -620,7 +598,6 @@ export default function App() {
         <MatchDayView
           save={activeSave}
           game={activeMatchGame}
-          useCustomPlaybook={effectiveSettings.useCustomPlaybook}
           onSaveMatchResult={handleSaveMatchResult}
           onFinishGame={handleFinishMatch}
           onUpdateSave={updateActiveSave}
@@ -976,7 +953,7 @@ export default function App() {
             <PlaybookView
               playbook={activeSave.customPlaybook}
               onUpdatePlaybook={(nextPb) =>
-                updateActiveSave((s) => ({ ...s, customPlaybook: nextPb }))
+                updateActiveSave({ ...activeSave, customPlaybook: nextPb })
               }
               onClose={() => setTab('HUB')}
             />

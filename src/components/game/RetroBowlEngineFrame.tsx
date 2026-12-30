@@ -109,10 +109,7 @@ interface RetroBowlEngineFrameProps {
   onOpenOptions?: () => void;
   onlineMultiplayer?: OnlineMultiplayerFrameConfig;
   careerMode?: CareerModeRole;
-  isUserStarter?: boolean;
-  userDepthString?: 1 | 2 | 3;
   playbook?: CustomPlaybookState;
-  useCustomPlaybook?: boolean;
   stadiumPulse?: number;
   onUpdatePlaybook?: (next: CustomPlaybookState) => void;
 }
@@ -129,8 +126,6 @@ interface LiveEngineState {
   humanTeam: 'away' | 'home';
   driveDir: 1 | -1;
   timeoutsLeft: number;
-  awayTimeouts: number;
-  homeTimeouts: number;
   audiblesLeft: number;
   isLivePlay: boolean;
   isPreSnapLock: boolean;
@@ -233,10 +228,7 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
   onlineMultiplayer,
   customField,
   careerMode,
-  isUserStarter = true,
-  userDepthString = 1,
   playbook,
-  useCustomPlaybook = true,
   stadiumPulse = 0,
   onUpdatePlaybook,
 }) => {
@@ -334,8 +326,8 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
     userCommitted: boolean;
     isPreSnap: boolean;
   } | null>(null);
+  const [showPlaybookDrawer, setShowPlaybookDrawer] = useState(false);
   const [showAudBar, setShowAudBar] = useState(false);
-  const [showPlaybookModal, setShowPlaybookModal] = useState(false);
   const [motionActive, setMotionActive] = useState(false);
   const [motionToast, setMotionToast] = useState<string | null>(null);
   const [defenseAdaptedNotice, setDefenseAdaptedNotice] = useState<{
@@ -382,8 +374,6 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
     humanTeam: isHome ? 'home' : 'away',
     driveDir: -1,
     timeoutsLeft: 3,
-    awayTimeouts: 3,
-    homeTimeouts: 3,
     audiblesLeft: 3,
     isLivePlay: false,
     isPreSnapLock: false,
@@ -422,14 +412,6 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
       longestPlay: 0,
     },
   });
-  const liveStateRef = useRef<LiveEngineState>(liveState);
-  liveStateRef.current = liveState;
-  const replaysModeRef = useRef(replaysMode);
-  replaysModeRef.current = replaysMode;
-  const practiceModeRef = useRef(practiceMode);
-  practiceModeRef.current = practiceMode;
-  const practiceSequenceRef = useRef(practiceSequence);
-  practiceSequenceRef.current = practiceSequence;
 
   const playKey = `${liveState.quarter}_${liveState.down}_${liveState.yardsToGo}_${liveState.scrimmage}_${liveState.possession}_${liveState.kicking}`;
 
@@ -552,38 +534,16 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
 
   const shouldFreezeEngine =
     isPaused ||
-    showPlaybookModal ||
     Boolean(conversionPrompt) ||
     Boolean(fourthDownPrompt) ||
     Boolean(practiceCompleteInfo) ||
     Boolean(practiceFailedInfo) ||
-    Boolean(penaltyFlag);
+    Boolean(penaltyFlag) ||
+    showPlaybookDrawer;
 
   useEffect(() => {
     sendCommandToEngine({ type: 'RB_SET_PAUSED', paused: shouldFreezeEngine });
   }, [shouldFreezeEngine, sendCommandToEngine]);
-
-  useEffect(() => {
-    sendCommandToEngine({ type: 'RB_SET_USE_PLAYBOOK', enabled: useCustomPlaybook !== false });
-  }, [useCustomPlaybook, sendCommandToEngine]);
-
-  useEffect(() => {
-    sendCommandToEngine({ type: 'RB_SET_PLAYBOOK_OPEN', open: showPlaybookModal });
-  }, [showPlaybookModal, sendCommandToEngine]);
-
-  useEffect(() => {
-    const onSettingsChanged = (evt: Event) => {
-      const detail = (evt as CustomEvent<{ driveDirection?: 'RIGHT' | 'LEFT' | 'BOTH' }>).detail;
-      if (detail?.driveDirection) {
-        sendCommandToEngine({
-          type: 'RB_SET_DRIVE_DIRECTION',
-          driveDirection: detail.driveDirection,
-        });
-      }
-    };
-    window.addEventListener('rb_retro_settings_changed', onSettingsChanged);
-    return () => window.removeEventListener('rb_retro_settings_changed', onSettingsChanged);
-  }, [sendCommandToEngine]);
 
   useEffect(() => {
     if (!fourthDownPrompt?.autoCpuChoice) return;
@@ -606,15 +566,10 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
   }, [conversionPrompt, sendCommandToEngine]);
 
   useEffect(() => {
-    const isHumanOff = liveState.possession === liveState.humanTeam;
     if (
       !gameLoaded ||
       (practiceMode > 0 && practiceMode !== 4) ||
       isOnlineGuest ||
-      isCpuVsCpu ||
-      !isUserStarter ||
-      sidelineWatch ||
-      !isHumanOff ||
       playClockSeconds <= 0 ||
       shouldFreezeEngine ||
       liveState.isLivePlay ||
@@ -642,11 +597,6 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
     gameLoaded,
     practiceMode,
     isOnlineGuest,
-    isCpuVsCpu,
-    isUserStarter,
-    sidelineWatch,
-    liveState.possession,
-    liveState.humanTeam,
     playClockSeconds,
     shouldFreezeEngine,
     liveState.isLivePlay,
@@ -1055,7 +1005,6 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
   }, [disguiseShell, sendCommandToEngine]);
 
   const handleToggleSidelineWatch = () => {
-    if (!isUserStarter && careerMode !== 'COACH') return;
     const next = !sidelineWatch;
     setSidelineWatch(next);
     sendCommandToEngine({ type: 'RB_SET_SIDELINE_WATCH', enabled: next });
@@ -1089,6 +1038,7 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
       type: 'RB_SELECT_OFFENSIVE_PLAY',
       play: serializeOffensivePlayForEngine(play),
     });
+    setShowPlaybookDrawer(false);
     setShowAudBar(false);
   };
 
@@ -1100,6 +1050,7 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
       type: 'RB_SELECT_DEFENSIVE_PLAY',
       play: { ...play, pressCoverage: play.pressCbs },
     });
+    setShowPlaybookDrawer(false);
     setShowAudBar(false);
   };
 
@@ -1173,8 +1124,6 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
         humanTeam?: 'away' | 'home';
         driveDir?: number;
         timeoutsLeft?: number;
-        awayTimeouts?: number;
-        homeTimeouts?: number;
         audiblesLeft?: number;
         isLivePlay?: boolean;
         isPreSnapLock?: boolean;
@@ -1201,27 +1150,13 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
         );
       } else if (data.type === 'RB_PHASE_SUMMARY' && typeof data.summary === 'string') {
         setPhaseSummary(data.summary);
-      } else if (data.type === 'RB_BENCH_STATUS') {
-        const rawBench = data as unknown as {
-          benched?: boolean;
-          reason?: string;
-          label?: string;
-        };
-        if (typeof rawBench.benched === 'boolean') {
-          setSidelineWatch(rawBench.benched);
-        }
-        if (typeof rawBench.label === 'string' && rawBench.label) {
-          setPhaseSummary(rawBench.label);
-        } else if (typeof rawBench.reason === 'string' && rawBench.reason) {
-          setPhaseSummary(rawBench.reason);
-        }
       } else if (data.type === 'RB_PHASE_BUFFER' && typeof data.until === 'number') {
         setBufferState({
           label: typeof data.label === 'string' && data.label ? data.label : 'READY',
           until: data.until,
         });
       } else if (data.type === 'RB_REPLAY_AVAILABLE') {
-        if (replaysModeRef.current !== 'OFF') {
+        if (replaysMode !== 'OFF') {
           setReplayAvailable({
             label: typeof data.label === 'string' && data.label ? data.label : 'BIG PLAY',
             yards: typeof data.yards === 'number' ? Math.round(data.yards) : 0,
@@ -1280,19 +1215,19 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
           playName: rawAd.playName || 'CUSTOM PLAY',
         });
       } else if (data.type === 'RB_CONVERSION_PROMPT') {
-        if (practiceModeRef.current > 0) return;
+        if (practiceMode > 0) return;
         const rawConv = data as unknown as {
           awayScore?: number;
           homeScore?: number;
           autoCpuPoints?: 1 | 2;
         };
         setConversionPrompt({
-          awayScore: typeof rawConv.awayScore === 'number' ? Math.round(rawConv.awayScore) : liveStateRef.current.awayScore,
-          homeScore: typeof rawConv.homeScore === 'number' ? Math.round(rawConv.homeScore) : liveStateRef.current.homeScore,
+          awayScore: typeof rawConv.awayScore === 'number' ? Math.round(rawConv.awayScore) : liveState.awayScore,
+          homeScore: typeof rawConv.homeScore === 'number' ? Math.round(rawConv.homeScore) : liveState.homeScore,
           autoCpuPoints: rawConv.autoCpuPoints === 1 || rawConv.autoCpuPoints === 2 ? rawConv.autoCpuPoints : undefined,
         });
       } else if (data.type === 'RB_4TH_DOWN_PROMPT') {
-        if (practiceModeRef.current > 0) return;
+        if (practiceMode > 0) return;
         const raw4 = data as unknown as {
           down?: number;
           yardsToGo?: number;
@@ -1324,7 +1259,7 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
           message?: string;
         };
         setPracticeStatus({
-          drillMode: typeof rawP.drillMode === 'number' ? rawP.drillMode : practiceModeRef.current || 3,
+          drillMode: typeof rawP.drillMode === 'number' ? rawP.drillMode : practiceMode || 3,
           rep: typeof rawP.rep === 'number' ? rawP.rep : 1,
           successCount: typeof rawP.successCount === 'number' ? rawP.successCount : 0,
           message: typeof rawP.message === 'string' && rawP.message ? rawP.message : 'PRACTICE DRILL ACTIVE',
@@ -1337,7 +1272,7 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
           clutchBonus?: number;
         };
         setPracticeCompleteInfo({
-          sequence: typeof rawDone.sequence === 'string' ? rawDone.sequence : practiceSequenceRef.current || 'ALL',
+          sequence: typeof rawDone.sequence === 'string' ? rawDone.sequence : practiceSequence || 'ALL',
           xpEarned: typeof rawDone.xpEarned === 'number' ? Math.round(rawDone.xpEarned) : 55,
           condGain: typeof rawDone.condGain === 'number' ? Math.round(rawDone.condGain) : 4,
           clutchBonus: typeof rawDone.clutchBonus === 'number' ? Math.round(rawDone.clutchBonus) : undefined,
@@ -1348,7 +1283,7 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
           reason?: string;
         };
         setPracticeFailedInfo({
-          sequence: typeof rawFail.sequence === 'string' ? rawFail.sequence : practiceSequenceRef.current || 'TWO_MIN',
+          sequence: typeof rawFail.sequence === 'string' ? rawFail.sequence : practiceSequence || 'TWO_MIN',
           reason: typeof rawFail.reason === 'string' && rawFail.reason ? rawFail.reason : 'DRIVE STOPPED!',
         });
       } else if (data.type === 'RB_LIVE_STATE') {
@@ -1429,8 +1364,6 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
           humanTeam: data.humanTeam === 'home' ? 'home' : 'away',
           driveDir: data.driveDir === 1 ? 1 : -1,
           timeoutsLeft: typeof data.timeoutsLeft === 'number' ? Math.max(0, Math.round(data.timeoutsLeft)) : prev.timeoutsLeft,
-          awayTimeouts: typeof data.awayTimeouts === 'number' ? Math.max(0, Math.min(3, Math.round(data.awayTimeouts))) : prev.awayTimeouts,
-          homeTimeouts: typeof data.homeTimeouts === 'number' ? Math.max(0, Math.min(3, Math.round(data.homeTimeouts))) : prev.homeTimeouts,
           audiblesLeft: typeof data.audiblesLeft === 'number' ? Math.max(0, Math.round(data.audiblesLeft)) : prev.audiblesLeft,
           isLivePlay: Boolean(data.isLivePlay),
           isPreSnapLock: Boolean(data.isPreSnapLock),
@@ -1492,7 +1425,7 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
           },
         };
         const mergedTelemetry: LiveMatchTelemetry = {
-          ...liveStateRef.current.playerStats,
+          ...liveState.playerStats,
           redRouteCompletions: liveTelemetryRef.current.redRouteCompletions,
           redRouteInts: liveTelemetryRef.current.redRouteInts,
           ...(data.telemetry ?? {}),
@@ -1509,7 +1442,7 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
       window.removeEventListener('message', onMessage);
       window.clearInterval(poll);
     };
-  }, [checkAndAutoRecord, finalizeMatchResult, isHome]);
+  }, [checkAndAutoRecord, finalizeMatchResult, liveState.awayScore, liveState.homeScore, liveState.playerStats, replaysMode]);
 
   const awayTeam = isHome ? oppTeam : myTeam;
   const homeTeam = isHome ? myTeam : oppTeam;
@@ -1538,8 +1471,6 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
     yardsToGo: Math.round(liveState.yardsToGo),
     ballOnLabel,
     possession: liveState.possession,
-    awayTimeouts: liveState.awayTimeouts,
-    homeTimeouts: liveState.homeTimeouts,
     era,
     week,
     isPlayoff,
@@ -2014,8 +1945,7 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
             }
             sendCommandToEngine({ type: 'RB_PING' });
             sendCommandToEngine({ type: 'RB_SET_PAUSED', paused: shouldFreezeEngine });
-            sendCommandToEngine({ type: 'RB_SET_USE_PLAYBOOK', enabled: useCustomPlaybook !== false });
-            sendCommandToEngine({ type: 'RB_SET_SIDELINE_WATCH', enabled: sidelineWatch || !isUserStarter });
+            sendCommandToEngine({ type: 'RB_SET_SIDELINE_WATCH', enabled: sidelineWatch });
             if (isDefensePos) {
               sendCommandToEngine({
                 type: 'RB_SET_COVERAGE',
@@ -2189,24 +2119,13 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
           </div>
         )}
 
-        {/* Depth Chart / Non-Starter Sideline Banner */}
-        {!isCpuVsCpu && practiceMode === 0 && !isUserStarter && careerMode !== 'COACH' && (
-          <div className="absolute top-2 left-1/2 -translate-x-1/2 z-30 pointer-events-none">
-            <div className="bg-[#062B66]/95 border-2 border-[#E8C14B] px-3 py-1 shadow-[3px_3px_0_#000]">
-              <span className="text-[8px] text-[#E8C14B]">
-                BACKUP (#{userDepthString} DEPTH CHART) · WATCHING STARTER FROM SIDELINE
-              </span>
-            </div>
-          </div>
-        )}
-
-        {/* Pre-Snap Audibles (Always Available) + Playbook Modal Button (When Custom Playbook is ON) */}
-        {!isCpuVsCpu && isUserStarter && practiceMode === 0 && !isOnlineGuest && playbook && onUpdatePlaybook && !liveState.isLivePlay && (
+        {/* Side-Aware Quick Audible Drawer + Compact Pre-Snap AUD / PLAYBOOK Buttons */}
+        {!isCpuVsCpu && practiceMode === 0 && !isOnlineGuest && playbook && onUpdatePlaybook && !liveState.isLivePlay && (
           <>
             {showAudBar && (
               <div className="absolute bottom-11 right-3 z-40 bg-[#062B66]/95 border-2 border-[#E8C14B] shadow-[4px_4px_0_#000] p-2 max-w-[92vw] sm:max-w-md space-y-1.5">
                 <div className="flex items-center justify-between gap-2 text-[7px] text-[#E8C14B]">
-                  <span>{onDefenseNow || isDefensePos ? 'DEFENSIVE AUDIBLES' : 'AUDIBLE PLAYS'}</span>
+                  <span>{onDefenseNow || isDefensePos ? 'DEFENSIVE AUDIBLES' : 'OFFENSIVE AUDIBLES'}</span>
                   <button
                     type="button"
                     onClick={() => setShowAudBar(false)}
@@ -2215,12 +2134,10 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
                     X
                   </button>
                 </div>
-                <div className="grid grid-cols-2 gap-1.5 max-h-44 overflow-y-auto">
+                <div className="grid grid-cols-2 gap-1.5">
                   {(onDefenseNow || isDefensePos
-                    ? playbook.defensive.slice(0, 6)
-                    : [...playbook.offensive]
-                        .sort((a, b) => Number(Boolean(a.isStock)) - Number(Boolean(b.isStock)))
-                        .slice(0, 10)
+                    ? playbook.defensive.slice(0, 4)
+                    : playbook.offensive.slice(0, 4)
                   ).map((item) => {
                     const isDefSide = onDefenseNow || isDefensePos;
                     const active = isDefSide
@@ -2250,57 +2167,25 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
             )}
 
             <div className="absolute bottom-2 right-[142px] sm:right-[160px] z-30 flex items-center gap-1.5">
-              {useCustomPlaybook !== false && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowAudBar(false);
-                    setShowPlaybookModal(true);
-                  }}
-                  className="bg-[#041D48] border-2 border-[#E8C14B] shadow-[3px_3px_0_#000] px-2.5 py-1.5 text-[8px] text-[#E8C14B] hover:bg-[#0B3D91] cursor-pointer"
-                >
-                  PLAYBOOK
-                </button>
-              )}
               <button
                 type="button"
                 onClick={() => setShowAudBar((v) => !v)}
-                className="bg-[#041D48] border-2 border-[#38BDF8] shadow-[3px_3px_0_#000] px-2.5 py-1.5 text-[8px] text-[#38BDF8] hover:bg-[#0B3D91] cursor-pointer"
+                className="bg-[#041D48] border-2 border-[#38BDF8] shadow-[3px_3px_0_#000] px-2 py-1.5 text-[8px] text-[#38BDF8] hover:bg-[#0B3D91] cursor-pointer"
               >
                 AUD
               </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowAudBar(false);
+                  setShowPlaybookDrawer(true);
+                }}
+                className="bg-[#062B66] border-2 border-[#E8C14B] shadow-[3px_3px_0_#000] px-2.5 py-1.5 text-[8px] text-[#E8C14B] hover:bg-[#0B3D91] cursor-pointer"
+              >
+                PLAYBOOK
+              </button>
             </div>
           </>
-        )}
-
-        {showPlaybookModal && playbook && onUpdatePlaybook && (
-          <div className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
-            <div className="w-full max-w-5xl max-h-[92vh] overflow-y-auto border-2 border-white shadow-[4px_4px_0_#000] bg-[#062B66]">
-              <PlaybookView
-                embedded
-                isDefenseActive={onDefenseNow || isDefensePos}
-                playbook={playbook}
-                onUpdatePlaybook={onUpdatePlaybook}
-                onSelectOffensePlay={(play) => {
-                  sendCommandToEngine({
-                    type: 'RB_SELECT_OFFENSIVE_PLAY',
-                    play: serializeOffensivePlayForEngine(play),
-                  });
-                  setShowAudBar(false);
-                  setShowPlaybookModal(false);
-                }}
-                onSelectDefensePlay={(play) => {
-                  sendCommandToEngine({
-                    type: 'RB_SELECT_DEFENSIVE_PLAY',
-                    play: { ...play, pressCoverage: play.pressCbs },
-                  });
-                  setShowAudBar(false);
-                  setShowPlaybookModal(false);
-                }}
-                onClose={() => setShowPlaybookModal(false)}
-              />
-            </div>
-          </div>
         )}
 
         {/* Bottom-Left Pre-Snap Motion [M] & Non-QB SET Button */}
@@ -2654,6 +2539,23 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
                 ACKNOWLEDGE PENALTY
               </button>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* Pre-Snap Playbook Drawer */}
+      {showPlaybookDrawer && playbook && onUpdatePlaybook && (
+        <div className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-3 sm:p-5">
+          <div className="w-full max-w-4xl max-h-[92vh] overflow-y-auto bg-[#062B66] border-2 border-[#E8C14B] shadow-[4px_4px_0_#000] p-3 sm:p-4">
+            <PlaybookView
+              embedded
+              playbook={playbook}
+              onUpdatePlaybook={onUpdatePlaybook}
+              onSelectOffensePlay={handleSelectPlaybookOffense}
+              onSelectDefensePlay={handleSelectPlaybookDefense}
+              isDefenseActive={onDefenseNow || isDefensePos}
+              onClose={() => setShowPlaybookDrawer(false)}
+            />
           </div>
         </div>
       )}

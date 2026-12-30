@@ -20,7 +20,6 @@ export const CONFERENCE_BADGE_OPTIONS = [
   'MW',
   'MAC',
   'PAC',
-  'IND',
   'FCS',
   'AFC',
   'NFC',
@@ -48,7 +47,6 @@ export function getConferenceShort(conference: string, era: CareerEra): string {
   if (up.includes('PAC')) return 'PAC';
   if (up.includes('MAC')) return 'MAC';
   if (up.includes('AMERICAN') || up.includes('AAC')) return 'AAC';
-  if (up.includes('INDEP') || up === 'IND') return 'IND';
   if (up.includes('AFC')) return 'AFC';
   if (up.includes('NFC')) return 'NFC';
   if (era === 'HIGH_SCHOOL') return 'HS';
@@ -82,7 +80,6 @@ export function buildDefaultFieldConfig(
   const preset = getCollegeFieldPreset(homeTeam);
 
   return {
-    ownerTeamId: homeTeam.id,
     surface: preset?.surface ?? (homeTeam.roof === 1 || homeTeam.era === 'NFL' ? 'TURF' : 'GRASS'),
     mowedStripes: preset?.mowedStripes ?? true,
     turfPrimary: preset?.turfPrimary ?? '#2f8236',
@@ -105,11 +102,7 @@ export function loadSavedFieldPreset(teamId: string): CustomFieldConfig | null {
     const raw = localStorage.getItem(CUSTOM_FIELD_STORAGE_KEY);
     if (!raw) return null;
     const map = JSON.parse(raw) as Record<string, CustomFieldConfig>;
-    const saved = map[teamId] ?? null;
-    if (!saved) return null;
-    // Reject corrupted presets that belong to a different team
-    if (saved.ownerTeamId && saved.ownerTeamId !== teamId) return null;
-    return { ...saved, ownerTeamId: teamId };
+    return map[teamId] ?? null;
   } catch {
     return null;
   }
@@ -119,7 +112,7 @@ export function saveFieldPreset(teamId: string, config: CustomFieldConfig): void
   try {
     const raw = localStorage.getItem(CUSTOM_FIELD_STORAGE_KEY);
     const map = raw ? (JSON.parse(raw) as Record<string, CustomFieldConfig>) : {};
-    map[teamId] = { ...config, ownerTeamId: teamId };
+    map[teamId] = config;
     localStorage.setItem(CUSTOM_FIELD_STORAGE_KEY, JSON.stringify(map));
   } catch {
     // Ignore storage issues

@@ -53,9 +53,7 @@ export const TeamLogo: React.FC<TeamLogoProps> = ({ team, size = 'md', pxSize, c
           loading="lazy"
           onError={() => setImgFailed(true)}
           className={`w-full h-full object-contain ${
-            pxSize || (resolvedLogoUrl && resolvedLogoUrl.startsWith('data:image/'))
-              ? 'drop-shadow-[1px_2px_0_rgba(0,0,0,0.8)]'
-              : 'pixelated drop-shadow-[2px_2px_0_rgba(0,0,0,0.85)]'
+            pxSize ? 'drop-shadow-[1px_1px_0_rgba(0,0,0,0.85)]' : 'pixelated drop-shadow-[2px_2px_0_rgba(0,0,0,0.85)]'
           }`}
         />
       </div>

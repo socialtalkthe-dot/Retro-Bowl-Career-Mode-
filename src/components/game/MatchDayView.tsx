@@ -26,6 +26,11 @@ import {
   RetroBowlSaveSnapshot,
 } from '../../engine/retroBowlBridge';
 import {
+  PresserOutcome,
+  QuoteTone,
+  submitPostGamePresser,
+} from '../../engine/phoneSocialEngine';
+import {
   buildDefaultFieldConfig,
   getNetworksForEra,
   loadSavedFieldPreset,
@@ -64,9 +69,8 @@ interface MatchDayViewProps {
     matchMeta?: { redRouteCompletions?: number; redRouteInts?: number }
   ) => void;
   onAbortMatch: () => void;
-  onUpdateSave?: (next: CareerSave | ((prev: CareerSave) => CareerSave)) => void;
+  onUpdateSave?: (next: CareerSave) => void;
   onOpenOptions?: () => void;
-  useCustomPlaybook?: boolean;
 }
 
 type MatchStage = 'PREGAME' | 'ENGINE_LIVE' | 'POSTGAME';
@@ -98,7 +102,6 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
   onAbortMatch,
   onUpdateSave,
   onOpenOptions,
-  useCustomPlaybook,
 }) => {
   const [lockedGame] = useState(() => game);
   const myTeam = useMemo(
@@ -138,15 +141,8 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
     save.useMaxPrepsSpreads ?? save.era !== 'HIGH_SCHOOL'
   );
   const [customField, setCustomField] = useState<CustomFieldConfig>(() => {
-    const ownedSaveField =
-      lockedGame.isHome &&
-      save.customField &&
-      save.customField.ownerTeamId === homeTeam.id &&
-      !(homeTeam.era === 'COLLEGE' && (save.customField.conferenceBadge === 'HS' || save.customField.conferenceBadge === 'HS STATE'))
-        ? save.customField
-        : null;
     return (
-      ownedSaveField ??
+      save.customField ??
       loadSavedFieldPreset(homeTeam.id) ??
       buildDefaultFieldConfig(homeTeam, lockedGame.weather)
     );
@@ -156,12 +152,29 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
 
   const [stage, setStage] = useState<MatchStage>('PREGAME');
   const [initialSnapshot, setInitialSnapshot] = useState<RetroBowlSaveSnapshot | null>(null);
+  const [isGarbageTimeLaunch, setIsGarbageTimeLaunch] = useState<boolean>(false);
+  const [garbageTimeDone, setGarbageTimeDone] = useState<boolean>(false);
+  const [garbageTimeNotice, setGarbageTimeNotice] = useState<string | null>(null);
+  const [garbageTimeRewardText, setGarbageTimeRewardText] = useState<string | null>(null);
+  const [garbageTimeEligible, setGarbageTimeEligible] = useState<boolean>(false);
+  const [pendingSimSaved, setPendingSimSaved] = useState<boolean>(false);
+  const [presserQuote, setPresserQuote] = useState<string>('');
+  const [presserTone, setPresserTone] = useState<QuoteTone | undefined>(undefined);
+  const [presserResult, setPresserResult] = useState<PresserOutcome | null>(null);
   const [finalResult, setFinalResult] = useState<{
     myScore: number;
     oppScore: number;
     stats: StatLine;
     gameRating: number;
+    wasSimmed?: boolean;
   } | null>(null);
+
+  const depthString = save.careerMode === 'COACH' ? 1 : (save.depthChartString ?? 1);
+  const injuryWeeks = save.careerMode === 'COACH' ? 0 : Math.max(0, Math.round(Number(save.player.injuryWeeks) || 0));
+  const injTypeLow = (save.player.injuryType || '').toLowerCase();
+  const isMinorRest = injuryWeeks === 1 && (injTypeLow.includes('rest') || injTypeLow.includes('soreness') || injTypeLow.includes('load'));
+  const isInjuredPlayer = save.careerMode !== 'COACH' && injuryWeeks > 0 && !isMinorRest;
+  const isBackupPlayer = save.careerMode !== 'COACH' && !isInjuredPlayer && depthString >= 2;
 
   const spreadInfo = useMemo(
     () => calculatePointSpread(myTeam, oppTeam, lockedGame.isHome, save.standings),
@@ -199,39 +212,58 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
 
   const handleLaunchPlay = () => {
     retroAudio.play('click');
-    const stampedField: CustomFieldConfig = { ...customField, ownerTeamId: homeTeam.id };
     const updatedSave: CareerSave = {
       ...save,
       uniformChoice,
       preferredNetwork,
       useMaxPrepsSpreads: showHsSpreads,
-      customField: lockedGame.isHome ? stampedField : save.customField,
+      customField,
       customPlaybook: save.customPlaybook ?? getDefaultCustomPlaybook(),
     };
     onUpdateSave?.(updatedSave);
-    saveFieldPreset(homeTeam.id, stampedField);
+    saveFieldPreset(homeTeam.id, customField);
+    setIsGarbageTimeLaunch(false);
     const prep = prepareRetroBowlCareerMatch(updatedSave, lockedGame);
+    setInitialSnapshot(prep.snapshot);
+    setStage('ENGINE_LIVE');
+  };
+
+  const handleLaunchGarbageTime = (fromSimResult: { myScore: number; oppScore: number }) => {
+    retroAudio.play('click');
+    const updatedSave: CareerSave = {
+      ...save,
+      uniformChoice,
+      preferredNetwork,
+      useMaxPrepsSpreads: showHsSpreads,
+      customField,
+      customPlaybook: save.customPlaybook ?? getDefaultCustomPlaybook(),
+    };
+    onUpdateSave?.(updatedSave);
+    saveFieldPreset(homeTeam.id, customField);
+    const awayScore = lockedGame.isHome ? fromSimResult.oppScore : fromSimResult.myScore;
+    const homeScore = lockedGame.isHome ? fromSimResult.myScore : fromSimResult.oppScore;
+    const clockSeconds = 120 + Math.floor(Math.random() * 55); // Q4 2:00–2:54 remaining
+    const prep = prepareRetroBowlCareerMatch(updatedSave, lockedGame, {
+      awayScore,
+      homeScore,
+      clockSeconds,
+    });
+    setIsGarbageTimeLaunch(true);
     setInitialSnapshot(prep.snapshot);
     setStage('ENGINE_LIVE');
   };
 
   const handleQuickSim = () => {
     retroAudio.play('click');
-    const myOff = Number(myTeam.offense) || 6;
-    const myDef = Number(myTeam.defense) || 6;
-    const oppOff = Number(oppTeam.offense) || 6;
-    const oppDef = Number(oppTeam.defense) || 6;
-    const diff = myOff + myDef + (Number(save.player.starRating) || 2.5) * 0.6 - (oppOff + oppDef + 1.8);
+    const myPow =
+      (Number(myTeam.offense) || 6) +
+      (Number(myTeam.defense) || 6) +
+      (Number(save.player.starRating) || 2.5) * 1.1;
+    const oppPow = (Number(oppTeam.offense) || 6) + (Number(oppTeam.defense) || 6) + 3.5;
+    const diff = myPow - oppPow;
 
-    // Matchup-based difficulty curve aligned with live simmed drives (e.g. 3.5★ CPU off vs 4.5★ def: ~9 Easy, ~14 Med, ~19 Hard, ~24 Extreme)
-    const diffKey = String(save.difficulty || 'Medium').toUpperCase();
-    const myDiffAdj =
-      diffKey === 'EXTREME' ? -5.0 : diffKey === 'HARD' ? -2.2 : diffKey === 'EASY' ? 5.5 : diffKey === 'DYNAMIC' ? -0.6 : 0;
-    const oppDiffAdj =
-      diffKey === 'EXTREME' ? 9.5 : diffKey === 'HARD' ? 4.5 : diffKey === 'EASY' ? -5.5 : diffKey === 'DYNAMIC' ? 0.8 : 0;
-
-    let myScore = pickRealisticScore(Math.max(6, 18.5 + (myOff - oppDef) * 1.65 + myDiffAdj));
-    let oppScore = pickRealisticScore(Math.max(5, 17.5 + (oppOff - myDef) * 1.65 + oppDiffAdj));
+    let myScore = pickRealisticScore(19 + diff * 0.9);
+    let oppScore = pickRealisticScore(18 - diff * 0.85);
 
     if (myScore === oppScore) {
       const otPool = [3, 6, 7];
@@ -244,15 +276,66 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
     }
 
     const built = buildPositionStatsFromMatchScore(save, myScore, oppScore);
-    onSaveMatchResult(myScore, oppScore, built.stats, built.gameRating, {
-      redRouteCompletions: 0,
-      redRouteInts: 0,
-    });
+    if (isInjuredPlayer) {
+      built.stats.passAtt = 0;
+      built.stats.passComp = 0;
+      built.stats.passYards = 0;
+      built.stats.passTD = 0;
+      built.stats.rushAtt = 0;
+      built.stats.rushYards = 0;
+      built.stats.rushTD = 0;
+      built.stats.receptions = 0;
+      built.stats.recYards = 0;
+      built.stats.recTD = 0;
+    } else if (isBackupPlayer) {
+      built.stats.passAtt = 0;
+      built.stats.passComp = 0;
+      built.stats.passYards = 0;
+      built.stats.passTD = 0;
+      built.stats.rushAtt = 0;
+      built.stats.rushYards = 0;
+      built.stats.rushTD = 0;
+      built.stats.receptions = 0;
+      built.stats.recYards = 0;
+      built.stats.recTD = 0;
+      built.gameRating = 5;
+    }
+
+    const margin = Math.abs(myScore - oppScore);
+    let offeredGarbageTime = false;
+    if (!isInjuredPlayer && isBackupPlayer) {
+      offeredGarbageTime =
+        margin >= 17
+          ? Math.random() < 0.82
+          : margin >= 10
+            ? Math.random() < 0.52
+            : Math.random() < 0.22;
+    }
+    setGarbageTimeEligible(offeredGarbageTime);
+    setGarbageTimeDone(false);
+    setGarbageTimeRewardText(null);
+    if (isBackupPlayer && !offeredGarbageTime) {
+      setGarbageTimeNotice('COACH KEPT STARTER IN — NO GARBAGE TIME REPS THIS WEEK.');
+    } else {
+      setGarbageTimeNotice(null);
+    }
+
+    // Hold saving if garbage time is offered so jumping into real Q4 only saves the match ONCE.
+    if (offeredGarbageTime) {
+      setPendingSimSaved(false);
+    } else {
+      onSaveMatchResult(myScore, oppScore, built.stats, built.gameRating, {
+        redRouteCompletions: 0,
+        redRouteInts: 0,
+      });
+      setPendingSimSaved(true);
+    }
     setFinalResult({
       myScore,
       oppScore,
       stats: built.stats,
       gameRating: built.gameRating,
+      wasSimmed: true,
     });
     setStage('POSTGAME');
   };
@@ -298,10 +381,39 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
         longestPlay: directStats.longestPlay,
       } : undefined)
     );
-    onSaveMatchResult(myScore, oppScore, built.stats, built.gameRating, {
-      redRouteCompletions: rawTelemetry?.redRouteCompletions ?? 0,
-      redRouteInts: rawTelemetry?.redRouteInts ?? 0,
-    });
+    if (isGarbageTimeLaunch) {
+      const tdScored =
+        (built.stats.passTD || 0) + (built.stats.rushTD || 0) + (built.stats.recTD || 0) > 0;
+      const bonusTrust = tdScored ? 12 : built.gameRating >= 7 ? 9 : 6;
+      const bonusXp = tdScored ? 75 : 45;
+      let msg = `Q4 GARBAGE TIME COMPLETE! +${bonusXp} XP · +${bonusTrust} COACH TRUST${tdScored ? ' · TD DRIVE!' : ''}`;
+      if (onUpdateSave) {
+        const next: CareerSave = JSON.parse(JSON.stringify(save));
+        next.player.xp = (Number(next.player.xp) || 0) + bonusXp;
+        next.player.relationships.coach = Math.max(
+          0,
+          Math.min(100, (next.player.relationships.coach ?? 50) + bonusTrust)
+        );
+        next.coachTrustGrade = next.player.relationships.coach;
+        while (next.player.xp >= Math.max(1, next.player.xpToNext || 100)) {
+          next.player.xp -= Math.max(1, next.player.xpToNext || 100);
+          next.player.level = (next.player.level || 1) + 1;
+          next.player.skillPoints = (next.player.skillPoints || 0) + 1;
+          next.player.xpToNext = calcNextLevelXp(next.player.xpToNext || 100);
+        }
+        if (next.depthChartString && next.depthChartString >= 2 && next.player.relationships.coach >= 82) {
+          next.depthChartString = 1;
+          msg += ' · PROMOTED TO #1 STARTER!';
+        }
+        onUpdateSave(next);
+      }
+      setGarbageTimeRewardText(msg);
+      setGarbageTimeDone(true);
+      setGarbageTimeEligible(false);
+      setIsGarbageTimeLaunch(false);
+    }
+    onSaveMatchResult(myScore, oppScore, built.stats, built.gameRating);
+    setPendingSimSaved(true);
     setFinalResult({
       myScore,
       oppScore,
@@ -334,9 +446,11 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
       <RetroBowlEngineFrame
         era={save.era}
         title={
-          lockedGame.isPlayoff
-            ? lockedGame.playoffRoundName?.toUpperCase() || 'PLAYOFF MATCHUP'
-            : `WEEK ${lockedGame.week}`
+          isGarbageTimeLaunch
+            ? 'Q4 GARBAGE TIME'
+            : lockedGame.isPlayoff
+              ? lockedGame.playoffRoundName?.toUpperCase() || 'PLAYOFF MATCHUP'
+              : `WEEK ${lockedGame.week}`
         }
         eraLabel={eraLabel}
         myTeam={myTeam}
@@ -366,18 +480,12 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
         playoffRoundName={lockedGame.playoffRoundName}
         onChangeNetwork={(net) => {
           setPreferredNetwork(net);
-          onUpdateSave?.((prev) => ({ ...prev, preferredNetwork: net }));
+          onUpdateSave?.({ ...save, preferredNetwork: net });
         }}
         initialSnapshot={initialSnapshot}
         careerMode={save.careerMode ?? 'PLAYER'}
-        isUserStarter={
-          (save.careerMode ?? 'PLAYER') === 'COACH' ||
-          ((save.depthChartString ?? 1) === 1 && (save.player.injuryWeeks ?? 0) <= 0)
-        }
-        userDepthString={save.depthChartString ?? 1}
         playBothSides={(save.careerMode ?? 'PLAYER') === 'COACH'}
         playbook={save.customPlaybook ?? getDefaultCustomPlaybook()}
-        useCustomPlaybook={useCustomPlaybook ?? save.useCustomPlaybook ?? true}
         stadiumPulse={
           lockedGame.isHome
             ? 15
@@ -392,9 +500,7 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
                 )
               )
         }
-        onUpdatePlaybook={(nextPb) =>
-          onUpdateSave?.((prev) => ({ ...prev, customPlaybook: nextPb }))
-        }
+        onUpdatePlaybook={(nextPb) => onUpdateSave?.({ ...save, customPlaybook: nextPb })}
         onSyncCompletedMatch={handleSyncCompletedMatch}
         onAbort={onAbortMatch}
         onOpenOptions={onOpenOptions}
@@ -555,6 +661,175 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
                   </div>
                 </WireBox>
 
+                {garbageTimeRewardText && (
+                  <div className="bg-[#14532D] border-2 border-[#4ADE80] p-2.5 text-[9px] text-[#86EFAC] text-center shadow-[2px_2px_0_#000]">
+                    {garbageTimeRewardText}
+                  </div>
+                )}
+
+                {garbageTimeNotice && !garbageTimeEligible && !garbageTimeDone && (
+                  <div className="bg-[#1E293B] border-2 border-white/40 p-2.5 text-[9px] text-white/85 text-center shadow-[2px_2px_0_#000]">
+                    {garbageTimeNotice}
+                  </div>
+                )}
+
+                {garbageTimeEligible && !garbageTimeDone && !isInjuredPlayer && (
+                  <div className="bg-[#451A03] border-2 border-[#E8C14B] p-3 flex flex-wrap items-center justify-between gap-2 shadow-[2px_2px_0_#000]">
+                    <div className="space-y-0.5">
+                      <div className="text-[9px] text-[#E8C14B]">
+                        Q4 GARBAGE TIME OPPORTUNITY
+                      </div>
+                      <div className="text-[8px] text-white/85">
+                        COACH IS PUTTING YOU IN LATE Q4 ({myTeam.shortName} {Math.round(finalResult.myScore)} - {Math.round(finalResult.oppScore)} {oppTeam.shortName}). FULL LIVE GAME WITH REAL LOGOS &amp; SCOREBUG!
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleLaunchGarbageTime(finalResult)}
+                      className="rb-pixel-btn bg-[#E8C14B] text-black px-4 py-2 text-[9px]"
+                      style={{ textShadow: 'none' }}
+                    >
+                      JUMP IN Q4 ▶
+                    </button>
+                  </div>
+                )}
+
+                {/* FREE-FORM POST-GAME PRESS CONFERENCE */}
+                <WireBox
+                  title="POST-GAME PRESS CONFERENCE"
+                  rightLabel={presserResult ? `VIRAL ${presserResult.viralScore}` : 'LIVE MIC'}
+                  stageBg="#062B66"
+                >
+                  {(() => {
+                    const presserQ = won
+                      ? `Big ${Math.round(finalResult.myScore)}-${Math.round(finalResult.oppScore)} win over ${oppTeam.shortName}! What do you want to tell the fans and the league?`
+                      : `Tough ${Math.round(finalResult.myScore)}-${Math.round(finalResult.oppScore)} loss against ${oppTeam.shortName}. What went wrong out there?`;
+                    const presets: Array<{ tone: QuoteTone; label: string; sample: string }> = [
+                      {
+                        tone: 'HUMBLE',
+                        label: 'HUMBLE',
+                        sample: won
+                          ? `All credit to my teammates and coaches — we stayed locked in together.`
+                          : `I gotta be better. We'll watch the film and bounce back stronger.`,
+                      },
+                      {
+                        tone: 'CONFIDENT',
+                        label: 'CONFIDENT',
+                        sample: won
+                          ? `This is just the beginning. Nobody wants to see us right now.`
+                          : `Keep sleeping on us. We're coming back for everybody on the schedule.`,
+                      },
+                      {
+                        tone: 'TRASH_TALK',
+                        label: 'TRASH TALK',
+                        sample: won
+                          ? `${oppTeam.shortName} talked all week and got smoked! Light work.`
+                          : `${oppTeam.shortName} got lucky today. Wait till we see them again.`,
+                      },
+                      {
+                        tone: 'CALL_OUT',
+                        label: 'BLAME REFS',
+                        sample: `Some of those flags were straight up terrible. Refs killed our momentum.`,
+                      },
+                      {
+                        tone: 'FUNNY',
+                        label: 'JOKE',
+                        sample: won
+                          ? `Win secured, now somebody point me to the postgame wings.`
+                          : `I blame whoever messed up my pregame playlist.`,
+                      },
+                    ];
+                    if (presserResult) {
+                      return (
+                        <div className="space-y-2 pt-1">
+                          <div className="bg-black/45 border border-[#E8C14B] p-2.5 space-y-1">
+                            <div className="text-[10px] text-[#E8C14B]">{presserResult.headline}</div>
+                            <div className="text-[9px] text-white/90 normal-case leading-snug">
+                              {presserResult.reporterFollowUp}
+                            </div>
+                          </div>
+                          <div className="flex flex-wrap gap-1.5 text-[8px] tabular-nums">
+                            <span className="px-2 py-0.5 bg-[#14532D] border border-[#4ADE80] text-[#86EFAC]">
+                              +{presserResult.followersDelta} FOL
+                            </span>
+                            <span className={`px-2 py-0.5 border ${presserResult.trustDelta >= 0 ? 'bg-[#0C4A6E] border-[#38BDF8] text-[#BAE6FD]' : 'bg-[#7F1D1D] border-[#FCA5A5] text-[#FECACA]'}`}>
+                              {presserResult.trustDelta >= 0 ? '+' : ''}{presserResult.trustDelta} TRUST
+                            </span>
+                            <span className={`px-2 py-0.5 border ${presserResult.teamDelta >= 0 ? 'bg-[#14532D] border-[#4ADE80] text-[#86EFAC]' : 'bg-[#7F1D1D] border-[#FCA5A5] text-[#FECACA]'}`}>
+                              {presserResult.teamDelta >= 0 ? '+' : ''}{presserResult.teamDelta} TEAM
+                            </span>
+                            <span className="px-2 py-0.5 bg-[#581C87] border border-[#E879F9] text-[#F5D0FE]">
+                              {presserResult.moodDelta >= 0 ? '+' : ''}{presserResult.moodDelta} MOOD
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    }
+                    return (
+                      <div className="space-y-2 pt-1">
+                        <div className="text-[9px] text-[#E2D9EC] normal-case leading-snug">
+                          &ldquo;{presserQ}&rdquo;
+                        </div>
+                        <div className="flex flex-wrap gap-1">
+                          {presets.map((p) => (
+                            <button
+                              key={p.tone}
+                              type="button"
+                              onClick={() => {
+                                retroAudio.play('click');
+                                setPresserTone(p.tone);
+                                setPresserQuote(p.sample);
+                              }}
+                              className={`px-2 py-1 border text-[8px] cursor-pointer ${
+                                presserTone === p.tone
+                                  ? 'bg-[#E8C14B] text-black border-white rb-no-text-shadow'
+                                  : 'bg-[#0B1E46] text-white border-white/45 hover:border-white'
+                              }`}
+                            >
+                              {p.label}
+                            </button>
+                          ))}
+                        </div>
+                        <div className="flex flex-wrap sm:flex-nowrap gap-2">
+                          <input
+                            type="text"
+                            maxLength={220}
+                            value={presserQuote}
+                            onChange={(e) => {
+                              setPresserQuote(e.target.value);
+                              setPresserTone(undefined);
+                            }}
+                            placeholder="Say literally anything to the press..."
+                            className="flex-1 min-w-0 px-3 py-2 bg-white border-2 border-black text-[10px] text-black placeholder:text-black/45 normal-case focus:outline-none"
+                          />
+                          <button
+                            type="button"
+                            disabled={!presserQuote.trim()}
+                            onClick={() => {
+                              retroAudio.play('starrating');
+                              const res = submitPostGamePresser(save, {
+                                won,
+                                myScore: finalResult.myScore,
+                                oppScore: finalResult.oppScore,
+                                oppName: oppTeam.shortName,
+                                question: presserQ,
+                                quote: presserQuote,
+                                forcedTone: presserTone,
+                              });
+                              onUpdateSave?.(res.nextSave);
+                              setPresserResult(res.outcome);
+                            }}
+                            className="rb-pixel-btn bg-[#E8C14B] text-black px-4 py-2 text-[9px] disabled:opacity-40 shrink-0"
+                            style={{ textShadow: 'none' }}
+                          >
+                            ANSWER MIC ▶
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })()}
+                </WireBox>
+
                 <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t-2 border-white/25">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-[9px] text-[#4ADE80]">
@@ -580,7 +855,7 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
                         finalResult.oppScore,
                         finalResult.stats,
                         finalResult.gameRating,
-                        true
+                        pendingSimSaved
                       )
                     }
                     className="rb-pixel-btn bg-[#39B44A] text-white px-6 py-3 text-xs"
@@ -669,6 +944,27 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
         </h1>
         <TeamLogo team={homeTeam} size="md" />
       </div>
+
+      {/* Depth Chart Backup / Injury / Rest Banner */}
+      {(isBackupPlayer || isInjuredPlayer || isMinorRest) && (
+        <div
+          className={`max-w-3xl w-full mx-auto mt-2 px-4 py-2 border-2 shadow-[2px_2px_0_#000] flex flex-wrap items-center justify-between gap-2 ${
+            isInjuredPlayer
+              ? 'bg-[#7F1D1D] border-[#FCA5A5] text-white'
+              : isMinorRest
+                ? 'bg-[#1E3A8A] border-[#7CE8A8] text-white'
+                : 'bg-[#14532D] border-[#E8C14B] text-[#FDE68A]'
+          }`}
+        >
+          <span className="text-[9px] sm:text-[10px]">
+            {isInjuredPlayer
+              ? `SIDELINED · ${save.player.injuryType?.toUpperCase() || 'INJURED'} (${injuryWeeks} WK${injuryWeeks > 1 ? 'S' : ''}) — SIM GAME ONLY`
+              : isMinorRest
+                ? `OPTIONAL REST (${save.player.injuryType?.toUpperCase()}) — REST OR PLAY THROUGH IT!`
+                : `DEPTH #${depthString} (${save.player.position}${depthString}) · ROTATION ROLE — PLAY LIVE REPS OR SIM!`}
+          </span>
+        </div>
+      )}
 
       {/* Main Center Stage */}
       <div className="max-w-5xl w-full mx-auto grid grid-cols-1 md:grid-cols-12 gap-4 items-center my-auto py-3">
@@ -789,11 +1085,9 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
           <div className="text-[9px] text-white text-center tracking-wide">
             {lockedGame.isPlayoff
               ? 'POSTSEASON GAME'
-              : lockedGame.scheduleContract === 'NEUTRAL'
-                ? 'NEUTRAL-SITE SHOWDOWN'
-                : isConferenceGame
-                  ? `${myTeam.conference.toUpperCase()} GAME`
-                  : 'NON-CONFERENCE GAME'}
+              : isConferenceGame
+                ? `${myTeam.conference.toUpperCase()} GAME`
+                : 'NON-CONFERENCE GAME'}
           </div>
         </div>
 
@@ -889,20 +1183,60 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
             {weatherMeta.label}
           </button>
 
+          {save.careerMode !== 'COACH' && !isInjuredPlayer && save.player.condition < 68 && onUpdateSave && (
+            <button
+              type="button"
+              onClick={() => {
+                retroAudio.play('drink');
+                const rested: CareerSave = {
+                  ...save,
+                  player: {
+                    ...save.player,
+                    condition: Math.min(100, save.player.condition + 24),
+                    morale: Math.min(100, save.player.morale + 3),
+                  },
+                };
+                onUpdateSave(rested);
+                handleQuickSim();
+              }}
+              className="rb-pixel-btn bg-[#1E3A8A] text-[#7CE8A8] px-4 py-3 text-[9px]"
+              title="Sit out this game to recover +24 condition"
+            >
+              REST (+24 COND)
+            </button>
+          )}
+
           <button
             type="button"
             onClick={handleQuickSim}
-            className="rb-pixel-btn bg-[#062B66] text-white px-4 py-3 text-[10px]"
+            className={`rb-pixel-btn px-5 py-3 text-[10px] ${
+              isInjuredPlayer
+                ? 'bg-[#E8C14B] text-black'
+                : 'bg-[#062B66] text-white'
+            }`}
+            style={isInjuredPlayer ? { textShadow: 'none' } : undefined}
           >
-            QUICK SIM ▶
+            {isInjuredPlayer ? 'SIM GAME ▶' : 'QUICK SIM ▶'}
           </button>
 
           <button
             type="button"
+            disabled={isInjuredPlayer}
             onClick={handleLaunchPlay}
-            className="rb-pixel-btn bg-[#39B44A] text-[#E8C14B] px-7 py-3 text-xs"
+            className="rb-pixel-btn bg-[#39B44A] text-[#E8C14B] px-7 py-3 text-xs disabled:opacity-40 disabled:cursor-not-allowed"
+            title={
+              isInjuredPlayer
+                ? 'Injured — Sim game only'
+                : isBackupPlayer
+                  ? 'Jump in and play live game reps'
+                  : 'Start Game'
+            }
           >
-            PLAY ▶
+            {isInjuredPlayer
+              ? 'INJURED'
+              : isBackupPlayer
+                ? 'PLAY GAME ▶'
+                : 'PLAY ▶'}
           </button>
         </div>
       </div>
@@ -912,12 +1246,8 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
           homeTeam={homeTeam}
           initialConfig={customField}
           onSave={(cfg) => {
-            const stamped: CustomFieldConfig = { ...cfg, ownerTeamId: homeTeam.id };
-            setCustomField(stamped);
-            saveFieldPreset(homeTeam.id, stamped);
-            if (lockedGame.isHome) {
-              onUpdateSave?.({ ...save, customField: stamped });
-            }
+            setCustomField(cfg);
+            saveFieldPreset(homeTeam.id, cfg);
           }}
           onClose={() => setShowFieldDesigner(false)}
         />
