@@ -20,9 +20,9 @@
 @layer base {
   :root {
     --font-pixel: '8bitOperatorPlus8-Bold', 'Silkscreen', monospace;
-    --rb-stage-bg: #2855FF;
-    --rb-bg: #2855FF;
-    --rb-navy: #062B66;
+    --rb-stage-bg: #392751;
+    --rb-bg: #392751;
+    --rb-navy: #2E1A39;
     --rb-primary: #E8C14B;
     --rb-highlight: #F5DC7A;
     --rb-shadow: #000000;
@@ -241,7 +241,7 @@
 }
 
 .rb-btn-slate {
-  background-color: #2855FF;
+  background-color: #4A325A;
   color: #ffffff;
   border: 2px solid #ffffff;
   clip-path: var(--rb-notch-clip);
@@ -249,16 +249,42 @@
 }
 
 .rb-panel {
-  background-color: #2855FF;
+  background-color: #392751;
   border: 2px solid #ffffff;
   clip-path: var(--rb-notch-clip);
   filter: drop-shadow(3px 3px 0px #000000);
 }
 
 .rb-panel-inset {
-  background-color: #062B66;
+  background-color: #2A193A;
   border: 2px solid #ffffff;
   clip-path: var(--rb-notch-clip);
+}
+
+/* Bevelled Retro Bowl Ultimate panel & clickable tile matching MY CAREER & PHONE */
+.rb-ult-panel {
+  background-color: rgba(0, 0, 0, 0.28);
+  border-top: 2px solid rgba(255, 255, 255, 0.16);
+  border-left: 2px solid rgba(255, 255, 255, 0.16);
+  border-right: 2px solid rgba(0, 0, 0, 0.55);
+  border-bottom: 2px solid rgba(0, 0, 0, 0.55);
+}
+
+.rb-ult-tile {
+  background-color: #4A325A;
+  border-top: 2px solid #7B5D93;
+  border-left: 2px solid #7B5D93;
+  border-right: 2px solid #1E1028;
+  border-bottom: 2px solid #1E1028;
+  transition: transform 40ms linear, filter 80ms linear;
+}
+
+.rb-ult-tile:hover:not(:disabled) {
+  filter: brightness(1.1);
+}
+
+.rb-ult-tile:active:not(:disabled) {
+  transform: translateY(1px);
 }
 
 /* Optional CRT scanlines overlay controlled by Options */

@@ -273,6 +273,109 @@ class RetroAudioEngine {
   public crowdCheer() {
     this.play('audience_fg', 0.85);
   }
+
+  public playTrashTalk(spicy = true) {
+    if (this.muted) return;
+    const ctx = this.ensureContext();
+    if (ctx) {
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(spicy ? 520 : 410, now);
+      osc.frequency.exponentialRampToValueAtTime(spicy ? 240 : 620, now + 0.14);
+      gain.gain.setValueAtTime(0.08 * this.volume, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.17);
+    }
+    this.play(spicy ? 'audience_dis' : 'audience_fg', 0.52);
+  }
+
+  public playFumbleScoop() {
+    if (this.muted) return;
+    const ctx = this.ensureContext();
+    if (ctx) {
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(160, now);
+      osc.frequency.exponentialRampToValueAtTime(480, now + 0.18);
+      gain.gain.setValueAtTime(0.18 * this.volume, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.26);
+    }
+    this.play('audience_fg', 0.8);
+  }
+
+  public playCameraFlash() {
+    this.play('click', 0.75);
+    setTimeout(() => this.play('beep2', 0.22), 35);
+  }
+
+  public playContractSign() {
+    this.play('purchase', 0.85);
+    setTimeout(() => this.playBrass(), 120);
+  }
+
+  public playStadiumHorn() {
+    if (this.muted) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    [98, 123.47, 146.83].forEach((freq) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sawtooth';
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(380, now);
+      osc.frequency.setValueAtTime(freq, now);
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.065 * this.volume, now + 0.08);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.95);
+      osc.connect(filter);
+      filter.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 1.0);
+    });
+  }
+
+  public playWhistleShort() {
+    if (this.muted) return;
+    const ctx = this.ensureContext();
+    if (!ctx) {
+      this.play('timeout', 0.55);
+      return;
+    }
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const lfo = ctx.createOscillator();
+    const lfoGain = ctx.createGain();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(2650, now);
+    lfo.frequency.setValueAtTime(32, now);
+    lfoGain.gain.setValueAtTime(95, now);
+    lfo.connect(lfoGain);
+    lfoGain.connect(osc.frequency);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.075 * this.volume, now + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    lfo.start(now);
+    osc.stop(now + 0.3);
+    lfo.stop(now + 0.3);
+  }
 }
 
 export const retroAudio = new RetroAudioEngine();

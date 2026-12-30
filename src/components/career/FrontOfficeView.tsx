@@ -452,7 +452,7 @@ export const FrontOfficeView: React.FC<FrontOfficeViewProps> = ({
         <button
           type="button"
           onClick={() => setShowInfo((v) => !v)}
-          className="rb-pixel-btn bg-[#062B66] text-white w-8 h-8 text-[10px] flex items-center justify-center"
+          className="rb-pixel-btn bg-[#2E1A39] text-white w-8 h-8 text-[10px] flex items-center justify-center"
           title="Front Office Guide"
         >
           i
@@ -460,13 +460,13 @@ export const FrontOfficeView: React.FC<FrontOfficeViewProps> = ({
       </div>
 
       {showInfo && (
-        <div className="my-2 border-2 border-[#E8C14B] bg-[#062B66] p-3 text-[8px] text-white leading-relaxed">
+        <div className="my-2 border-2 border-[#E8C14B] bg-[#2E1A39] p-3 text-[8px] text-white leading-relaxed">
           STADIUM BOOSTS FAN SUPPORT · TRAINING BOOSTS XP GAIN · REHAB SPEEDS CONDITION RECOVERY · EARN CC EVERY GAME!
         </div>
       )}
 
       {notice && (
-        <div className="my-2 border-2 border-[#4ADE80] bg-[#062B66] px-3 py-1.5 text-center text-[8px] text-[#4ADE80]">
+        <div className="my-2 border-2 border-[#4ADE80] bg-[#2E1A39] px-3 py-1.5 text-center text-[8px] text-[#4ADE80]">
           {notice}
         </div>
       )}
@@ -552,7 +552,7 @@ export const FrontOfficeView: React.FC<FrontOfficeViewProps> = ({
               type="button"
               onClick={() => handleUpgradeFacility('stadiumLevel', stadiumCost, 'STADIUM')}
               disabled={fo.stadiumLevel >= 10}
-              className="sm:col-span-3 rb-pixel-btn bg-[#2855FF] text-white flex items-center justify-center gap-2 py-3 text-[10px] disabled:opacity-45"
+              className="sm:col-span-3 rb-pixel-btn bg-[#4A325A] text-white flex items-center justify-center gap-2 py-3 text-[10px] disabled:opacity-45"
             >
               <span>{fo.stadiumLevel >= 10 ? 'MAX' : stadiumCost}</span>
               {fo.stadiumLevel < 10 && (
@@ -578,7 +578,7 @@ export const FrontOfficeView: React.FC<FrontOfficeViewProps> = ({
               type="button"
               onClick={() => handleUpgradeFacility('trainingLevel', trainingCost, 'TRAINING')}
               disabled={fo.trainingLevel >= 10}
-              className="sm:col-span-3 rb-pixel-btn bg-[#2855FF] text-white flex items-center justify-center gap-2 py-3 text-[10px] disabled:opacity-45"
+              className="sm:col-span-3 rb-pixel-btn bg-[#4A325A] text-white flex items-center justify-center gap-2 py-3 text-[10px] disabled:opacity-45"
             >
               <span>{fo.trainingLevel >= 10 ? 'MAX' : trainingCost}</span>
               {fo.trainingLevel < 10 && (
@@ -604,7 +604,7 @@ export const FrontOfficeView: React.FC<FrontOfficeViewProps> = ({
               type="button"
               onClick={() => handleUpgradeFacility('rehabLevel', rehabCost, 'REHAB')}
               disabled={fo.rehabLevel >= 10}
-              className="sm:col-span-3 rb-pixel-btn bg-[#2855FF] text-white flex items-center justify-center gap-2 py-3 text-[10px] disabled:opacity-45"
+              className="sm:col-span-3 rb-pixel-btn bg-[#4A325A] text-white flex items-center justify-center gap-2 py-3 text-[10px] disabled:opacity-45"
             >
               <span>{fo.rehabLevel >= 10 ? 'MAX' : rehabCost}</span>
               {fo.rehabLevel < 10 && (
@@ -788,7 +788,7 @@ export const FrontOfficeView: React.FC<FrontOfficeViewProps> = ({
             <button
               type="button"
               onClick={handleIncreaseCap}
-              className="rb-pixel-btn bg-[#2855FF] text-white px-4 py-3 text-[9px] leading-tight"
+              className="rb-pixel-btn bg-[#4A325A] text-white px-4 py-3 text-[9px] leading-tight"
             >
               INCREASE SALARY CAP ({capCost} CC)
             </button>
@@ -796,7 +796,7 @@ export const FrontOfficeView: React.FC<FrontOfficeViewProps> = ({
             <button
               type="button"
               onClick={handleCoachCultureBoost}
-              className="rb-pixel-btn bg-[#2855FF] text-white px-4 py-3 text-[9px] leading-tight"
+              className="rb-pixel-btn bg-[#4A325A] text-white px-4 py-3 text-[9px] leading-tight"
             >
               {isHs ? 'TEAM FILM / BOOST (+MORALE, 8 CC)' : 'NIL COLLECTIVE PUSH (+ROSTER, 12 CC)'}
             </button>
@@ -804,7 +804,7 @@ export const FrontOfficeView: React.FC<FrontOfficeViewProps> = ({
             <button
               type="button"
               onClick={handleStudyHallGpa}
-              className="rb-pixel-btn bg-[#2855FF] text-white px-4 py-3 text-[9px] leading-tight"
+              className="rb-pixel-btn bg-[#4A325A] text-white px-4 py-3 text-[9px] leading-tight"
             >
               STUDY HALL GPA+ ({hsGpaCost} CC)
             </button>
@@ -812,7 +812,7 @@ export const FrontOfficeView: React.FC<FrontOfficeViewProps> = ({
             <button
               type="button"
               onClick={handleNilCollectiveBoost}
-              className="rb-pixel-btn bg-[#2855FF] text-white px-4 py-3 text-[9px] leading-tight"
+              className="rb-pixel-btn bg-[#4A325A] text-white px-4 py-3 text-[9px] leading-tight"
             >
               NIL COLLECTIVE BOOST ({nilBoostCost} CC)
             </button>
@@ -827,7 +827,7 @@ export const FrontOfficeView: React.FC<FrontOfficeViewProps> = ({
                 retroAudio.play('click');
                 onOpenNonConfScheduler();
               }}
-              className="rb-pixel-btn bg-[#2855FF] text-[#38BDF8] px-4 py-3 text-[9px]"
+              className="rb-pixel-btn bg-[#4A325A] text-[#38BDF8] px-4 py-3 text-[9px]"
             >
               NON-CONF SCHED
             </button>
@@ -839,7 +839,7 @@ export const FrontOfficeView: React.FC<FrontOfficeViewProps> = ({
                 retroAudio.play('click');
                 onOpenOnlineArena();
               }}
-              className="rb-pixel-btn bg-[#062B66] text-[#4ADE80] px-4 py-3 text-[9px]"
+              className="rb-pixel-btn bg-[#2E1A39] text-[#4ADE80] px-4 py-3 text-[9px]"
             >
               ONLINE ARENA
             </button>
@@ -848,7 +848,7 @@ export const FrontOfficeView: React.FC<FrontOfficeViewProps> = ({
             <button
               type="button"
               onClick={() => setShowFreeAgents(true)}
-              className="rb-pixel-btn bg-[#2855FF] text-white px-4 py-3 text-[9px]"
+              className="rb-pixel-btn bg-[#4A325A] text-white px-4 py-3 text-[9px]"
             >
               FREE AGENTS
             </button>
@@ -856,7 +856,7 @@ export const FrontOfficeView: React.FC<FrontOfficeViewProps> = ({
             <button
               type="button"
               onClick={() => setShowEraMarket(true)}
-              className="rb-pixel-btn bg-[#2855FF] text-white px-4 py-3 text-[9px]"
+              className="rb-pixel-btn bg-[#4A325A] text-white px-4 py-3 text-[9px]"
             >
               {isCoach ? (isHs ? 'HS PROSPECT SCOUTING' : 'SIGN TRANSFER PORTAL') : isHs ? 'COLLEGE OFFERS' : 'TRANSFER PORTAL'}
             </button>
@@ -864,7 +864,7 @@ export const FrontOfficeView: React.FC<FrontOfficeViewProps> = ({
           <button
             type="button"
             onClick={() => setShowStaffHires(true)}
-            className="rb-pixel-btn bg-[#2855FF] text-white px-4 py-3 text-[9px]"
+            className="rb-pixel-btn bg-[#4A325A] text-white px-4 py-3 text-[9px]"
           >
             STAFF HIRES
           </button>
@@ -874,7 +874,7 @@ export const FrontOfficeView: React.FC<FrontOfficeViewProps> = ({
       {/* HS RECRUITING OFFERS / COLLEGE TRANSFER PORTAL MODAL */}
       {showEraMarket && !isNfl && (
         <div className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-4">
-          <div className="w-full max-w-lg bg-[#062B66] border-2 border-white shadow-[3px_3px_0_#000] p-5 space-y-3">
+          <div className="w-full max-w-lg bg-[#2E1A39] border-2 border-white shadow-[3px_3px_0_#000] p-5 space-y-3">
             <div className="flex items-center justify-between border-b-2 border-white/30 pb-2">
               <span className="text-xs text-[#E8C14B]">
                 {isCoach
@@ -898,7 +898,7 @@ export const FrontOfficeView: React.FC<FrontOfficeViewProps> = ({
                 {COACH_RECRUIT_POOL.map((p) => (
                   <div
                     key={p.id}
-                    className="bg-[#062B66] border-2 border-white/50 p-2.5 flex items-center justify-between gap-2"
+                    className="bg-[#2E1A39] border-2 border-white/50 p-2.5 flex items-center justify-between gap-2"
                   >
                     <div>
                       <div className="text-[9px] text-white">
@@ -961,7 +961,7 @@ export const FrontOfficeView: React.FC<FrontOfficeViewProps> = ({
                     return (
                       <div
                         key={off.id}
-                        className="bg-[#062B66] border-2 border-white/50 p-2.5 flex items-center justify-between gap-2"
+                        className="bg-[#2E1A39] border-2 border-white/50 p-2.5 flex items-center justify-between gap-2"
                       >
                         <div className="flex items-center gap-2.5 min-w-0">
                           <TeamLogo team={tm} size="sm" />
@@ -990,7 +990,7 @@ export const FrontOfficeView: React.FC<FrontOfficeViewProps> = ({
       {/* FREE AGENTS MODAL */}
       {showFreeAgents && (
         <div className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-4">
-          <div className="w-full max-w-lg bg-[#062B66] border-2 border-white shadow-[3px_3px_0_#000] p-5 space-y-3">
+          <div className="w-full max-w-lg bg-[#2E1A39] border-2 border-white shadow-[3px_3px_0_#000] p-5 space-y-3">
             <div className="flex items-center justify-between border-b-2 border-white/30 pb-2">
               <span className="text-xs text-[#E8C14B]">FREE AGENTS · {fo.cc} CC</span>
               <button
@@ -1005,7 +1005,7 @@ export const FrontOfficeView: React.FC<FrontOfficeViewProps> = ({
               {FREE_AGENT_POOL.map((fa) => (
                 <div
                   key={fa.id}
-                  className="bg-[#062B66] border-2 border-white/50 p-2.5 flex items-center justify-between gap-2"
+                  className="bg-[#2E1A39] border-2 border-white/50 p-2.5 flex items-center justify-between gap-2"
                 >
                   <div>
                     <div className="text-[9px] text-white">
@@ -1032,7 +1032,7 @@ export const FrontOfficeView: React.FC<FrontOfficeViewProps> = ({
       {/* STAFF HIRES MODAL */}
       {showStaffHires && (
         <div className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-4">
-          <div className="w-full max-w-lg bg-[#062B66] border-2 border-white shadow-[3px_3px_0_#000] p-5 space-y-3">
+          <div className="w-full max-w-lg bg-[#2E1A39] border-2 border-white shadow-[3px_3px_0_#000] p-5 space-y-3">
             <div className="flex items-center justify-between border-b-2 border-white/30 pb-2">
               <span className="text-xs text-[#E8C14B]">STAFF HIRES · {fo.cc} CC</span>
               <button
@@ -1047,7 +1047,7 @@ export const FrontOfficeView: React.FC<FrontOfficeViewProps> = ({
               {STAFF_CANDIDATES.map((cand) => (
                 <div
                   key={`${cand.role}_${cand.name}`}
-                  className="bg-[#062B66] border-2 border-white/50 p-2.5 flex items-center justify-between gap-2"
+                  className="bg-[#2E1A39] border-2 border-white/50 p-2.5 flex items-center justify-between gap-2"
                 >
                   <div>
                     <div className="text-[9px] text-white">
@@ -1060,7 +1060,7 @@ export const FrontOfficeView: React.FC<FrontOfficeViewProps> = ({
                   <button
                     type="button"
                     onClick={() => handleHireStaff(cand)}
-                    className="rb-pixel-btn bg-[#2855FF] text-white px-3 py-2 text-[8px]"
+                    className="rb-pixel-btn bg-[#4A325A] text-white px-3 py-2 text-[8px]"
                   >
                     HIRE ({cand.costCc} CC)
                   </button>

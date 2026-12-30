@@ -135,6 +135,10 @@ export interface BridgeConfigPayload {
   careerMode?: CareerModeRole;
   useCustomPlaybook?: boolean;
   activeOffensivePlay?: CustomOffensivePlay;
+  startInQ4GarbageTime?: boolean;
+  garbageTimeClockSec?: number;
+  garbageAwayScore?: number;
+  garbageHomeScore?: number;
   activeDefensivePlay?: CustomDefensivePlay;
   timeOfDay?: TimeOfDayLighting;
   stadiumPulse?: number;
@@ -270,7 +274,6 @@ function sanitizeTeamName(name: string): string {
 function buildPixelCrestDataUrl(team: LeagueTeam): string | undefined {
   const normalizedLogo = resolveNormalizedTeamLogoUrl(team);
   if (normalizedLogo && normalizedLogo.trim().length > 0) return normalizedLogo.trim();
-  if (team.era === 'HIGH_SCHOOL') return undefined;
   return getTeamPixelCrestDataUrl(team);
 }
 
@@ -974,7 +977,8 @@ function buildBridgeRosterSlots(params: {
 
 export function prepareRetroBowlCareerMatch(
   save: CareerSave,
-  game: ScheduleGame
+  game: ScheduleGame,
+  garbageTimeOpts?: { awayScore: number; homeScore: number; clockSeconds?: number }
 ): { config: BridgeConfigPayload; snapshot: RetroBowlSaveSnapshot } {
   const era = save.era === 'RETIRED' ? 'NFL' : save.era;
   const myTeam = getTeamByIdForEra(save.teamId, era, save.selectedState);
@@ -1227,6 +1231,10 @@ export function prepareRetroBowlCareerMatch(
     })(),
     rawWeather: game.weather,
     autoLaunchMatch: true,
+    startInQ4GarbageTime: Boolean(garbageTimeOpts),
+    garbageTimeClockSec: garbageTimeOpts?.clockSeconds ?? 135,
+    garbageAwayScore: garbageTimeOpts?.awayScore,
+    garbageHomeScore: garbageTimeOpts?.homeScore,
     teamsTxt,
     uniformsDefaultTxt,
     updatedAt: Date.now(),

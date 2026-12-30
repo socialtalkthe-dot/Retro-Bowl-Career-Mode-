@@ -22,12 +22,11 @@ function ensureLegibleStageHex(hex: string | undefined, fallback = '#2855FF'): s
 }
 
 export function getStageBgColor(save: CareerSave | null, viewMode: string): string {
-  if (!save) return '#2855FF';
+  if (!save) return '#392751';
   const royalTabs = ['EXHIBITION', 'ONLINE', 'LEAGUES', 'RANKINGS', 'OPTIONS', 'CUSTOM'];
-  if (royalTabs.includes(viewMode)) return '#2855FF';
-  if (save.era === 'NFL') return '#2855FF';
+  if (royalTabs.includes(viewMode)) return '#392751';
   const team = getTeamById(save.teamId);
-  return ensureLegibleStageHex(team.uniforms?.home?.shirt || team.uniforms?.endzone, '#7A0019');
+  return ensureLegibleStageHex(team.uniforms?.home?.shirt || team.uniforms?.endzone, '#392751');
 }
 
 interface WireBoxProps {
@@ -47,9 +46,9 @@ export const WireBox: React.FC<WireBoxProps> = ({
   className = '',
   children,
 }) => {
-  const bg = stageBg || 'var(--rb-stage-bg, #2855FF)';
+  const bg = stageBg || 'var(--rb-stage-bg, #392751)';
   return (
-    <div className={`rb-wire-box pt-5 pb-3.5 px-3 sm:px-4 ${className}`}>
+    <div className={`rb-wire-box bg-black/20 pt-5 pb-3.5 px-3 sm:px-4 ${className}`}>
       {(title || centerLabel || rightLabel) && (
         <div
           className="absolute -top-3 left-3 right-3 z-10 flex items-center justify-between gap-2 pointer-events-none"
@@ -320,7 +319,7 @@ export const MoraleFace: React.FC<{ morale: number; size?: number }> = ({ morale
 
 export const DifficultyFlag: React.FC<{ difficulty?: string }> = ({ difficulty = 'MEDIUM' }) => {
   return (
-    <div className="inline-flex items-center gap-2 border-2 border-white bg-[#2855FF] px-3 py-1.5 text-[11px] text-white shadow-[3px_3px_0_#000]">
+    <div className="inline-flex items-center gap-2 border-2 border-white bg-[#4A325A] px-3 py-1.5 text-[11px] text-white shadow-[3px_3px_0_#000]">
       <span className="inline-block w-3 h-3 bg-[#E8C14B] border border-black" />
       <span>{difficulty}</span>
     </div>

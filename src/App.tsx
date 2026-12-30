@@ -9,6 +9,7 @@ import { HallOfFameRecordsView } from './components/career/HallOfFameRecordsView
 import { LifeAndLegacyView } from './components/career/LifeAndLegacyView';
 import { OffseasonView } from './components/career/OffseasonView';
 import { PlaybookView } from './components/career/PlaybookView';
+import { PhoneAppId, PhoneView } from './components/career/PhoneView';
 import { MatchDayView } from './components/game/MatchDayView';
 import { ExhibitionSetupView } from './components/game/ExhibitionSetupView';
 import { OnlineArenaView } from './components/multiplayer/OnlineArenaView';
@@ -55,7 +56,8 @@ type NavTab =
   | 'HALL_OF_FAME'
   | 'TROPHY_CASE'
   | 'PLAYBOOK'
-  | 'LIFE';
+  | 'LIFE'
+  | 'PHONE';
 
 function loadRetroSettings(): AppRetroSettings {
   return loadGlobalRetroSettings();
@@ -84,6 +86,8 @@ export default function App() {
   });
   const [appMode, setAppMode] = useState<AppMode>('CAREER');
   const [tab, setTab] = useState<NavTab>('HUB');
+  const [phoneInitialApp, setPhoneInitialApp] = useState<PhoneAppId>('HOME_GRID');
+  const [clubhouseSubTab, setClubhouseSubTab] = useState<'ROSTER' | 'DEPTH_CHART'>('ROSTER');
   const [inMatch, setInMatch] = useState(false);
   const [activeMatchGame, setActiveMatchGame] = useState<ScheduleGame | null>(null);
   const [account, setAccount] = useState<PlayerAccount | null>(null);
@@ -563,6 +567,10 @@ export default function App() {
           account={account}
           saveCount={saves.length}
           onPickCareer={() => {
+            selectActiveSave(null);
+            setInMatch(false);
+            setActiveMatchGame(null);
+            setTab('HUB');
             setAppMode('CAREER');
             setShowModeSelect(false);
           }}
@@ -673,16 +681,18 @@ export default function App() {
       >
         {/* Crisp Retro Bowl Top Header Strip (hidden in Career mode so Hub/Creator headers are never clipped) */}
         {appMode !== 'CAREER' && (
-        <header className="border-b-2 border-white bg-[#062B66] shrink-0 z-30">
+        <header className="border-b-2 border-[#715586] bg-[#2E1A39] shrink-0 z-30 shadow-[0_2px_0_rgba(0,0,0,0.4)]">
           <div className="px-3 h-11 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 shrink-0">
               <button
                 type="button"
                 onClick={() => {
                   retroAudio.play('click');
-                  setAppMode('CAREER');
+                  selectActiveSave(null);
                   setInMatch(false);
+                  setActiveMatchGame(null);
                   setTab('HUB');
+                  setAppMode('CAREER');
                 }}
                 className="text-[9px] sm:text-[10px] text-[#E8C14B] whitespace-nowrap shrink-0 hover:text-white rb-shadow cursor-pointer"
               >
@@ -695,9 +705,13 @@ export default function App() {
                 type="button"
                 onClick={() => {
                   retroAudio.play('click');
+                  selectActiveSave(null);
+                  setInMatch(false);
+                  setActiveMatchGame(null);
+                  setTab('HUB');
                   setAppMode('CAREER');
                 }}
-                className="rb-pixel-btn bg-[#2855FF] text-white px-2 py-1"
+                className="rb-pixel-btn bg-[#4A325A] text-white px-2.5 py-1"
               >
                 CAREER
               </button>
@@ -717,8 +731,8 @@ export default function App() {
                     retroAudio.play('click');
                     setAppMode(nav.id);
                   }}
-                  className={`rb-pixel-btn px-2 py-1 ${
-                    appMode === nav.id ? 'bg-[#E8C14B] text-black' : 'bg-[#2855FF] text-white'
+                  className={`rb-pixel-btn px-2.5 py-1 ${
+                    appMode === nav.id ? 'bg-[#E8C14B] text-black' : 'bg-[#4A325A] text-white'
                   }`}
                   style={appMode === nav.id ? { textShadow: 'none' } : undefined}
                 >
@@ -736,7 +750,7 @@ export default function App() {
                   setShowOptions(true);
                 }}
                 title="Options"
-                className="rb-pixel-btn bg-[#2855FF] text-white px-2 py-1"
+                className="rb-pixel-btn bg-[#4A325A] text-white px-2 py-1"
               >
                 OPT
               </button>
@@ -746,25 +760,40 @@ export default function App() {
                   retroAudio.play('click');
                   setShowModeSelect(true);
                 }}
-                className="rb-pixel-btn bg-[#2855FF] text-white px-2 py-1"
+                className="rb-pixel-btn bg-[#E8C14B] text-black px-2.5 py-1 font-bold"
+                style={{ textShadow: 'none' }}
               >
-                MODES
+                ◀ MODES
               </button>
               <button
                 type="button"
                 onClick={handleSignOutAccount}
-                className="rb-pixel-btn bg-[#C82323] text-white px-2 py-1"
+                className="rb-pixel-btn bg-[#B83434] text-white px-2 py-1"
               >
                 EXIT
               </button>
             </div>
           </div>
 
-          <div className="md:hidden border-t border-white/40 px-3 py-1 flex items-center gap-1.5 overflow-x-auto text-[8px]">
+          <div className="md:hidden border-t border-[#715586]/60 px-3 py-1 flex items-center gap-1.5 overflow-x-auto text-[8px]">
             <button
               type="button"
-              onClick={() => setAppMode('CAREER')}
-              className="px-2 py-0.5 border-2 border-white whitespace-nowrap bg-[#2855FF] text-white"
+              onClick={() => setShowModeSelect(true)}
+              className="px-2 py-0.5 border-2 border-white whitespace-nowrap bg-[#E8C14B] text-black font-bold"
+            >
+              ◀ MODES
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                retroAudio.play('click');
+                selectActiveSave(null);
+                setInMatch(false);
+                setActiveMatchGame(null);
+                setTab('HUB');
+                setAppMode('CAREER');
+              }}
+              className="px-2 py-0.5 border-2 border-white whitespace-nowrap bg-[#4A325A] text-white"
             >
               CAREER
             </button>
@@ -772,7 +801,7 @@ export default function App() {
               type="button"
               onClick={() => setAppMode('ONLINE')}
               className={`px-2 py-0.5 border-2 border-white whitespace-nowrap ${
-                appMode === 'ONLINE' ? 'bg-[#E8C14B] text-black' : 'bg-[#2855FF] text-white'
+                appMode === 'ONLINE' ? 'bg-[#E8C14B] text-black' : 'bg-[#4A325A] text-white'
               }`}
             >
               ARENA
@@ -781,7 +810,7 @@ export default function App() {
               type="button"
               onClick={() => setAppMode('EXHIBITION')}
               className={`px-2 py-0.5 border-2 border-white whitespace-nowrap ${
-                appMode === 'EXHIBITION' ? 'bg-[#E8C14B] text-black' : 'bg-[#2855FF] text-white'
+                appMode === 'EXHIBITION' ? 'bg-[#E8C14B] text-black' : 'bg-[#4A325A] text-white'
               }`}
             >
               EXHIBITION
@@ -790,7 +819,7 @@ export default function App() {
               type="button"
               onClick={() => setAppMode('LEAGUES')}
               className={`px-2 py-0.5 border-2 border-white whitespace-nowrap ${
-                appMode === 'LEAGUES' ? 'bg-[#E8C14B] text-black' : 'bg-[#2855FF] text-white'
+                appMode === 'LEAGUES' ? 'bg-[#E8C14B] text-black' : 'bg-[#4A325A] text-white'
               }`}
             >
               LEAGUES
@@ -799,7 +828,7 @@ export default function App() {
               type="button"
               onClick={() => setAppMode('CUSTOM')}
               className={`px-2 py-0.5 border-2 border-white whitespace-nowrap ${
-                appMode === 'CUSTOM' ? 'bg-[#E8C14B] text-black' : 'bg-[#2855FF] text-white'
+                appMode === 'CUSTOM' ? 'bg-[#E8C14B] text-black' : 'bg-[#4A325A] text-white'
               }`}
             >
               CUSTOM
@@ -808,7 +837,7 @@ export default function App() {
               type="button"
               onClick={() => setAppMode('RANKINGS')}
               className={`px-2 py-0.5 border-2 border-white whitespace-nowrap ${
-                appMode === 'RANKINGS' ? 'bg-[#E8C14B] text-black' : 'bg-[#2855FF] text-white'
+                appMode === 'RANKINGS' ? 'bg-[#E8C14B] text-black' : 'bg-[#4A325A] text-white'
               }`}
             >
               RANKS
@@ -896,6 +925,7 @@ export default function App() {
             <RosterStandingsView
               save={activeSave}
               initialView="ROSTER"
+              initialRosterSubTab={clubhouseSubTab}
               onUpdateSave={updateActiveSave}
               onBack={() => setTab('HUB')}
             />
@@ -956,11 +986,27 @@ export default function App() {
               onUpdateSave={updateActiveSave}
               onBack={() => setTab('HUB')}
             />
+          ) : tab === 'PHONE' ? (
+            <PhoneView
+              key={phoneInitialApp}
+              save={activeSave}
+              initialApp={phoneInitialApp}
+              onUpdateSave={updateActiveSave}
+              onOpenLifestyleShop={() => setTab('LIFE')}
+              onBack={() => setTab('HUB')}
+            />
           ) : (
             <CareerHub
               save={activeSave}
               onUpdateSave={updateActiveSave}
-              onOpenRoster={() => setTab('CLUBHOUSE')}
+              onOpenRoster={() => {
+                setClubhouseSubTab('ROSTER');
+                setTab('CLUBHOUSE');
+              }}
+              onOpenDepthChart={() => {
+                setClubhouseSubTab('DEPTH_CHART');
+                setTab('CLUBHOUSE');
+              }}
               onOpenStandings={() => setTab('STANDINGS')}
               onOpenFrontOffice={() => setTab('FRONT_OFFICE')}
               onOpenHallOfFame={() => setTab('HALL_OF_FAME')}
@@ -968,6 +1014,10 @@ export default function App() {
               onOpenNonConfScheduler={() => setTab('NON_CONF')}
               onOpenPlaybook={() => setTab('PLAYBOOK')}
               onOpenShop={() => setTab('LIFE')}
+              onOpenPhone={(app) => {
+                setPhoneInitialApp(app ?? 'HOME_GRID');
+                setTab('PHONE');
+              }}
               onOpenOptions={() => setShowOptions(true)}
               onSaveAndExit={() => handleSaveAndExitCareer('MAIN_MENU')}
               onOpenSaveSlots={() => handleSaveAndExitCareer('SLOTS')}

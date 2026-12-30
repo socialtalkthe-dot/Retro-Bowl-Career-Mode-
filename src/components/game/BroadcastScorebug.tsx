@@ -69,7 +69,7 @@ function getRelativeLuminance(hex: string): number {
 }
 
 function isLightHex(hex: string): boolean {
-  return getRelativeLuminance(hex) > 0.56;
+  return getRelativeLuminance(hex) > 0.40;
 }
 
 function safeSolidTeamColor(team: LeagueTeam): string {
@@ -1220,14 +1220,24 @@ export const BroadcastScorebug: React.FC<BroadcastScorebugProps> = ({
           >
             <TeamLogo team={data.awayTeam} pxSize={22} />
             <div className="flex flex-col leading-none">
-              <span className="text-[14px] leading-none text-white">{data.awayTeam.shortName}</span>
+              <span
+                className="text-[14px] leading-none text-white"
+                style={{ textShadow: '0 1px 2px rgba(0,0,0,0.9)' }}
+              >
+                {data.awayTeam.shortName}
+              </span>
               <div className="mt-1">
                 <TimeoutBars count={data.awayTimeouts ?? 3} activeColor="#FACC15" barWidth={8} barHeight={2} />
               </div>
             </div>
-            <div className="flex items-center gap-1 pl-1 min-w-[26px] justify-end">
+            <div className="flex items-center gap-1 pl-1.5 min-w-[34px] justify-end bg-black/35 px-2 h-full ml-1">
               {data.possession === 'away' && <PossessionTriangle dir="right" color="#FACC15" size={6} />}
-              <span className="text-[19px] leading-none text-white">{awayScore}</span>
+              <span
+                className="text-[19px] leading-none text-white tabular-nums"
+                style={{ textShadow: '0 1px 2px rgba(0,0,0,0.95)' }}
+              >
+                {awayScore}
+              </span>
             </div>
           </div>
 
@@ -1238,14 +1248,24 @@ export const BroadcastScorebug: React.FC<BroadcastScorebugProps> = ({
           >
             <TeamLogo team={data.homeTeam} pxSize={22} />
             <div className="flex flex-col leading-none">
-              <span className="text-[14px] leading-none text-white">{data.homeTeam.shortName}</span>
+              <span
+                className="text-[14px] leading-none text-white"
+                style={{ textShadow: '0 1px 2px rgba(0,0,0,0.9)' }}
+              >
+                {data.homeTeam.shortName}
+              </span>
               <div className="mt-1">
                 <TimeoutBars count={data.homeTimeouts ?? 3} activeColor="#FACC15" barWidth={8} barHeight={2} />
               </div>
             </div>
-            <div className="flex items-center gap-1 pl-1 min-w-[26px] justify-end">
+            <div className="flex items-center gap-1 pl-1.5 min-w-[34px] justify-end bg-black/35 px-2 h-full ml-1">
               {data.possession === 'home' && <PossessionTriangle dir="right" color="#FACC15" size={6} />}
-              <span className="text-[19px] leading-none text-white">{homeScore}</span>
+              <span
+                className="text-[19px] leading-none text-white tabular-nums"
+                style={{ textShadow: '0 1px 2px rgba(0,0,0,0.95)' }}
+              >
+                {homeScore}
+              </span>
             </div>
           </div>
 

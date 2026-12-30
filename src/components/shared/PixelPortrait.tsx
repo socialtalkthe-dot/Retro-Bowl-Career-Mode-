@@ -18,6 +18,7 @@ interface PixelPortraitProps {
   size?: number;
   isCoach?: boolean;
   coachIndex?: number;
+  transparent?: boolean;
 }
 
 export const PixelPortrait: React.FC<PixelPortraitProps> = ({
@@ -31,6 +32,7 @@ export const PixelPortrait: React.FC<PixelPortraitProps> = ({
   size = 64,
   isCoach = false,
   coachIndex,
+  transparent = false,
 }) => {
   const ready = useRetroAtlasReady();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -67,7 +69,11 @@ export const PixelPortrait: React.FC<PixelPortraitProps> = ({
   return (
     <div
       style={{ width: size, height: Math.round(size * 1.1) }}
-      className="relative shrink-0 bg-[#1a273d] border-2 border-[#364b6e] shadow-[0_2px_0_#070b12] overflow-hidden flex items-end justify-center"
+      className={
+        transparent
+          ? 'relative shrink-0 overflow-hidden flex items-end justify-center drop-shadow-[2px_2px_0_rgba(0,0,0,0.45)]'
+          : 'relative shrink-0 bg-[#1a273d] border-2 border-[#364b6e] shadow-[0_2px_0_#070b12] overflow-hidden flex items-end justify-center'
+      }
       aria-label="Retro Bowl pixel portrait"
     >
       <canvas
@@ -76,7 +82,7 @@ export const PixelPortrait: React.FC<PixelPortraitProps> = ({
         height={72}
         className="w-full h-full pixelated block"
       />
-      {jerseyNumber !== undefined && (
+      {jerseyNumber !== undefined && !transparent && (
         <span className="absolute bottom-0.5 right-1 font-pixel text-[8px] leading-none text-white drop-shadow-[1px_1px_0_#000]">
           {jerseyNumber}
         </span>

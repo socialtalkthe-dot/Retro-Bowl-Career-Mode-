@@ -63,8 +63,8 @@ export const AccountGateView: React.FC<AccountGateViewProps> = ({ onAuthenticate
 
   return (
     <div
-      className="w-screen h-screen overflow-y-auto bg-[#2855FF] text-white flex items-center justify-center px-4 py-6 select-none"
-      style={{ ['--rb-stage-bg' as string]: '#2855FF' }}
+      className="w-screen h-screen overflow-y-auto bg-[#392751] text-white flex items-center justify-center px-4 py-6 select-none"
+      style={{ ['--rb-stage-bg' as string]: '#392751' }}
     >
       <div className="w-full max-w-md space-y-5">
         <div className="text-center space-y-2">
@@ -72,7 +72,7 @@ export const AccountGateView: React.FC<AccountGateViewProps> = ({ onAuthenticate
           <h1 className="text-lg sm:text-xl text-[#E8C14B] rb-shadow">PLAYER PROFILE</h1>
         </div>
 
-        <WireBox title="SELECT PROFILE" stageBg="#2855FF" className="p-5 space-y-4">
+        <WireBox title="SELECT PROFILE" stageBg="#392751" className="p-5 space-y-4">
           <div className="grid grid-cols-3 gap-2">
             <button
               type="button"
@@ -82,7 +82,7 @@ export const AccountGateView: React.FC<AccountGateViewProps> = ({ onAuthenticate
                 setErrorMsg(null);
               }}
               className={`rb-pixel-btn py-2.5 text-[9px] ${
-                authTab === 'GUEST' ? 'bg-[#E8C14B] text-black' : 'bg-[#062B66] text-white'
+                authTab === 'GUEST' ? 'bg-[#E8C14B] text-black' : 'bg-[#2E1A39] text-white'
               }`}
               style={authTab === 'GUEST' ? { textShadow: 'none' } : undefined}
             >
@@ -96,7 +96,7 @@ export const AccountGateView: React.FC<AccountGateViewProps> = ({ onAuthenticate
                 setErrorMsg(null);
               }}
               className={`rb-pixel-btn py-2.5 text-[9px] ${
-                authTab === 'SIGNUP' ? 'bg-[#E8C14B] text-black' : 'bg-[#062B66] text-white'
+                authTab === 'SIGNUP' ? 'bg-[#E8C14B] text-black' : 'bg-[#2E1A39] text-white'
               }`}
               style={authTab === 'SIGNUP' ? { textShadow: 'none' } : undefined}
             >
@@ -110,7 +110,7 @@ export const AccountGateView: React.FC<AccountGateViewProps> = ({ onAuthenticate
                 setErrorMsg(null);
               }}
               className={`rb-pixel-btn py-2.5 text-[9px] ${
-                authTab === 'LOGIN' ? 'bg-[#E8C14B] text-black' : 'bg-[#062B66] text-white'
+                authTab === 'LOGIN' ? 'bg-[#E8C14B] text-black' : 'bg-[#2E1A39] text-white'
               }`}
               style={authTab === 'LOGIN' ? { textShadow: 'none' } : undefined}
             >
@@ -134,7 +134,7 @@ export const AccountGateView: React.FC<AccountGateViewProps> = ({ onAuthenticate
                   value={guestHandle}
                   onChange={(e) => setGuestHandle(e.target.value)}
                   placeholder="Guest1234"
-                  className="w-full bg-[#062B66] border-2 border-white px-3 py-2.5 text-[10px] text-white focus:outline-none focus:border-[#E8C14B]"
+                  className="w-full bg-[#2E1A39] border-2 border-white px-3 py-2.5 text-[10px] text-white focus:outline-none focus:border-[#E8C14B]"
                 />
               </label>
 
@@ -158,7 +158,7 @@ export const AccountGateView: React.FC<AccountGateViewProps> = ({ onAuthenticate
                   onChange={(e) => setUsername(e.target.value)}
                   placeholder="PLAYER NAME"
                   autoComplete="username"
-                  className="w-full bg-[#062B66] border-2 border-white px-3 py-2.5 text-[10px] text-white focus:outline-none focus:border-[#E8C14B]"
+                  className="w-full bg-[#2E1A39] border-2 border-white px-3 py-2.5 text-[10px] text-white focus:outline-none focus:border-[#E8C14B]"
                 />
               </label>
 
@@ -172,7 +172,7 @@ export const AccountGateView: React.FC<AccountGateViewProps> = ({ onAuthenticate
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="MIN 4 CHARS"
                   autoComplete={authTab === 'SIGNUP' ? 'new-password' : 'current-password'}
-                  className="w-full bg-[#062B66] border-2 border-white px-3 py-2.5 text-[10px] text-white focus:outline-none focus:border-[#E8C14B]"
+                  className="w-full bg-[#2E1A39] border-2 border-white px-3 py-2.5 text-[10px] text-white focus:outline-none focus:border-[#E8C14B]"
                 />
               </label>
 
@@ -190,7 +190,7 @@ export const AccountGateView: React.FC<AccountGateViewProps> = ({ onAuthenticate
               <button
                 type="button"
                 onClick={() => handleGuestPlay()}
-                className="rb-pixel-btn w-full py-2.5 px-4 bg-[#2855FF] text-[9px] text-white flex items-center justify-between"
+                className="rb-pixel-btn w-full py-2.5 px-4 bg-[#4A325A] text-[9px] text-white flex items-center justify-between"
               >
                 <span>SKIP LOGIN (GUEST)</span>
                 <PixelPlayArrow color="#FFFFFF" size={10} />
@@ -257,8 +257,8 @@ export const ModeSelectView: React.FC<ModeSelectViewProps> = ({
 
   return (
     <div
-      className="w-screen h-screen overflow-y-auto bg-[#062B66] text-white flex flex-col justify-between select-none"
-      style={{ ['--rb-stage-bg' as string]: '#062B66' }}
+      className="w-screen h-screen overflow-y-auto bg-[#392751] text-white flex flex-col justify-between select-none"
+      style={{ ['--rb-stage-bg' as string]: '#392751' }}
     >
       {/* Slim Retro Bowl Utility Strip */}
       <div className="w-full px-4 sm:px-6 pt-3 pb-2 flex flex-wrap items-center justify-between gap-2">
@@ -271,7 +271,7 @@ export const ModeSelectView: React.FC<ModeSelectViewProps> = ({
                 value={nameDraft}
                 onChange={(e) => setNameDraft(e.target.value)}
                 autoFocus
-                className="bg-[#041D48] border-2 border-[#E8C14B] px-2 py-1 text-[9px] text-white w-36 focus:outline-none"
+                className="bg-[#22112C] border-2 border-[#E8C14B] px-2 py-1 text-[9px] text-white w-36 focus:outline-none"
               />
               <button
                 type="submit"
@@ -304,14 +304,14 @@ export const ModeSelectView: React.FC<ModeSelectViewProps> = ({
                     setNameDraft(account.displayName || account.username);
                     setEditingName(true);
                   }}
-                  className="rb-pixel-btn bg-[#2855FF] text-white px-2 py-1 text-[8px]"
+                  className="rb-pixel-btn bg-[#4A325A] text-white px-2 py-1 text-[8px]"
                 >
                   ✎
                 </button>
               )}
             </>
           )}
-          <span className="bg-[#041D48] text-[#E8C14B] px-2.5 py-1 border-2 border-white text-[9px]">
+          <span className="bg-[#22112C] text-[#E8C14B] px-2.5 py-1 border-2 border-white text-[9px]">
             {account.onlineElo} ELO
           </span>
         </div>
@@ -322,7 +322,7 @@ export const ModeSelectView: React.FC<ModeSelectViewProps> = ({
             <button
               type="button"
               onClick={onExportBackup}
-              className="rb-pixel-btn bg-[#2855FF] text-white px-2.5 py-1"
+              className="rb-pixel-btn bg-[#4A325A] text-white px-2.5 py-1"
             >
               BACKUP
             </button>
@@ -331,7 +331,7 @@ export const ModeSelectView: React.FC<ModeSelectViewProps> = ({
             <button
               type="button"
               onClick={onImportBackup}
-              className="rb-pixel-btn bg-[#2855FF] text-white px-2.5 py-1"
+              className="rb-pixel-btn bg-[#4A325A] text-white px-2.5 py-1"
             >
               RESTORE
             </button>
@@ -407,7 +407,7 @@ export const ModeSelectView: React.FC<ModeSelectViewProps> = ({
                 retroAudio.play('click');
                 onPickExhibition();
               }}
-              className="rb-pixel-btn bg-[#2855FF] text-white px-4 py-3 flex items-center justify-between gap-2 text-left"
+              className="rb-pixel-btn bg-[#4A325A] text-white px-4 py-3 flex items-center justify-between gap-2 text-left"
             >
               <span className="text-[10px]">EXHIBITION</span>
               <PixelPlayArrow color="#E8C14B" size={11} />
@@ -433,7 +433,7 @@ export const ModeSelectView: React.FC<ModeSelectViewProps> = ({
                 retroAudio.play('click');
                 onPickLeagues();
               }}
-              className="rb-pixel-btn bg-[#041D48] text-white px-3 py-2.5 text-[9px] text-center"
+              className="rb-pixel-btn bg-[#22112C] text-white px-3 py-2.5 text-[9px] text-center"
             >
               LEAGUES
             </button>
@@ -443,7 +443,7 @@ export const ModeSelectView: React.FC<ModeSelectViewProps> = ({
                 retroAudio.play('click');
                 onPickCustom();
               }}
-              className="rb-pixel-btn bg-[#041D48] text-white px-3 py-2.5 text-[9px] text-center"
+              className="rb-pixel-btn bg-[#22112C] text-white px-3 py-2.5 text-[9px] text-center"
             >
               CUSTOM TEAMS
             </button>
@@ -453,7 +453,7 @@ export const ModeSelectView: React.FC<ModeSelectViewProps> = ({
                 retroAudio.play('click');
                 onPickRankings();
               }}
-              className="rb-pixel-btn bg-[#041D48] text-[#E8C14B] px-3 py-2.5 text-[9px] text-center"
+              className="rb-pixel-btn bg-[#22112C] text-[#E8C14B] px-3 py-2.5 text-[9px] text-center"
             >
               RANKINGS
             </button>

@@ -370,9 +370,9 @@ export const LeaguesTourneysView: React.FC<LeaguesTourneysViewProps> = ({
   }
 
   return (
-    <div className="min-h-full w-full bg-[#2855FF] text-white p-4 sm:p-6 select-none">
+    <div className="min-h-full w-full bg-[#4A325A] text-white p-4 sm:p-6 select-none">
       <div className="max-w-6xl mx-auto space-y-5">
-        <div className="bg-[#062B66] border-2 border-white shadow-[3px_3px_0_#000] p-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="bg-[#2E1A39] border-2 border-white shadow-[3px_3px_0_#000] p-4 flex flex-wrap items-center justify-between gap-3">
           <div>
             <div className="text-[9px] text-[#E8C14B]">ASYNC LEAGUES &amp; BRACKETS</div>
             <h1 className="text-sm sm:text-lg text-white rb-shadow mt-1.5">
@@ -387,7 +387,7 @@ export const LeaguesTourneysView: React.FC<LeaguesTourneysViewProps> = ({
                 setTab('LEAGUES');
               }}
               className={`rb-pixel-btn px-3.5 py-2 text-[9px] ${
-                tab === 'LEAGUES' ? 'bg-[#E8C14B] text-black' : 'bg-[#062B66] text-white'
+                tab === 'LEAGUES' ? 'bg-[#E8C14B] text-black' : 'bg-[#2E1A39] text-white'
               }`}
             >
               ASYNC LEAGUES
@@ -399,7 +399,7 @@ export const LeaguesTourneysView: React.FC<LeaguesTourneysViewProps> = ({
                 setTab('TOURNEYS');
               }}
               className={`rb-pixel-btn px-3.5 py-2 text-[9px] ${
-                tab === 'TOURNEYS' ? 'bg-[#E8C14B] text-black' : 'bg-[#062B66] text-white'
+                tab === 'TOURNEYS' ? 'bg-[#E8C14B] text-black' : 'bg-[#2E1A39] text-white'
               }`}
             >
               TOURNAMENTS
@@ -407,7 +407,7 @@ export const LeaguesTourneysView: React.FC<LeaguesTourneysViewProps> = ({
             <button
               type="button"
               onClick={onBack}
-              className="rb-pixel-btn bg-[#062B66] text-white px-3.5 py-2 text-[9px]"
+              className="rb-pixel-btn bg-[#2E1A39] text-white px-3.5 py-2 text-[9px]"
             >
               ◀ BACK
             </button>
@@ -415,7 +415,7 @@ export const LeaguesTourneysView: React.FC<LeaguesTourneysViewProps> = ({
         </div>
 
         {notice && (
-          <div className="bg-[#062B66] border-2 border-[#E8C14B] px-4 py-2.5 text-[9px] text-[#E8C14B]">
+          <div className="bg-[#2E1A39] border-2 border-[#E8C14B] px-4 py-2.5 text-[9px] text-[#E8C14B]">
             {notice}
           </div>
         )}
@@ -424,7 +424,7 @@ export const LeaguesTourneysView: React.FC<LeaguesTourneysViewProps> = ({
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
             <form
               onSubmit={handleCreateTourney}
-              className="lg:col-span-5 bg-[#062B66] border-2 border-white p-5 shadow-[3px_3px_0_#000] space-y-4"
+              className="lg:col-span-5 bg-[#2E1A39] border-2 border-white p-5 shadow-[3px_3px_0_#000] space-y-4"
             >
               <div className="text-[10px] text-[#E8C14B]">CREATE BRACKET</div>
               <label className="block space-y-1.5">
@@ -434,7 +434,7 @@ export const LeaguesTourneysView: React.FC<LeaguesTourneysViewProps> = ({
                   maxLength={32}
                   value={tourName}
                   onChange={(e) => setTourName(e.target.value)}
-                  className="w-full bg-[#062B66] border-2 border-white px-3 py-2 text-[10px] text-white"
+                  className="w-full bg-[#2E1A39] border-2 border-white px-3 py-2 text-[10px] text-white"
                 />
               </label>
 
@@ -454,7 +454,7 @@ export const LeaguesTourneysView: React.FC<LeaguesTourneysViewProps> = ({
                       type="button"
                       onClick={() => setTourFormat(f.id)}
                       className={`rb-pixel-btn py-2 text-[8px] ${
-                        tourFormat === f.id ? 'bg-[#E8C14B] text-black' : 'bg-[#062B66] text-white'
+                        tourFormat === f.id ? 'bg-[#E8C14B] text-black' : 'bg-[#2E1A39] text-white'
                       }`}
                     >
                       {f.label}
@@ -474,7 +474,7 @@ export const LeaguesTourneysView: React.FC<LeaguesTourneysViewProps> = ({
                     onChange={(e) =>
                       setTourSize(Math.max(2, Math.min(256, Number(e.target.value) || 8)))
                     }
-                    className="w-full bg-[#062B66] border-2 border-white px-3 py-2 text-[10px] text-[#E8C14B]"
+                    className="w-full bg-[#2E1A39] border-2 border-white px-3 py-2 text-[10px] text-[#E8C14B]"
                   />
                 </label>
                 <label className="block space-y-1">
@@ -486,7 +486,7 @@ export const LeaguesTourneysView: React.FC<LeaguesTourneysViewProps> = ({
                     step={5}
                     value={tourStake}
                     onChange={(e) => setTourStake(Math.max(0, Number(e.target.value) || 0))}
-                    className="w-full bg-[#062B66] border-2 border-white px-3 py-2 text-[10px] text-[#4ADE80]"
+                    className="w-full bg-[#2E1A39] border-2 border-white px-3 py-2 text-[10px] text-[#4ADE80]"
                   />
                 </label>
               </div>
@@ -495,7 +495,7 @@ export const LeaguesTourneysView: React.FC<LeaguesTourneysViewProps> = ({
                 <select
                   value={tourEra}
                   onChange={(e) => setTourEra(e.target.value as 'HIGH_SCHOOL' | 'COLLEGE' | 'NFL')}
-                  className="w-full max-w-full min-w-0 truncate bg-[#062B66] border-2 border-white px-2.5 py-2 text-[9px] text-white"
+                  className="w-full max-w-full min-w-0 truncate bg-[#2E1A39] border-2 border-white px-2.5 py-2 text-[9px] text-white"
                 >
                   <option value="HIGH_SCHOOL">HIGH SCHOOL</option>
                   <option value="COLLEGE">COLLEGE</option>
@@ -504,7 +504,7 @@ export const LeaguesTourneysView: React.FC<LeaguesTourneysViewProps> = ({
                 <select
                   value={playPos}
                   onChange={(e) => setPlayPos(e.target.value as Position)}
-                  className="w-full max-w-full min-w-0 truncate bg-[#062B66] border-2 border-white px-2.5 py-2 text-[9px] text-[#E8C14B]"
+                  className="w-full max-w-full min-w-0 truncate bg-[#2E1A39] border-2 border-white px-2.5 py-2 text-[9px] text-[#E8C14B]"
                 >
                   {(
                     ['QB', 'RB', 'WR', 'TE', 'OL', 'DL', 'LB', 'DB', 'K', 'P', 'KR', 'PR'] as Position[]
@@ -516,7 +516,7 @@ export const LeaguesTourneysView: React.FC<LeaguesTourneysViewProps> = ({
                 </select>
               </div>
 
-              <label className="flex items-center justify-between gap-2 bg-[#062B66] border-2 border-white px-3 py-2 text-[8px] cursor-pointer">
+              <label className="flex items-center justify-between gap-2 bg-[#2E1A39] border-2 border-white px-3 py-2 text-[8px] cursor-pointer">
                 <span className="text-white">EVEN TEAMS (7/7 PARITY)</span>
                 <input
                   type="checkbox"
@@ -533,7 +533,7 @@ export const LeaguesTourneysView: React.FC<LeaguesTourneysViewProps> = ({
               </button>
             </form>
 
-            <div className="lg:col-span-7 bg-[#062B66] border-2 border-white p-5 shadow-[3px_3px_0_#000] space-y-4">
+            <div className="lg:col-span-7 bg-[#2E1A39] border-2 border-white p-5 shadow-[3px_3px_0_#000] space-y-4">
               {!activeTour ? (
                 <div className="text-center py-12 text-[9px] text-white/75 leading-relaxed">
                   CREATE A TOURNAMENT BRACKET ON THE LEFT!
@@ -545,7 +545,7 @@ export const LeaguesTourneysView: React.FC<LeaguesTourneysViewProps> = ({
                       <div className="text-[10px] text-[#E8C14B] flex items-center gap-2">
                         <span>{activeTour.name.toUpperCase()}</span>
                         {activeTour.evenTeams && (
-                          <span className="px-1.5 py-0.5 bg-[#062B66] border border-[#38BDF8] text-[#38BDF8] text-[7px]">
+                          <span className="px-1.5 py-0.5 bg-[#2E1A39] border border-[#38BDF8] text-[#38BDF8] text-[7px]">
                             EVEN TEAMS
                           </span>
                         )}
@@ -559,7 +559,7 @@ export const LeaguesTourneysView: React.FC<LeaguesTourneysViewProps> = ({
                       <button
                         type="button"
                         onClick={() => setTourViewMode(tourViewMode === 'BRACKET' ? 'LIST' : 'BRACKET')}
-                        className="rb-pixel-btn px-2.5 py-2 bg-[#062B66] text-[#38BDF8] text-[8px]"
+                        className="rb-pixel-btn px-2.5 py-2 bg-[#2E1A39] text-[#38BDF8] text-[8px]"
                       >
                         {tourViewMode === 'BRACKET' ? 'LIST VIEW' : 'BRACKET VIEW'}
                       </button>
@@ -600,7 +600,7 @@ export const LeaguesTourneysView: React.FC<LeaguesTourneysViewProps> = ({
                               saveTournaments(nextList);
                               retroAudio.play('click');
                             }}
-                            className="rb-pixel-btn px-3 py-2 bg-[#2855FF] text-white text-[8px]"
+                            className="rb-pixel-btn px-3 py-2 bg-[#4A325A] text-white text-[8px]"
                           >
                             ADVANCE RD
                           </button>
@@ -639,7 +639,7 @@ export const LeaguesTourneysView: React.FC<LeaguesTourneysViewProps> = ({
                               const expectedSlots = Math.max(1, Math.pow(2, totalRounds - rd));
                               return (
                                 <div key={rd} className="flex-1 min-w-[150px] flex flex-col gap-2">
-                                  <div className="bg-[#062B66] border-2 border-[#E8C14B] px-2 py-1 text-center text-[7px] text-[#E8C14B]">
+                                  <div className="bg-[#2E1A39] border-2 border-[#E8C14B] px-2 py-1 text-center text-[7px] text-[#E8C14B]">
                                     {getRoundTitle(rd)}
                                   </div>
                                   <div className="flex-1 flex flex-col justify-around gap-2">
@@ -650,7 +650,7 @@ export const LeaguesTourneysView: React.FC<LeaguesTourneysViewProps> = ({
                                           return (
                                             <div
                                               key={m.id}
-                                              className={`bg-[#062B66] border-2 p-2 space-y-1 text-[7px] ${
+                                              className={`bg-[#2E1A39] border-2 p-2 space-y-1 text-[7px] ${
                                                 isUser ? 'border-[#E8C14B]' : 'border-white/50'
                                               }`}
                                             >
@@ -684,7 +684,7 @@ export const LeaguesTourneysView: React.FC<LeaguesTourneysViewProps> = ({
                                       : Array.from({ length: Math.min(8, expectedSlots) }).map((_, sIdx) => (
                                           <div
                                             key={`tbd_${rd}_${sIdx}`}
-                                            className="bg-[#062B66]/50 border border-dashed border-white/30 p-2 text-[7px] text-white/40 text-center"
+                                            className="bg-[#2E1A39]/50 border border-dashed border-white/30 p-2 text-[7px] text-white/40 text-center"
                                           >
                                             TBD VS TBD
                                           </div>
@@ -705,7 +705,7 @@ export const LeaguesTourneysView: React.FC<LeaguesTourneysViewProps> = ({
                         .map((m) => (
                           <div
                             key={m.id}
-                            className="bg-[#062B66] border-2 border-white/40 px-3 py-2 flex items-center justify-between text-[8px]"
+                            className="bg-[#2E1A39] border-2 border-white/40 px-3 py-2 flex items-center justify-between text-[8px]"
                           >
                             <div className="flex items-center gap-2 min-w-0">
                               <span className="text-[#E8C14B]">R{m.round}</span>
@@ -741,7 +741,7 @@ export const LeaguesTourneysView: React.FC<LeaguesTourneysViewProps> = ({
             <div className="lg:col-span-5 space-y-4">
               <form
                 onSubmit={handleCreateLeague}
-                className="bg-[#062B66] border-2 border-white p-5 shadow-[3px_3px_0_#000] space-y-3"
+                className="bg-[#2E1A39] border-2 border-white p-5 shadow-[3px_3px_0_#000] space-y-3"
               >
                 <div className="text-[10px] text-[#E8C14B]">HOST ASYNC WEEKLY LEAGUE</div>
                 <p className="text-[8px] text-white/80 leading-relaxed">
@@ -753,13 +753,13 @@ export const LeaguesTourneysView: React.FC<LeaguesTourneysViewProps> = ({
                   placeholder="LEAGUE NAME..."
                   value={leagueName}
                   onChange={(e) => setLeagueName(e.target.value)}
-                  className="w-full bg-[#062B66] border-2 border-white px-3 py-2 text-[9px] text-white"
+                  className="w-full bg-[#2E1A39] border-2 border-white px-3 py-2 text-[9px] text-white"
                 />
                 <div className="grid grid-cols-2 gap-2 min-w-0">
                   <select
                     value={leagueWindowHours}
                     onChange={(e) => setLeagueWindowHours(Number(e.target.value) === 24 ? 24 : 48)}
-                    className="w-full max-w-full min-w-0 truncate bg-[#062B66] border-2 border-white px-2.5 py-2 text-[8px] text-white"
+                    className="w-full max-w-full min-w-0 truncate bg-[#2E1A39] border-2 border-white px-2.5 py-2 text-[8px] text-white"
                   >
                     <option value={24}>24H WINDOW</option>
                     <option value={48}>48H WINDOW</option>
@@ -767,7 +767,7 @@ export const LeaguesTourneysView: React.FC<LeaguesTourneysViewProps> = ({
                   <select
                     value={playPos}
                     onChange={(e) => setPlayPos(e.target.value as Position)}
-                    className="w-full max-w-full min-w-0 truncate bg-[#062B66] border-2 border-white px-2.5 py-2 text-[8px] text-[#E8C14B]"
+                    className="w-full max-w-full min-w-0 truncate bg-[#2E1A39] border-2 border-white px-2.5 py-2 text-[8px] text-[#E8C14B]"
                   >
                     {(
                       ['QB', 'RB', 'WR', 'TE', 'OL', 'DL', 'LB', 'DB', 'K', 'P', 'KR', 'PR'] as Position[]
@@ -785,7 +785,7 @@ export const LeaguesTourneysView: React.FC<LeaguesTourneysViewProps> = ({
                     max={100}
                     value={leagueStake}
                     onChange={(e) => setLeagueStake(Math.max(0, Number(e.target.value) || 0))}
-                    className="w-24 bg-[#062B66] border-2 border-white px-3 py-2 text-[9px] text-[#E8C14B]"
+                    className="w-24 bg-[#2E1A39] border-2 border-white px-3 py-2 text-[9px] text-[#E8C14B]"
                     title="Staked ELO per match"
                   />
                   <button
@@ -797,7 +797,7 @@ export const LeaguesTourneysView: React.FC<LeaguesTourneysViewProps> = ({
                 </div>
               </form>
 
-              <WireBox title="JOIN BY INVITE CODE" stageBg="#2855FF">
+              <WireBox title="JOIN BY INVITE CODE" stageBg="#392751">
                 <div className="flex gap-2 pt-1">
                   <input
                     type="text"
@@ -805,7 +805,7 @@ export const LeaguesTourneysView: React.FC<LeaguesTourneysViewProps> = ({
                     placeholder="INVITE CODE"
                     value={leagueCodeInput}
                     onChange={(e) => setLeagueCodeInput(e.target.value.toUpperCase())}
-                    className="flex-1 bg-[#062B66] border-2 border-white px-3 py-2 text-[10px] text-white uppercase"
+                    className="flex-1 bg-[#2E1A39] border-2 border-white px-3 py-2 text-[10px] text-white uppercase"
                   />
                   <button
                     type="button"
@@ -820,7 +820,7 @@ export const LeaguesTourneysView: React.FC<LeaguesTourneysViewProps> = ({
 
             <div className="lg:col-span-7 space-y-3">
               {leagues.length === 0 ? (
-                <div className="bg-[#062B66] border-2 border-white p-8 text-center text-[9px] text-white/80 leading-relaxed">
+                <div className="bg-[#2E1A39] border-2 border-white p-8 text-center text-[9px] text-white/80 leading-relaxed">
                   NO ACTIVE CUSTOM LEAGUES YET — CREATE ONE OR ENTER AN INVITE CODE!
                 </div>
               ) : (
@@ -835,7 +835,7 @@ export const LeaguesTourneysView: React.FC<LeaguesTourneysViewProps> = ({
                   return (
                     <div
                       key={lg.id}
-                      className="bg-[#062B66] border-2 border-white p-4 shadow-[3px_3px_0_#000] space-y-3"
+                      className="bg-[#2E1A39] border-2 border-white p-4 shadow-[3px_3px_0_#000] space-y-3"
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-white/25 pb-2">
                         <div>
@@ -872,7 +872,7 @@ export const LeaguesTourneysView: React.FC<LeaguesTourneysViewProps> = ({
                               setLeagues(checked.leagues);
                               if (checked.changed) saveLeagues(checked.leagues);
                             }}
-                            className="rb-pixel-btn px-2.5 py-1.5 bg-[#062B66] text-white text-[8px]"
+                            className="rb-pixel-btn px-2.5 py-1.5 bg-[#2E1A39] text-white text-[8px]"
                           >
                             REFRESH
                           </button>
@@ -880,7 +880,7 @@ export const LeaguesTourneysView: React.FC<LeaguesTourneysViewProps> = ({
                       </div>
 
                       {lg.weeklyMatchups.filter((m) => m.week === lg.currentWeek).length > 0 && (
-                        <div className="bg-[#062B66] border-2 border-white/30 p-2.5 space-y-1.5">
+                        <div className="bg-[#2E1A39] border-2 border-white/30 p-2.5 space-y-1.5">
                           <div className="text-[8px] text-[#E8C14B]">
                             WK {lg.currentWeek} SCHEDULE
                           </div>
@@ -912,7 +912,7 @@ export const LeaguesTourneysView: React.FC<LeaguesTourneysViewProps> = ({
                           .map((m) => (
                             <div
                               key={m.accountId}
-                              className="bg-[#062B66] border border-white/30 px-2.5 py-1.5 flex items-center justify-between text-[8px]"
+                              className="bg-[#2E1A39] border border-white/30 px-2.5 py-1.5 flex items-center justify-between text-[8px]"
                             >
                               <span className="text-white truncate">
                                 {m.handle.toUpperCase()} ({getTeamById(m.snapshot.teamId).shortName} ·{' '}

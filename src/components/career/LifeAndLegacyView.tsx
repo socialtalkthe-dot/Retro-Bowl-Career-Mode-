@@ -162,7 +162,7 @@ export const LifeAndLegacyView: React.FC<LifeAndLegacyViewProps> = ({
   return (
     <div className="max-w-[1200px] w-full mx-auto px-4 py-6 flex flex-col gap-5 select-none">
       {/* Header Banner */}
-      <div className="bg-[#062B66] border-2 border-white shadow-[3px_3px_0_#000] p-4 flex flex-wrap items-center justify-between gap-4">
+      <div className="bg-[#2E1A39] border-2 border-white shadow-[3px_3px_0_#000] p-4 flex flex-wrap items-center justify-between gap-4">
         <div>
           <div className="text-[11px] text-[#E8C14B]">STATS · LIFESTYLE · TROPHIES</div>
           <h1 className="text-base sm:text-lg text-white rb-shadow mt-1.5">
@@ -180,7 +180,7 @@ export const LifeAndLegacyView: React.FC<LifeAndLegacyViewProps> = ({
                 retroAudio.play('click');
                 onBack();
               }}
-              className="rb-pixel-btn bg-[#2855FF] text-white px-3 py-2 text-[11px] sm:text-xs"
+              className="rb-pixel-btn bg-[#4A325A] text-white px-3 py-2 text-[11px] sm:text-xs"
             >
               ◀ HUB
             </button>
@@ -194,7 +194,7 @@ export const LifeAndLegacyView: React.FC<LifeAndLegacyViewProps> = ({
                 setTab(t);
               }}
               className={`rb-pixel-btn px-3.5 py-2 text-[11px] sm:text-xs ${
-                tab === t ? 'bg-[#E8C14B] text-black' : 'bg-[#062B66] text-white'
+                tab === t ? 'bg-[#E8C14B] text-black' : 'bg-[#2E1A39] text-white'
               }`}
             >
               {t === 'STATS' ? 'STATS' : t === 'SHOP' ? 'LIFESTYLE' : 'TROPHIES'}
@@ -209,7 +209,7 @@ export const LifeAndLegacyView: React.FC<LifeAndLegacyViewProps> = ({
             {summaryCards.map((c) => (
               <div
                 key={c.label}
-                className="bg-[#062B66] border-2 border-white shadow-[3px_3px_0_#000] p-4"
+                className="bg-[#2E1A39] border-2 border-white shadow-[3px_3px_0_#000] p-4"
               >
                 <div className="text-[10px] sm:text-[11px] text-[#E8C14B]">{c.label}</div>
                 <div className="text-lg sm:text-xl text-white mt-2 tabular-nums">{c.value}</div>
@@ -219,9 +219,9 @@ export const LifeAndLegacyView: React.FC<LifeAndLegacyViewProps> = ({
           </div>
 
           <WireBox title={isCoach ? 'COACH TEAM STAT SPLITS' : `CAREER STAT SPLITS (${pos})`}>
-            <div className="bg-[#062B66] border-2 border-white/60 overflow-x-auto">
+            <div className="bg-[#2E1A39] border-2 border-white/60 overflow-x-auto">
               <table className="w-full text-left text-[11px] sm:text-xs">
-                <thead className="border-b-2 border-white text-[#E8C14B] bg-[#062B66]">
+                <thead className="border-b-2 border-white text-[#E8C14B] bg-[#2E1A39]">
                   <tr>
                     {splitHeaders.map((hdr, idx) => (
                       <th key={hdr} className={`py-3 px-3 ${idx === 0 ? '' : 'text-right'}`}>
@@ -245,7 +245,7 @@ export const LifeAndLegacyView: React.FC<LifeAndLegacyViewProps> = ({
 
       {tab === 'SHOP' && (
         <div className="flex flex-col gap-5">
-          <div className="bg-[#062B66] border-2 border-white shadow-[3px_3px_0_#000] flex flex-wrap items-center justify-between gap-4 px-5 py-4">
+          <div className="bg-[#2E1A39] border-2 border-white shadow-[3px_3px_0_#000] flex flex-wrap items-center justify-between gap-4 px-5 py-4">
             <div>
               <div className="text-[10px] text-white/75">AVAILABLE CASH</div>
               <div className="text-lg sm:text-2xl text-[#4ADE80] mt-1 tabular-nums">
@@ -263,7 +263,7 @@ export const LifeAndLegacyView: React.FC<LifeAndLegacyViewProps> = ({
                     setShopCat(cat);
                   }}
                   className={`rb-pixel-btn px-3 py-2 text-[10px] sm:text-[11px] ${
-                    shopCat === cat ? 'bg-[#E8C14B] text-black' : 'bg-[#062B66] text-white'
+                    shopCat === cat ? 'bg-[#E8C14B] text-black' : 'bg-[#2E1A39] text-white'
                   }`}
                 >
                   {cat}
@@ -273,12 +273,12 @@ export const LifeAndLegacyView: React.FC<LifeAndLegacyViewProps> = ({
           </div>
 
           {notice && (
-            <div className="bg-[#062B66] border-2 border-[#E8C14B] px-4 py-2.5 text-[11px] sm:text-xs text-[#E8C14B]">
+            <div className="bg-[#2E1A39] border-2 border-[#E8C14B] px-4 py-2.5 text-[11px] sm:text-xs text-[#E8C14B]">
               {notice}
             </div>
           )}
 
-          <div className="bg-[#062B66] border-2 border-white px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="bg-[#2E1A39] border-2 border-white px-4 py-3 flex flex-wrap items-center justify-between gap-3">
             <div className="text-[10px] sm:text-[11px] text-[#38BDF8]">
               LIFESTYLE PERKS ({ownedIds.length} OWNED)
             </div>
@@ -302,7 +302,7 @@ export const LifeAndLegacyView: React.FC<LifeAndLegacyViewProps> = ({
               return (
                 <div
                   key={item.id}
-                  className="bg-[#062B66] border-2 border-white shadow-[3px_3px_0_#000] p-4 flex flex-col justify-between gap-3"
+                  className="bg-[#2E1A39] border-2 border-white shadow-[3px_3px_0_#000] p-4 flex flex-col justify-between gap-3"
                 >
                   <div>
                     <div className="flex items-start justify-between gap-2">
@@ -322,7 +322,7 @@ export const LifeAndLegacyView: React.FC<LifeAndLegacyViewProps> = ({
                           : ''}
                     </div>
                     {item.perkLabel && (
-                      <div className="mt-2 inline-block px-2 py-1 bg-[#062B66] border border-[#38BDF8] text-[10px] text-[#38BDF8]">
+                      <div className="mt-2 inline-block px-2 py-1 bg-[#2E1A39] border border-[#38BDF8] text-[10px] text-[#38BDF8]">
                         {item.perkLabel.toUpperCase()}
                       </div>
                     )}
@@ -347,7 +347,7 @@ export const LifeAndLegacyView: React.FC<LifeAndLegacyViewProps> = ({
       {tab === 'LEGACY' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
           <div className="lg:col-span-5 flex flex-col gap-4">
-            <div className="bg-[#062B66] border-2 border-[#E8C14B] shadow-[3px_3px_0_#000] p-5 space-y-3">
+            <div className="bg-[#2E1A39] border-2 border-[#E8C14B] shadow-[3px_3px_0_#000] p-5 space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <div>
                   <div className="text-[10px] sm:text-[11px] text-[#E8C14B]">CAREER LEGACY SCORE</div>
@@ -375,7 +375,7 @@ export const LifeAndLegacyView: React.FC<LifeAndLegacyViewProps> = ({
             </div>
 
             <WireBox title="TROPHY CASE">
-              <div className="bg-[#062B66] border-2 border-white/60 p-3.5 space-y-3">
+              <div className="bg-[#2E1A39] border-2 border-white/60 p-3.5 space-y-3">
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-2">
                   {legacyBreakdown.trophyCase.map((slot) => (
                     <div
@@ -383,7 +383,7 @@ export const LifeAndLegacyView: React.FC<LifeAndLegacyViewProps> = ({
                       className={`border px-3 py-2 flex items-center justify-between gap-2 ${
                         slot.earned
                           ? 'bg-[#14532D] border-[#4ADE80] text-white'
-                          : 'bg-[#062B66] border-white/25 text-white/55'
+                          : 'bg-[#2E1A39] border-white/25 text-white/55'
                       }`}
                     >
                       <div className="min-w-0">
@@ -419,7 +419,7 @@ export const LifeAndLegacyView: React.FC<LifeAndLegacyViewProps> = ({
             </WireBox>
 
             <WireBox title="MILESTONES & TRAITS">
-              <div className="bg-[#062B66] border-2 border-white/60 p-4 space-y-2">
+              <div className="bg-[#2E1A39] border-2 border-white/60 p-4 space-y-2">
                 <div className="flex items-center gap-3">
                   <RetroSprite name="spr_medals" frame={0} scale={2} alt="Medals" />
                   <span className="text-[11px] text-[#4ADE80]">TRAITS</span>
@@ -444,7 +444,7 @@ export const LifeAndLegacyView: React.FC<LifeAndLegacyViewProps> = ({
 
           <div className="lg:col-span-7">
             <WireBox title="HIGH SCHOOL -> COLLEGE -> NFL TIMELINE">
-              <div className="bg-[#062B66] border-2 border-white/60 p-4 space-y-4">
+              <div className="bg-[#2E1A39] border-2 border-white/60 p-4 space-y-4">
                 {legacyBreakdown.eraTimeline.map((eraNode) => {
                   const stEra = eraNode.stats;
                   const eraYds = Math.round((stEra?.passYards || 0) + (stEra?.rushYards || 0) + (stEra?.recYards || 0));
@@ -454,10 +454,10 @@ export const LifeAndLegacyView: React.FC<LifeAndLegacyViewProps> = ({
                       key={eraNode.era}
                       className={`border-2 p-3.5 space-y-2.5 ${
                         eraNode.isCurrent
-                          ? 'bg-[#062B66] border-[#E8C14B]'
+                          ? 'bg-[#2E1A39] border-[#E8C14B]'
                           : eraNode.reached
-                            ? 'bg-[#062B66]/85 border-white/55'
-                            : 'bg-[#062B66]/40 border-white/20 opacity-60'
+                            ? 'bg-[#2E1A39]/85 border-white/55'
+                            : 'bg-[#2E1A39]/40 border-white/20 opacity-60'
                       }`}
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/20 pb-2">
@@ -475,7 +475,7 @@ export const LifeAndLegacyView: React.FC<LifeAndLegacyViewProps> = ({
                       </div>
 
                       {eraNode.currentTeam && (
-                        <div className="flex items-center justify-between gap-3 bg-[#062B66] border border-[#E8C14B]/70 px-3 py-2">
+                        <div className="flex items-center justify-between gap-3 bg-[#2E1A39] border border-[#E8C14B]/70 px-3 py-2">
                           <div className="flex items-center gap-2.5 min-w-0">
                             <TeamLogo team={eraNode.currentTeam} size="xs" />
                             <span className="text-[10px] sm:text-[11px] text-white truncate">
@@ -495,7 +495,7 @@ export const LifeAndLegacyView: React.FC<LifeAndLegacyViewProps> = ({
                       {eraNode.entries.map(({ entry, team }, idx) => (
                         <div
                           key={`${entry.season}_${idx}`}
-                          className="border border-white/25 bg-[#062B66]/70 px-3 py-2 space-y-1"
+                          className="border border-white/25 bg-[#2E1A39]/70 px-3 py-2 space-y-1"
                         >
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <div className="flex items-center gap-2 min-w-0">
@@ -603,7 +603,7 @@ const StatRow: React.FC<{
   }
 
   return (
-    <tr className={highlight ? 'bg-[#062B66] text-white' : 'text-white/85'}>
+    <tr className={highlight ? 'bg-[#2E1A39] text-white' : 'text-white/85'}>
       <td className="py-2.5 px-3">{label}</td>
       <td className="py-2.5 px-3 text-right">{g}</td>
       {cells.map((val, idx) => (

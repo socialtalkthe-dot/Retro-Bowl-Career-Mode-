@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BroadcastNetwork,
   CareerEra,
@@ -33,6 +33,7 @@ import { MoraleFace } from '../shared/RetroUi';
 import { getTeamPixelCrestDataUrl } from '../../engine/pixelCrests';
 import { getConferenceEmblemCanvas } from '../../engine/conferenceEmblems';
 import { resolveNormalizedTeamLogoUrl, resolveTeamColors } from '../../data/teams';
+import { retroAudio } from '../../audio/retroAudio';
 
 interface OnlineMultiplayerFrameConfig {
   role: 'HOST' | 'GUEST';
@@ -197,6 +198,8 @@ const DISGUISE_OPTIONS: DisguiseShell[] = [
 
 export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
   era = 'NFL',
+  eraLabel = '',
+  weatherLabel = '',
   myTeam,
   oppTeam,
   awayRank,
@@ -264,6 +267,13 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
   const [isPaused, setIsPaused] = useState(false);
   const [sidelineWatch, setSidelineWatch] = useState(false);
   const [phaseSummary, setPhaseSummary] = useState<string | null>(null);
+  const [lightMode, setLightMode] = useState<'AUTO' | 'NIGHT' | 'DUSK' | 'DAY'>('AUTO');
+  const [chirpOpen, setChirpOpen] = useState(false);
+  const [chirpDraft, setChirpDraft] = useState('');
+  const [chirpCount, setChirpCount] = useState(0);
+  const [chirpBanner, setChirpBanner] = useState<{ text: string; spicy: boolean; sub?: string } | null>(null);
+  const [fumbleBanner, setFumbleBanner] = useState<string | null>(null);
+  const hornPlayedRef = useRef(false);
   const [conversionPrompt, setConversionPrompt] = useState<{
     awayScore: number;
     homeScore: number;
@@ -1254,6 +1264,13 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
           userCommitted: Boolean(rawPen.userCommitted),
           isPreSnap: Boolean(rawPen.isPreSnap),
         });
+      } else if (data.type === 'RB_FUMBLE_RETURN') {
+        const rawFR = data as unknown as { isUserTeam?: boolean };
+        retroAudio.playFumbleScoop();
+        setFumbleBanner(
+          rawFR.isUserTeam ? 'FUMBLE RECOVERED — RUN IT BACK!' : 'DEFENSE SCOOP & RUN!'
+        );
+        window.setTimeout(() => setFumbleBanner(null), 2800);
       } else if (data.type === 'RB_DEFENSE_ADAPTED') {
         const rawAd = data as unknown as { level?: number; playName?: string };
         const lvl = typeof rawAd.level === 'number' ? rawAd.level : 1;
@@ -1546,6 +1563,49 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
   const possessingShortName =
     liveState.possession === 'home' ? homeTeam.shortName : awayTeam.shortName;
 
+  const effectiveLighting = useMemo(() => {
+    if (lightMode !== 'AUTO') return lightMode;
+    const wLow = (weatherLabel || '').toLowerCase();
+    if (isPlayoff || wLow.includes('night') || eraLabel.includes('HS')) return 'NIGHT';
+    if (wLow.includes('rain') || wLow.includes('storm') || wLow.includes('fog')) return 'DUSK';
+    return 'DAY';
+  }, [lightMode, weatherLabel, isPlayoff, eraLabel]);
+
+  useEffect(() => {
+    if (gameLoaded && !hornPlayedRef.current && practiceMode === 0 && effectiveLighting === 'NIGHT') {
+      hornPlayedRef.current = true;
+      retroAudio.playStadiumHorn();
+    }
+  }, [gameLoaded, practiceMode, effectiveLighting]);
+
+  const fireInGameChirp = (rawText: string) => {
+    const text = rawText.trim().slice(0, 72);
+    if (!text) return;
+    const nextCount = chirpCount + 1;
+    setChirpCount(nextCount);
+    const spicy = /small|weak|trash|easy|locked|cook|blind|refs|cry|sleep|sit/i.test(text);
+    const flagged = nextCount >= 3 && Math.random() < 0.35;
+    retroAudio.playTrashTalk(spicy || flagged);
+    setChirpBanner({
+      text: `${playerName.split(' ').pop()?.toUpperCase() || 'YOU'}: "${text.toUpperCase()}"`,
+      spicy: spicy || flagged,
+      sub: flagged
+        ? 'REF WARNING: KEEP CHIRPING & YOU DRAW A TAUNTING FLAG!'
+        : spicy
+          ? 'CROWD ERUPTS · OPPONENT RATTLED!'
+          : 'SIDELINE FIRED UP!',
+    });
+    setChirpDraft('');
+    setChirpOpen(false);
+    window.setTimeout(() => setChirpBanner(null), 3200);
+    try {
+      iframeRef.current?.focus();
+      iframeRef.current?.contentWindow?.focus();
+    } catch {
+      // ignore focus restrictions
+    }
+  };
+
   return (
     <div className="fixed inset-0 w-screen h-screen overflow-hidden bg-[#070B14] flex flex-col select-none">
       {/* Unobstructed Full-Bleed Stadium Field Stage with Floating Stands Overlay */}
@@ -1560,6 +1620,98 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
           }
         }}
       >
+        {/* Atmospheric Stadium Lighting Layer (pointer-events-none so gameplay stays 100% responsive) */}
+        <div
+          className="absolute inset-0 z-10 pointer-events-none transition-all duration-700"
+          style={
+            effectiveLighting === 'NIGHT'
+              ? {
+                  background:
+                    'radial-gradient(ellipse at 12% 0%, rgba(255,244,210,0.20) 0%, rgba(255,244,210,0) 46%), radial-gradient(ellipse at 88% 0%, rgba(255,244,210,0.20) 0%, rgba(255,244,210,0) 46%), radial-gradient(ellipse at 50% 52%, rgba(0,0,0,0) 48%, rgba(3,7,20,0.46) 100%)',
+                }
+              : effectiveLighting === 'DUSK'
+                ? {
+                    background:
+                      'linear-gradient(180deg, rgba(251,146,60,0.22) 0%, rgba(124,45,18,0.08) 38%, rgba(15,23,42,0.26) 100%)',
+                  }
+                : {
+                    background:
+                      'radial-gradient(ellipse at 50% -10%, rgba(254,249,195,0.16) 0%, rgba(254,249,195,0) 58%)',
+                  }
+          }
+        />
+
+        {/* Floating In-Game Trash Talk / Fumble Return Callout Banners */}
+        {fumbleBanner && (
+          <div className="absolute top-14 left-1/2 -translate-x-1/2 z-40 px-4 py-1.5 bg-[#7F1D1D]/95 border-2 border-[#FDE047] text-[#FDE047] text-xs sm:text-sm font-bold tracking-wider shadow-[0_4px_0_#000] pointer-events-none animate-bounce">
+            {fumbleBanner}
+          </div>
+        )}
+        {chirpBanner && (
+          <div
+            className={`absolute top-14 left-1/2 -translate-x-1/2 z-40 px-4 py-2 border-2 shadow-[0_4px_0_#000] pointer-events-none text-center max-w-[90vw] ${
+              chirpBanner.spicy
+                ? 'bg-[#7F1D1D]/95 border-[#FDE047] text-white'
+                : 'bg-[#062B66]/95 border-[#7CE8A8] text-white'
+            }`}
+          >
+            <div className="text-[11px] sm:text-xs font-bold tracking-wide">{chirpBanner.text}</div>
+            {chirpBanner.sub && (
+              <div className="text-[8px] text-[#FDE047] mt-0.5 tracking-wider">{chirpBanner.sub}</div>
+            )}
+          </div>
+        )}
+
+        {/* Quick In-Game Trash Talk Composer */}
+        {chirpOpen && practiceMode === 0 && (
+          <div className="absolute top-10 right-3 z-40 w-[300px] sm:w-[340px] bg-[#1E0A0E]/95 border-2 border-[#EF4444] p-2.5 shadow-[0_4px_0_#000] space-y-2 pointer-events-auto">
+            <div className="flex items-center justify-between">
+              <span className="text-[9px] text-[#FDE047] tracking-wider">SIDELINE TRASH TALK</span>
+              <button
+                type="button"
+                onClick={() => setChirpOpen(false)}
+                className="text-[9px] text-white/75 hover:text-white cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+            <div className="flex flex-wrap gap-1">
+              {['TOO SMALL!', 'LIGHT WORK!', 'SEND TWO!', 'LOCKED UP!'].map((chip) => (
+                <button
+                  key={chip}
+                  type="button"
+                  onClick={() => fireInGameChirp(chip)}
+                  className="px-2 py-1 bg-[#45141C] hover:bg-[#DC2626] border border-white/40 text-[8px] text-white cursor-pointer"
+                >
+                  {chip}
+                </button>
+              ))}
+            </div>
+            <div className="flex gap-1.5">
+              <input
+                type="text"
+                maxLength={72}
+                value={chirpDraft}
+                onChange={(e) => setChirpDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  e.stopPropagation();
+                  if (e.key === 'Enter' && chirpDraft.trim()) fireInGameChirp(chirpDraft);
+                }}
+                placeholder="Say whatever you want..."
+                className="flex-1 min-w-0 px-2 py-1 bg-black/70 border border-white/50 text-[10px] text-white focus:outline-none focus:border-[#E8C14B]"
+              />
+              <button
+                type="button"
+                disabled={!chirpDraft.trim()}
+                onClick={() => fireInGameChirp(chirpDraft)}
+                className="px-2.5 py-1 bg-[#DC2626] border border-white text-[9px] text-white cursor-pointer disabled:opacity-40"
+              >
+                SAY
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Clean Floating Retro Bowl Stands HUD (Top-Left Player/Team Statline + Top-Right Controls) */}
         <div className="absolute top-1.5 inset-x-2.5 sm:inset-x-4 z-30 flex items-start justify-between gap-2 pointer-events-none">
           <div className="flex items-center gap-2 bg-[#040812]/72 border border-white/25 px-2.5 py-1 shadow-[0_2px_0_rgba(0,0,0,0.85)] min-w-0">
@@ -1667,6 +1819,40 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
                 REPLAY
               </button>
             ) : null)}
+
+            {practiceMode === 0 && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    retroAudio.play('click');
+                    const order: Array<'AUTO' | 'NIGHT' | 'DUSK' | 'DAY'> = ['AUTO', 'NIGHT', 'DUSK', 'DAY'];
+                    const nextMode = order[(order.indexOf(lightMode) + 1) % order.length];
+                    setLightMode(nextMode);
+                    if (nextMode === 'NIGHT') retroAudio.playStadiumHorn();
+                  }}
+                  title="Cycle stadium lighting atmosphere"
+                  className="px-2 py-0.5 bg-[#040812]/80 border border-white/60 text-[9px] text-[#7CE8A8] cursor-pointer"
+                >
+                  {effectiveLighting}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    retroAudio.play('click');
+                    setChirpOpen((v) => !v);
+                  }}
+                  title="In-game trash talk"
+                  className={`px-2 py-0.5 border text-[9px] cursor-pointer ${
+                    chirpOpen
+                      ? 'bg-[#DC2626] border-[#FDE047] text-white'
+                      : 'bg-[#7F1D1D]/90 border-white/70 text-[#FDE047]'
+                  }`}
+                >
+                  CHIRP
+                </button>
+              </>
+            )}
 
             {(practiceMode === 0 || practiceMode === 4) && (
               <button

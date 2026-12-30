@@ -106,8 +106,8 @@ export const OptionsModal: React.FC<OptionsModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-[#2855FF] flex flex-col justify-between p-4 sm:p-6 overflow-y-auto select-none"
-      style={{ ['--rb-stage-bg' as string]: '#2855FF' }}
+      className="fixed inset-0 z-50 bg-[#4A325A] flex flex-col justify-between p-4 sm:p-6 overflow-y-auto select-none"
+      style={{ ['--rb-stage-bg' as string]: '#392751' }}
     >
       {/* Header Row matching Retro Bowl Options */}
       <div className="max-w-[980px] w-full mx-auto space-y-5">
@@ -142,13 +142,13 @@ export const OptionsModal: React.FC<OptionsModalProps> = ({
         </div>
 
         {statusMsg && (
-          <div className="border-2 border-[#E8C14B] bg-[#062B66] px-4 py-2 text-center text-[11px] sm:text-xs text-[#E8C14B]">
+          <div className="border-2 border-[#E8C14B] bg-[#2E1A39] px-4 py-2 text-center text-[11px] sm:text-xs text-[#E8C14B]">
             {statusMsg}
           </div>
         )}
 
         {subPanel !== 'NONE' && (
-          <div className="border-2 border-white bg-[#062B66] p-4 space-y-2 text-[11px] sm:text-xs leading-relaxed">
+          <div className="border-2 border-white bg-[#2E1A39] p-4 space-y-2 text-[11px] sm:text-xs leading-relaxed">
             <div className="flex items-center justify-between text-[#E8C14B]">
               <span>
                 {subPanel === 'PRIVACY'
@@ -160,7 +160,7 @@ export const OptionsModal: React.FC<OptionsModalProps> = ({
               <button
                 type="button"
                 onClick={() => setSubPanel('NONE')}
-                className="rb-pixel-btn bg-[#2855FF] px-2.5 py-1 text-[10px] sm:text-[11px] text-white"
+                className="rb-pixel-btn bg-[#4A325A] px-2.5 py-1 text-[10px] sm:text-[11px] text-white"
               >
                 CLOSE
               </button>
@@ -193,7 +193,7 @@ export const OptionsModal: React.FC<OptionsModalProps> = ({
                 onClose();
                 onExitGame?.();
               }}
-              className="rb-pixel-btn bg-[#2855FF] text-white w-full py-3.5 px-3 text-[11px] sm:text-xs"
+              className="rb-pixel-btn bg-[#4A325A] text-white w-full py-3.5 px-3 text-[11px] sm:text-xs"
             >
               SAVE &amp; EXIT TO MENU
             </button>
@@ -201,7 +201,7 @@ export const OptionsModal: React.FC<OptionsModalProps> = ({
             <button
               type="button"
               onClick={cycleQuarter}
-              className="rb-pixel-btn bg-[#2855FF] text-white w-full py-3.5 px-3 text-[11px] sm:text-xs flex items-center justify-between"
+              className="rb-pixel-btn bg-[#4A325A] text-white w-full py-3.5 px-3 text-[11px] sm:text-xs flex items-center justify-between"
             >
               <span>QUARTERS</span>
               <span className="text-[#E8C14B]">
@@ -214,7 +214,7 @@ export const OptionsModal: React.FC<OptionsModalProps> = ({
               onClick={() =>
                 onUpdateSettings({ camZoom: settings.camZoom === 'NORMAL' ? 'WIDE' : 'NORMAL' })
               }
-              className="rb-pixel-btn bg-[#2855FF] text-white w-full py-3.5 px-3 text-[11px] sm:text-xs flex items-center justify-between"
+              className="rb-pixel-btn bg-[#4A325A] text-white w-full py-3.5 px-3 text-[11px] sm:text-xs flex items-center justify-between"
             >
               <span>CAM ZOOM</span>
               <span className="text-[#E8C14B]">{settings.camZoom}</span>
@@ -223,7 +223,7 @@ export const OptionsModal: React.FC<OptionsModalProps> = ({
             <button
               type="button"
               onClick={() => onUpdateSettings({ scanlines: !settings.scanlines })}
-              className="rb-pixel-btn bg-[#2855FF] text-white w-full py-3.5 px-3 text-[11px] sm:text-xs flex items-center justify-between"
+              className="rb-pixel-btn bg-[#4A325A] text-white w-full py-3.5 px-3 text-[11px] sm:text-xs flex items-center justify-between"
             >
               <span>SCANLINES</span>
               <span className="text-[#E8C14B]">{settings.scanlines ? 'ON' : 'OFF'}</span>
@@ -232,7 +232,7 @@ export const OptionsModal: React.FC<OptionsModalProps> = ({
             <button
               type="button"
               onClick={() => onUpdateSettings({ weatherEnabled: !settings.weatherEnabled })}
-              className="rb-pixel-btn bg-[#2855FF] text-white w-full py-3.5 px-3 text-[11px] sm:text-xs flex items-center justify-between"
+              className="rb-pixel-btn bg-[#4A325A] text-white w-full py-3.5 px-3 text-[11px] sm:text-xs flex items-center justify-between"
             >
               <span>WEATHER</span>
               <span className="text-[#E8C14B]">{settings.weatherEnabled ? 'ON' : 'OFF'}</span>
@@ -244,7 +244,7 @@ export const OptionsModal: React.FC<OptionsModalProps> = ({
             <button
               type="button"
               onClick={() => onUpdateSettings({ musicEnabled: !settings.musicEnabled })}
-              className="rb-pixel-btn bg-[#2855FF] text-white w-full py-3.5 px-3 text-[11px] sm:text-xs flex items-center justify-between"
+              className="rb-pixel-btn bg-[#4A325A] text-white w-full py-3.5 px-3 text-[11px] sm:text-xs flex items-center justify-between"
             >
               <span>MUSIC</span>
               <span className="text-[#E8C14B]">{settings.musicEnabled ? 'ON' : 'OFF'}</span>
@@ -253,7 +253,7 @@ export const OptionsModal: React.FC<OptionsModalProps> = ({
             <button
               type="button"
               onClick={() => onUpdateSettings({ sfxEnabled: !settings.sfxEnabled })}
-              className="rb-pixel-btn bg-[#2855FF] text-white w-full py-3.5 px-3 text-[11px] sm:text-xs flex items-center justify-between"
+              className="rb-pixel-btn bg-[#4A325A] text-white w-full py-3.5 px-3 text-[11px] sm:text-xs flex items-center justify-between"
             >
               <span>SOUND FX</span>
               <span className="text-[#E8C14B]">{settings.sfxEnabled ? 'ON' : 'OFF'}</span>
@@ -262,7 +262,7 @@ export const OptionsModal: React.FC<OptionsModalProps> = ({
             <button
               type="button"
               onClick={cycleRoster}
-              className="rb-pixel-btn bg-[#2855FF] text-white w-full py-3.5 px-3 text-[11px] sm:text-xs flex items-center justify-between"
+              className="rb-pixel-btn bg-[#4A325A] text-white w-full py-3.5 px-3 text-[11px] sm:text-xs flex items-center justify-between"
             >
               <span>ROSTER</span>
               <span className="text-[#E8C14B]">{settings.rosterLimit} MAN</span>
@@ -271,7 +271,7 @@ export const OptionsModal: React.FC<OptionsModalProps> = ({
             <button
               type="button"
               onClick={cycleDriveDir}
-              className="rb-pixel-btn bg-[#2855FF] text-white w-full py-3.5 px-3 text-[11px] sm:text-xs flex items-center justify-between"
+              className="rb-pixel-btn bg-[#4A325A] text-white w-full py-3.5 px-3 text-[11px] sm:text-xs flex items-center justify-between"
             >
               <span>DIRECTION</span>
               <span className="text-[#E8C14B]">{settings.driveDirection}</span>
@@ -280,7 +280,7 @@ export const OptionsModal: React.FC<OptionsModalProps> = ({
             <button
               type="button"
               onClick={cycleDifficulty}
-              className="rb-pixel-btn bg-[#2855FF] text-white w-full py-3.5 px-3 text-[11px] sm:text-xs flex items-center justify-between"
+              className="rb-pixel-btn bg-[#4A325A] text-white w-full py-3.5 px-3 text-[11px] sm:text-xs flex items-center justify-between"
             >
               <span>DIFFICULTY</span>
               <span className="text-[#E8C14B]">{settings.difficulty}</span>
@@ -292,7 +292,7 @@ export const OptionsModal: React.FC<OptionsModalProps> = ({
             <button
               type="button"
               onClick={cycleReplays}
-              className="rb-pixel-btn bg-[#2855FF] text-white w-full py-3.5 px-3 text-[11px] sm:text-xs flex items-center justify-between"
+              className="rb-pixel-btn bg-[#4A325A] text-white w-full py-3.5 px-3 text-[11px] sm:text-xs flex items-center justify-between"
             >
               <span>REPLAYS</span>
               <span className="text-[#E8C14B]">
@@ -305,7 +305,7 @@ export const OptionsModal: React.FC<OptionsModalProps> = ({
             <button
               type="button"
               onClick={cyclePlayClock}
-              className="rb-pixel-btn bg-[#2855FF] text-white w-full py-3.5 px-3 text-[11px] sm:text-xs flex items-center justify-between"
+              className="rb-pixel-btn bg-[#4A325A] text-white w-full py-3.5 px-3 text-[11px] sm:text-xs flex items-center justify-between"
             >
               <span>PLAY CLOCK</span>
               <span className="text-[#E8C14B]">
@@ -329,7 +329,7 @@ export const OptionsModal: React.FC<OptionsModalProps> = ({
             <button
               type="button"
               onClick={() => setSubPanel(subPanel === 'PRIVACY' ? 'NONE' : 'PRIVACY')}
-              className="rb-pixel-btn bg-[#2855FF] text-white w-full py-3.5 px-3 text-[11px] sm:text-xs"
+              className="rb-pixel-btn bg-[#4A325A] text-white w-full py-3.5 px-3 text-[11px] sm:text-xs"
             >
               PRIVACY
             </button>
@@ -337,7 +337,7 @@ export const OptionsModal: React.FC<OptionsModalProps> = ({
             <button
               type="button"
               onClick={() => setSubPanel(subPanel === 'CREDITS' ? 'NONE' : 'CREDITS')}
-              className="rb-pixel-btn bg-[#2855FF] text-white w-full py-3.5 px-3 text-[11px] sm:text-xs"
+              className="rb-pixel-btn bg-[#4A325A] text-white w-full py-3.5 px-3 text-[11px] sm:text-xs"
             >
               CREDITS
             </button>
@@ -384,7 +384,7 @@ export const OptionsModal: React.FC<OptionsModalProps> = ({
               onUpdateSettings({ broadcastNetwork: e.target.value as BroadcastNetwork })
             }
             aria-label="Broadcast Scorebug Network"
-            className="bg-[#062B66] border-2 border-white px-3 py-2.5 text-[11px] sm:text-xs text-[#E8C14B] cursor-pointer min-w-[210px]"
+            className="bg-[#2E1A39] border-2 border-white px-3 py-2.5 text-[11px] sm:text-xs text-[#E8C14B] cursor-pointer min-w-[210px]"
           >
             {ALL_BROADCAST_NETWORKS.map((net) => (
               <option key={net.id} value={net.id}>
@@ -400,7 +400,7 @@ export const OptionsModal: React.FC<OptionsModalProps> = ({
         <button
           type="button"
           onClick={onClose}
-          className="rb-pixel-btn bg-[#2855FF] text-white px-5 py-2.5 text-xs"
+          className="rb-pixel-btn bg-[#4A325A] text-white px-5 py-2.5 text-xs"
         >
           ◀ BACK
         </button>
