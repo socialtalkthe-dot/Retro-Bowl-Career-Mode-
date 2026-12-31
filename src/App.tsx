@@ -1194,6 +1194,8 @@ export default function App() {
                   onClick={() => {
                     updateActiveSave({
                       ...activeSave,
+                      roster: [],
+                      duoChemistry: [],
                       rosterSetupPrompted: true,
                       pendingFantasyDraft: true,
                     });

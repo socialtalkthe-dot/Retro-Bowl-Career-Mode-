@@ -2062,9 +2062,6 @@ export const CareerHub: React.FC<CareerHubProps> = ({
           onUpdateSave={onUpdateSave}
           onClose={() => {
             setHubGmTab(null);
-            if (save.pendingFantasyDraft) {
-              onUpdateSave({ ...save, pendingFantasyDraft: false, rosterSetupPrompted: true });
-            }
           }}
         />
       )}

@@ -1549,7 +1549,7 @@ export const CoachGmModal: React.FC<CoachGmModalProps> = ({
                 <div className="bg-[#1B0E24] border-2 border-[#E8C14B] p-5 max-w-xl mx-auto text-center space-y-4">
                   {save.pendingFantasyDraft && (
                     <div className="bg-[#12261A] border border-[#4ADE80] px-3 py-1.5 text-[9px] text-[#4ADE80]">
-                      WELCOME TO {myTeam.shortName.toUpperCase()}! COMPLETE YOUR FANTASY DRAFT BEFORE WEEK 1.
+                      {myTeam.shortName.toUpperCase()} ROSTER WIPED CLEAN — DRAFT YOUR ENTIRE SQUAD FROM SCRATCH BEFORE WEEK 1.
                     </div>
                   )}
                   <div className="text-base text-[#E8C14B] rb-shadow">

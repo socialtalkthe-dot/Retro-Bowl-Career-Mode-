@@ -8,7 +8,7 @@ import {
 } from '../types/career';
 import { getTeamsForEra } from '../data/teams';
 import { REAL_ROSTERS_BY_TEAM } from '../data/realRosters';
-import { calculateStarRating, POSITION_RATING_CAPS } from './careerEngine';
+import { calculateStarRating, initDuoChemistry, POSITION_RATING_CAPS } from './careerEngine';
 
 export interface DraftProspect {
   id: string;
@@ -871,16 +871,14 @@ export function applyFantasyDraftRoster(
 ): CareerSave {
   const next: CareerSave = JSON.parse(JSON.stringify(save));
   const converted = drafted.map((p) => prospectToTeammate(p, next.era));
-  // Keep any remaining old depth backups beyond the fantasy picks so roster stays full for injuries
-  const keepBackups = next.roster
-    .filter((tm) => {
-      const samePosCount = converted.filter((c) => c.position === tm.position).length;
-      return samePosCount < 2;
-    })
-    .slice(0, Math.max(0, 28 - converted.length))
-    .map((tm) => ({ ...tm, reserve: true }));
-  next.roster = [...converted, ...keepBackups];
+  // Wipe the old roster completely: only the players drafted in the Fantasy Draft remain.
+  next.roster = converted;
+  next.duoChemistry = initDuoChemistry(converted);
+  if (converted.length === 10 || converted.length === 12 || converted.length === 30) {
+    next.rosterLimit = converted.length;
+  }
   next.pendingFantasyDraft = false;
+  next.rosterSetupPrompted = true;
   next.player.morale = Math.min(100, (next.player.morale || 75) + 10);
   const isCoach = (next.careerMode ?? 'PLAYER') === 'COACH';
   if (isCoach) {

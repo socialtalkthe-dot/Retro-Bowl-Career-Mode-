@@ -1976,7 +1976,10 @@ export function createNewCareer(config: NewCareerConfig): CareerSave {
   const starRating = calculateStarRating(attrs, config.position);
   const { schedule, standings } = generateSchedule(era, teamId, effectiveState);
   const coaches = generateCoaches(era);
-  const roster = generateRoster(era, config.position, team, isCoachCareer || isCommissionerCareer);
+  const isFantasyDraftStart = !isCommissionerCareer && Boolean(config.startWithFantasyDraft);
+  const roster = isFantasyDraftStart
+    ? []
+    : generateRoster(era, config.position, team, isCoachCareer || isCommissionerCareer);
 
   const eraLabel = `${team.name}${era === 'HIGH_SCHOOL' ? ' Varsity' : ''}`;
 

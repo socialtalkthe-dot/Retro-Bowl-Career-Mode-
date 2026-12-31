@@ -570,7 +570,7 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
                 FULL-LEAGUE FANTASY DRAFT
               </div>
               <p className="text-[10px] text-white/90 normal-case leading-relaxed">
-                Every team in {startEra === 'NFL' ? 'the NFL (all 32)' : startEra === 'COLLEGE' ? `${activeTeam.subdivision ?? 'FBS'} (all ${eraTeams.length})` : 'your league'} drafts a complete roster in snake order. Elite stars disappear fast — build your squad from scratch!
+                Your current roster is wiped clean. Every team in {startEra === 'NFL' ? 'the NFL (all 32)' : startEra === 'COLLEGE' ? `${activeTeam.subdivision ?? 'FBS'} (all ${eraTeams.length})` : 'your league'} drafts from scratch in snake order — only the players you draft join your team!
               </p>
               <div className="pt-2 text-[10px] text-[#4ADE80] font-bold">
                 START FULL FANTASY DRAFT ▶
