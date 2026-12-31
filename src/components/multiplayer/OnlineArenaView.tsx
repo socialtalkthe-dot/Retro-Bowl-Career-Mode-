@@ -264,6 +264,8 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
   const manualNameEditedRef = useRef(false);
   const lastHostEmitAtRef = useRef(0);
   const lastGuestEmitAtRef = useRef(0);
+  const lastFbHostSyncRef = useRef(0);
+  const lastFbGuestSyncRef = useRef(0);
   const countdownLaunchFiredRef = useRef<string>('');
 
   const [fallbackGuestUid] = useState(() => ensureGuestUid());
@@ -1115,29 +1117,49 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
         const mDiff: ArenaDifficulty =
           m.difficulty && ARENA_DIFFICULTIES.includes(m.difficulty) ? m.difficulty : 'MEDIUM';
 
-        setRemoteMatchState({
-          roomId: m.roomId || roomId,
-          hostUid: m.hostUid || '',
-          guestUid: m.guestUid || '',
-          teamAId: m.teamAId || 'nfl_kc',
-          teamBId: m.teamBId || 'nfl_phi',
-          difficulty: mDiff,
-          evenTeams: Boolean(m.evenTeams),
-          quarterLength: qLen,
-          status: m.status === 'final' ? 'final' : 'live',
-          quarter: typeof m.quarter === 'number' ? m.quarter : 1,
-          clock: typeof m.clock === 'number' ? m.clock : Math.round(qLen * 60),
-          homeScore: Number(m.homeScore) || 0,
-          awayScore: Number(m.awayScore) || 0,
-          possession: m.possession === 'away' ? 'away' : 'home',
-          down: typeof m.down === 'number' ? m.down : 1,
-          distance: typeof m.distance === 'number' ? m.distance : 10,
-          yardLine: typeof m.yardLine === 'number' ? m.yardLine : -15,
-          ballState: m.ballState ?? null,
-          playerPositions: Array.isArray(m.playerPositions) ? m.playerPositions : [],
-          playOutcome: typeof m.playOutcome === 'string' ? m.playOutcome : '',
-          player2Input: m.player2Input ?? null,
-          chatMessages: Array.isArray(m.chatMessages) ? m.chatMessages : [],
+        const hostUidNorm = m.hostUid || '';
+        const localIsHost =
+          Boolean(activeRoomRef.current && isHostOfRoom(activeRoomRef.current)) ||
+          Boolean(hostUidNorm && (hostUidNorm === fbActiveUid || hostUidNorm === peerLocalId));
+
+        setRemoteMatchState((prev) => {
+          const incomingP2 = m.player2Input ?? null;
+          const mergedP2 =
+            incomingP2 && (!prev?.player2Input || incomingP2.seq > prev.player2Input.seq)
+              ? incomingP2
+              : prev?.player2Input ?? null;
+
+          if (localIsHost && peerConnRef.current?.open && prev) {
+            return {
+              ...prev,
+              player2Input: mergedP2,
+              chatMessages: Array.isArray(m.chatMessages) ? m.chatMessages : prev.chatMessages,
+            };
+          }
+          return {
+            roomId: m.roomId || roomId,
+            hostUid: hostUidNorm,
+            guestUid: m.guestUid || '',
+            teamAId: m.teamAId || 'nfl_kc',
+            teamBId: m.teamBId || 'nfl_phi',
+            difficulty: mDiff,
+            evenTeams: Boolean(m.evenTeams),
+            quarterLength: qLen,
+            status: m.status === 'final' ? 'final' : 'live',
+            quarter: typeof m.quarter === 'number' ? m.quarter : 1,
+            clock: typeof m.clock === 'number' ? m.clock : Math.round(qLen * 60),
+            homeScore: Number(m.homeScore) || 0,
+            awayScore: Number(m.awayScore) || 0,
+            possession: m.possession === 'away' ? 'away' : 'home',
+            down: typeof m.down === 'number' ? m.down : 1,
+            distance: typeof m.distance === 'number' ? m.distance : 10,
+            yardLine: typeof m.yardLine === 'number' ? m.yardLine : -15,
+            ballState: m.ballState ?? null,
+            playerPositions: Array.isArray(m.playerPositions) ? m.playerPositions : [],
+            playOutcome: typeof m.playOutcome === 'string' ? m.playOutcome : '',
+            player2Input: mergedP2,
+            chatMessages: Array.isArray(m.chatMessages) ? m.chatMessages : [],
+          };
         });
         if (Array.isArray(m.chatMessages)) {
           setMatchChatMessages(
@@ -2424,7 +2446,9 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
       };
       sendPeerData({ type: 'match:state', state: syncedState });
 
-      if (db && fbActiveUid && !fbRulesMissing) {
+      const peerActive = Boolean(peerConnRef.current?.open);
+      if (db && fbActiveUid && !fbRulesMissing && (!peerActive || now - lastFbHostSyncRef.current >= 260)) {
+        lastFbHostSyncRef.current = now;
         void updateDoc(doc(db, 'matches', room.code), {
           quarter: syncedState.quarter,
           clock: syncedState.clock,
@@ -2449,7 +2473,8 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
       const room = activeRoomRef.current;
       if (!room?.code) return;
       const now = Date.now();
-      if (!input.action && !input.switchBtn && now - lastGuestEmitAtRef.current < 65) return;
+      const isStopRelease = input.dx === 0 && input.dy === 0 && !input.action && !input.switchBtn;
+      if (!input.action && !input.switchBtn && !isStopRelease && now - lastGuestEmitAtRef.current < 55) return;
       lastGuestEmitAtRef.current = now;
       const clampedInput: OnlineMatchPlayer2Input = {
         dx: Math.max(-1, Math.min(1, Number(input.dx) || 0)),
@@ -2459,8 +2484,14 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
         seq: Math.round(input.seq),
         updatedMs: now,
       };
-      sendPeerData({ type: 'match:p2_input', input: clampedInput });
-      if (db && fbActiveUid && !fbRulesMissing) {
+      const sentPeer = sendPeerData({ type: 'match:p2_input', input: clampedInput });
+      if (
+        db &&
+        fbActiveUid &&
+        !fbRulesMissing &&
+        (!sentPeer || isStopRelease || clampedInput.action || clampedInput.switchBtn || now - lastFbGuestSyncRef.current >= 220)
+      ) {
+        lastFbGuestSyncRef.current = now;
         void updateDoc(doc(db, 'matches', room.code), {
           player2Input: clampedInput,
           updatedAt: serverTimestamp(),
@@ -2504,11 +2535,13 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
     const won = myScore > oppScore;
     const margin = Math.abs(myScore - oppScore);
 
+    const isRoomHost = isHostOfRoom(activeRoom);
+    const localTeamId = isRoomHost ? activeRoom.teamAId : activeRoom.teamBId;
     const res = await recordOnlineEloToServer({
       won,
       oppElo,
       margin,
-      favoriteTeamId: activeRoom.teamAId,
+      favoriteTeamId: localTeamId,
     });
     if (res) {
       onAccountUpdated?.(res.account);
@@ -2521,7 +2554,7 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
         displayName: resolvedPlayerName,
         region: account?.region ?? 'US',
         countryCode: account?.countryCode ?? 'US',
-        favoriteTeamId: activeRoom.teamAId,
+        favoriteTeamId: localTeamId,
         position: lockedPos,
         save: activeSave,
         onlineEloDelta: { won, oppElo, margin },
@@ -2533,19 +2566,20 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
 
     const tA = getTeamById(activeRoom.teamAId);
     const tB = getTeamById(activeRoom.teamBId);
-    void recordOnlineMatchToFirestore({
-      mode: activeRoom.mode === 'COOP' ? 'COOP_VS_PVP' : 'SOLO_PVP',
-      homeTeamName: tA.name,
-      awayTeamName: tB.name,
-      homeScore: myScore,
-      awayScore: oppScore,
-      hostUid: fbActiveUid || myUid || undefined,
-      participantUids: activeRoom.members
-        .map((m) => m.uid)
-        .filter((u): u is string => Boolean(u)),
-    });
+    if (isRoomHost) {
+      void recordOnlineMatchToFirestore({
+        mode: activeRoom.mode === 'COOP' ? 'COOP_VS_PVP' : 'SOLO_PVP',
+        homeTeamName: tA.name,
+        awayTeamName: tB.name,
+        homeScore: myScore,
+        awayScore: oppScore,
+        hostUid: fbActiveUid || myUid || undefined,
+        participantUids: activeRoom.members
+          .map((m) => m.uid)
+          .filter((u): u is string => Boolean(u)),
+      });
+    }
 
-    const isRoomHost = isHostOfRoom(activeRoom);
     const clampedHome = Math.max(0, Math.min(200, Math.round(myScore)));
     const clampedAway = Math.max(0, Math.min(200, Math.round(oppScore)));
     if (isRoomHost) {
@@ -2663,10 +2697,10 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
         era={teamA.era}
         title={`ONLINE ARENA (${activeRoom.code})`}
         eraLabel={`ONLINE ${activeRoom.mode}`}
-        myTeam={teamA}
-        oppTeam={teamB}
-        isHome={true}
-        uniformChoice="home"
+        myTeam={isRoomHost ? teamA : teamB}
+        oppTeam={isRoomHost ? teamB : teamA}
+        isHome={isRoomHost}
+        uniformChoice={isRoomHost ? 'home' : 'away'}
         playBothSides={true}
         replaysMode={replaysMode}
         playerName={resolvedPlayerName}

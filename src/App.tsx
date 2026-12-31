@@ -3,8 +3,13 @@ import { CareerSave, DifficultyMode, ScheduleGame, StatLine } from './types/care
 import { applyMatchOutcome, sanitizeCareerSave } from './engine/careerEngine';
 import { CareerCreator } from './components/career/CareerCreator';
 import { CareerHub } from './components/career/CareerHub';
+import { CommissionerHubView } from './components/career/CommissionerHubView';
 import { RosterStandingsView } from './components/career/RosterStandingsView';
 import { FrontOfficeView } from './components/career/FrontOfficeView';
+import { JobSecurityView } from './components/career/JobSecurityView';
+import { CoachDevelopmentView } from './components/career/CoachDevelopmentView';
+import { AvailableStaffView } from './components/career/AvailableStaffView';
+import { AdGoalsPopupModal, NewsPopupModal } from './components/career/NewsPopupModal';
 import { HallOfFameRecordsView } from './components/career/HallOfFameRecordsView';
 import { LifeAndLegacyView } from './components/career/LifeAndLegacyView';
 import { OffseasonView } from './components/career/OffseasonView';
@@ -55,6 +60,9 @@ type NavTab =
   | 'NON_CONF'
   | 'STANDINGS'
   | 'FRONT_OFFICE'
+  | 'JOB_SECURITY'
+  | 'COACH_DEV'
+  | 'AVAILABLE_STAFF'
   | 'HALL_OF_FAME'
   | 'TROPHY_CASE'
   | 'PLAYBOOK'
@@ -92,6 +100,7 @@ export default function App() {
   const [tab, setTab] = useState<NavTab>('HUB');
   const [phoneInitialApp, setPhoneInitialApp] = useState<PhoneAppId>('HOME_GRID');
   const [clubhouseSubTab, setClubhouseSubTab] = useState<'ROSTER' | 'DEPTH_CHART'>('ROSTER');
+  const [frontOfficeInitialSection, setFrontOfficeInitialSection] = useState<'PORTAL' | 'FREE_AGENTS' | 'STAFF' | null>(null);
   const [inMatch, setInMatch] = useState(false);
   const [activeMatchGame, setActiveMatchGame] = useState<ScheduleGame | null>(null);
   const [account, setAccount] = useState<PlayerAccount | null>(null);
@@ -146,6 +155,22 @@ export default function App() {
     };
     window.addEventListener('rb_retro_settings_changed', onSettingsChanged);
     return () => window.removeEventListener('rb_retro_settings_changed', onSettingsChanged);
+  }, []);
+
+  useEffect(() => {
+    const onSavesUpdated = () => {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        const parsed = raw ? (JSON.parse(raw) as CareerSave[]) : [];
+        if (Array.isArray(parsed)) {
+          setSaves(parsed.map(sanitizeCareerSave));
+        }
+      } catch {
+        // Ignore storage read issues
+      }
+    };
+    window.addEventListener('rb_career_saves_updated', onSavesUpdated);
+    return () => window.removeEventListener('rb_career_saves_updated', onSavesUpdated);
   }, []);
 
   const activeSave = saves.find((s) => s.id === activeSaveId) ?? null;
@@ -929,16 +954,45 @@ export default function App() {
             />
           ) : tab === 'FRONT_OFFICE' ? (
             <FrontOfficeView
+              key={frontOfficeInitialSection ?? 'default'}
               save={activeSave}
+              initialSection={frontOfficeInitialSection}
               onUpdateSave={updateActiveSave}
-              onGoHome={() => setTab('HUB')}
+              onGoHome={() => {
+                setFrontOfficeInitialSection(null);
+                setTab('HUB');
+              }}
               onOpenOnlineArena={() => setAppMode('ONLINE')}
               onOpenNonConfScheduler={() => setTab('NON_CONF')}
+              onOpenJobSecurity={() => setTab('JOB_SECURITY')}
+              onOpenYearbook={() => setTab('HALL_OF_FAME')}
+              onOpenCoachDev={() => setTab('COACH_DEV')}
+              onOpenAvailableStaff={() => setTab('AVAILABLE_STAFF')}
+            />
+          ) : tab === 'JOB_SECURITY' ? (
+            <JobSecurityView
+              save={activeSave}
+              stageBg={stageBg}
+              onBack={() => setTab('FRONT_OFFICE')}
+            />
+          ) : tab === 'COACH_DEV' ? (
+            <CoachDevelopmentView
+              save={activeSave}
+              stageBg={stageBg}
+              onUpdateSave={updateActiveSave}
+              onBack={() => setTab('FRONT_OFFICE')}
+            />
+          ) : tab === 'AVAILABLE_STAFF' ? (
+            <AvailableStaffView
+              save={activeSave}
+              stageBg={stageBg}
+              onUpdateSave={updateActiveSave}
+              onBack={() => setTab('FRONT_OFFICE')}
             />
           ) : tab === 'HALL_OF_FAME' ? (
             <HallOfFameRecordsView
               save={activeSave}
-              initialTab="RECORDS"
+              initialTab="ACHIEVEMENTS"
               onUpdateSave={updateActiveSave}
               onBack={() => setTab('HUB')}
             />
@@ -972,6 +1026,14 @@ export default function App() {
               onOpenLifestyleShop={() => setTab('LIFE')}
               onBack={() => setTab('HUB')}
             />
+          ) : activeSave.careerMode === 'COMMISSIONER' ? (
+            <CommissionerHubView
+              save={activeSave}
+              onUpdateSave={updateActiveSave}
+              onOpenOptions={() => setShowOptions(true)}
+              onSaveAndExit={() => handleSaveAndExitCareer('MAIN_MENU')}
+              onOpenSaveSlots={() => handleSaveAndExitCareer('SLOTS')}
+            />
           ) : (
             <CareerHub
               save={activeSave}
@@ -985,7 +1047,21 @@ export default function App() {
                 setTab('CLUBHOUSE');
               }}
               onOpenStandings={() => setTab('STANDINGS')}
-              onOpenFrontOffice={() => setTab('FRONT_OFFICE')}
+              onOpenFrontOffice={() => {
+                setFrontOfficeInitialSection(null);
+                setTab('FRONT_OFFICE');
+              }}
+              onOpenFrontOfficeSection={(section) => {
+                setFrontOfficeInitialSection(section);
+                setTab('FRONT_OFFICE');
+              }}
+              onOpenJobSecurity={() => setTab('JOB_SECURITY')}
+              onOpenCoachDev={() => setTab('COACH_DEV')}
+              onOpenAvailableStaff={() => setTab('AVAILABLE_STAFF')}
+              onOpenRecruiting={() => {
+                setFrontOfficeInitialSection('PORTAL');
+                setTab('FRONT_OFFICE');
+              }}
               onOpenHallOfFame={() => setTab('HALL_OF_FAME')}
               onOpenTrophyCase={() => setTab('TROPHY_CASE')}
               onOpenNonConfScheduler={() => setTab('NON_CONF')}
@@ -1032,6 +1108,41 @@ export default function App() {
         }}
         onClose={() => setShowOptions(false)}
       />
+
+      {/* Post-game News popup (Around the Nation / Final Score) */}
+      {appMode === 'CAREER' && activeSave && !inMatch && !isOffseason && activeSave.pendingNewsPopup && (
+        <NewsPopupModal
+          popup={activeSave.pendingNewsPopup}
+          stageBg={stageBg}
+          onContinue={() => updateActiveSave({ ...activeSave, pendingNewsPopup: null })}
+          onOpenLeagueNews={() => {
+            updateActiveSave({ ...activeSave, pendingNewsPopup: null });
+            setTab('STANDINGS');
+          }}
+        />
+      )}
+
+      {/* Season-start AD / Owner Goals popup for Coach Mode */}
+      {appMode === 'CAREER' &&
+        activeSave &&
+        !inMatch &&
+        !isOffseason &&
+        !activeSave.pendingNewsPopup &&
+        !activeSave.pendingFantasyDraft &&
+        activeSave.careerMode === 'COACH' &&
+        activeSave.adGoalsSeenSeason !== activeSave.seasonNumber && (
+          <AdGoalsPopupModal
+            save={activeSave}
+            stageBg={stageBg}
+            onContinue={() =>
+              updateActiveSave({ ...activeSave, adGoalsSeenSeason: activeSave.seasonNumber })
+            }
+            onOpenJobSecurity={() => {
+              updateActiveSave({ ...activeSave, adGoalsSeenSeason: activeSave.seasonNumber });
+              setTab('JOB_SECURITY');
+            }}
+          />
+        )}
 
       {effectiveSettings.scanlines && (
         <div className="fixed inset-0 pointer-events-none z-[60] rb-scanlines" />

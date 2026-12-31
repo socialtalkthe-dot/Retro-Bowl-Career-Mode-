@@ -23,6 +23,10 @@ import {
   WeeklyRecapDeltas,
 } from '../types/career';
 import { getTeamByIdForEra } from '../data/teams';
+import {
+  buildDatingProfileByIndex,
+  PERSONALITY_META,
+} from './datingPoolEngine';
 
 export const MAX_WEEKLY_ACTION_POINTS = 7;
 
@@ -1996,6 +2000,26 @@ function syncLegacyDatingStatus(stage: DatingStage): 'SINGLE' | 'TALKING' | 'DAT
 
 export type TalkTopic = 'CHECK_IN' | 'SHARED_INTEREST' | 'REAL_TALK' | 'INVITE_HANG';
 
+export function ensureDatingCandidateInSave(
+  save: CareerSave,
+  candidateId: string
+): DatingCandidate | null {
+  const life = ensureLifeState(save);
+  life.datingCandidates = life.datingCandidates ?? [];
+  const existing = life.datingCandidates.find((c) => c.id === candidateId);
+  if (existing) return existing;
+  if (candidateId.startsWith('dp1k_')) {
+    const idx = Number(candidateId.slice(5));
+    if (Number.isFinite(idx)) {
+      const safeEra = save.era === 'RETIRED' ? 'NFL' : save.era;
+      const built = buildDatingProfileByIndex(idx, safeEra);
+      life.datingCandidates.push(built);
+      return built;
+    }
+  }
+  return null;
+}
+
 export function talkWithCandidate(
   save: CareerSave,
   candidateId: string,
@@ -2006,7 +2030,7 @@ export function talkWithCandidate(
   const next: CareerSave = JSON.parse(JSON.stringify(save));
   const life = ensureLifeState(next);
   next.life = life;
-  const cand = (life.datingCandidates ?? []).find((c) => c.id === candidateId);
+  const cand = ensureDatingCandidateInSave(next, candidateId);
   if (!cand) return { nextSave: save, ok: false, summary: 'PERSON NOT FOUND.' };
   next.weeklyActionPoints = free - 1;
 
@@ -2123,7 +2147,7 @@ export function askOutCandidate(
   const life = ensureLifeState(next);
   next.life = life;
   const list = life.datingCandidates ?? [];
-  const cand = list.find((c) => c.id === candidateId);
+  const cand = ensureDatingCandidateInSave(next, candidateId);
   if (!cand) return { nextSave: save, ok: false, summary: 'PERSON NOT FOUND.' };
   if (cand.chemistry < 40) {
     return { nextSave: save, ok: false, summary: `BUILD CHEMISTRY TO 40+ FIRST (${cand.chemistry}/40).` };
@@ -2617,33 +2641,39 @@ function generateNpcDmReply(
   const lower = userText.toLowerCase();
   if (role === 'PARTNER') {
     const interest = candidate?.interests?.[0]?.toLowerCase() ?? 'music';
+    const pMeta = candidate?.personality ? PERSONALITY_META[candidate.personality] : null;
     if (lower.includes('day') || lower.includes('how are') || lower.includes('how you') || lower.includes('wyd')) {
-      return pick([
-        `Pretty good tbh, just catching my breath. How’d your day go?`,
-        `Busy morning but I’m chilling now. You eat yet?`,
-        `Honestly way better now. What are you up to after practice?`,
-      ]);
+      return pMeta
+        ? pick(pMeta.replyLines.DAY)
+        : pick([
+            `Pretty good tbh, just catching my breath. How’d your day go?`,
+            `Busy morning but I’m chilling now. You eat yet?`,
+            `Honestly way better now. What are you up to after practice?`,
+          ]);
     }
     if (lower.includes('date') || lower.includes('dinner') || lower.includes('food') || lower.includes('coffee') || lower.includes('hang') || lower.includes('link')) {
-      return pick([
-        `I’m definitely down! Pick a spot and let me know when you’re free.`,
-        `Yes please, I’ve been needing to get out of the house all week.`,
-        `Say less — let me know what time works around your schedule.`,
-      ]);
+      return pMeta
+        ? pick(pMeta.replyLines.HANG)
+        : pick([
+            `I’m definitely down! Pick a spot and let me know when you’re free.`,
+            `Yes please, I’ve been needing to get out of the house all week.`,
+          ]);
     }
     if (lower.includes('stress') || lower.includes('tired') || lower.includes('vent') || lower.includes('pressure') || lower.includes('coach') || lower.includes('hard')) {
-      return pick([
-        `You’ve got a lot on your plate, don’t be too hard on yourself. I’m here if you want to vent.`,
-        `Honestly respect how locked in you stay. Make sure you actually rest tonight though.`,
-        `Call or text me anytime after practice if you need to clear your head.`,
-      ]);
+      return pMeta
+        ? pick(pMeta.replyLines.STRESS)
+        : pick([
+            `You’ve got a lot on your plate, don’t be too hard on yourself. I’m here if you want to vent.`,
+            `Honestly respect how locked in you stay. Make sure you actually rest tonight though.`,
+          ]);
     }
     if (lower.includes('game') || lower.includes('practice') || lower.includes('win') || lower.includes('play')) {
-      return pick([
-        `You’re gonna go crazy out there, just play your game ${playerName}.`,
-        `I’ll be watching for sure. Go handle business!`,
-        `Don’t forget to hydrate and stretch after too.`,
-      ]);
+      return pMeta
+        ? pick(pMeta.replyLines.GAME)
+        : pick([
+            `You’re gonna go crazy out there, just play your game ${playerName}.`,
+            `I’ll be watching for sure. Go handle business!`,
+          ]);
     }
     if (lower.includes('sorry') || lower.includes('my bad') || lower.includes('busy')) {
       return pick([
@@ -2652,18 +2682,19 @@ function generateNpcDmReply(
       ]);
     }
     if (lower.includes('good') || lower.includes('miss') || lower.includes('pretty') || lower.includes('cute') || lower.includes('appreciate') || lower.includes('like you')) {
-      return pick([
-        `Okay that genuinely made me smile. You always know what to say.`,
-        `Appreciate you ${playerName}, really glad we started talking like this.`,
-        `Same here honestly. When do I get to see you next?`,
-      ]);
+      return pMeta
+        ? pick(pMeta.replyLines.COMPLIMENT)
+        : pick([
+            `Okay that genuinely made me smile. You always know what to say.`,
+            `Appreciate you ${playerName}, really glad we started talking like this.`,
+          ]);
     }
-    return pick([
-      `Haha true, also I’ve been obsessed with ${interest} all week.`,
-      `I get that. What’s the move for the rest of the night?`,
-      `Honestly just talking to you is the best part of my day.`,
-      `Stop by after film if you’re not too beat?`,
-    ]);
+    return pMeta
+      ? pick([...pMeta.replyLines.DEFAULT, `Also I’ve been obsessed with ${interest} all week.`])
+      : pick([
+          `Haha true, also I’ve been obsessed with ${interest} all week.`,
+          `I get that. What’s the move for the rest of the night?`,
+        ]);
   }
   if (role === 'COACH') {
     if (lower.includes('rep') || lower.includes('start') || lower.includes('play') || lower.includes('qb')) {
@@ -3100,6 +3131,10 @@ export function submitPostGamePresser(
     hypeDelta = 9;
   }
 
+  const isCoach = next.careerMode === 'COACH';
+  const speakerPrefix = isCoach ? `COACH ${next.player.lastName.toUpperCase()}` : next.player.lastName.toUpperCase();
+  const bossTitle = safeEra === 'NFL' ? 'OWNER' : safeEra === 'HIGH_SCHOOL' ? 'AD' : 'AD';
+
   const followersDelta = Math.max(
     5,
     Math.round((12 + spice * 0.65) * eraScale * winBoost * (0.85 + Math.random() * 0.35))
@@ -3107,26 +3142,34 @@ export function submitPostGamePresser(
   const viralScore = clamp(Math.round(spice + (params.won ? 6 : 2)), 30, 99);
   const headline =
     tone === 'CALL_OUT' && mentionsRefs
-      ? `${next.player.lastName.toUpperCase()} RIPS OFFICIATING AFTER ${params.won ? 'WIN' : 'LOSS'}`
+      ? `${speakerPrefix} RIPS OFFICIATING AFTER ${params.won ? 'WIN' : 'LOSS'}`
       : tone === 'CALL_OUT' && mentionsCoach
-        ? `${next.player.lastName.toUpperCase()} QUESTIONS PLAYCALLING IN POSTGAME MIC`
+        ? isCoach
+          ? `${speakerPrefix} CALLS OUT TEAM EXECUTION AT PODIUM`
+          : `${speakerPrefix} QUESTIONS PLAYCALLING IN POSTGAME MIC`
         : tone === 'TRASH_TALK'
-          ? `${next.player.lastName.toUpperCase()} SOUNDS OFF ON ${params.oppName.toUpperCase()}!`
+          ? `${speakerPrefix} SOUNDS OFF ON ${params.oppName.toUpperCase()}!`
           : tone === 'FUNNY'
-            ? `${next.player.lastName.toUpperCase()} GOES VIRAL WITH HILARIOUS PRESSER`
+            ? `${speakerPrefix} GOES VIRAL WITH HILARIOUS PRESSER`
             : tone === 'HUMBLE'
-              ? `${next.player.lastName.toUpperCase()} CREDITS TEAMMATES AFTER ${team.shortName} ${params.won ? 'WIN' : 'BATTLE'}`
-              : `${next.player.lastName.toUpperCase()} LOCKED IN: "${quote.slice(0, 38).toUpperCase()}"`;
+              ? isCoach
+                ? `${speakerPrefix} PRAISES LOCKER ROOM AFTER ${team.shortName} ${params.won ? 'WIN' : 'BATTLE'}`
+                : `${speakerPrefix} CREDITS TEAMMATES AFTER ${team.shortName} ${params.won ? 'WIN' : 'BATTLE'}`
+              : `${speakerPrefix} LOCKED IN: "${quote.slice(0, 38).toUpperCase()}"`;
 
   const reporterFollowUp =
     tone === 'CALL_OUT'
-      ? `The press room just went quiet... that clip is already trending nationwide.`
+      ? isCoach
+        ? `The ${bossTitle} is definitely watching that clip — boosters and beat writers are buzzing.`
+        : `The press room just went quiet... that clip is already trending nationwide.`
       : tone === 'TRASH_TALK'
         ? `Whew — ${params.oppName}'s locker room is definitely replaying that clip.`
         : tone === 'FUNNY'
           ? `Reporters are laughing and clipping that soundbite for every highlight feed.`
           : tone === 'HUMBLE'
-            ? `Coaches and teammates always love hearing that at the podium.`
+            ? isCoach
+              ? `Boosters, players, and the ${bossTitle} respect that steady leadership at the podium.`
+              : `Coaches and teammates always love hearing that at the podium.`
             : `Strong soundbite. Fans are buzzing heading into next week.`;
 
   const rep = life.accounts.find((a) => a.role === 'REPORTER');
@@ -3138,7 +3181,7 @@ export function submitPostGamePresser(
     verified: true,
     avatarColor: '#1E293B',
     category: tone === 'HUMBLE' ? 'GAME_DAY' : 'DRAMA',
-    caption: `POSTGAME MIC — ${next.player.firstName} ${next.player.lastName}: "${quote}"`,
+    caption: `POSTGAME MIC — ${isCoach ? 'Coach ' : ''}${next.player.firstName} ${next.player.lastName}: "${quote}"`,
     week: next.week,
     season: next.seasonNumber,
     era: safeEra,
@@ -3151,7 +3194,7 @@ export function submitPostGamePresser(
     algoTag: viralScore >= 78 ? 'VIRAL' : 'TRENDING',
     mediaBg: tone === 'CALL_OUT' || tone === 'TRASH_TALK' ? '#7F1D1D' : '#0F172A',
     mediaAccent: '#E8C14B',
-    mediaLabel: 'POSTGAME PRESSER',
+    mediaLabel: isCoach ? 'COACH PRESSER' : 'POSTGAME PRESSER',
     isVideo: true,
     videoDuration: '0:46',
     videoSoundTag: '♫ LIVE PODIUM AUDIO',
@@ -3161,7 +3204,7 @@ export function submitPostGamePresser(
         handle: '@gamedayfans',
         displayName: 'Gameday Fans',
         role: 'FAN',
-        text: tone === 'TRASH_TALK' || tone === 'CALL_OUT' ? 'TALK TO EM!!' : tone === 'FUNNY' ? 'Bro is comedy gold lol' : 'Pure leadership.',
+        text: tone === 'TRASH_TALK' || tone === 'CALL_OUT' ? 'TALK TO EM!!' : tone === 'FUNNY' ? 'Coach is comedy gold lol' : 'Pure leadership.',
         likes: Math.max(3, Math.round(followersDelta * 0.4)),
         isPositive: tone !== 'CALL_OUT',
       },
@@ -3170,7 +3213,7 @@ export function submitPostGamePresser(
         handle: life.accounts.find((a) => a.role === 'TEAMMATE')?.handle ?? '@teammate',
         displayName: 'Teammate',
         role: 'TEAMMATE',
-        text: tone === 'HUMBLE' ? 'That is my dawg right there.' : 'Clip of the week!!',
+        text: tone === 'HUMBLE' ? 'Ready to run through a wall for coach.' : 'Clip of the week!!',
         likes: Math.max(2, Math.round(followersDelta * 0.25)),
         isPositive: true,
       },
@@ -3184,6 +3227,11 @@ export function submitPostGamePresser(
   life.teamBond = clamp(life.teamBond + teamDelta);
   next.player.morale = clamp(next.player.morale + moodDelta);
   next.player.relationships.coach = clamp(next.player.relationships.coach + trustDelta);
+  if (isCoach) {
+    const prevSec = Math.max(5, Math.min(100, Number(next.coachSecurity ?? 78) || 78));
+    next.coachSecurityPrev = prevSec;
+    next.coachSecurity = Math.max(5, Math.min(100, prevSec + trustDelta));
+  }
   const meAcc = life.accounts.find((a) => a.id === 'acc_me');
   if (meAcc) meAcc.followers = life.followers;
 

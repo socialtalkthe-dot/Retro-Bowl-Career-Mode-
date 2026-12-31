@@ -30,12 +30,20 @@ function getContrastTextColor(hex: string): string {
 
 export const TeamLogo: React.FC<TeamLogoProps> = ({ team, size = 'md', pxSize, className = '' }) => {
   const [imgFailed, setImgFailed] = useState(false);
+  const [logoRev, setLogoRev] = useState(0);
+
+  useEffect(() => {
+    const onChanged = () => setLogoRev((r) => r + 1);
+    window.addEventListener('rb_team_logos_changed', onChanged);
+    return () => window.removeEventListener('rb_team_logos_changed', onChanged);
+  }, []);
+
   const primaryLogoUrl = resolveNormalizedTeamLogoUrl(team);
   const resolvedLogoUrl = primaryLogoUrl || getTeamPixelCrestDataUrl(team);
 
   useEffect(() => {
     setImgFailed(false);
-  }, [team.id, resolvedLogoUrl]);
+  }, [team.id, resolvedLogoUrl, logoRev]);
 
   const sizeCls = pxSize ? '' : SIZE_CLASSES[size];
   const dimStyle = pxSize ? { width: `${pxSize}px`, height: `${pxSize}px` } : undefined;

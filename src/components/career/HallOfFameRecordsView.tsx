@@ -3,12 +3,12 @@ import { CareerSave, PlayerRecords } from '../../types/career';
 import { getDefaultPlayerRecords } from '../../engine/careerEngine';
 import { getCareerLegacyBreakdown } from '../../engine/legacyHelper';
 import { TeamLogo } from '../shared/TeamLogo';
-import { TrackBar, WireBox } from '../shared/RetroUi';
+import { PixelHomeIcon, TrackBar, WireBox } from '../shared/RetroUi';
 import { retroAudio } from '../../audio/retroAudio';
 
 interface HallOfFameRecordsViewProps {
   save: CareerSave;
-  initialTab?: 'RECORDS' | 'HOF' | 'TROPHY_CASE';
+  initialTab?: 'ACHIEVEMENTS' | 'RECORDS' | 'HOF' | 'TROPHY_CASE';
   onUpdateSave: (next: CareerSave) => void;
   onBack: () => void;
 }
@@ -19,7 +19,7 @@ export const HallOfFameRecordsView: React.FC<HallOfFameRecordsViewProps> = ({
   onUpdateSave,
   onBack,
 }) => {
-  const [tab, setTab] = useState<'RECORDS' | 'HOF' | 'TROPHY_CASE'>(initialTab);
+  const [tab, setTab] = useState<'ACHIEVEMENTS' | 'RECORDS' | 'HOF' | 'TROPHY_CASE'>(initialTab);
   const [trophyEraFilter, setTrophyEraFilter] = useState<'ALL' | 'HIGH_SCHOOL' | 'COLLEGE' | 'NFL'>('ALL');
   const [confirmReset, setConfirmReset] = useState(false);
 
@@ -71,61 +71,65 @@ export const HallOfFameRecordsView: React.FC<HallOfFameRecordsViewProps> = ({
 
   return (
     <div className="flex-1 w-full p-4 sm:p-6 flex flex-col justify-between max-w-[1040px] mx-auto select-none">
-      {/* Header Title + Compact Tab Toggle */}
-      <div className="flex flex-wrap items-center justify-between gap-3 pb-3">
-        <div className="w-24 hidden sm:block" />
-        <div className="text-center text-base sm:text-xl text-white rb-shadow">
-          <span className="text-[#EF4444]">*</span>
-          <span className="text-white">*</span>
-          <span className="text-[#94A3B8]">*</span>
-          <span className="mx-3">
-            {tab === 'RECORDS'
+      {/* Centered Yearbook / Records Header */}
+      <div className="flex items-center justify-center pb-3">
+        <div className="text-center text-lg sm:text-2xl text-white tracking-widest rb-shadow">
+          {tab === 'ACHIEVEMENTS'
+            ? 'YEARBOOK'
+            : tab === 'RECORDS'
               ? 'PLAYER RECORDS'
               : tab === 'TROPHY_CASE'
                 ? 'TROPHY CASE'
-                : 'HALL OF FAME'}
-          </span>
-          <span className="text-[#94A3B8]">*</span>
-          <span className="text-white">*</span>
-          <span className="text-[#EF4444]">*</span>
-        </div>
-        <div className="flex items-center gap-1.5 flex-wrap">
-          <button
-            type="button"
-            onClick={() => setTab('RECORDS')}
-            className={`rb-pixel-btn px-3 py-1.5 text-[10px] sm:text-xs ${
-              tab === 'RECORDS' ? 'bg-[#E8C14B] text-black' : 'bg-[#2E1A39] text-white'
-            }`}
-            style={tab === 'RECORDS' ? { textShadow: 'none' } : undefined}
-          >
-            RECORDS
-          </button>
-          <button
-            type="button"
-            onClick={() => setTab('TROPHY_CASE')}
-            className={`rb-pixel-btn px-3 py-1.5 text-[10px] sm:text-xs ${
-              tab === 'TROPHY_CASE' ? 'bg-[#E8C14B] text-black' : 'bg-[#2E1A39] text-white'
-            }`}
-            style={tab === 'TROPHY_CASE' ? { textShadow: 'none' } : undefined}
-          >
-            TROPHY CASE
-          </button>
-          <button
-            type="button"
-            onClick={() => setTab('HOF')}
-            className={`rb-pixel-btn px-3 py-1.5 text-[10px] sm:text-xs ${
-              tab === 'HOF' ? 'bg-[#E8C14B] text-black' : 'bg-[#2E1A39] text-white'
-            }`}
-            style={tab === 'HOF' ? { textShadow: 'none' } : undefined}
-          >
-            HOF
-          </button>
+                : 'PLAYER Y\'BOOK'}
         </div>
       </div>
 
-      {/* Main White-Bordered Wireframe Box matching image.png */}
-      {tab === 'RECORDS' ? (
-        <div className="flex-1 border-2 border-white bg-[#4A325A]/35 shadow-[3px_3px_0_#000] p-4 overflow-y-auto max-h-[65vh]">
+      {/* Main White-Bordered Wireframe Box matching Yearbook screenshot */}
+      {tab === 'ACHIEVEMENTS' ? (() => {
+        const cs = save.careerStats;
+        const wins = (save.history || []).reduce((s, h) => s + (parseInt((h.record || '0').split('-')[0], 10) || 0), 0) + (save.standings?.[save.teamId]?.wins || 0);
+        const list = [
+          { label: 'Make a pass', done: (cs.passComp || 0) > 0 || (cs.passAtt || 0) > 0 },
+          { label: 'Score a touchdown', done: (cs.passTD || 0) + (cs.rushTD || 0) + (cs.recTD || 0) > 0 },
+          { label: 'Score 3 touchdowns in a game', done: (save.achievements || []).includes('3+ TD Explosion') },
+          { label: 'Score 5 touchdowns in a game', done: (save.achievements || []).includes('5+ TD Game') },
+          { label: 'Score a field goal', done: (cs.fgMade || 0) > 0 },
+          { label: 'Score a 25 yard field goal', done: (cs.fgLong || 0) >= 25 },
+          { label: 'Score a 50 yard field goal', done: (cs.fgLong || 0) >= 50 || (save.achievements || []).includes('50+ Yard Bomb') },
+          { label: 'Score a 60 yard field goal', done: (cs.fgLong || 0) >= 60 },
+          { label: 'Score a 1 point conversion', done: (cs.xpMade || 0) > 0 },
+          { label: 'Win a game', done: wins >= 1 || (save.achievements || []).includes('First Victory') },
+          { label: 'Win 5 games', done: wins >= 5 },
+          { label: 'Win 10 games', done: wins >= 10 },
+          { label: 'Win 25 games', done: wins >= 25 },
+          { label: 'Record 2+ INTs in a game', done: (save.achievements || []).includes('Ball Hawk (2+ INT)') },
+          { label: 'Record 2+ sacks in a game', done: (save.achievements || []).includes('Sack Artist (2+ Sacks)') },
+          { label: 'Win a Championship', done: (save.trophies || []).length > 0 },
+        ];
+        const doneCount = list.filter((i) => i.done).length;
+        const pct = Math.round((doneCount / list.length) * 100);
+        return (
+          <WireBox
+            centerLabel={`ACHIEVEMENTS ${pct}%`}
+            className="flex-1 max-w-[780px] w-full mx-auto px-5 sm:px-8 pt-5 pb-5 flex flex-col min-h-0"
+          >
+            <div className="space-y-2.5 pt-1 overflow-y-auto max-h-[60vh]">
+              {list.map((item) => (
+                <div
+                  key={item.label}
+                  className={`flex items-center justify-between gap-3 text-xs sm:text-sm ${
+                    item.done ? 'text-[#E8C14B]' : 'text-white/45'
+                  }`}
+                >
+                  <span>{item.label}</span>
+                  {item.done && <span className="text-[#4ADE80] shrink-0 text-[10px]">DONE</span>}
+                </div>
+              ))}
+            </div>
+          </WireBox>
+        );
+      })() : tab === 'RECORDS' ? (
+        <div className="flex-1 border-2 border-white bg-transparent shadow-[3px_3px_0_#000] p-5 overflow-y-auto max-h-[65vh]">
           <div className="space-y-2.5 max-w-[780px]">
             {recordRows.map((row) => (
               <div
@@ -354,27 +358,69 @@ export const HallOfFameRecordsView: React.FC<HallOfFameRecordsViewProps> = ({
         </div>
       )}
 
-      {/* Bottom Action Row: [<-] | [RESET] */}
-      <div className="pt-4 flex items-center justify-between gap-3">
-        <button
-          type="button"
-          onClick={onBack}
-          className="rb-pixel-btn bg-white text-[#062B66] px-4 py-2.5 text-xs sm:text-sm"
-        >
-          &lt;-
-        </button>
-
-        {tab === 'RECORDS' && (
+      {/* Bottom Action Row matching clean Yearbook screenshot */}
+      <div className="pt-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5">
           <button
             type="button"
-            onClick={() => setConfirmReset(true)}
-            className="rb-pixel-btn bg-[#4A325A] text-white px-6 py-2.5 text-[11px] sm:text-xs"
+            onClick={onBack}
+            aria-label="Home"
+            className="rb-pixel-btn bg-transparent hover:bg-white/10 text-white w-12 h-12 flex items-center justify-center"
           >
-            RESET
+            <PixelHomeIcon size={22} />
           </button>
-        )}
+          {tab === 'RECORDS' && (
+            <button
+              type="button"
+              onClick={() => setConfirmReset(true)}
+              className="rb-pixel-btn bg-transparent hover:bg-white/10 text-white px-4 py-2.5 text-[10px]"
+            >
+              RESET
+            </button>
+          )}
+        </div>
 
-        <div className="w-16" />
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => {
+              retroAudio.play('click');
+              setTab('ACHIEVEMENTS');
+            }}
+            className={`rb-pixel-btn px-5 py-2.5 text-[10px] leading-tight ${
+              tab === 'ACHIEVEMENTS' ? 'bg-[#E8C14B] text-black' : 'bg-transparent text-white hover:bg-white/10'
+            }`}
+            style={tab === 'ACHIEVEMENTS' ? { textShadow: 'none' } : undefined}
+          >
+            ACHIEVE-<br />MENTS
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              retroAudio.play('click');
+              setTab('RECORDS');
+            }}
+            className={`rb-pixel-btn px-5 py-2.5 text-[10px] leading-tight ${
+              tab === 'RECORDS' ? 'bg-[#E8C14B] text-black' : 'bg-transparent text-white hover:bg-white/10'
+            }`}
+            style={tab === 'RECORDS' ? { textShadow: 'none' } : undefined}
+          >
+            PLAYER<br />RECORDS
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              retroAudio.play('click');
+              setTab('TROPHY_CASE');
+            }}
+            className={`rb-pixel-btn px-5 py-2.5 text-[10px] leading-tight ${
+              tab === 'TROPHY_CASE' || tab === 'HOF' ? 'bg-[#E8C14B] text-black' : 'bg-transparent text-white hover:bg-white/10'
+            }`}
+            style={tab === 'TROPHY_CASE' || tab === 'HOF' ? { textShadow: 'none' } : undefined}
+          >
+            PLAYER<br />Y&apos;BOOK
+          </button>
+        </div>
       </div>
 
       {confirmReset && (

@@ -16,10 +16,18 @@ import {
   getDefaultFrontOffice,
   POSITION_RATING_CAPS,
 } from '../../engine/careerEngine';
-import { MoraleFace, PixelStars, TrackBar, WireBox } from '../shared/RetroUi';
+import { MoraleFace, PixelHomeIcon, PixelStars, TrackBar, WireBox } from '../shared/RetroUi';
 import { TeamLogo } from '../shared/TeamLogo';
 import { PixelPortrait } from '../shared/PixelPortrait';
 import { retroAudio } from '../../audio/retroAudio';
+import { CoachGmModal, CoachGmTab } from './CoachGmModal';
+import {
+  COORDINATOR_POOL_SIZE,
+  generateCoordinatorMarket,
+  StaffCandidate,
+} from '../../engine/coordinatorPoolEngine';
+
+const REFRESH_HIRES_COST_CC = 5;
 
 interface FrontOfficeViewProps {
   save: CareerSave;
@@ -27,23 +35,12 @@ interface FrontOfficeViewProps {
   onGoHome: () => void;
   onOpenOnlineArena?: () => void;
   onOpenNonConfScheduler?: () => void;
+  onOpenJobSecurity?: () => void;
+  onOpenYearbook?: () => void;
+  onOpenCoachDev?: () => void;
+  onOpenAvailableStaff?: () => void;
+  initialSection?: 'PORTAL' | 'FREE_AGENTS' | 'STAFF' | null;
 }
-
-const STAFF_CANDIDATES: Array<{
-  name: string;
-  role: 'OF' | 'DF';
-  rating: number;
-  trait: string;
-  costCc: number;
-  age: number;
-}> = [
-  { name: 'Shanahan', role: 'OF', rating: 4.5, trait: 'Talent Spotter', costCc: 18, age: 42 },
-  { name: 'McVay', role: 'OF', rating: 4.0, trait: 'Motivator', costCc: 14, age: 39 },
-  { name: 'Ben Johnson', role: 'OF', rating: 3.5, trait: 'Positive', costCc: 10, age: 38 },
-  { name: 'Spagnuolo', role: 'DF', rating: 4.5, trait: 'Physio', costCc: 18, age: 58 },
-  { name: 'Macdonald', role: 'DF', rating: 4.0, trait: 'Likeable', costCc: 14, age: 37 },
-  { name: 'Minter', role: 'DF', rating: 3.5, trait: 'Experience', costCc: 10, age: 41 },
-];
 
 const FREE_AGENT_POOL: Array<{
   id: string;
@@ -70,6 +67,11 @@ export const FrontOfficeView: React.FC<FrontOfficeViewProps> = ({
   onGoHome,
   onOpenOnlineArena,
   onOpenNonConfScheduler,
+  onOpenJobSecurity,
+  onOpenYearbook,
+  onOpenCoachDev,
+  onOpenAvailableStaff,
+  initialSection = null,
 }) => {
   const myTeam = getTeamByIdForEra(save.teamId, save.era, save.selectedState);
   const fo: FrontOfficeState = useMemo(
@@ -81,10 +83,22 @@ export const FrontOfficeView: React.FC<FrontOfficeViewProps> = ({
   );
 
   const [showInfo, setShowInfo] = useState(false);
-  const [showFreeAgents, setShowFreeAgents] = useState(false);
-  const [showStaffHires, setShowStaffHires] = useState(false);
-  const [showEraMarket, setShowEraMarket] = useState(false);
+  const [showFreeAgents, setShowFreeAgents] = useState(initialSection === 'FREE_AGENTS');
+  const [showStaffHires, setShowStaffHires] = useState(initialSection === 'STAFF');
+  const [staffRefreshSeed, setStaffRefreshSeed] = useState(0);
+  const [showEraMarket, setShowEraMarket] = useState(initialSection === 'PORTAL');
+  const [gmModalTab, setGmModalTab] = useState<CoachGmTab | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+
+  const staffCandidates = useMemo(
+    () =>
+      generateCoordinatorMarket(
+        staffRefreshSeed,
+        `${save.id}_${save.seasonNumber}_${save.week}`,
+        save.era
+      ),
+    [staffRefreshSeed, save.id, save.seasonNumber, save.week, save.era]
+  );
 
   const isNfl = save.era === 'NFL';
   const isHs = save.era === 'HIGH_SCHOOL';
@@ -342,17 +356,31 @@ export const FrontOfficeView: React.FC<FrontOfficeViewProps> = ({
     setNotice(`SIGNED NIL DEAL: ${nextDeal.toUpperCase()}!`);
   };
 
-  const handleHireStaff = (cand: (typeof STAFF_CANDIDATES)[number]) => {
+  const handleRefreshStaffModal = () => {
+    if (fo.cc < REFRESH_HIRES_COST_CC) {
+      retroAudio.play('error');
+      setNotice(`NEED ${REFRESH_HIRES_COST_CC} CC TO REFRESH HIRES`);
+      return;
+    }
+    retroAudio.play('purchase');
+    commitFrontOffice((_next, nextFo) => {
+      nextFo.cc -= REFRESH_HIRES_COST_CC;
+    });
+    setStaffRefreshSeed((s) => s + 1);
+    setNotice(`STAFF MARKET REFRESHED (-${REFRESH_HIRES_COST_CC} CC)!`);
+  };
+
+  const handleHireStaff = (cand: StaffCandidate) => {
     if (fo.cc < cand.costCc) {
       retroAudio.play('error');
-      setNotice(`NEED ${cand.costCc} CC TO HIRE ${cand.name.toUpperCase()}`);
+      setNotice(`NEED ${cand.costCc} CC TO HIRE ${cand.lastName.toUpperCase()}`);
       return;
     }
     retroAudio.play('success');
     commitFrontOffice((next, nextFo) => {
       nextFo.cc -= cand.costCc;
       const newCoach: Coordinator = {
-        name: cand.name,
+        name: cand.fullName,
         role: cand.role,
         rating: cand.rating,
         trait: cand.trait,
@@ -362,7 +390,7 @@ export const FrontOfficeView: React.FC<FrontOfficeViewProps> = ({
       else next.coaches.df = newCoach;
     });
     setShowStaffHires(false);
-    setNotice(`HIRED ${cand.role}: ${cand.name.toUpperCase()}!`);
+    setNotice(`HIRED ${cand.role}: ${cand.fullName.toUpperCase()}!`);
   };
 
   const handleSignFreeAgent = (fa: (typeof FREE_AGENT_POOL)[number]) => {
@@ -439,14 +467,8 @@ export const FrontOfficeView: React.FC<FrontOfficeViewProps> = ({
           </span>
         </div>
 
-        <div className="text-center text-xs sm:text-base text-white rb-shadow">
-          <span className="text-[#EF4444]">*</span>
-          <span className="text-white">*</span>
-          <span className="text-[#94A3B8]">*</span>
-          <span className="mx-3">FRONT OFFICE</span>
-          <span className="text-[#94A3B8]">*</span>
-          <span className="text-white">*</span>
-          <span className="text-[#EF4444]">*</span>
+        <div className="text-center text-base sm:text-2xl text-white rb-shadow tracking-widest">
+          {isNfl ? 'FRONT OFFICE' : 'ATHLETICS OFFICE'}
         </div>
 
         <button
@@ -618,76 +640,96 @@ export const FrontOfficeView: React.FC<FrontOfficeViewProps> = ({
 
         {/* Right Side: COORDINATORS + DRAFT PICKS */}
         <div className="lg:col-span-5 flex flex-col gap-3.5 justify-between">
-          <WireBox title="COORDINATORS" className="flex-1 flex flex-col justify-between gap-3">
-            <div className="grid grid-cols-2 gap-3">
-              {/* OF Card */}
-              <div className="flex flex-col gap-2">
-                <div className="border-2 border-white bg-[#52525B] overflow-hidden shadow-[3px_3px_0_#000]">
-                  <div className="bg-[#5BC0EB] p-2 flex flex-col items-center relative">
-                    <div className="w-full flex items-center justify-between">
-                      <span className="text-[8px] text-white rb-shadow">OF</span>
-                      <MoraleFace morale={82} size={16} />
-                    </div>
-                    <PixelPortrait
-                      skinTone="#f5d0b5"
-                      hairColor="#451a03"
-                      faceStyle={1}
-                      jerseyColor={activeUni.shirt}
-                      sleeveColor={activeUni.sleeve}
-                      helmetColor={activeUni.helmet}
-                      jerseyNumber={0}
-                      size={44}
-                    />
+          <WireBox title="STAFF" className="flex-1 flex flex-col justify-between gap-3">
+            {/* HC centered card matching Athletics Office screenshot */}
+            <div className="flex justify-center">
+              <div className="w-[48%] min-w-[120px] border-2 border-white bg-[#52525B] overflow-hidden shadow-[3px_3px_0_#000]">
+                <div className="bg-[#39B44A] px-2 pt-1.5 pb-1 flex flex-col items-center relative">
+                  <div className="w-full flex items-center justify-between">
+                    <span className="text-[8px] text-white rb-shadow">HC</span>
+                    <MoraleFace morale={coachSec} size={15} />
                   </div>
-                  <div className="p-2 text-center bg-[#52525B] border-t-2 border-black">
-                    <div className="text-[8px] text-white truncate">
-                      {save.coaches.of.name.split(' ').slice(-1)[0]}
-                    </div>
-                    <div className="mt-1 flex justify-center">
-                      <PixelStars rating={save.coaches.of.rating} />
-                    </div>
+                  <PixelPortrait
+                    skinTone={save.player.skinTone}
+                    hairColor={save.player.hairColor}
+                    faceStyle={save.player.faceStyle}
+                    jerseyColor={activeUni.shirt}
+                    sleeveColor={activeUni.sleeve}
+                    helmetColor={activeUni.helmet}
+                    jerseyNumber={0}
+                    isCoach
+                    size={40}
+                  />
+                </div>
+                <div className="p-1.5 text-center bg-[#52525B] border-t-2 border-black">
+                  <div className="text-[8px] text-white truncate">
+                    {isCoach ? save.player.lastName : save.coaches.hc.name.split(' ').slice(-1)[0]}
+                  </div>
+                  <div className="mt-0.5 flex justify-center">
+                    <PixelStars rating={isCoach ? Math.max(1, save.player.starRating) : save.coaches.hc.rating} size={10} />
                   </div>
                 </div>
-                <WireBox title="OFFENSE">
-                  <div className="flex justify-center pt-0.5">
-                    <PixelStars rating={myTeam.offense / 2} color="#38BDF8" />
+              </div>
+            </div>
+
+            {/* OF & DF side by side */}
+            <div className="grid grid-cols-2 gap-3">
+              {/* OF Card */}
+              <div className="border-2 border-white bg-[#52525B] overflow-hidden shadow-[3px_3px_0_#000]">
+                <div className="bg-[#5BC0EB] px-2 pt-1.5 pb-1 flex flex-col items-center relative">
+                  <div className="w-full flex items-center justify-between">
+                    <span className="text-[8px] text-white rb-shadow">OF</span>
+                    <MoraleFace morale={72} size={15} />
                   </div>
-                </WireBox>
+                  <PixelPortrait
+                    skinTone="#f5d0b5"
+                    hairColor="#451a03"
+                    faceStyle={1}
+                    jerseyColor={activeUni.shirt}
+                    sleeveColor={activeUni.sleeve}
+                    helmetColor={activeUni.helmet}
+                    jerseyNumber={0}
+                    isCoach
+                    size={40}
+                  />
+                </div>
+                <div className="p-1.5 text-center bg-[#52525B] border-t-2 border-black">
+                  <div className="text-[8px] text-white truncate">
+                    {save.coaches.of.name.split(' ').slice(-1)[0]}
+                  </div>
+                  <div className="mt-0.5 flex justify-center">
+                    <PixelStars rating={save.coaches.of.rating} size={10} />
+                  </div>
+                </div>
               </div>
 
               {/* DF Card */}
-              <div className="flex flex-col gap-2">
-                <div className="border-2 border-white bg-[#52525B] overflow-hidden shadow-[3px_3px_0_#000]">
-                  <div className="bg-[#EF4444] p-2 flex flex-col items-center relative">
-                    <div className="w-full flex items-center justify-between">
-                      <span className="text-[8px] text-white rb-shadow">DF</span>
-                      <MoraleFace morale={68} size={16} />
-                    </div>
-                    <PixelPortrait
-                      skinTone="#c68642"
-                      hairColor="#18181b"
-                      faceStyle={2}
-                      jerseyColor={activeUni.shirt}
-                      sleeveColor={activeUni.sleeve}
-                      helmetColor={activeUni.helmet}
-                      jerseyNumber={0}
-                      size={44}
-                    />
+              <div className="border-2 border-white bg-[#52525B] overflow-hidden shadow-[3px_3px_0_#000]">
+                <div className="bg-[#EF4444] px-2 pt-1.5 pb-1 flex flex-col items-center relative">
+                  <div className="w-full flex items-center justify-between">
+                    <span className="text-[8px] text-white rb-shadow">DF</span>
+                    <MoraleFace morale={68} size={15} />
                   </div>
-                  <div className="p-2 text-center bg-[#52525B] border-t-2 border-black">
-                    <div className="text-[8px] text-white truncate">
-                      {save.coaches.df.name.split(' ').slice(-1)[0]}
-                    </div>
-                    <div className="mt-1 flex justify-center">
-                      <PixelStars rating={save.coaches.df.rating} />
-                    </div>
+                  <PixelPortrait
+                    skinTone="#c68642"
+                    hairColor="#18181b"
+                    faceStyle={2}
+                    jerseyColor={activeUni.shirt}
+                    sleeveColor={activeUni.sleeve}
+                    helmetColor={activeUni.helmet}
+                    jerseyNumber={0}
+                    isCoach
+                    size={40}
+                  />
+                </div>
+                <div className="p-1.5 text-center bg-[#52525B] border-t-2 border-black">
+                  <div className="text-[8px] text-white truncate">
+                    {save.coaches.df.name.split(' ').slice(-1)[0]}
+                  </div>
+                  <div className="mt-0.5 flex justify-center">
+                    <PixelStars rating={save.coaches.df.rating} size={10} />
                   </div>
                 </div>
-                <WireBox title="DEFENSE">
-                  <div className="flex justify-center pt-0.5">
-                    <PixelStars rating={myTeam.defense / 2} color="#EF4444" />
-                  </div>
-                </WireBox>
               </div>
             </div>
           </WireBox>
@@ -695,29 +737,80 @@ export const FrontOfficeView: React.FC<FrontOfficeViewProps> = ({
           {isCoach ? (
             isNfl ? (
               <WireBox title={`DRAFT PICKS · OWNER SEC ${coachSec}%`} rightLabel="RD 1-2-3">
-                <div className="text-center text-xs text-[#E8C14B] py-1">
-                  {fo.draftPicks[0]} - {fo.draftPicks[1]} - {fo.draftPicks[2]}
+                <div className="space-y-1.5 py-0.5">
+                  <div className="text-center text-xs text-[#E8C14B]">
+                    {fo.draftPicks[0]} - {fo.draftPicks[1]} - {fo.draftPicks[2]}
+                  </div>
+                  <div className="grid grid-cols-3 gap-1">
+                    <button
+                      type="button"
+                      onClick={() => { retroAudio.play('click'); setGmModalTab('DRAFT_BOARD'); }}
+                      className="rb-pixel-btn bg-[#2563EB] text-white py-1 text-[7px]"
+                    >
+                      BOARD
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { retroAudio.play('click'); setGmModalTab('TRADES'); }}
+                      className="rb-pixel-btn bg-[#B45309] text-white py-1 text-[7px]"
+                    >
+                      TRADES
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { retroAudio.play('click'); setGmModalTab('FANTASY'); }}
+                      className="rb-pixel-btn bg-[#39B44A] text-white py-1 text-[7px]"
+                    >
+                      FANTASY
+                    </button>
+                  </div>
                 </div>
               </WireBox>
             ) : isHs ? (
               <WireBox title="PROGRAM RECRUITING & CULTURE" rightLabel={`SEC ${coachSec}%`}>
-                <div className="space-y-1 py-0.5 text-[7px]">
+                <div className="space-y-1.5 py-0.5 text-[7px]">
                   <div className="text-[#4ADE80]">
                     HS VARSITY ROSTER: {save.roster.length} · {(save.coachScheme ?? 'PRO_STYLE').replace(/_/g, ' ')}
                   </div>
-                  <div className="text-white/80">
-                    SCOUT &amp; SIGN HS PROSPECTS OR BOOST TEAM FILM FOR AD TRUST.
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => { retroAudio.play('click'); setGmModalTab('DRAFT_BOARD'); }}
+                      className="rb-pixel-btn bg-[#2563EB] text-white py-1.5 text-[7px]"
+                    >
+                      SCOUTING
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { retroAudio.play('click'); setGmModalTab('FANTASY'); }}
+                      className="rb-pixel-btn bg-[#39B44A] text-white py-1.5 text-[7px]"
+                    >
+                      FANTASY
+                    </button>
                   </div>
                 </div>
               </WireBox>
             ) : (
-              <WireBox title="TEAM PORTAL & RECRUITING CLASS" rightLabel={`SEC ${coachSec}%`}>
-                <div className="space-y-1 py-0.5 text-[7px]">
+              <WireBox title="RECRUITING CLASS & PORTAL" rightLabel={`SEC ${coachSec}%`}>
+                <div className="space-y-1.5 py-0.5 text-[7px]">
                   <div className="text-[#E8C14B]">
-                    SIGN TRANSFERS OR 4★-5★ RECRUITS FOR CC
+                    COLLEGE ROSTER: {save.roster.length} · {(save.committedRecruits?.length ?? 0)} COMMITS
                   </div>
-                  <div className="text-white/80">
-                    COLLEGE ROSTER: {save.roster.length} PLAYERS · {(save.coachScheme ?? 'PRO_STYLE').replace(/_/g, ' ')}
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => { retroAudio.play('click'); setGmModalTab('DRAFT_BOARD'); }}
+                      className="rb-pixel-btn bg-[#2563EB] text-white py-1.5 text-[7px]"
+                    >
+                      RECRUITING
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { retroAudio.play('click'); setGmModalTab('FANTASY'); }}
+                      className="rb-pixel-btn bg-[#39B44A] text-white py-1.5 text-[7px]"
+                    >
+                      FANTASY
+                    </button>
                   </div>
                 </div>
               </WireBox>
@@ -773,101 +866,134 @@ export const FrontOfficeView: React.FC<FrontOfficeViewProps> = ({
         </div>
       </div>
 
-      {/* Bottom Action Bar */}
+      {/* Bottom Action Bar matching clean Athletics Office screenshot */}
       <div className="pt-3 flex flex-wrap items-center justify-between gap-2.5">
         <div className="flex flex-wrap items-center gap-2.5">
           <button
             type="button"
             onClick={onGoHome}
-            className="rb-pixel-btn bg-white text-[#062B66] px-4 py-3 text-xs"
+            className="rb-pixel-btn bg-transparent hover:bg-white/10 text-white w-12 h-12 flex items-center justify-center"
             title="Home"
+            aria-label="Home"
           >
-            HOME
+            <PixelHomeIcon size={22} />
           </button>
-          {isNfl ? (
+
+          {onOpenJobSecurity && (
             <button
               type="button"
-              onClick={handleIncreaseCap}
-              className="rb-pixel-btn bg-[#4A325A] text-white px-4 py-3 text-[9px] leading-tight"
+              onClick={() => {
+                retroAudio.play('click');
+                onOpenJobSecurity();
+              }}
+              className="rb-pixel-btn bg-transparent hover:bg-white/10 text-white px-4 py-2.5 text-[9px] leading-tight"
             >
-              INCREASE SALARY CAP ({capCost} CC)
-            </button>
-          ) : isCoach ? (
-            <button
-              type="button"
-              onClick={handleCoachCultureBoost}
-              className="rb-pixel-btn bg-[#4A325A] text-white px-4 py-3 text-[9px] leading-tight"
-            >
-              {isHs ? 'TEAM FILM / BOOST (+MORALE, 8 CC)' : 'NIL COLLECTIVE PUSH (+ROSTER, 12 CC)'}
-            </button>
-          ) : isHs ? (
-            <button
-              type="button"
-              onClick={handleStudyHallGpa}
-              className="rb-pixel-btn bg-[#4A325A] text-white px-4 py-3 text-[9px] leading-tight"
-            >
-              STUDY HALL GPA+ ({hsGpaCost} CC)
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={handleNilCollectiveBoost}
-              className="rb-pixel-btn bg-[#4A325A] text-white px-4 py-3 text-[9px] leading-tight"
-            >
-              NIL COLLECTIVE BOOST ({nilBoostCost} CC)
+              JOB<br />SECURITY
             </button>
           )}
+
+          {onOpenYearbook && (
+            <button
+              type="button"
+              onClick={() => {
+                retroAudio.play('click');
+                onOpenYearbook();
+              }}
+              className="rb-pixel-btn bg-transparent hover:bg-white/10 text-white px-4 py-3 text-[9px]"
+            >
+              YEARBOOK
+            </button>
+          )}
+
+          {onOpenCoachDev && (
+            <button
+              type="button"
+              onClick={() => {
+                retroAudio.play('click');
+                onOpenCoachDev();
+              }}
+              className="rb-pixel-btn bg-transparent hover:bg-white/10 text-white px-4 py-2.5 text-[9px] leading-tight"
+            >
+              COACH<br />DEVELOPMENT
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => {
+              retroAudio.play('click');
+              if (onOpenAvailableStaff) onOpenAvailableStaff();
+              else setShowStaffHires(true);
+            }}
+            className="rb-pixel-btn bg-transparent hover:bg-white/10 text-white px-4 py-2.5 text-[9px] leading-tight"
+          >
+            STAFF<br />HIRES
+          </button>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          {onOpenNonConfScheduler && hasOpenNonConfSlot && (
-            <button
-              type="button"
-              onClick={() => {
-                retroAudio.play('click');
-                onOpenNonConfScheduler();
-              }}
-              className="rb-pixel-btn bg-[#4A325A] text-[#38BDF8] px-4 py-3 text-[9px]"
-            >
-              NON-CONF SCHED
-            </button>
-          )}
-          {onOpenOnlineArena && (
-            <button
-              type="button"
-              onClick={() => {
-                retroAudio.play('click');
-                onOpenOnlineArena();
-              }}
-              className="rb-pixel-btn bg-[#2E1A39] text-[#4ADE80] px-4 py-3 text-[9px]"
-            >
-              ONLINE ARENA
-            </button>
-          )}
+        <div className="flex flex-wrap items-center gap-2">
           {isNfl ? (
-            <button
-              type="button"
-              onClick={() => setShowFreeAgents(true)}
-              className="rb-pixel-btn bg-[#4A325A] text-white px-4 py-3 text-[9px]"
-            >
-              FREE AGENTS
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={handleIncreaseCap}
+                className="rb-pixel-btn bg-[#4A325A] text-white px-3 py-2.5 text-[8px]"
+              >
+                +CAP ({capCost} CC)
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowFreeAgents(true)}
+                className="rb-pixel-btn bg-[#4A325A] text-white px-3 py-2.5 text-[8px]"
+              >
+                FREE AGENTS
+              </button>
+            </>
           ) : (
             <button
               type="button"
               onClick={() => setShowEraMarket(true)}
-              className="rb-pixel-btn bg-[#4A325A] text-white px-4 py-3 text-[9px]"
+              className="rb-pixel-btn bg-[#4A325A] text-white px-3 py-2.5 text-[8px]"
             >
-              {isCoach ? (isHs ? 'HS PROSPECT SCOUTING' : 'SIGN TRANSFER PORTAL') : isHs ? 'COLLEGE OFFERS' : 'TRANSFER PORTAL'}
+              {isCoach ? (isHs ? 'SCOUTING' : 'PORTAL') : isHs ? 'OFFERS' : 'PORTAL'}
             </button>
           )}
-          <button
-            type="button"
-            onClick={() => setShowStaffHires(true)}
-            className="rb-pixel-btn bg-[#4A325A] text-white px-4 py-3 text-[9px]"
-          >
-            STAFF HIRES
-          </button>
+          {isCoach && (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  retroAudio.play('click');
+                  setGmModalTab('DRAFT_BOARD');
+                }}
+                className="rb-pixel-btn bg-[#2563EB] text-white px-3 py-2.5 text-[8px]"
+              >
+                {isNfl ? 'DRAFT BOARD' : isHs ? 'SCOUTING' : 'RECRUITING'}
+              </button>
+              {isNfl && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    retroAudio.play('click');
+                    setGmModalTab('TRADES');
+                  }}
+                  className="rb-pixel-btn bg-[#B45309] text-white px-3 py-2.5 text-[8px]"
+                >
+                  TRADES
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  retroAudio.play('click');
+                  setGmModalTab('FANTASY');
+                }}
+                className="rb-pixel-btn bg-[#39B44A] text-white px-3 py-2.5 text-[8px]"
+              >
+                FANTASY
+              </button>
+            </>
+          )}
         </div>
       </div>
 
@@ -1032,26 +1158,42 @@ export const FrontOfficeView: React.FC<FrontOfficeViewProps> = ({
       {/* STAFF HIRES MODAL */}
       {showStaffHires && (
         <div className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-4">
-          <div className="w-full max-w-lg bg-[#2E1A39] border-2 border-white shadow-[3px_3px_0_#000] p-5 space-y-3">
-            <div className="flex items-center justify-between border-b-2 border-white/30 pb-2">
-              <span className="text-xs text-[#E8C14B]">STAFF HIRES · {fo.cc} CC</span>
-              <button
-                type="button"
-                onClick={() => setShowStaffHires(false)}
-                className="rb-pixel-btn bg-[#C82323] text-white px-3 py-1 text-[9px]"
-              >
-                X
-              </button>
+          <WireBox
+            centerLabel={`STAFF HIRES · ${fo.cc} CC`}
+            stageBg="#2E1A39"
+            className="w-full max-w-lg bg-[#2E1A39] p-5 space-y-3"
+          >
+            <div className="flex items-center justify-between border-b-2 border-white/30 pb-2 gap-2">
+              <span className="text-[8px] text-[#D8D8D8]">
+                {COORDINATOR_POOL_SIZE.toLocaleString()}+ POOL
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleRefreshStaffModal}
+                  disabled={fo.cc < REFRESH_HIRES_COST_CC}
+                  className="rb-pixel-btn bg-[#4A325A] text-white px-2.5 py-1 text-[8px] disabled:opacity-50"
+                >
+                  REFRESH ({REFRESH_HIRES_COST_CC} CC)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowStaffHires(false)}
+                  className="rb-pixel-btn bg-[#C82323] text-white px-3 py-1 text-[9px]"
+                >
+                  X
+                </button>
+              </div>
             </div>
             <div className="space-y-2 max-h-[340px] overflow-y-auto">
-              {STAFF_CANDIDATES.map((cand) => (
+              {staffCandidates.map((cand) => (
                 <div
-                  key={`${cand.role}_${cand.name}`}
+                  key={cand.id}
                   className="bg-[#2E1A39] border-2 border-white/50 p-2.5 flex items-center justify-between gap-2"
                 >
                   <div>
                     <div className="text-[9px] text-white">
-                      {cand.role} · {cand.name.toUpperCase()} ({cand.rating.toFixed(1)}★)
+                      {cand.role} · {cand.fullName.toUpperCase()} ({cand.rating.toFixed(1)}★)
                     </div>
                     <div className="text-[7px] text-[#E8C14B] mt-1">
                       TRAIT: {cand.trait.toUpperCase()} · AGE {cand.age}
@@ -1067,8 +1209,18 @@ export const FrontOfficeView: React.FC<FrontOfficeViewProps> = ({
                 </div>
               ))}
             </div>
-          </div>
+          </WireBox>
         </div>
+      )}
+
+      {/* COACH GM WAR ROOM MODAL (Draft Board / Trades / Fantasy Draft) */}
+      {gmModalTab && (
+        <CoachGmModal
+          save={save}
+          initialTab={gmModalTab}
+          onUpdateSave={onUpdateSave}
+          onClose={() => setGmModalTab(null)}
+        />
       )}
     </div>
   );

@@ -12,6 +12,12 @@ import {
   SPONSOR_PRESETS,
 } from '../../engine/fieldDesigner';
 import { getConferenceEmblemCanvas } from '../../engine/conferenceEmblems';
+import { resolveNormalizedTeamLogoUrl } from '../../data/teams';
+import {
+  getCustomTeamLogo,
+  resizeImageFileToLogoDataUrl,
+  setCustomTeamLogo,
+} from '../../services/customLeagueService';
 import { retroAudio } from '../../audio/retroAudio';
 
 interface FieldDesignerModalProps {
@@ -44,7 +50,33 @@ export const FieldDesignerModal: React.FC<FieldDesignerModalProps> = ({
   onClose,
 }) => {
   const [cfg, setCfg] = useState<CustomFieldConfig>(initialConfig);
+  const [customLogoUrl, setCustomLogoUrl] = useState<string>(() => getCustomTeamLogo(homeTeam.id) ?? '');
+  const [logoStatus, setLogoStatus] = useState<string | null>(null);
+  const [loadedLogoImg, setLoadedLogoImg] = useState<HTMLImageElement | null>(null);
   const previewRef = useRef<HTMLCanvasElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const effectiveLogoUrl = customLogoUrl.trim() || resolveNormalizedTeamLogoUrl(homeTeam) || '';
+
+  useEffect(() => {
+    if (!effectiveLogoUrl) {
+      setLoadedLogoImg(null);
+      return;
+    }
+    let cancelled = false;
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      if (!cancelled) setLoadedLogoImg(img);
+    };
+    img.onerror = () => {
+      if (!cancelled) setLoadedLogoImg(null);
+    };
+    img.src = effectiveLogoUrl;
+    return () => {
+      cancelled = true;
+    };
+  }, [effectiveLogoUrl]);
 
   useEffect(() => {
     const cvs = previewRef.current;
@@ -119,8 +151,22 @@ export const FieldDesignerModal: React.FC<FieldDesignerModalProps> = ({
 
     const midX = W / 2;
     const midY = H / 2;
-    if (homeTeam.era === 'HIGH_SCHOOL' && cfg.midfieldType !== 'STATE_OUTLINE') {
-      ctx.font = 'bold 11px "8-bit Operator+ 8", monospace';
+    const showBlockLetters =
+      cfg.midfieldType === 'LETTER' ||
+      cfg.midfieldType === 'CUSTOM_TEXT' ||
+      (homeTeam.era === 'HIGH_SCHOOL' && !effectiveLogoUrl && cfg.midfieldType !== 'STATE_OUTLINE');
+
+    if (cfg.midfieldType === 'TEAM_LOGO' && loadedLogoImg) {
+      ctx.save();
+      ctx.imageSmoothingEnabled = true;
+      const maxSz = 42;
+      const sc = maxSz / Math.max(loadedLogoImg.naturalWidth || maxSz, loadedLogoImg.naturalHeight || maxSz);
+      const dw = Math.max(16, Math.round((loadedLogoImg.naturalWidth || maxSz) * sc));
+      const dh = Math.max(16, Math.round((loadedLogoImg.naturalHeight || maxSz) * sc));
+      ctx.drawImage(loadedLogoImg, Math.round(midX - dw * 0.5), Math.round(midY - dh * 0.5), dw, dh);
+      ctx.restore();
+    } else if (showBlockLetters) {
+      ctx.font = 'bold 12px "8-bit Operator+ 8", monospace';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       const mfLbl = (cfg.midfieldText || homeTeam.shortName).slice(0, 5);
@@ -230,7 +276,7 @@ export const FieldDesignerModal: React.FC<FieldDesignerModalProps> = ({
       ctx.fillStyle = 'rgba(6, 10, 28, 0.34)';
       ctx.fillRect(0, 0, W, H);
     }
-  }, [cfg, homeTeam]);
+  }, [cfg, homeTeam, loadedLogoImg, effectiveLogoUrl]);
 
   return (
     <div className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-3 select-none">
@@ -299,18 +345,100 @@ export const FieldDesignerModal: React.FC<FieldDesignerModalProps> = ({
           <div>
             <label className="block text-[10px] sm:text-[11px] text-[#E8C14B] mb-1.5">MIDFIELD EMBLEM</label>
             <div className="flex gap-1.5">
-              {(['TEAM_LOGO', 'STATE_OUTLINE', 'CUSTOM_TEXT'] as FieldMidfieldType[]).map((m) => (
+              {(['TEAM_LOGO', 'STATE_OUTLINE', 'LETTER'] as FieldMidfieldType[]).map((m) => {
+                const isActive =
+                  cfg.midfieldType === m ||
+                  (m === 'LETTER' && cfg.midfieldType === 'CUSTOM_TEXT');
+                return (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => setCfg({ ...cfg, midfieldType: m })}
+                    className={`rb-pixel-btn flex-1 py-1.5 text-[10px] sm:text-[11px] ${
+                      isActive ? 'bg-[#E8C14B] text-black' : 'bg-[#2855FF] text-white'
+                    }`}
+                  >
+                    {m === 'TEAM_LOGO' ? 'LOGO' : m === 'STATE_OUTLINE' ? 'STATE' : 'LETTERS'}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="sm:col-span-2 border-2 border-white/35 bg-[#041D48] p-2.5 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[10px] sm:text-[11px] text-[#E8C14B]">
+                IMPORT MIDFIELD / TEAM LOGO
+              </span>
+              {logoStatus && (
+                <span className="text-[9px] text-[#4ADE80]">{logoStatus}</span>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={async (e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = '';
+                  if (!file) return;
+                  try {
+                    const dataUrl = await resizeImageFileToLogoDataUrl(file);
+                    setCustomLogoUrl(dataUrl);
+                    setCustomTeamLogo(homeTeam.id, dataUrl);
+                    setCfg((prev) => ({ ...prev, midfieldType: 'TEAM_LOGO' }));
+                    setLogoStatus('LOGO IMPORTED!');
+                    retroAudio.play('success');
+                  } catch (err) {
+                    setLogoStatus(err instanceof Error ? err.message.toUpperCase() : 'UPLOAD FAILED');
+                  }
+                }}
+              />
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className="rb-pixel-btn bg-[#2855FF] text-white px-3 py-1.5 text-[10px]"
+              >
+                UPLOAD PNG/JPG
+              </button>
+              <input
+                type="text"
+                placeholder="OR PASTE IMAGE URL (HTTPS://...)"
+                value={customLogoUrl.startsWith('data:') ? '' : customLogoUrl}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setCustomLogoUrl(val);
+                  setCustomTeamLogo(homeTeam.id, val.trim() || null);
+                  if (val.trim()) {
+                    setCfg((prev) => ({ ...prev, midfieldType: 'TEAM_LOGO' }));
+                    setLogoStatus('LOGO URL UPDATED');
+                  }
+                }}
+                className="flex-1 min-w-[160px] px-2 py-1.5 bg-[#062B66] border border-white text-white text-[10px]"
+              />
+              {customLogoUrl && (
                 <button
-                  key={m}
                   type="button"
-                  onClick={() => setCfg({ ...cfg, midfieldType: m })}
-                  className={`rb-pixel-btn flex-1 py-1.5 text-[10px] sm:text-[11px] ${
-                    cfg.midfieldType === m ? 'bg-[#E8C14B] text-black' : 'bg-[#2855FF] text-white'
-                  }`}
+                  onClick={() => {
+                    setCustomLogoUrl('');
+                    setCustomTeamLogo(homeTeam.id, null);
+                    setLogoStatus('RESET TO DEFAULT');
+                    retroAudio.play('click');
+                  }}
+                  className="rb-pixel-btn bg-[#C82323] text-white px-2.5 py-1.5 text-[10px]"
                 >
-                  {m === 'TEAM_LOGO' ? 'LOGO' : m === 'STATE_OUTLINE' ? 'STATE' : 'TEXT'}
+                  CLEAR
                 </button>
-              ))}
+              )}
+              {effectiveLogoUrl && (
+                <img
+                  src={effectiveLogoUrl}
+                  alt="Field logo preview"
+                  className="w-8 h-8 object-contain border border-white/50 bg-[#062B66]"
+                />
+              )}
             </div>
           </div>
 

@@ -34,6 +34,7 @@ import { getTeamPixelCrestDataUrl } from './pixelCrests';
 import { emptyStats } from './careerEngine';
 import { serializeOffensivePlayForEngine } from './playbookEngine';
 import { DifficultyProfile, getBadgeIdsForPlayer, getDifficultyProfile } from './badges';
+import { getCustomPlayersForTeam } from '../services/customLeagueService';
 
 export const GM_SAVE_INI_KEY = 'RetroBowl.0.savedata.ini';
 export const GM_CUSTOM_UNIFORMS_KEY = 'RetroBowl.0.uniforms_custom_1.txt';
@@ -105,6 +106,8 @@ export interface BridgeConfigPayload {
   homeShortName?: string;
   homeLogoUrl?: string;
   awayLogoUrl?: string;
+  homeHasRealLogo?: boolean;
+  awayHasRealLogo?: boolean;
   musicEnabled?: boolean;
   sfxEnabled?: boolean;
   camZoom?: boolean;
@@ -838,6 +841,26 @@ function buildBridgeRosterSlots(params: {
     used?: boolean;
   }> = [];
 
+  if (params.teamId) {
+    const customPlayers = getCustomPlayersForTeam(params.teamId);
+    for (const cp of customPlayers) {
+      const parts = String(cp.name || '').trim().split(/\s+/);
+      const firstName = parts[0] || 'Player';
+      const lastName = parts.slice(1).join(' ') || parts[0] || 'Star';
+      const defaultAttr = Math.max(4, Math.min(10, Math.round((cp.rating || 3.5) * 2)));
+      candidatePool.push({
+        gmPos: mapPositionToGm(cp.position),
+        firstName,
+        lastName,
+        speed: Math.max(1, Math.min(10, Math.round((cp.attributes?.speed ?? defaultAttr) * scale))),
+        strength: Math.max(1, Math.min(10, Math.round((cp.attributes?.strength ?? defaultAttr) * scale))),
+        skill: Math.max(1, Math.min(10, Math.round((cp.attributes?.skill ?? defaultAttr) * scale))),
+        stamina: Math.max(1, Math.min(10, Math.round((cp.attributes?.stamina ?? 8) * scale))),
+        rating: (Number(cp.rating) || 4) + 100, // Custom created players prioritize starting slot
+      });
+    }
+  }
+
   if (Array.isArray(params.roster) && params.roster.length > 0) {
     for (const tm of params.roster) {
       const parts = String(tm.name || '').trim().split(/\s+/);
@@ -1092,6 +1115,8 @@ export function prepareRetroBowlCareerMatch(
     homeShortName: toGmTla(homeTeamObj.shortName),
     homeLogoUrl: buildPixelCrestDataUrl(homeTeamObj),
     awayLogoUrl: buildPixelCrestDataUrl(awayTeamObj),
+    homeHasRealLogo: Boolean(resolveNormalizedTeamLogoUrl(homeTeamObj)),
+    awayHasRealLogo: Boolean(resolveNormalizedTeamLogoUrl(awayTeamObj)),
     musicEnabled: save.musicEnabled ?? true,
     sfxEnabled: save.sfxEnabled ?? true,
     camZoom: save.camZoom === 'NORMAL' ? false : (save.camZoom ?? true) ? true : false,
@@ -1115,7 +1140,7 @@ export function prepareRetroBowlCareerMatch(
     },
     controlMode: (save.careerMode ?? 'PLAYER') === 'COACH' ? 'TEAM_USER' : 'PLAYER_LOCK',
     playBothSides: (save.careerMode ?? 'PLAYER') === 'COACH',
-    manualRbControl: save.manualRbControl ?? true,
+    manualRbControl: (save.careerMode ?? 'PLAYER') === 'COACH' || save.player.position === 'RB',
     evenTeams: false,
     replaysMode: save.replaysMode ?? 'BIG_PLAYS',
     practiceMode: 0,
@@ -1125,10 +1150,10 @@ export function prepareRetroBowlCareerMatch(
     difficultyProfile: diffProfile,
     careerMode: save.careerMode ?? 'PLAYER',
     activeOffensivePlay: (() => {
-      const selectedOff =
-        save.customPlaybook?.offensive?.find(
-          (p) => p.id === save.customPlaybook?.activeOffenseId
-        ) ?? save.customPlaybook?.offensive?.[0];
+      if ((save.careerMode ?? 'PLAYER') !== 'COACH') return undefined;
+      const activeId = save.customPlaybook?.activeOffenseId;
+      if (!activeId || activeId === 'stock_sb_slant_corner') return undefined;
+      const selectedOff = save.customPlaybook?.offensive?.find((p) => p.id === activeId);
       return selectedOff ? serializeOffensivePlayForEngine(selectedOff) : undefined;
     })(),
     activeDefensivePlay:
@@ -1349,6 +1374,8 @@ export function prepareRetroBowlExhibitionMatch(params: {
     homeShortName: toGmTla(homeTeamObj.shortName),
     homeLogoUrl: buildPixelCrestDataUrl(homeTeamObj),
     awayLogoUrl: buildPixelCrestDataUrl(awayTeamObj),
+    homeHasRealLogo: Boolean(resolveNormalizedTeamLogoUrl(homeTeamObj)),
+    awayHasRealLogo: Boolean(resolveNormalizedTeamLogoUrl(awayTeamObj)),
     musicEnabled: true,
     sfxEnabled: true,
     camZoom: true,
@@ -1491,6 +1518,8 @@ export function prepareRetroBowlPracticeDrill(params: {
     homeShortName: toGmTla(myTeam.shortName),
     homeLogoUrl: buildPixelCrestDataUrl(myTeam),
     awayLogoUrl: buildPixelCrestDataUrl(oppTeam),
+    homeHasRealLogo: Boolean(resolveNormalizedTeamLogoUrl(myTeam)),
+    awayHasRealLogo: Boolean(resolveNormalizedTeamLogoUrl(oppTeam)),
     musicEnabled: params.musicEnabled ?? true,
     sfxEnabled: params.sfxEnabled ?? true,
     camZoom: params.camZoom ?? true,

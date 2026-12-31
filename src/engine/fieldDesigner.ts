@@ -6,6 +6,7 @@ import {
   WeatherType,
 } from '../types/career';
 import { getCollegeFieldPreset } from '../data/collegeFieldPresets';
+import { resolveNormalizedTeamLogoUrl } from '../data/teams';
 
 const CUSTOM_FIELD_STORAGE_KEY = 'rb_custom_field_presets_v1';
 
@@ -88,7 +89,10 @@ export function buildDefaultFieldConfig(
     endzoneTextColor: preset?.endzoneTextColor ?? '#ffffff',
     endzoneBorderColor: preset?.endzoneBorderColor ?? (homeTeam.uniforms.home.stripe || '#ffdd00'),
     endzoneText: (preset?.endzoneText || homeTeam.endzoneText || homeTeam.name).toUpperCase().slice(0, 14),
-    midfieldType: 'TEAM_LOGO',
+    midfieldType:
+      homeTeam.era === 'HIGH_SCHOOL' && !resolveNormalizedTeamLogoUrl(homeTeam)
+        ? 'LETTER'
+        : 'TEAM_LOGO',
     midfieldText: homeTeam.shortName,
     sponsorText: stadiumLabel,
     conferenceBadge: confBadge,

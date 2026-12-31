@@ -1,4 +1,4 @@
-import { LeagueTeam, Position, TeamUniforms, UniformSet } from '../types/career';
+import { CareerSave, LeagueTeam, PlayerAttributes, Position, TeamUniforms, UniformSet } from '../types/career';
 
 export interface CustomRosterPlayer {
   id: string;
@@ -7,6 +7,10 @@ export interface CustomRosterPlayer {
   jersey: number;
   rating: number; // 1 - 5
   age: number;
+  skinTone?: string;
+  hairColor?: string;
+  faceStyle?: number;
+  attributes?: PlayerAttributes;
 }
 
 export interface CustomTeamRecord {
@@ -52,6 +56,261 @@ export interface CustomLeagueDef {
 
 const CUSTOM_TEAMS_KEY = 'rb_custom_teams_builder_v1';
 const CUSTOM_LEAGUES_KEY = 'rb_custom_leagues_builder_v1';
+export const CUSTOM_TEAM_LOGOS_KEY = 'rb_custom_team_logos_v1';
+const CUSTOM_TEAM_PLAYERS_KEY = 'rb_custom_team_players_v1';
+const CAREER_SAVES_KEY = 'rb_career_mode_saves_v1';
+
+export function loadCustomTeamLogos(): Record<string, string> {
+  try {
+    const raw = localStorage.getItem(CUSTOM_TEAM_LOGOS_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, string>;
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+export function getCustomTeamLogo(teamId: string): string | undefined {
+  if (!teamId) return undefined;
+  const val = loadCustomTeamLogos()[teamId];
+  return typeof val === 'string' && val.trim().length > 0 ? val.trim() : undefined;
+}
+
+export function setCustomTeamLogo(teamId: string, logoUrl: string | null | undefined): void {
+  if (!teamId) return;
+  try {
+    const map = loadCustomTeamLogos();
+    const clean = typeof logoUrl === 'string' ? logoUrl.trim() : '';
+    if (clean) {
+      map[teamId] = clean;
+    } else {
+      delete map[teamId];
+    }
+    localStorage.setItem(CUSTOM_TEAM_LOGOS_KEY, JSON.stringify(map));
+
+    // Sync onto matching custom team record if applicable
+    if (teamId.startsWith('custom_team_')) {
+      const records = loadCustomTeamRecords();
+      const idx = records.findIndex((r) => r.team.id === teamId);
+      if (idx >= 0) {
+        records[idx] = {
+          ...records[idx],
+          team: { ...records[idx].team, logoUrl: clean || undefined },
+        };
+        saveCustomTeamRecords(records);
+      }
+    }
+
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('rb_team_logos_changed', { detail: { teamId } }));
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function resizeImageFileToLogoDataUrl(file: File, maxDim = 224): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Could not read selected image file.'));
+    reader.onload = () => {
+      const src = typeof reader.result === 'string' ? reader.result : '';
+      if (!src) {
+        reject(new Error('Empty image data.'));
+        return;
+      }
+      const img = new Image();
+      img.onerror = () => reject(new Error('Invalid or unsupported image format.'));
+      img.onload = () => {
+        try {
+          const longest = Math.max(img.naturalWidth || 1, img.naturalHeight || 1);
+          const scale = longest > maxDim ? maxDim / longest : 1;
+          const w = Math.max(16, Math.round((img.naturalWidth || maxDim) * scale));
+          const h = Math.max(16, Math.round((img.naturalHeight || maxDim) * scale));
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            resolve(src);
+            return;
+          }
+          ctx.clearRect(0, 0, w, h);
+          ctx.imageSmoothingEnabled = true;
+          ctx.imageSmoothingQuality = 'high';
+          ctx.drawImage(img, 0, 0, w, h);
+          resolve(canvas.toDataURL('image/png'));
+        } catch {
+          resolve(src);
+        }
+      };
+      img.src = src;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+export function loadCustomInsertedPlayersMap(): Record<string, CustomRosterPlayer[]> {
+  try {
+    const raw = localStorage.getItem(CUSTOM_TEAM_PLAYERS_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, CustomRosterPlayer[]>;
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+export function getCustomPlayersForTeam(teamId: string): CustomRosterPlayer[] {
+  if (!teamId) return [];
+  const rec = loadCustomTeamRecords().find((r) => r.team.id === teamId);
+  const extra = loadCustomInsertedPlayersMap()[teamId] ?? [];
+  if (rec) {
+    const byId = new Map<string, CustomRosterPlayer>();
+    for (const p of extra) byId.set(p.id, p);
+    for (const p of rec.roster) {
+      if (!byId.has(p.id)) byId.set(p.id, p);
+    }
+    return Array.from(byId.values());
+  }
+  return Array.isArray(extra) ? extra : [];
+}
+
+export function insertCustomPlayerOntoTeam(teamId: string, player: CustomRosterPlayer): void {
+  if (!teamId) return;
+  const records = loadCustomTeamRecords();
+  const customIdx = records.findIndex((r) => r.team.id === teamId);
+  if (customIdx >= 0) {
+    const prevRoster = records[customIdx].roster ?? [];
+    records[customIdx] = {
+      ...records[customIdx],
+      roster: [player, ...prevRoster.filter((p) => p.id !== player.id)],
+    };
+    saveCustomTeamRecords(records);
+  }
+  try {
+    const map = loadCustomInsertedPlayersMap();
+    const prev = Array.isArray(map[teamId]) ? map[teamId] : [];
+    map[teamId] = [player, ...prev.filter((p) => p.id !== player.id)].slice(0, 24);
+    localStorage.setItem(CUSTOM_TEAM_PLAYERS_KEY, JSON.stringify(map));
+  } catch {
+    // Ignore storage issues
+  }
+}
+
+export function removeCustomPlayerFromTeam(teamId: string, playerId: string): void {
+  if (!teamId) return;
+  const records = loadCustomTeamRecords();
+  const customIdx = records.findIndex((r) => r.team.id === teamId);
+  if (customIdx >= 0) {
+    records[customIdx] = {
+      ...records[customIdx],
+      roster: (records[customIdx].roster ?? []).filter((p) => p.id !== playerId),
+    };
+    saveCustomTeamRecords(records);
+  }
+  try {
+    const map = loadCustomInsertedPlayersMap();
+    if (Array.isArray(map[teamId])) {
+      map[teamId] = map[teamId].filter((p) => p.id !== playerId);
+      if (map[teamId].length === 0) delete map[teamId];
+      localStorage.setItem(CUSTOM_TEAM_PLAYERS_KEY, JSON.stringify(map));
+    }
+  } catch {
+    // Ignore storage issues
+  }
+}
+
+export function listCareerSavesSummary(): Array<{
+  id: string;
+  label: string;
+  teamId: string;
+  era: string;
+}> {
+  try {
+    const raw = localStorage.getItem(CAREER_SAVES_KEY);
+    if (!raw) return [];
+    const saves = JSON.parse(raw) as CareerSave[];
+    if (!Array.isArray(saves)) return [];
+    return saves.map((s) => ({
+      id: s.id,
+      label:
+        s.careerMode === 'COACH'
+          ? `COACH ${s.coaches?.hc?.name || s.player.lastName} · ${s.teamId.toUpperCase()}`
+          : s.careerMode === 'COMMISSIONER'
+            ? `COMMISH ${s.player.firstName} ${s.player.lastName} · ${s.era}`
+            : `${s.player.firstName} ${s.player.lastName} (${s.player.position})`,
+      teamId: s.teamId,
+      era: s.era,
+    }));
+  } catch {
+    return [];
+  }
+}
+
+export function insertCustomPlayerIntoCareerSave(
+  saveId: string,
+  player: CustomRosterPlayer
+): { ok: boolean; teamName?: string } {
+  try {
+    const raw = localStorage.getItem(CAREER_SAVES_KEY);
+    if (!raw) return { ok: false };
+    const saves = JSON.parse(raw) as CareerSave[];
+    const idx = Array.isArray(saves) ? saves.findIndex((s) => s.id === saveId) : -1;
+    if (idx < 0) return { ok: false };
+
+    const target = saves[idx];
+    const attrs: PlayerAttributes = player.attributes ?? {
+      speed: Math.min(10, Math.max(4, Math.round(player.rating * 1.8))),
+      strength: Math.min(10, Math.max(4, Math.round(player.rating * 1.7))),
+      skill: Math.min(10, Math.max(4, Math.round(player.rating * 1.9))),
+      stamina: 8,
+      footballIq: Math.min(10, Math.max(4, Math.round(player.rating * 1.8))),
+      clutch: Math.min(10, Math.max(4, Math.round(player.rating * 1.8))),
+    };
+    const newTeammate = {
+      id: player.id,
+      name: player.name,
+      position: player.position,
+      jersey: player.jersey,
+      rating: player.rating,
+      potential: Math.min(5, Math.max(player.rating, 4.0)),
+      age: player.age,
+      morale: 92,
+      condition: 98,
+      archetype: 'Playmaker' as const,
+      skinTone: player.skinTone || '#e0ac82',
+      hairColor: player.hairColor || '#18181b',
+      faceStyle: player.faceStyle ?? 2,
+      attributes: attrs,
+      relationship: 80,
+      isStarter: true,
+      chemistryScore: 75,
+      contractYears: target.era === 'NFL' ? 3 : 2,
+      salaryM: target.era === 'NFL' ? Number((player.rating * 4.5).toFixed(1)) : 0,
+      draftRound: 1,
+      stats: { yards: 0, tds: 0, tackles: 0 },
+    };
+
+    const nextRoster = [
+      newTeammate,
+      ...(target.roster ?? []).filter((r) => r.id !== player.id),
+    ];
+    saves[idx] = {
+      ...target,
+      roster: nextRoster,
+      updatedAt: Date.now(),
+    };
+    localStorage.setItem(CAREER_SAVES_KEY, JSON.stringify(saves));
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('rb_career_saves_updated', { detail: { saveId } }));
+    }
+    return { ok: true, teamName: target.teamId };
+  } catch {
+    return { ok: false };
+  }
+}
 
 function safeHex(hex: string | undefined, fallback: string): string {
   return hex && /^#[0-9a-fA-F]{6}$/.test(hex) ? hex.toUpperCase() : fallback;
@@ -184,6 +443,7 @@ export function upsertCustomTeam(params: {
   pantsColor: string;
   trimColor: string;
   endzoneColor: string;
+  logoUrl?: string;
   roster?: CustomRosterPlayer[];
 }): CustomTeamRecord {
   const existing = loadCustomTeamRecords();
@@ -212,6 +472,11 @@ export function upsertCustomTeam(params: {
 
   const offense = Math.max(2, Math.min(10, Math.round(Number(params.offense) || 7)));
   const defense = Math.max(2, Math.min(10, Math.round(Number(params.defense) || 7)));
+  const prevRec = existing.find((r) => r.team.id === id);
+  const resolvedLogoUrl =
+    params.logoUrl !== undefined
+      ? params.logoUrl.trim() || undefined
+      : prevRec?.team.logoUrl;
 
   const team: LeagueTeam = {
     id,
@@ -231,9 +496,9 @@ export function upsertCustomTeam(params: {
     uniforms,
     stadium: params.stadium.trim().slice(0, 28) || `${cleanName} Field`,
     endzoneText: (params.endzoneText || cleanName).trim().toUpperCase().slice(0, 16),
+    logoUrl: resolvedLogoUrl,
   };
 
-  const prevRec = existing.find((r) => r.team.id === id);
   const record: CustomTeamRecord = {
     team,
     roster: params.roster && params.roster.length > 0 ? params.roster : prevRec?.roster ?? generateDefaultCustomRoster(cleanName),
@@ -242,12 +507,16 @@ export function upsertCustomTeam(params: {
 
   const next = [record, ...existing.filter((r) => r.team.id !== id)];
   saveCustomTeamRecords(next);
+  if (params.logoUrl !== undefined) {
+    setCustomTeamLogo(id, resolvedLogoUrl || null);
+  }
   return record;
 }
 
 export function deleteCustomTeam(teamId: string): CustomTeamRecord[] {
   const next = loadCustomTeamRecords().filter((r) => r.team.id !== teamId);
   saveCustomTeamRecords(next);
+  setCustomTeamLogo(teamId, null);
   return next;
 }
 

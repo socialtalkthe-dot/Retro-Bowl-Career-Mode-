@@ -175,14 +175,14 @@ function FootballIcon({ color = '#FACC15', size = 10 }: { color?: string; size?:
   );
 }
 
-function CbsEyeLogo() {
+function CbsEyeLogo({ darkOnLight = false }: { darkOnLight?: boolean }) {
   return (
     <svg width="20" height="14" viewBox="0 0 24 16" className="shrink-0" aria-hidden="true">
       <path
         d="M1.5 8C4.8 3.2 8.4 1.5 12 1.5C15.6 1.5 19.2 3.2 22.5 8C19.2 12.8 15.6 14.5 12 14.5C8.4 14.5 4.8 12.8 1.5 8Z"
-        fill="#FFFFFF"
+        fill={darkOnLight ? '#0F172A' : '#FFFFFF'}
       />
-      <circle cx="12" cy="8" r="3.9" fill="#0F172A" />
+      <circle cx="12" cy="8" r="3.9" fill={darkOnLight ? '#FFFFFF' : '#0F172A'} />
     </svg>
   );
 }
@@ -361,10 +361,14 @@ export const BroadcastScorebug: React.FC<BroadcastScorebugProps> = ({
     onChangeNetwork(next);
   };
 
+  const awayResolved = resolveTeamColors(data.awayTeam);
+  const homeResolved = resolveTeamColors(data.homeTeam);
   const awayColor = safeSolidTeamColor(data.awayTeam);
   const homeColor = safeSolidTeamColor(data.homeTeam);
-  const awayRawPrimary = data.awayTeam.uniforms.home.shirt || awayColor;
-  const homeRawPrimary = data.homeTeam.uniforms.home.shirt || homeColor;
+  const awayRawPrimary = awayResolved.primaryColor || awayColor;
+  const homeRawPrimary = homeResolved.primaryColor || homeColor;
+  const awayOutline = isLightHex(awayRawPrimary) ? '#0F172A' : 'rgba(255,255,255,0.88)';
+  const homeOutline = isLightHex(homeRawPrimary) ? '#0F172A' : 'rgba(255,255,255,0.88)';
 
   const awayScore = Math.round(data.awayScore || 0);
   const homeScore = Math.round(data.homeScore || 0);
@@ -505,108 +509,164 @@ export const BroadcastScorebug: React.FC<BroadcastScorebugProps> = ({
         </div>
       )}
 
-      {/* 2. FOX NFL — Modern Minimalist Smoked-Glass & Logo-First */}
+      {/* 2. FOX NFL — Super Bowl LIX / 2025 Floating Minimalist Bold-Abbr Broadcast Bug */}
       {activeNet === 'FOX_NFL' && (
         <div
-          className="flex items-center h-[40px] px-3 gap-2.5 text-white border-y shadow-[0_6px_18px_rgba(0,0,0,0.65)]"
+          className="flex items-center gap-2 sm:gap-3 px-2 py-0.5 text-white"
           style={{
-            backgroundColor: 'rgba(10, 12, 16, 0.85)',
-            backdropFilter: 'blur(6px)',
-            borderColor: 'rgba(255, 255, 255, 0.3)',
-            borderRadius: '4px',
+            background:
+              'linear-gradient(180deg, rgba(0,0,0,0) 0%, rgba(0,0,0,0.34) 48%, rgba(0,0,0,0.52) 100%)',
           }}
         >
-          {/* Away Glow + 24x24 Logo + ABBR + 3 Timeout Bars */}
-          <div className="flex items-center gap-2">
-            <div
-              className="flex items-center justify-center p-0.5"
-              style={{
-                background: `radial-gradient(circle, ${teamGlowRgba(awayRawPrimary, 0.72)} 0%, rgba(10,12,16,0) 72%)`,
-                borderRadius: '9999px',
-              }}
-            >
-              <TeamLogo team={data.awayTeam} pxSize={24} />
-            </div>
-            <div className="flex flex-col leading-none">
-              <span className="text-[13px] tracking-wide text-white font-extrabold">
+          {/* Away Floating Oversized Bold-Italic Abbreviation + Tiny Timeout Dashes */}
+          <div className="flex flex-col items-center leading-none">
+            <div className="flex items-baseline gap-1">
+              {data.awayRank ? (
+                <span
+                  className="text-[11px] font-extrabold text-white/90"
+                  style={{ textShadow: '0 2px 6px rgba(0,0,0,0.95)' }}
+                >
+                  {data.awayRank}
+                </span>
+              ) : null}
+              <span
+                className="text-[28px] sm:text-[32px] leading-[26px] tracking-tighter font-black"
+                style={{
+                  color: awayRawPrimary,
+                  fontStyle: 'italic',
+                  WebkitTextStroke: `1.25px ${awayOutline}`,
+                  paintOrder: 'stroke fill',
+                  filter: 'drop-shadow(0 3px 6px rgba(0,0,0,0.95))',
+                }}
+              >
                 {data.awayTeam.shortName}
               </span>
-              <div className="mt-1">
-                <TimeoutBars
-                  count={data.awayTimeouts ?? 3}
-                  activeColor="#FACC15"
-                  inactiveColor="rgba(255,255,255,0.22)"
-                  barWidth={9}
-                  barHeight={2}
-                  pill
-                />
-              </div>
+            </div>
+            <div className="mt-[2px]">
+              <TimeoutBars
+                count={data.awayTimeouts ?? 3}
+                activeColor="#FFFFFF"
+                inactiveColor="rgba(255,255,255,0.22)"
+                barWidth={11}
+                barHeight={2.5}
+                gap={3}
+              />
             </div>
           </div>
 
-          {/* Away Score + Possession Arrow */}
-          <div className="flex items-center gap-1 min-w-[34px] justify-end">
-            {data.possession === 'away' && <PossessionTriangle dir="right" color="#FACC15" size={7} />}
-            <span className="text-[20px] leading-none text-white">{awayScore}</span>
-          </div>
-
-          {/* Clean White FOX Wordmark */}
-          <button
-            type="button"
-            onClick={cycleNetwork}
-            title="Click to cycle broadcast bug"
-            className="px-2 py-0.5 border-x border-white/20 text-[13px] tracking-widest text-white hover:text-[#FACC15] cursor-pointer leading-none"
-          >
-            FOX
-          </button>
-
-          {/* Home Score + Possession Arrow */}
-          <div className="flex items-center gap-1 min-w-[34px] justify-start">
-            <span className="text-[20px] leading-none text-white">{homeScore}</span>
-            {data.possession === 'home' && <PossessionTriangle dir="left" color="#FACC15" size={7} />}
-          </div>
-
-          {/* Home Glow + 24x24 Logo + ABBR + 3 Timeout Bars */}
-          <div className="flex items-center gap-2">
-            <div className="flex flex-col items-end leading-none">
-              <span className="text-[13px] tracking-wide text-white font-extrabold">
-                {data.homeTeam.shortName}
-              </span>
-              <div className="mt-1">
-                <TimeoutBars
-                  count={data.homeTimeouts ?? 3}
-                  activeColor="#FACC15"
-                  inactiveColor="rgba(255,255,255,0.22)"
-                  barWidth={9}
-                  barHeight={2}
-                  pill
-                />
-              </div>
-            </div>
-            <div
-              className="flex items-center justify-center p-0.5"
+          {/* Away Floating High-Contrast Score + Possession Bar */}
+          <div className="flex items-center gap-1.5 min-w-[30px] justify-end">
+            {data.possession === 'away' && (
+              <PossessionTriangle dir="right" color="#FACC15" size={8} />
+            )}
+            <span
+              className="text-[28px] sm:text-[31px] leading-none font-black text-white tabular-nums"
               style={{
-                background: `radial-gradient(circle, ${teamGlowRgba(homeRawPrimary, 0.72)} 0%, rgba(10,12,16,0) 72%)`,
-                borderRadius: '9999px',
+                textShadow: '0 3px 8px rgba(0,0,0,0.95), 0 1px 2px rgba(0,0,0,0.95)',
               }}
             >
-              <TeamLogo team={data.homeTeam} pxSize={24} />
-            </div>
-          </div>
-
-          {/* Smoked Glass Quarter, Game Clock & Play Clock */}
-          <div className="flex items-baseline gap-1.5 pl-2 border-l border-white/25 text-[12px] leading-none">
-            <span className="text-white/75">{qtrStr}</span>
-            <span className="text-white">{clockStr}</span>
-            <span className={`pl-1 border-l border-white/20 ${playClkLow ? 'text-[#EF4444]' : 'text-white/75'}`}>
-              {playClkLabel}
+              {awayScore}
             </span>
           </div>
 
-          {/* High-Contrast #FACC15 Pill */}
+          {/* Subtle Frosted Central Clock & FOX Core */}
           <div
-            className="bg-[#FACC15] text-[#090B0E] px-2.5 py-1 text-[11px] leading-none tracking-tight whitespace-nowrap"
-            style={{ borderRadius: '9999px' }}
+            className="flex flex-col items-center justify-center px-2.5 sm:px-3 py-[3px] min-w-[74px]"
+            style={{
+              backgroundColor: 'rgba(10, 14, 22, 0.72)',
+              backdropFilter: 'blur(8px)',
+              border: '1px solid rgba(255,255,255,0.22)',
+              borderRadius: '6px',
+              boxShadow: '0 4px 14px rgba(0,0,0,0.55)',
+            }}
+          >
+            <div className="flex items-center gap-1.5 leading-none">
+              <button
+                type="button"
+                onClick={cycleNetwork}
+                title="Click to cycle broadcast bug"
+                className="text-[9px] tracking-[0.18em] font-black text-white/95 hover:text-[#FACC15] cursor-pointer leading-none"
+              >
+                FOX
+              </button>
+              <span className="text-[9px] text-white/40">|</span>
+              <span className="text-[10px] font-bold tracking-wide text-white/85">
+                {qtrStr}
+              </span>
+            </div>
+            <div className="flex items-baseline gap-1.5 mt-[2px] leading-none">
+              <span className="text-[15px] font-black text-white tabular-nums tracking-tight">
+                {clockStr}
+              </span>
+              <span
+                className={`text-[10px] font-bold tabular-nums ${
+                  playClkLow ? 'text-[#EF4444]' : 'text-white/65'
+                }`}
+              >
+                {playClkLabel}
+              </span>
+            </div>
+          </div>
+
+          {/* Home Floating High-Contrast Score + Possession Bar */}
+          <div className="flex items-center gap-1.5 min-w-[30px] justify-start">
+            <span
+              className="text-[28px] sm:text-[31px] leading-none font-black text-white tabular-nums"
+              style={{
+                textShadow: '0 3px 8px rgba(0,0,0,0.95), 0 1px 2px rgba(0,0,0,0.95)',
+              }}
+            >
+              {homeScore}
+            </span>
+            {data.possession === 'home' && (
+              <PossessionTriangle dir="left" color="#FACC15" size={8} />
+            )}
+          </div>
+
+          {/* Home Floating Oversized Bold-Italic Abbreviation + Tiny Timeout Dashes */}
+          <div className="flex flex-col items-center leading-none">
+            <div className="flex items-baseline gap-1">
+              {data.homeRank ? (
+                <span
+                  className="text-[11px] font-extrabold text-white/90"
+                  style={{ textShadow: '0 2px 6px rgba(0,0,0,0.95)' }}
+                >
+                  {data.homeRank}
+                </span>
+              ) : null}
+              <span
+                className="text-[28px] sm:text-[32px] leading-[26px] tracking-tighter font-black"
+                style={{
+                  color: homeRawPrimary,
+                  fontStyle: 'italic',
+                  WebkitTextStroke: `1.25px ${homeOutline}`,
+                  paintOrder: 'stroke fill',
+                  filter: 'drop-shadow(0 3px 6px rgba(0,0,0,0.95))',
+                }}
+              >
+                {data.homeTeam.shortName}
+              </span>
+            </div>
+            <div className="mt-[2px]">
+              <TimeoutBars
+                count={data.homeTimeouts ?? 3}
+                activeColor="#FFFFFF"
+                inactiveColor="rgba(255,255,255,0.22)"
+                barWidth={11}
+                barHeight={2.5}
+                gap={3}
+              />
+            </div>
+          </div>
+
+          {/* Floating High-Contrast Down & Distance Pill */}
+          <div
+            className="px-2.5 py-[5px] text-[12px] font-black leading-none tracking-tight whitespace-nowrap shadow-[0_3px_10px_rgba(0,0,0,0.75)]"
+            style={{
+              backgroundColor: safeDown === 4 ? '#DC2626' : '#FACC15',
+              color: safeDown === 4 ? '#FFFFFF' : '#090B0E',
+              borderRadius: '4px',
+            }}
           >
             {ddStr}
           </div>
@@ -858,253 +918,346 @@ export const BroadcastScorebug: React.FC<BroadcastScorebugProps> = ({
         </div>
       )}
 
-      {/* 6. CBS NFL — Clean Floating Slate-Navy & Silver Hairline Bar */}
+      {/* 6. CBS NFL — Sleek Crisp White/Metallic Silver Traditional Grid w/ CBS Eye */}
       {activeNet === 'CBS' && (
         <div
-          className="flex items-stretch h-[40px] bg-[#0F172A] text-white shadow-[0_3px_10px_rgba(0,0,0,0.85)]"
-          style={{ borderTop: '2px solid #CBD5E1', borderBottom: '1px solid #334155' }}
+          className="flex items-stretch h-[40px] shadow-[0_4px_14px_rgba(0,0,0,0.75)] overflow-hidden"
+          style={{
+            background: 'linear-gradient(180deg, #FFFFFF 0%, #E2E8F0 100%)',
+            border: '1px solid #94A3B8',
+            borderTop: '2px solid #0F172A',
+            borderRadius: '2px',
+          }}
         >
-          {/* Away Team Block + Navy Score Box */}
-          <div
-            className="flex items-center gap-2 px-2.5 border-r border-[#1E293B]"
-            style={{ backgroundColor: awayColor }}
-          >
-            <TeamLogo team={data.awayTeam} pxSize={22} />
-            <div className="flex flex-col leading-none">
-              <span className="text-[13px] leading-none text-white">{data.awayTeam.shortName}</span>
-              <div className="flex items-center gap-1 mt-1">
-                {[0, 1, 2].map((i) => (
-                  <span
-                    key={i}
-                    style={{
-                      width: '4px',
-                      height: '4px',
-                      borderRadius: '9999px',
-                      backgroundColor: i < (data.awayTimeouts ?? 3) ? '#FFFFFF' : 'rgba(255,255,255,0.28)',
-                      display: 'inline-block',
-                    }}
+          {/* Away Team Color Accent Bar + Logo + Dark Crisp Abbr */}
+          <div className="flex items-stretch border-r border-[#CBD5E1]">
+            <div className="w-[5px] h-full shrink-0" style={{ backgroundColor: awayColor }} />
+            <div className="flex items-center gap-2 px-2.5">
+              <TeamLogo team={data.awayTeam} pxSize={22} />
+              <div className="flex flex-col leading-none">
+                <span className="text-[13px] font-black leading-none text-[#0F172A] tracking-tight">
+                  {data.awayTeam.shortName}
+                </span>
+                <div className="mt-1">
+                  <TimeoutBars
+                    count={data.awayTimeouts ?? 3}
+                    activeColor="#0F172A"
+                    inactiveColor="rgba(15,23,42,0.18)"
+                    barWidth={8}
+                    barHeight={2.5}
+                    gap={2}
                   />
-                ))}
+                </div>
               </div>
             </div>
-          </div>
-          <div className="flex items-center justify-center gap-1.5 px-2.5 bg-[#0F172A] min-w-[44px] border-r border-[#334155]">
-            {data.possession === 'away' && <FootballIcon color="#FACC15" size={10} />}
-            <span className="text-[19px] leading-none text-white">{awayScore}</span>
-          </div>
-
-          {/* Home Team Block + Navy Score Box */}
-          <div
-            className="flex items-center gap-2 px-2.5 border-r border-[#1E293B]"
-            style={{ backgroundColor: homeColor }}
-          >
-            <TeamLogo team={data.homeTeam} pxSize={22} />
-            <div className="flex flex-col leading-none">
-              <span className="text-[13px] leading-none text-white">{data.homeTeam.shortName}</span>
-              <div className="flex items-center gap-1 mt-1">
-                {[0, 1, 2].map((i) => (
-                  <span
-                    key={i}
-                    style={{
-                      width: '4px',
-                      height: '4px',
-                      borderRadius: '9999px',
-                      backgroundColor: i < (data.homeTimeouts ?? 3) ? '#FFFFFF' : 'rgba(255,255,255,0.28)',
-                      display: 'inline-block',
-                    }}
-                  />
-                ))}
-              </div>
+            {/* Away Solid Team-Color Score Box */}
+            <div
+              className="flex items-center justify-center gap-1 px-2.5 min-w-[44px] border-l border-black/15"
+              style={{ backgroundColor: awayColor }}
+            >
+              {data.possession === 'away' && <FootballIcon color="#FACC15" size={10} />}
+              <span className="text-[20px] font-black leading-none text-white tabular-nums">
+                {awayScore}
+              </span>
             </div>
           </div>
-          <div className="flex items-center justify-center gap-1.5 px-2.5 bg-[#0F172A] min-w-[44px] border-r border-[#334155]">
-            {data.possession === 'home' && <FootballIcon color="#FACC15" size={10} />}
-            <span className="text-[19px] leading-none text-white">{homeScore}</span>
+
+          {/* Home Team Color Accent Bar + Logo + Dark Crisp Abbr */}
+          <div className="flex items-stretch border-r border-[#CBD5E1]">
+            <div className="w-[5px] h-full shrink-0" style={{ backgroundColor: homeColor }} />
+            <div className="flex items-center gap-2 px-2.5">
+              <TeamLogo team={data.homeTeam} pxSize={22} />
+              <div className="flex flex-col leading-none">
+                <span className="text-[13px] font-black leading-none text-[#0F172A] tracking-tight">
+                  {data.homeTeam.shortName}
+                </span>
+                <div className="mt-1">
+                  <TimeoutBars
+                    count={data.homeTimeouts ?? 3}
+                    activeColor="#0F172A"
+                    inactiveColor="rgba(15,23,42,0.18)"
+                    barWidth={8}
+                    barHeight={2.5}
+                    gap={2}
+                  />
+                </div>
+              </div>
+            </div>
+            {/* Home Solid Team-Color Score Box */}
+            <div
+              className="flex items-center justify-center gap-1 px-2.5 min-w-[44px] border-l border-black/15"
+              style={{ backgroundColor: homeColor }}
+            >
+              {data.possession === 'home' && <FootballIcon color="#FACC15" size={10} />}
+              <span className="text-[20px] font-black leading-none text-white tabular-nums">
+                {homeScore}
+              </span>
+            </div>
           </div>
 
-          {/* White CBS Eye Emblem */}
+          {/* Iconic CBS Eye on Clean White/Silver Header */}
           <button
             type="button"
             onClick={cycleNetwork}
             title="Click to cycle broadcast bug"
-            className="flex items-center justify-center px-2.5 bg-[#0F172A] border-r border-[#334155] hover:bg-[#1E293B] cursor-pointer"
+            className="flex items-center gap-1 px-2.5 bg-gradient-to-b from-[#F8FAFC] to-[#E2E8F0] border-r border-[#94A3B8] hover:brightness-95 cursor-pointer"
           >
-            <CbsEyeLogo />
+            <CbsEyeLogo darkOnLight />
           </button>
 
-          {/* Dark Clock Box */}
-          <div className="flex items-center gap-1.5 px-2.5 bg-[#0F172A] border-r border-[#334155] text-[13px] leading-none">
-            <span className="text-[#CBD5E1]">{qtrStr}</span>
-            <span className="text-white">{clockStr}</span>
-            <span className={`pl-1.5 border-l border-[#334155] text-[12px] ${playClkLow ? 'text-[#EF4444]' : 'text-[#94A3B8]'}`}>
+          {/* Crisp Dark Slate Clock Strip */}
+          <div className="flex items-center gap-1.5 px-2.5 bg-[#0F172A] text-white border-r border-[#334155] text-[13px] leading-none">
+            <span className="text-[#CBD5E1] font-bold">{qtrStr}</span>
+            <span className="text-white font-black tabular-nums">{clockStr}</span>
+            <span
+              className={`pl-1.5 border-l border-[#334155] text-[12px] font-bold tabular-nums ${
+                playClkLow ? 'text-[#EF4444]' : 'text-[#94A3B8]'
+              }`}
+            >
               {playClkLabel}
             </span>
           </div>
 
-          {/* Bright Gold Down & Distance Box */}
-          <div className="flex items-center px-2.5 bg-[#FACC15] text-[#090B0E] text-[13px] leading-none whitespace-nowrap">
+          {/* High-Contrast Down & Distance Box */}
+          <div
+            className="flex items-center px-2.5 text-[13px] font-black leading-none whitespace-nowrap"
+            style={{
+              backgroundColor: safeDown === 4 ? '#DC2626' : '#FACC15',
+              color: safeDown === 4 ? '#FFFFFF' : '#0F172A',
+            }}
+          >
             {ddStr}
           </div>
         </div>
       )}
 
-      {/* 7. NBC COLLEGE FOOTBALL — Rounded Midnight Navy & Gold Bar */}
+      {/* 7. NBC COLLEGE FOOTBALL — Glossy Gunmetal Capsule + 6-Color Peacock Hairline */}
       {activeNet === 'NBC' && (
-        <div
-          className="flex items-stretch h-[40px] bg-[#091126] text-white overflow-hidden shadow-[0_4px_14px_rgba(0,0,0,0.85)]"
-          style={{
-            borderRadius: '6px',
-            border: '1px solid rgba(255,255,255,0.22)',
-            borderTop: '2px solid #FBBF24',
-          }}
-        >
-          {/* Away Block + Dark Score Box */}
-          <div className="flex items-center gap-2 px-2.5" style={{ backgroundColor: awayColor }}>
-            <TeamLogo team={data.awayTeam} pxSize={22} />
-            <div className="flex flex-col leading-none">
-              <div className="flex items-baseline gap-1">
-                {data.awayRank ? (
-                  <span className="text-[10px] text-[#FBBF24]">{data.awayRank}</span>
-                ) : null}
-                <span className="text-[13px] leading-none text-white">{data.awayTeam.shortName}</span>
-              </div>
-              <div className="mt-1">
-                <TimeoutBars count={data.awayTimeouts ?? 3} activeColor="#FBBF24" barWidth={8} barHeight={2} />
-              </div>
-            </div>
-          </div>
-          <div className="flex items-center justify-center gap-1 px-2.5 bg-[#091126] min-w-[40px]">
-            {data.possession === 'away' && <PossessionTriangle dir="right" color="#FBBF24" size={6} />}
-            <span className="text-[18px] leading-none text-white">{awayScore}</span>
-          </div>
-
-          {/* Multicolor NBC Peacock Center Badge */}
-          <button
-            type="button"
-            onClick={cycleNetwork}
-            title="Click to cycle broadcast bug"
-            className="flex items-center justify-center px-2.5 border-x border-white/15 bg-[#060C1C] hover:bg-[#101C3D] cursor-pointer"
+        <div className="flex items-center gap-1.5">
+          <div
+            className="relative flex items-stretch h-[40px] text-white overflow-hidden shadow-[0_6px_18px_rgba(0,0,0,0.88)]"
+            style={{
+              background: 'linear-gradient(180deg, #1E293B 0%, #091126 52%, #050914 100%)',
+              borderRadius: '9999px',
+              border: '1px solid rgba(255,255,255,0.28)',
+            }}
           >
-            <NbcPeacockLogo width={22} />
-          </button>
+            {/* 6-Color Peacock Feather Top Hairline */}
+            <div
+              className="absolute top-0 left-0 right-0 h-[2.5px] pointer-events-none"
+              style={{
+                background:
+                  'linear-gradient(90deg, #FACC15 0%, #F97316 20%, #EF4444 40%, #A855F7 60%, #2563EB 80%, #16A34A 100%)',
+              }}
+            />
 
-          {/* Home Block + Dark Score Box */}
-          <div className="flex items-center justify-center gap-1 px-2.5 bg-[#091126] min-w-[40px]">
-            <span className="text-[18px] leading-none text-white">{homeScore}</span>
-            {data.possession === 'home' && <PossessionTriangle dir="left" color="#FBBF24" size={6} />}
-          </div>
-          <div className="flex items-center gap-2 px-2.5 border-r border-white/20" style={{ backgroundColor: homeColor }}>
-            <div className="flex flex-col items-end leading-none">
-              <div className="flex items-baseline gap-1">
-                {data.homeRank ? (
-                  <span className="text-[10px] text-[#FBBF24]">{data.homeRank}</span>
-                ) : null}
-                <span className="text-[13px] leading-none text-white">{data.homeTeam.shortName}</span>
-              </div>
-              <div className="mt-1">
-                <TimeoutBars count={data.homeTimeouts ?? 3} activeColor="#FBBF24" barWidth={8} barHeight={2} />
+            {/* Away Capsule Wing */}
+            <div
+              className="flex items-center gap-2 pl-3.5 pr-2.5 pt-[2px]"
+              style={{
+                background: `linear-gradient(135deg, ${awayColor} 0%, rgba(9,17,38,0.65) 100%)`,
+              }}
+            >
+              <TeamLogo team={data.awayTeam} pxSize={22} />
+              <div className="flex flex-col leading-none">
+                <div className="flex items-baseline gap-1">
+                  {data.awayRank ? (
+                    <span className="text-[10px] text-[#FBBF24] font-bold">{data.awayRank}</span>
+                  ) : null}
+                  <span className="text-[13px] font-black leading-none text-white">
+                    {data.awayTeam.shortName}
+                  </span>
+                </div>
+                <div className="mt-1">
+                  <TimeoutBars count={data.awayTimeouts ?? 3} activeColor="#FBBF24" barWidth={8} barHeight={2} pill />
+                </div>
               </div>
             </div>
-            <TeamLogo team={data.homeTeam} pxSize={22} />
+            <div className="flex items-center justify-center gap-1 px-2.5 pt-[2px] min-w-[38px]">
+              {data.possession === 'away' && <PossessionTriangle dir="right" color="#FBBF24" size={6} />}
+              <span className="text-[19px] font-black leading-none text-white tabular-nums">{awayScore}</span>
+            </div>
+
+            {/* NBC Peacock Center Emblem */}
+            <button
+              type="button"
+              onClick={cycleNetwork}
+              title="Click to cycle broadcast bug"
+              className="flex items-center justify-center px-2.5 pt-[2px] border-x border-white/15 bg-black/35 hover:bg-white/10 cursor-pointer"
+            >
+              <NbcPeacockLogo width={22} />
+            </button>
+
+            {/* Home Score & Wing */}
+            <div className="flex items-center justify-center gap-1 px-2.5 pt-[2px] min-w-[38px]">
+              <span className="text-[19px] font-black leading-none text-white tabular-nums">{homeScore}</span>
+              {data.possession === 'home' && <PossessionTriangle dir="left" color="#FBBF24" size={6} />}
+            </div>
+            <div
+              className="flex items-center gap-2 pl-2.5 pr-3.5 pt-[2px]"
+              style={{
+                background: `linear-gradient(225deg, ${homeColor} 0%, rgba(9,17,38,0.65) 100%)`,
+              }}
+            >
+              <div className="flex flex-col items-end leading-none">
+                <div className="flex items-baseline gap-1">
+                  {data.homeRank ? (
+                    <span className="text-[10px] text-[#FBBF24] font-bold">{data.homeRank}</span>
+                  ) : null}
+                  <span className="text-[13px] font-black leading-none text-white">
+                    {data.homeTeam.shortName}
+                  </span>
+                </div>
+                <div className="mt-1">
+                  <TimeoutBars count={data.homeTimeouts ?? 3} activeColor="#FBBF24" barWidth={8} barHeight={2} pill />
+                </div>
+              </div>
+              <TeamLogo team={data.homeTeam} pxSize={22} />
+            </div>
           </div>
 
-          {/* Clock + Gold Down & Distance */}
-          <div className="flex items-center gap-1.5 px-2.5 bg-[#091126] text-[12px] leading-none">
-            <span className="text-[#CBD5E1]">{qtrStr}</span>
-            <span className="text-white">{clockStr}</span>
-            <span className={`pl-1.5 border-l border-white/15 ${playClkLow ? 'text-[#EF4444]' : 'text-[#94A3B8]'}`}>
-              {playClkLabel}
-            </span>
-          </div>
-          <div className="flex items-center px-2.5 bg-[#FBBF24] text-[#091126] text-[12px] leading-none whitespace-nowrap">
-            {ddStr}
+          {/* Adjoining Clock & Down-Distance Capsule */}
+          <div
+            className="flex items-stretch h-[36px] overflow-hidden shadow-[0_5px_14px_rgba(0,0,0,0.85)]"
+            style={{
+              borderRadius: '9999px',
+              border: '1px solid rgba(255,255,255,0.24)',
+              background: 'linear-gradient(180deg, #1E293B 0%, #091126 100%)',
+            }}
+          >
+            <div className="flex items-center gap-1.5 pl-3 pr-2.5 text-[12px] leading-none">
+              <span className="text-[#CBD5E1] font-bold">{qtrStr}</span>
+              <span className="text-white font-black tabular-nums">{clockStr}</span>
+              <span
+                className={`pl-1.5 border-l border-white/20 font-bold tabular-nums ${
+                  playClkLow ? 'text-[#EF4444]' : 'text-[#94A3B8]'
+                }`}
+              >
+                {playClkLabel}
+              </span>
+            </div>
+            <div
+              className="flex items-center pl-2.5 pr-3 text-[12px] font-black leading-none whitespace-nowrap"
+              style={{
+                backgroundColor: safeDown === 4 ? '#DC2626' : '#FBBF24',
+                color: safeDown === 4 ? '#FFFFFF' : '#091126',
+              }}
+            >
+              {ddStr}
+            </div>
           </div>
         </div>
       )}
 
-      {/* 8. NBC SUNDAY NIGHT FOOTBALL — Rounded Jet-Black & Multicolor-Trim Bar */}
+      {/* 8. NBC SUNDAY NIGHT FOOTBALL — Glossy Jet-Black Capsule Modules + 6-Color Peacock Accent */}
       {activeNet === 'NBC_SNF' && (
-        <div
-          className="relative flex items-stretch h-[40px] bg-[#07090D] text-white overflow-hidden shadow-[0_6px_18px_rgba(0,0,0,0.92)]"
-          style={{
-            borderRadius: '6px',
-            border: '1px solid rgba(255,255,255,0.28)',
-          }}
-        >
-          {/* Subtle Multicolor Peacock Top Trim */}
+        <div className="flex items-center gap-1.5">
           <div
-            className="absolute top-0 left-0 right-0 h-[2px] pointer-events-none"
+            className="relative flex items-stretch h-[40px] text-white overflow-hidden shadow-[0_6px_20px_rgba(0,0,0,0.92)]"
             style={{
-              background:
-                'linear-gradient(90deg, #FACC15 0%, #F97316 20%, #EF4444 40%, #A855F7 60%, #2563EB 80%, #16A34A 100%)',
-            }}
-          />
-
-          {/* Away Deep Team-Color Gradient Wing */}
-          <div
-            className="flex items-center gap-2 px-2.5 pt-[2px]"
-            style={{
-              background: `linear-gradient(135deg, ${awayColor} 0%, #0D111A 95%)`,
+              background: 'linear-gradient(180deg, #272B35 0%, #0C0F16 45%, #050609 100%)',
+              borderRadius: '9999px',
+              border: '1px solid rgba(255,255,255,0.3)',
             }}
           >
-            <TeamLogo team={data.awayTeam} pxSize={22} />
-            <div className="flex flex-col leading-none">
-              <span className="text-[13px] leading-none text-white">{data.awayTeam.shortName}</span>
-              <div className="mt-1">
-                <TimeoutBars count={data.awayTimeouts ?? 3} activeColor="#FACC15" barWidth={8} barHeight={2} />
+            {/* Signature 6-Color Peacock Feather Top Hairline */}
+            <div
+              className="absolute top-0 left-0 right-0 h-[2.5px] pointer-events-none"
+              style={{
+                background:
+                  'linear-gradient(90deg, #FACC15 0%, #F97316 20%, #EF4444 40%, #A855F7 60%, #2563EB 80%, #16A34A 100%)',
+              }}
+            />
+
+            {/* Away Glowing Team-Color Capsule End */}
+            <div
+              className="flex items-center gap-2 pl-3.5 pr-2.5 pt-[2px]"
+              style={{
+                background: `linear-gradient(125deg, ${awayColor} 0%, ${teamGlowRgba(awayRawPrimary, 0.25)} 65%, rgba(7,9,13,0) 100%)`,
+              }}
+            >
+              <TeamLogo team={data.awayTeam} pxSize={22} />
+              <div className="flex flex-col leading-none">
+                <span className="text-[13px] font-black leading-none text-white tracking-wide">
+                  {data.awayTeam.shortName}
+                </span>
+                <div className="mt-1">
+                  <TimeoutBars count={data.awayTimeouts ?? 3} activeColor="#FACC15" barWidth={8} barHeight={2} pill />
+                </div>
               </div>
+            </div>
+
+            {/* Away Glossy Score */}
+            <div className="flex items-center justify-center gap-1 px-2.5 pt-[2px] min-w-[40px]">
+              {data.possession === 'away' && <PossessionTriangle dir="right" color="#FACC15" size={6} />}
+              <span className="text-[20px] font-black leading-none text-white tabular-nums">{awayScore}</span>
+            </div>
+
+            {/* NBC Peacock + SNF Center Medallion */}
+            <button
+              type="button"
+              onClick={cycleNetwork}
+              title="Click to cycle broadcast bug"
+              className="flex flex-col items-center justify-center px-3 pt-[2px] border-x border-white/20 bg-black/45 hover:bg-white/10 cursor-pointer leading-none"
+            >
+              <NbcPeacockLogo width={18} />
+              <span className="text-[8px] font-black tracking-[0.2em] text-white mt-[1px]">SNF</span>
+            </button>
+
+            {/* Home Glossy Score */}
+            <div className="flex items-center justify-center gap-1 px-2.5 pt-[2px] min-w-[40px]">
+              <span className="text-[20px] font-black leading-none text-white tabular-nums">{homeScore}</span>
+              {data.possession === 'home' && <PossessionTriangle dir="left" color="#FACC15" size={6} />}
+            </div>
+
+            {/* Home Glowing Team-Color Capsule End */}
+            <div
+              className="flex items-center gap-2 pl-2.5 pr-3.5 pt-[2px]"
+              style={{
+                background: `linear-gradient(235deg, ${homeColor} 0%, ${teamGlowRgba(homeRawPrimary, 0.25)} 65%, rgba(7,9,13,0) 100%)`,
+              }}
+            >
+              <div className="flex flex-col items-end leading-none">
+                <span className="text-[13px] font-black leading-none text-white tracking-wide">
+                  {data.homeTeam.shortName}
+                </span>
+                <div className="mt-1">
+                  <TimeoutBars count={data.homeTimeouts ?? 3} activeColor="#FACC15" barWidth={8} barHeight={2} pill />
+                </div>
+              </div>
+              <TeamLogo team={data.homeTeam} pxSize={22} />
             </div>
           </div>
 
-          {/* Away Black Score Box */}
-          <div className="flex items-center justify-center gap-1 px-2.5 pt-[2px] bg-[#07090D] min-w-[40px]">
-            {data.possession === 'away' && <PossessionTriangle dir="right" color="#FACC15" size={6} />}
-            <span className="text-[19px] leading-none text-white">{awayScore}</span>
-          </div>
-
-          {/* NBC Peacock + SNF Center Shield */}
-          <button
-            type="button"
-            onClick={cycleNetwork}
-            title="Click to cycle broadcast bug"
-            className="flex flex-col items-center justify-center px-2.5 pt-[2px] border-x border-white/20 bg-[#0D1018] hover:bg-[#171C2B] cursor-pointer leading-none"
-          >
-            <NbcPeacockLogo width={18} />
-            <span className="text-[8px] tracking-widest text-white mt-[1px]">SNF</span>
-          </button>
-
-          {/* Home Black Score Box */}
-          <div className="flex items-center justify-center gap-1 px-2.5 pt-[2px] bg-[#07090D] min-w-[40px]">
-            <span className="text-[19px] leading-none text-white">{homeScore}</span>
-            {data.possession === 'home' && <PossessionTriangle dir="left" color="#FACC15" size={6} />}
-          </div>
-
-          {/* Home Deep Team-Color Gradient Wing */}
+          {/* Adjoining Glossy SNF Clock & Gold Down-Distance Pill */}
           <div
-            className="flex items-center gap-2 px-2.5 pt-[2px] border-r border-white/20"
+            className="flex items-stretch h-[36px] overflow-hidden shadow-[0_6px_16px_rgba(0,0,0,0.9)]"
             style={{
-              background: `linear-gradient(225deg, ${homeColor} 0%, #0D111A 95%)`,
+              borderRadius: '9999px',
+              border: '1px solid rgba(255,255,255,0.26)',
+              background: 'linear-gradient(180deg, #1F232C 0%, #07090D 100%)',
             }}
           >
-            <div className="flex flex-col items-end leading-none">
-              <span className="text-[13px] leading-none text-white">{data.homeTeam.shortName}</span>
-              <div className="mt-1">
-                <TimeoutBars count={data.homeTimeouts ?? 3} activeColor="#FACC15" barWidth={8} barHeight={2} />
-              </div>
+            <div className="flex items-center gap-1.5 pl-3 pr-2.5 text-[12px] leading-none">
+              <span className="text-white/75 font-bold">{qtrStr}</span>
+              <span className="text-white font-black tabular-nums">{clockStr}</span>
+              <span
+                className={`pl-1.5 border-l border-white/20 font-bold tabular-nums ${
+                  playClkLow ? 'text-[#EF4444]' : 'text-white/70'
+                }`}
+              >
+                {playClkLabel}
+              </span>
             </div>
-            <TeamLogo team={data.homeTeam} pxSize={22} />
-          </div>
-
-          {/* Clock + Gold Down & Distance */}
-          <div className="flex items-center gap-1.5 px-2.5 pt-[2px] bg-[#07090D] text-[12px] leading-none">
-            <span className="text-white/75">{qtrStr}</span>
-            <span className="text-white">{clockStr}</span>
-            <span className={`pl-1.5 border-l border-white/20 ${playClkLow ? 'text-[#EF4444]' : 'text-white/70'}`}>
-              {playClkLabel}
-            </span>
-          </div>
-          <div className="flex items-center px-2.5 pt-[2px] bg-[#FACC15] text-[#07090D] text-[12px] leading-none whitespace-nowrap">
-            {ddStr}
+            <div
+              className="flex items-center pl-2.5 pr-3 text-[12px] font-black leading-none whitespace-nowrap"
+              style={{
+                backgroundColor: safeDown === 4 ? '#DC2626' : '#FACC15',
+                color: safeDown === 4 ? '#FFFFFF' : '#07090D',
+              }}
+            >
+              {ddStr}
+            </div>
           </div>
         </div>
       )}

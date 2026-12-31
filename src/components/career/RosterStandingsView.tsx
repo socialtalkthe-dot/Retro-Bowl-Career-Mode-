@@ -2,8 +2,10 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { CareerSave, CfpBracketSize, PlayerAttributes, Position, Teammate } from '../../types/career';
 import { formatDivisionTitle, getTeamByIdForEra, isKnownTeamId } from '../../data/teams';
 import {
+  applyCoachTeamPracticeSession,
   calcNextLevelXp,
   calculateStarRating,
+  COACH_PRACTICE_SESSIONS,
   computeDepthChart,
   getDefaultFrontOffice,
   getEligibleNonConfOpponents,
@@ -821,7 +823,7 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
                     <span className="text-[#E8C14B]">{selectedCard.injuryWeeks} WK OUT</span>
                   </div>
                 )}
-                {save.era !== 'NFL' && (
+                {save.careerMode !== 'COACH' && save.era !== 'NFL' && (
                   <div className="flex justify-between">
                     <span className="text-white/80">GPA:</span>
                     <span>{selectedCard.gpa.toFixed(1)}</span>
@@ -2713,151 +2715,220 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
                 </span>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                {HUB_PRACTICE_DRILLS.map((d) => {
-                  const effCondCost = isCoach ? 0 : Math.max(2, d.condCost - rehabReduction);
-                  const tooTired = !isCoach && (currentCond < effCondCost || currentCond < 12);
-                  const locked = repsLeft <= 0 || tooTired || (!isCoach && hasAcademicBlock);
-                  const costText = isCoach
-                    ? `+${d.xpBase} COACH XP · +2% MORALE`
-                    : save.era !== 'NFL'
-                      ? `+${d.xpBase} XP · -${effCondCost} COND · -${d.gpaCost.toFixed(2)} GPA`
-                      : `+${d.xpBase} XP · -${effCondCost} COND`;
-                  return (
-                    <button
-                      key={d.sequence}
-                      type="button"
-                      disabled={locked}
-                      onClick={() => {
-                        retroAudio.play('click');
-                        const prep = prepareRetroBowlPracticeDrill({
-                          teamId: save.teamId,
-                          position: save.player.position,
-                          drillType: d.drillType,
-                          practiceSequence: d.sequence,
-                          customField: save.customField,
-                          uniformChoice: save.uniformChoice,
-                          playerFirstName: save.player.firstName,
-                          playerLastName: save.player.lastName,
-                          playerJersey: save.player.jersey,
-                          playerSkinTone: save.player.skinTone,
-                          playerAttributes: {
-                            speed: save.player.attributes.speed,
-                            strength: save.player.attributes.strength,
-                            skill: save.player.attributes.skill,
-                            stamina: save.player.attributes.stamina,
-                            footballIq: save.player.attributes.footballIq ?? 5,
-                            clutch: save.player.attributes.clutch ?? 5,
-                          },
-                          musicEnabled: save.musicEnabled ?? true,
-                          sfxEnabled: save.sfxEnabled ?? true,
-                          camZoom: save.camZoom !== 'NORMAL',
-                        });
-                        setLivePracticeSession({
-                          drillType: d.drillType,
-                          sequence: d.sequence,
-                          snapshot: prep.snapshot,
-                          config: prep.config,
-                          title: d.title,
-                          condCost: effCondCost,
-                          gpaCost: !isCoach && save.era !== 'NFL' ? d.gpaCost : 0,
-                        });
-                      }}
-                      className={`rb-pixel-btn p-3 text-left flex flex-col justify-between gap-2 disabled:opacity-45 ${d.btnBg}`}
-                    >
-                      <div>
-                        <div className="text-[9px]">
-                          {d.title} {locked ? '(LOCKED)' : '▶'}
+              {isCoach ? (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {COACH_PRACTICE_SESSIONS.map((cs) => {
+                    const locked = repsLeft <= 0 || !onUpdateSave;
+                    return (
+                      <button
+                        key={cs.id}
+                        type="button"
+                        disabled={locked}
+                        onClick={() => {
+                          if (!onUpdateSave || repsLeft <= 0) return;
+                          if (cs.isLiveScrimmage) {
+                            const d = HUB_PRACTICE_DRILLS[4];
+                            retroAudio.play('click');
+                            const prep = prepareRetroBowlPracticeDrill({
+                              teamId: save.teamId,
+                              position: save.player.position,
+                              drillType: d.drillType,
+                              practiceSequence: d.sequence,
+                              customField: save.customField,
+                              uniformChoice: save.uniformChoice,
+                              playerFirstName: save.player.firstName,
+                              playerLastName: save.player.lastName,
+                              playerJersey: save.player.jersey,
+                              playerSkinTone: save.player.skinTone,
+                              playerAttributes: {
+                                speed: save.player.attributes.speed,
+                                strength: save.player.attributes.strength,
+                                skill: save.player.attributes.skill,
+                                stamina: save.player.attributes.stamina,
+                                footballIq: save.player.attributes.footballIq ?? 5,
+                                clutch: save.player.attributes.clutch ?? 5,
+                              },
+                              musicEnabled: save.musicEnabled ?? true,
+                              sfxEnabled: save.sfxEnabled ?? true,
+                              camZoom: save.camZoom !== 'NORMAL',
+                            });
+                            setLivePracticeSession({
+                              drillType: d.drillType,
+                              sequence: d.sequence,
+                              snapshot: prep.snapshot,
+                              config: prep.config,
+                              title: cs.title,
+                              condCost: 0,
+                              gpaCost: 0,
+                            });
+                            return;
+                          }
+                          retroAudio.play('starrating');
+                          const drillXpBonusPct = Math.max(0, (fo.trainingLevel - 1) * 4);
+                          const { next, summary } = applyCoachTeamPracticeSession(
+                            save,
+                            cs.id,
+                            drillXpBonusPct
+                          );
+                          onUpdateSave(next);
+                          setDrillBanner(summary);
+                        }}
+                        className={`rb-pixel-btn p-3 text-left flex flex-col justify-between gap-2 disabled:opacity-45 ${cs.btnBg}`}
+                      >
+                        <div>
+                          <div className="text-[9px]">
+                            {cs.title} {locked ? '(CAP)' : '▶'}
+                          </div>
+                          <div className="text-[7px] opacity-85 mt-1 leading-relaxed">{cs.subtitle}</div>
                         </div>
-                        <div className="text-[7px] opacity-85 mt-1 leading-relaxed">{d.subtitle}</div>
-                      </div>
-                      <div className="text-[7px] pt-1.5 border-t border-current/25">
-                        {tooTired && repsLeft > 0 && !hasAcademicBlock
-                          ? `NEED ${effCondCost}%+ CONDITION`
-                          : costText}
-                      </div>
-                    </button>
-                  );
-                })}
+                        <div className="text-[7px] pt-1.5 border-t border-current/25">
+                          {cs.effectLabel}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {HUB_PRACTICE_DRILLS.map((d) => {
+                    const effCondCost = Math.max(2, d.condCost - rehabReduction);
+                    const tooTired = currentCond < effCondCost || currentCond < 12;
+                    const locked = repsLeft <= 0 || tooTired || hasAcademicBlock;
+                    const costText =
+                      save.era !== 'NFL'
+                        ? `+${d.xpBase} XP · -${effCondCost} COND · -${d.gpaCost.toFixed(2)} GPA`
+                        : `+${d.xpBase} XP · -${effCondCost} COND`;
+                    return (
+                      <button
+                        key={d.sequence}
+                        type="button"
+                        disabled={locked}
+                        onClick={() => {
+                          retroAudio.play('click');
+                          const prep = prepareRetroBowlPracticeDrill({
+                            teamId: save.teamId,
+                            position: save.player.position,
+                            drillType: d.drillType,
+                            practiceSequence: d.sequence,
+                            customField: save.customField,
+                            uniformChoice: save.uniformChoice,
+                            playerFirstName: save.player.firstName,
+                            playerLastName: save.player.lastName,
+                            playerJersey: save.player.jersey,
+                            playerSkinTone: save.player.skinTone,
+                            playerAttributes: {
+                              speed: save.player.attributes.speed,
+                              strength: save.player.attributes.strength,
+                              skill: save.player.attributes.skill,
+                              stamina: save.player.attributes.stamina,
+                              footballIq: save.player.attributes.footballIq ?? 5,
+                              clutch: save.player.attributes.clutch ?? 5,
+                            },
+                            musicEnabled: save.musicEnabled ?? true,
+                            sfxEnabled: save.sfxEnabled ?? true,
+                            camZoom: save.camZoom !== 'NORMAL',
+                          });
+                          setLivePracticeSession({
+                            drillType: d.drillType,
+                            sequence: d.sequence,
+                            snapshot: prep.snapshot,
+                            config: prep.config,
+                            title: d.title,
+                            condCost: effCondCost,
+                            gpaCost: save.era !== 'NFL' ? d.gpaCost : 0,
+                          });
+                        }}
+                        className={`rb-pixel-btn p-3 text-left flex flex-col justify-between gap-2 disabled:opacity-45 ${d.btnBg}`}
+                      >
+                        <div>
+                          <div className="text-[9px]">
+                            {d.title} {locked ? '(LOCKED)' : '▶'}
+                          </div>
+                          <div className="text-[7px] opacity-85 mt-1 leading-relaxed">{d.subtitle}</div>
+                        </div>
+                        <div className="text-[7px] pt-1.5 border-t border-current/25">
+                          {tooTired && repsLeft > 0 && !hasAcademicBlock
+                            ? `NEED ${effCondCost}%+ CONDITION`
+                            : costText}
+                        </div>
+                      </button>
+                    );
+                  })}
 
-                {/* Condition-Boosting Recovery & Film Sessions */}
-                {(
-                  [
-                    {
-                      id: 'RECOVERY',
-                      title: 'RECOVERY & STRETCH',
-                      subtitle: 'ICE BATH, MOBILITY WORK & LIGHT RECOVERY TO RECHARGE LEGS',
-                      condGain: 16 + rehabReduction * 2,
-                      xpGain: 25,
-                      moraleGain: 4,
-                      trustGain: 0,
-                      btnBg: 'bg-[#0F766E] text-white',
-                    },
-                    {
-                      id: 'FILM_WALKTHROUGH',
-                      title: 'FILM & WALKTHROUGH',
-                      subtitle: 'MENTAL REPS, PLAYBOOK STUDY & LIGHT JOG THROUGH FORMATIONS',
-                      condGain: 10 + rehabReduction,
-                      xpGain: 45,
-                      moraleGain: 2,
-                      trustGain: 3,
-                      btnBg: 'bg-[#1D4ED8] text-white',
-                    },
-                  ] as const
-                ).map((rec) => {
-                  const locked = repsLeft <= 0 || !onUpdateSave;
-                  return (
-                    <button
-                      key={rec.id}
-                      type="button"
-                      disabled={locked}
-                      onClick={() => {
-                        if (!onUpdateSave || repsLeft <= 0) return;
-                        retroAudio.play('success');
-                        const next: CareerSave = JSON.parse(JSON.stringify(save));
-                        const curReps =
-                          typeof next.weeklyTrainingRepsUsed === 'number'
-                            ? Math.max(0, next.weeklyTrainingRepsUsed)
-                            : next.weeklyTrainingDone
-                              ? 1
-                              : 0;
-                        const nextReps = Math.min(MAX_WEEKLY_TRAINING_REPS, curReps + 1);
-                        next.weeklyTrainingRepsUsed = nextReps;
-                        next.weeklyTrainingDone = nextReps >= MAX_WEEKLY_TRAINING_REPS;
-                        if (!isCoach) {
+                  {/* Condition-Boosting Recovery & Film Sessions */}
+                  {(
+                    [
+                      {
+                        id: 'RECOVERY',
+                        title: 'RECOVERY & STRETCH',
+                        subtitle: 'ICE BATH, MOBILITY WORK & LIGHT RECOVERY TO RECHARGE LEGS',
+                        condGain: 16 + rehabReduction * 2,
+                        xpGain: 25,
+                        moraleGain: 4,
+                        trustGain: 0,
+                        btnBg: 'bg-[#0F766E] text-white',
+                      },
+                      {
+                        id: 'FILM_WALKTHROUGH',
+                        title: 'FILM & WALKTHROUGH',
+                        subtitle: 'MENTAL REPS, PLAYBOOK STUDY & LIGHT JOG THROUGH FORMATIONS',
+                        condGain: 10 + rehabReduction,
+                        xpGain: 45,
+                        moraleGain: 2,
+                        trustGain: 3,
+                        btnBg: 'bg-[#1D4ED8] text-white',
+                      },
+                    ] as const
+                  ).map((rec) => {
+                    const locked = repsLeft <= 0 || !onUpdateSave;
+                    return (
+                      <button
+                        key={rec.id}
+                        type="button"
+                        disabled={locked}
+                        onClick={() => {
+                          if (!onUpdateSave || repsLeft <= 0) return;
+                          retroAudio.play('success');
+                          const next: CareerSave = JSON.parse(JSON.stringify(save));
+                          const curReps =
+                            typeof next.weeklyTrainingRepsUsed === 'number'
+                              ? Math.max(0, next.weeklyTrainingRepsUsed)
+                              : next.weeklyTrainingDone
+                                ? 1
+                                : 0;
+                          const nextReps = Math.min(MAX_WEEKLY_TRAINING_REPS, curReps + 1);
+                          next.weeklyTrainingRepsUsed = nextReps;
+                          next.weeklyTrainingDone = nextReps >= MAX_WEEKLY_TRAINING_REPS;
                           next.player.condition = Math.min(100, Math.round((Number(next.player.condition) || 90) + rec.condGain));
                           if (next.player.injuryWeeks === 1 && (next.player.injuryType === 'Rest / Soreness' || next.player.injuryType === 'Load Mgmt Rest')) {
                             next.player.injuryWeeks = 0;
                             next.player.injuryType = '';
                           }
-                        }
-                        next.player.morale = Math.min(100, Math.round(next.player.morale + rec.moraleGain));
-                        if (rec.trustGain > 0) {
-                          next.player.relationships.coach = Math.min(100, next.player.relationships.coach + rec.trustGain);
-                        }
-                        const drillXpBonusPct = Math.max(0, (fo.trainingLevel - 1) * 4);
-                        const finalXp = Math.round(rec.xpGain * (1 + drillXpBonusPct / 100));
-                        next.player.xp += finalXp;
-                        let gainedSp = 0;
-                        while (next.player.xp >= next.player.xpToNext) {
-                          next.player.xp -= next.player.xpToNext;
-                          next.player.level += 1;
-                          if (!isCoach) {
+                          next.player.morale = Math.min(100, Math.round(next.player.morale + rec.moraleGain));
+                          if (rec.trustGain > 0) {
+                            next.player.relationships.coach = Math.min(100, next.player.relationships.coach + rec.trustGain);
+                          }
+                          const drillXpBonusPct = Math.max(0, (fo.trainingLevel - 1) * 4);
+                          const finalXp = Math.round(rec.xpGain * (1 + drillXpBonusPct / 100));
+                          next.player.xp += finalXp;
+                          let gainedSp = 0;
+                          while (next.player.xp >= next.player.xpToNext) {
+                            next.player.xp -= next.player.xpToNext;
+                            next.player.level += 1;
                             next.player.skillPoints += 1;
                             gainedSp += 1;
+                            next.player.xpToNext = calcNextLevelXp(next.player.xpToNext);
                           }
-                          next.player.xpToNext = calcNextLevelXp(next.player.xpToNext);
-                        }
-                        onUpdateSave(next);
-                        setDrillBanner(
-                          `${rec.title}: +${rec.condGain} COND · +${finalXp} XP${rec.trustGain ? ` · +${rec.trustGain} TRUST` : ''}${gainedSp > 0 ? ` · +${gainedSp} SP!` : ''}`
-                        );
-                      }}
-                      className={`rb-pixel-btn p-3 text-left flex flex-col justify-between gap-2 disabled:opacity-45 ${rec.btnBg}`}
-                    >
-                      <div>
-                        <div className="text-[9px]">
-                          {rec.title} {locked ? '(LOCKED)' : '✚'}
+                          onUpdateSave(next);
+                          setDrillBanner(
+                            `${rec.title}: +${rec.condGain} COND · +${finalXp} XP${rec.trustGain ? ` · +${rec.trustGain} TRUST` : ''}${gainedSp > 0 ? ` · +${gainedSp} SP!` : ''}`
+                          );
+                        }}
+                        className={`rb-pixel-btn p-3 text-left flex flex-col justify-between gap-2 disabled:opacity-45 ${rec.btnBg}`}
+                      >
+                        <div>
+                          <div className="text-[9px]">
+                            {rec.title} {locked ? '(LOCKED)' : '✚'}
                         </div>
                         <div className="text-[7px] opacity-90 mt-1 leading-relaxed">{rec.subtitle}</div>
                       </div>
@@ -2870,6 +2941,7 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
                   );
                 })}
               </div>
+              )}
             </div>
           </WireBox>
         </div>

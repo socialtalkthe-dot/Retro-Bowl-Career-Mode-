@@ -111,6 +111,7 @@ interface RetroBowlEngineFrameProps {
   careerMode?: CareerModeRole;
   playbook?: CustomPlaybookState;
   stadiumPulse?: number;
+  initialSidelineWatch?: boolean;
   onUpdatePlaybook?: (next: CustomPlaybookState) => void;
 }
 
@@ -230,6 +231,7 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
   careerMode,
   playbook,
   stadiumPulse = 0,
+  initialSidelineWatch = false,
   onUpdatePlaybook,
 }) => {
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
@@ -244,6 +246,7 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
   const lastReportedScoreRef = useRef<string>('0-0');
   const lastRemoteInputSeqRef = useRef<number>(-1);
   const guestKeysRef = useRef({ up: false, down: false, left: false, right: false, action: false, switchBtn: false });
+  const guestWasActiveRef = useRef(false);
   const guestSeqRef = useRef(1);
 
   const isOnlineGuest = onlineMultiplayer?.role === 'GUEST';
@@ -257,7 +260,7 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
   const [reloadNonce, setReloadNonce] = useState(1);
   const swRecoveryRef = useRef(0);
   const [isPaused, setIsPaused] = useState(false);
-  const [sidelineWatch, setSidelineWatch] = useState(false);
+  const [sidelineWatch, setSidelineWatch] = useState<boolean>(Boolean(initialSidelineWatch));
   const [phaseSummary, setPhaseSummary] = useState<string | null>(null);
   const [lightMode, setLightMode] = useState<'AUTO' | 'NIGHT' | 'DUSK' | 'DAY'>('AUTO');
   const [chirpOpen, setChirpOpen] = useState(false);
@@ -722,7 +725,7 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
     });
   }, [onlineMultiplayer?.role, onlineMultiplayer?.remoteMatchState?.player2Input, sendCommandToEngine]);
 
-  // GUEST: stream live player2Input (~80ms) & sync live scoreboard + final completion from matches/{roomId}
+  // GUEST: stream live player2Input (~65ms) + emit immediate zero-input stop packet on release
   useEffect(() => {
     if (!isOnlineGuest) return;
     const id = window.setInterval(() => {
@@ -730,7 +733,8 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
       const dx = (k.right ? 1 : 0) - (k.left ? 1 : 0);
       const dy = (k.down ? 1 : 0) - (k.up ? 1 : 0);
       const hasInput = dx !== 0 || dy !== 0 || k.action || k.switchBtn;
-      if (!hasInput) return;
+      if (!hasInput && !guestWasActiveRef.current) return;
+      guestWasActiveRef.current = hasInput;
       const seq = ++guestSeqRef.current;
       onlineMpRef.current?.onEmitGuestInput?.({
         dx,
@@ -741,7 +745,7 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
         updatedMs: Date.now(),
       });
       k.switchBtn = false;
-    }, 80);
+    }, 65);
     return () => window.clearInterval(id);
   }, [isOnlineGuest]);
 
@@ -770,24 +774,26 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
     }
   }, [isHome, isOnlineGuest, onlineMultiplayer?.remoteMatchState]);
 
-  // GUEST: Render synchronized 16-bit live turf + midfield/25yd logos + players + ball from peer/room state
+  // GUEST: Render synchronized 16-bit live turf + midfield/25yd logos + endzones + players + ball
   useEffect(() => {
     if (!isOnlineGuest) return;
+    const gHomeTeam = isHome ? myTeam : oppTeam;
+    const gAwayTeam = isHome ? oppTeam : myTeam;
     let raf = 0;
     let mfImg: HTMLImageElement | null = null;
     const resolvedMfUrl =
-      myTeam.era === 'HIGH_SCHOOL'
+      gHomeTeam.era === 'HIGH_SCHOOL'
         ? ''
-        : resolveNormalizedTeamLogoUrl(myTeam) || getTeamPixelCrestDataUrl(myTeam);
+        : resolveNormalizedTeamLogoUrl(gHomeTeam) || getTeamPixelCrestDataUrl(gHomeTeam);
     if (resolvedMfUrl && typeof Image !== 'undefined') {
       mfImg = new Image();
       mfImg.src = resolvedMfUrl;
     }
-    const homeColors = resolveTeamColors(myTeam);
-    const awayColors = resolveTeamColors(oppTeam);
+    const homeColors = resolveTeamColors(gHomeTeam);
+    const awayColors = resolveTeamColors(gAwayTeam);
     const confEmblemCanvas =
-      myTeam.era === 'COLLEGE'
-        ? getConferenceEmblemCanvas(myTeam.conference, myTeam.era, myTeam.subdivision)
+      gHomeTeam.era === 'COLLEGE'
+        ? getConferenceEmblemCanvas(gHomeTeam.conference, gHomeTeam.era, gHomeTeam.subdivision)
         : null;
 
     const render = () => {
@@ -825,15 +831,36 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
             }
           }
 
-          // Endzones (Left: Away, Right: Home)
+          // Endzones (Left: Away, Right: Home) + Team Wordmarks
+          const ezTop = sy(132);
+          const ezHeight = sy(468) - ezTop;
           const leftEzX = sx(100);
           const leftEzW = sx(300) - leftEzX;
           ctx.fillStyle = awayColors.endzoneColor;
-          ctx.fillRect(leftEzX, sy(132), leftEzW, sy(468) - sy(132));
+          ctx.fillRect(leftEzX, ezTop, leftEzW, ezHeight);
+          ctx.save();
+          ctx.translate(leftEzX + leftEzW * 0.5, ezTop + ezHeight * 0.5);
+          ctx.rotate(-Math.PI / 2);
+          ctx.font = '900 26px Impact, "Arial Black", sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillText(gAwayTeam.shortName.toUpperCase(), 0, 0);
+          ctx.restore();
+
           const rightEzX = sx(2300);
           const rightEzW = sx(2500) - rightEzX;
           ctx.fillStyle = homeColors.endzoneColor;
-          ctx.fillRect(rightEzX, sy(132), rightEzW, sy(468) - sy(132));
+          ctx.fillRect(rightEzX, ezTop, rightEzW, ezHeight);
+          ctx.save();
+          ctx.translate(rightEzX + rightEzW * 0.5, ezTop + ezHeight * 0.5);
+          ctx.rotate(Math.PI / 2);
+          ctx.font = '900 26px Impact, "Arial Black", sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillText(gHomeTeam.shortName.toUpperCase(), 0, 0);
+          ctx.restore();
 
           // Sidelines & Yard lines
           ctx.strokeStyle = '#FFFFFF';
@@ -879,7 +906,7 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
             ctx.drawImage(mfImg, mx - dw * 0.5, my - dh * 0.5, dw, dh);
             ctx.restore();
           } else {
-            const hsTag = (myTeam.shortName || 'HS').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4) || 'HS';
+            const hsTag = (gHomeTeam.shortName || 'HS').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4) || 'HS';
             ctx.save();
             ctx.font = '900 28px Impact, "Arial Black", sans-serif';
             ctx.textAlign = 'center';
@@ -915,7 +942,7 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
             if (!Number.isFinite(pl.x) || !Number.isFinite(pl.y)) continue;
             const px = sx(pl.x);
             const py = sy(pl.y);
-            const teamObj = pl.t === 1 ? myTeam : oppTeam;
+            const teamObj = pl.t === 1 ? gHomeTeam : gAwayTeam;
             const kit = pl.t === 1 ? teamObj.uniforms.home : teamObj.uniforms.away;
             ctx.fillStyle = 'rgba(0,0,0,0.35)';
             ctx.fillRect(px - 8, py + 7, 16, 4);
@@ -966,7 +993,7 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
     };
     raf = window.requestAnimationFrame(render);
     return () => window.cancelAnimationFrame(raf);
-  }, [customField.turfPrimary, customField.turfSecondary, isOnlineGuest, myTeam, oppTeam]);
+  }, [customField.turfPrimary, customField.turfSecondary, isHome, isOnlineGuest, myTeam, oppTeam]);
 
   const handleSelectCoverage = useCallback(
     (idx: number, label: string) => {
@@ -1037,6 +1064,18 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
     sendCommandToEngine({
       type: 'RB_SELECT_OFFENSIVE_PLAY',
       play: serializeOffensivePlayForEngine(play),
+    });
+    setShowPlaybookDrawer(false);
+    setShowAudBar(false);
+  };
+
+  const handleClearPlaybookOffense = () => {
+    if (playbook && onUpdatePlaybook) {
+      onUpdatePlaybook({ ...playbook, activeOffenseId: '' });
+    }
+    sendCommandToEngine({
+      type: 'RB_SELECT_OFFENSIVE_PLAY',
+      play: null,
     });
     setShowPlaybookDrawer(false);
     setShowAudBar(false);
@@ -1521,7 +1560,7 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
       text: `${playerName.split(' ').pop()?.toUpperCase() || 'YOU'}: "${text.toUpperCase()}"`,
       spicy: spicy || flagged,
       sub: flagged
-        ? 'REF WARNING: KEEP CHIRPING & YOU DRAW A TAUNTING FLAG!'
+        ? 'REF WARNING: KEEP TALKING & YOU DRAW A TAUNTING FLAG!'
         : spicy
           ? 'CROWD ERUPTS · OPPONENT RATTLED!'
           : 'SIDELINE FIRED UP!',
@@ -1780,7 +1819,7 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
                       : 'bg-[#7F1D1D]/90 border-white/70 text-[#FDE047]'
                   }`}
                 >
-                  CHIRP
+                  TALK
                 </button>
               </>
             )}
@@ -2135,6 +2174,19 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
                   </button>
                 </div>
                 <div className="grid grid-cols-2 gap-1.5">
+                  {!(onDefenseNow || isDefensePos) && (
+                    <button
+                      type="button"
+                      onClick={handleClearPlaybookOffense}
+                      className={`col-span-2 px-2 py-1 border text-[7px] text-center cursor-pointer ${
+                        !playbook.activeOffenseId
+                          ? 'bg-[#39B44A] border-white text-white'
+                          : 'bg-[#041D48] border-[#38BDF8]/60 text-[#38BDF8] hover:bg-[#0B3D91]'
+                      }`}
+                    >
+                      AUTO (VARIED PLAYCALLING)
+                    </button>
+                  )}
                   {(onDefenseNow || isDefensePos
                     ? playbook.defensive.slice(0, 4)
                     : playbook.offensive.slice(0, 4)

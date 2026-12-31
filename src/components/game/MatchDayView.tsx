@@ -486,6 +486,7 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
         careerMode={save.careerMode ?? 'PLAYER'}
         playBothSides={(save.careerMode ?? 'PLAYER') === 'COACH'}
         playbook={save.customPlaybook ?? getDefaultCustomPlaybook()}
+        initialSidelineWatch={isBackupPlayer}
         stadiumPulse={
           lockedGame.isHome
             ? 15
@@ -694,51 +695,92 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
                   </div>
                 )}
 
-                {/* FREE-FORM POST-GAME PRESS CONFERENCE */}
+                {/* FREE-FORM POST-GAME PRESS CONFERENCE (Player & Head Coach tailored) */}
                 <WireBox
-                  title="POST-GAME PRESS CONFERENCE"
+                  title={isCoach ? 'HEAD COACH PRESS CONFERENCE' : 'POST-GAME PRESS CONFERENCE'}
                   rightLabel={presserResult ? `VIRAL ${presserResult.viralScore}` : 'LIVE MIC'}
                   stageBg="#062B66"
                 >
                   {(() => {
-                    const presserQ = won
-                      ? `Big ${Math.round(finalResult.myScore)}-${Math.round(finalResult.oppScore)} win over ${oppTeam.shortName}! What do you want to tell the fans and the league?`
-                      : `Tough ${Math.round(finalResult.myScore)}-${Math.round(finalResult.oppScore)} loss against ${oppTeam.shortName}. What went wrong out there?`;
-                    const presets: Array<{ tone: QuoteTone; label: string; sample: string }> = [
-                      {
-                        tone: 'HUMBLE',
-                        label: 'HUMBLE',
-                        sample: won
-                          ? `All credit to my teammates and coaches — we stayed locked in together.`
-                          : `I gotta be better. We'll watch the film and bounce back stronger.`,
-                      },
-                      {
-                        tone: 'CONFIDENT',
-                        label: 'CONFIDENT',
-                        sample: won
-                          ? `This is just the beginning. Nobody wants to see us right now.`
-                          : `Keep sleeping on us. We're coming back for everybody on the schedule.`,
-                      },
-                      {
-                        tone: 'TRASH_TALK',
-                        label: 'TRASH TALK',
-                        sample: won
-                          ? `${oppTeam.shortName} talked all week and got smoked! Light work.`
-                          : `${oppTeam.shortName} got lucky today. Wait till we see them again.`,
-                      },
-                      {
-                        tone: 'CALL_OUT',
-                        label: 'BLAME REFS',
-                        sample: `Some of those flags were straight up terrible. Refs killed our momentum.`,
-                      },
-                      {
-                        tone: 'FUNNY',
-                        label: 'JOKE',
-                        sample: won
-                          ? `Win secured, now somebody point me to the postgame wings.`
-                          : `I blame whoever messed up my pregame playlist.`,
-                      },
-                    ];
+                    const bossLabel = save.era === 'NFL' ? 'OWNER' : 'AD';
+                    const presserQ = isCoach
+                      ? won
+                        ? `Coach, big ${Math.round(finalResult.myScore)}-${Math.round(finalResult.oppScore)} victory over ${oppTeam.shortName}! What clicked for your squad tonight?`
+                        : `Coach, tough ${Math.round(finalResult.myScore)}-${Math.round(finalResult.oppScore)} loss to ${oppTeam.shortName}. What do you tell the fans and the ${bossLabel}?`
+                      : won
+                        ? `Big ${Math.round(finalResult.myScore)}-${Math.round(finalResult.oppScore)} win over ${oppTeam.shortName}! What do you want to tell the fans and the league?`
+                        : `Tough ${Math.round(finalResult.myScore)}-${Math.round(finalResult.oppScore)} loss against ${oppTeam.shortName}. What went wrong out there?`;
+                    const presets: Array<{ tone: QuoteTone; label: string; sample: string }> = isCoach
+                      ? [
+                          {
+                            tone: 'HUMBLE',
+                            label: 'PRAISE TEAM',
+                            sample: won
+                              ? `Proud of how our players and staff prepared all week. Total team win.`
+                              : `That loss is on me as head coach. Our guys fought — I have to put them in better spots.`,
+                          },
+                          {
+                            tone: 'CONFIDENT',
+                            label: 'SCHEME TALK',
+                            sample: won
+                              ? `We dictated tempo and won the line of scrimmage. Nobody executes our playbook better.`
+                              : `We saw adjustments we can make on film right away. We'll be ready next week.`,
+                          },
+                          {
+                            tone: 'TRASH_TALK',
+                            label: 'TRASH TALK',
+                            sample: won
+                              ? `We came in knowing ${oppTeam.shortName} couldn't hang four quarters with us.`
+                              : `${oppTeam.shortName} got every bounce tonight. Circle the rematch on the calendar.`,
+                          },
+                          {
+                            tone: 'CALL_OUT',
+                            label: 'BLAME REFS',
+                            sample: `I'll take the fine — some of those calls tonight changed the entire game.`,
+                          },
+                          {
+                            tone: 'FUNNY',
+                            label: 'SHORT & DRY',
+                            sample: won
+                              ? `Onto next week. That's all I've got.`
+                              : `Next question. We're onto the next opponent.`,
+                          },
+                        ]
+                      : [
+                          {
+                            tone: 'HUMBLE',
+                            label: 'HUMBLE',
+                            sample: won
+                              ? `All credit to my teammates and coaches — we stayed locked in together.`
+                              : `I gotta be better. We'll watch the film and bounce back stronger.`,
+                          },
+                          {
+                            tone: 'CONFIDENT',
+                            label: 'CONFIDENT',
+                            sample: won
+                              ? `This is just the beginning. Nobody wants to see us right now.`
+                              : `Keep sleeping on us. We're coming back for everybody on the schedule.`,
+                          },
+                          {
+                            tone: 'TRASH_TALK',
+                            label: 'TRASH TALK',
+                            sample: won
+                              ? `${oppTeam.shortName} talked all week and got smoked! Light work.`
+                              : `${oppTeam.shortName} got lucky today. Wait till we see them again.`,
+                          },
+                          {
+                            tone: 'CALL_OUT',
+                            label: 'BLAME REFS',
+                            sample: `Some of those flags were straight up terrible. Refs killed our momentum.`,
+                          },
+                          {
+                            tone: 'FUNNY',
+                            label: 'JOKE',
+                            sample: won
+                              ? `Win secured, now somebody point me to the postgame wings.`
+                              : `I blame whoever messed up my pregame playlist.`,
+                          },
+                        ];
                     if (presserResult) {
                       return (
                         <div className="space-y-2 pt-1">
@@ -753,10 +795,10 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
                               +{presserResult.followersDelta} FOL
                             </span>
                             <span className={`px-2 py-0.5 border ${presserResult.trustDelta >= 0 ? 'bg-[#0C4A6E] border-[#38BDF8] text-[#BAE6FD]' : 'bg-[#7F1D1D] border-[#FCA5A5] text-[#FECACA]'}`}>
-                              {presserResult.trustDelta >= 0 ? '+' : ''}{presserResult.trustDelta} TRUST
+                              {presserResult.trustDelta >= 0 ? '+' : ''}{presserResult.trustDelta} {isCoach ? `${bossLabel} SEC` : 'TRUST'}
                             </span>
                             <span className={`px-2 py-0.5 border ${presserResult.teamDelta >= 0 ? 'bg-[#14532D] border-[#4ADE80] text-[#86EFAC]' : 'bg-[#7F1D1D] border-[#FCA5A5] text-[#FECACA]'}`}>
-                              {presserResult.teamDelta >= 0 ? '+' : ''}{presserResult.teamDelta} TEAM
+                              {presserResult.teamDelta >= 0 ? '+' : ''}{presserResult.teamDelta} {isCoach ? 'LOCKER RM' : 'TEAM'}
                             </span>
                             <span className="px-2 py-0.5 bg-[#581C87] border border-[#E879F9] text-[#F5D0FE]">
                               {presserResult.moodDelta >= 0 ? '+' : ''}{presserResult.moodDelta} MOOD
@@ -799,7 +841,7 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
                               setPresserQuote(e.target.value);
                               setPresserTone(undefined);
                             }}
-                            placeholder="Say literally anything to the press..."
+                            placeholder={isCoach ? 'Speak from the podium as Head Coach...' : 'Say literally anything to the press...'}
                             className="flex-1 min-w-0 px-3 py-2 bg-white border-2 border-black text-[10px] text-black placeholder:text-black/45 normal-case focus:outline-none"
                           />
                           <button
@@ -1228,14 +1270,14 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
               isInjuredPlayer
                 ? 'Injured — Sim game only'
                 : isBackupPlayer
-                  ? 'Jump in and play live game reps'
+                  ? 'On the bench — watch live from the sideline'
                   : 'Start Game'
             }
           >
             {isInjuredPlayer
               ? 'INJURED'
               : isBackupPlayer
-                ? 'PLAY GAME ▶'
+                ? 'WATCH GAME ▶'
                 : 'PLAY ▶'}
           </button>
         </div>

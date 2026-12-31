@@ -1,10 +1,17 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CareerSave,
+  DatingCandidate,
+  DatingPersonality,
   SnapgramCategory,
   TicTacCategory,
   UTubeCategory,
 } from '../../types/career';
+import {
+  DATING_POOL_SIZE,
+  PERSONALITY_META,
+  selectTenMatchesForPlayer,
+} from '../../engine/datingPoolEngine';
 import { getTeamByIdForEra } from '../../data/teams';
 import { TeamLogo } from '../shared/TeamLogo';
 import { DatingFacePortrait } from '../shared/DatingFacePortrait';
@@ -14,6 +21,7 @@ import {
   createUserSnapgramPost,
   DatingActivityKind,
   DmTarget,
+  ensureDatingCandidateInSave,
   ensureLifeState,
   formatFollowers,
   getChemistryBondsSummary,
@@ -529,6 +537,8 @@ export const PhoneView: React.FC<PhoneViewProps> = ({
   const [activeYtId, setActiveYtId] = useState<string | null>(null);
   const [activeDateProfileId, setActiveDateProfileId] = useState<string | null>(null);
   const [inlineTalkDraft, setInlineTalkDraft] = useState('');
+  const [datingBatchSeed, setDatingBatchSeed] = useState(0);
+  const [datingPersonaFilter, setDatingPersonaFilter] = useState<'ALL' | DatingPersonality>('ALL');
 
   const safeEra = save.era === 'RETIRED' ? 'NFL' : save.era;
   const myTeam = useMemo(
@@ -1084,7 +1094,7 @@ export const PhoneView: React.FC<PhoneViewProps> = ({
                                 className="px-2.5 py-1.5 bg-[#DC2626] text-white border border-white text-[9px] cursor-pointer disabled:opacity-40 shrink-0"
                                 title="Post this message publicly as Trash Talk"
                               >
-                                CHIRP
+                                TALK
                               </button>
                             </div>
                           </>
@@ -1252,7 +1262,7 @@ export const PhoneView: React.FC<PhoneViewProps> = ({
                           showTrashTalk ? 'bg-[#7F1D1D] text-[#FDE047]' : 'bg-[#DC2626] hover:bg-[#EF4444] text-white'
                         }`}
                       >
-                        {showTrashTalk ? 'CLOSE CHIRP' : 'TRASH TALK'}
+                        {showTrashTalk ? 'CLOSE TALK' : 'TRASH TALK'}
                       </button>
                       <button
                         type="button"
@@ -1530,7 +1540,7 @@ export const PhoneView: React.FC<PhoneViewProps> = ({
                                 onClick={() => handleOpenTrashTalk(acc.handle)}
                                 className="px-2 py-0.5 text-[8px] bg-[#DC2626] text-white border border-white cursor-pointer"
                               >
-                                CHIRP
+                                TALK
                               </button>
                             </div>
                           )}
@@ -1583,7 +1593,7 @@ export const PhoneView: React.FC<PhoneViewProps> = ({
                                     onClick={() => handleOpenTrashTalk(post.authorHandle)}
                                     className="px-1.5 py-0.5 bg-[#DC2626] text-white text-[8px] border border-white cursor-pointer"
                                   >
-                                    CHIRP
+                                    TALK
                                   </button>
                                   <button
                                     type="button"
@@ -2178,12 +2188,22 @@ export const PhoneView: React.FC<PhoneViewProps> = ({
                 </div>
               )}
 
-              {/* 7. DATING & RELATIONSHIPS — Realistic DMs, Pixel Faces & Real Hangouts */}
+              {/* 7. DATING & RELATIONSHIPS — 1,050 Pool, 12 Personalities, Dynamic 10-Match Feed */}
               {activeApp === 'DATING' && (() => {
-                const candidates = life.datingCandidates ?? [];
-                const partner = candidates.find((c) => c.isPartner || c.name === life.datingPartnerName) ?? null;
+                const trackedList = life.datingCandidates ?? [];
+                const existingMap = new Map<string, DatingCandidate>();
+                trackedList.forEach((c) => {
+                  existingMap.set(c.id, c);
+                  existingMap.set(c.handle.toLowerCase(), c);
+                });
+                const curatedTen = selectTenMatchesForPlayer(save, existingMap, {
+                  batchSeed: datingBatchSeed,
+                  personalityFilter: datingPersonaFilter,
+                });
+                const allLookup = [...trackedList, ...curatedTen];
+                const partner = trackedList.find((c) => c.isPartner || c.name === life.datingPartnerName) ?? null;
                 const focusedCand = activeDateProfileId
-                  ? candidates.find((c) => c.id === activeDateProfileId) ?? null
+                  ? allLookup.find((c) => c.id === activeDateProfileId) ?? null
                   : null;
                 const mult = save.era === 'HIGH_SCHOOL' ? 1 : save.era === 'COLLEGE' ? 4 : 20;
                 const dateActions: Array<{ kind: DatingActivityKind; label: string; cost: string; effect: string }> = [
@@ -2206,10 +2226,12 @@ export const PhoneView: React.FC<PhoneViewProps> = ({
                   { id: 'INVITE_HANG', label: 'INVITE TO HANG OUT', hint: '+11–16 CHEM · +7 MOOD' },
                 ];
 
-                const sendInlinePersonDm = (cand: (typeof candidates)[number], text: string, costFree = 0) => {
+                const sendInlinePersonDm = (cand: DatingCandidate, text: string, costFree = 0) => {
                   const trimmed = text.trim();
                   if (!trimmed) return;
-                  const opened = openOrCreateDmThread(save, {
+                  const seededSave: CareerSave = JSON.parse(JSON.stringify(save));
+                  ensureDatingCandidateInSave(seededSave, cand.id);
+                  const opened = openOrCreateDmThread(seededSave, {
                     contactId: cand.id,
                     contactName: cand.name,
                     contactHandle: cand.handle,
@@ -2482,8 +2504,62 @@ export const PhoneView: React.FC<PhoneViewProps> = ({
                         </div>
                       </>
                     ) : (
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                        {candidates.map((c) => (
+                      <div className="space-y-2.5">
+                        {/* Dynamic 10-of-1,050 Discovery Bar + Personality Filters */}
+                        <div className="bg-[#1D0F26] border border-white/25 p-2.5 space-y-2">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="text-[8px] text-[#E8C14B]">
+                              SHOWING 10 OF {DATING_POOL_SIZE.toLocaleString()} · MATCHED TO YOUR CLOUT, GPA, MOOD &amp; ERA
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                retroAudio.play('click');
+                                setDatingBatchSeed((s) => s + 1);
+                              }}
+                              className="px-2.5 py-1 bg-[#22D3EE] text-black border border-white text-[8px] font-bold cursor-pointer rb-no-text-shadow"
+                            >
+                              ↻ DISCOVER 10 NEW
+                            </button>
+                          </div>
+                          <div className="flex flex-wrap gap-1">
+                            <button
+                              type="button"
+                              onClick={() => setDatingPersonaFilter('ALL')}
+                              className={`px-2 py-0.5 text-[7px] border cursor-pointer ${
+                                datingPersonaFilter === 'ALL'
+                                  ? 'bg-[#E8C14B] text-black border-white font-bold rb-no-text-shadow'
+                                  : 'bg-[#3D254B] text-white border-white/25'
+                              }`}
+                            >
+                              ALL
+                            </button>
+                            {(Object.keys(PERSONALITY_META) as DatingPersonality[]).map((pk) => {
+                              const meta = PERSONALITY_META[pk];
+                              const active = datingPersonaFilter === pk;
+                              return (
+                                <button
+                                  key={pk}
+                                  type="button"
+                                  onClick={() => setDatingPersonaFilter(pk)}
+                                  className={`px-2 py-0.5 text-[7px] border cursor-pointer ${
+                                    active
+                                      ? 'text-black border-white font-bold rb-no-text-shadow'
+                                      : 'bg-[#3D254B] text-white border-white/25'
+                                  }`}
+                                  style={active ? { backgroundColor: meta.color } : undefined}
+                                >
+                                  {meta.short}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          {curatedTen.map((c) => {
+                            const pMeta = c.personality ? PERSONALITY_META[c.personality] : null;
+                            return (
                           <div key={c.id} className="bg-[#24132E] border-2 p-2.5 space-y-2" style={{ borderColor: c.accentColor }}>
                             <div className="flex items-start gap-2.5">
                               <DatingFacePortrait
@@ -2499,12 +2575,17 @@ export const PhoneView: React.FC<PhoneViewProps> = ({
                                     {c.name} {c.age ? <span className="text-[9px] text-white/65">{c.age}</span> : null}
                                   </span>
                                   <span className="text-[7px] px-1.5 py-0.5 bg-black/50 shrink-0" style={{ color: c.accentColor }}>
-                                    {c.vibe}
+                                    {pMeta ? pMeta.short : c.vibe}
                                   </span>
                                 </div>
                                 <div className="text-[8px] text-white/65 normal-case mt-0.5">
-                                  {c.location ? `${c.location} · ` : ''}{c.handle}
+                                  {c.vibe}{c.location ? ` · ${c.location}` : ''}
                                 </div>
+                                {c.matchReason && (
+                                  <div className="text-[7px] text-[#22D3EE] mt-0.5">
+                                    {c.matchScore ?? 82}% MATCH · {c.matchReason.toUpperCase()}
+                                  </div>
+                                )}
                                 <div className="text-[8px] text-white/85 normal-case leading-snug mt-1">{c.bio}</div>
                                 <div className="flex flex-wrap gap-1 mt-1">
                                   {(c.interests ?? []).slice(0, 3).map((tag) => (
@@ -2539,15 +2620,21 @@ export const PhoneView: React.FC<PhoneViewProps> = ({
                               </button>
                               <button
                                 type="button"
-                                onClick={() =>
-                                  handleOpenDm({
+                                onClick={() => {
+                                  const seededSave: CareerSave = JSON.parse(JSON.stringify(save));
+                                  ensureDatingCandidateInSave(seededSave, c.id);
+                                  const opened = openOrCreateDmThread(seededSave, {
                                     contactId: c.id,
                                     contactName: c.name,
                                     contactHandle: c.handle,
                                     role: 'PARTNER',
                                     accentColor: c.accentColor,
-                                  })
-                                }
+                                  });
+                                  onUpdateSave(opened.nextSave);
+                                  setSelectedDmId(opened.threadId);
+                                  setMsgTab('DMS');
+                                  setActiveApp('MESSAGES');
+                                }}
                                 className="px-2 py-1.5 bg-[#4A325A] text-white border border-white/70 text-[8px] cursor-pointer"
                               >
                                 INBOX
@@ -2567,7 +2654,9 @@ export const PhoneView: React.FC<PhoneViewProps> = ({
                               </button>
                             </div>
                           </div>
-                        ))}
+                            );
+                          })}
+                        </div>
                       </div>
                     )}
                   </div>

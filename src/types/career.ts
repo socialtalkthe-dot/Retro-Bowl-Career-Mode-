@@ -75,6 +75,7 @@ export type FieldMidfieldType =
   | 'TEAM_LOGO'
   | 'CONF_BADGE'
   | 'LETTER'
+  | 'CUSTOM_TEXT'
   | 'RETRO_CREST'
   | 'STATE_OUTLINE';
 export type FieldCommemorativeStamp =
@@ -375,6 +376,8 @@ export interface CareerHistoryEntry {
   eraYear?: number;
   teamId?: string;
   teamName: string;
+  wins?: number;
+  losses?: number;
   record: string;
   finish: string;
   awards: string[];
@@ -479,7 +482,36 @@ export interface CombineDrillResults {
   overallCombineScore: number;
 }
 
-export type CareerModeRole = 'PLAYER' | 'COACH';
+export type CareerModeRole = 'PLAYER' | 'COACH' | 'COMMISSIONER';
+
+export interface CommissionerFixture {
+  id: string;
+  week: number;
+  awayTeamId: string;
+  homeTeamId: string;
+  played: boolean;
+  awayScore?: number;
+  homeScore?: number;
+  network?: BroadcastNetwork;
+}
+
+export interface CommissionerRuleChange {
+  id: string;
+  season: number;
+  week: number;
+  title: string;
+  summary: string;
+}
+
+export interface CommissionerConfig {
+  injuryRate: 'LOW' | 'NORMAL' | 'HIGH';
+  weatherRate: 'LOW' | 'NORMAL' | 'HIGH';
+  capMultiplier: number;
+  overtimeMode: 'NFL' | 'COLLEGE';
+  pointSpreadsEnabled: boolean;
+  teamOvrOverrides?: Record<string, { offense: number; defense: number }>;
+  rulesLog: CommissionerRuleChange[];
+}
 export type OffensiveSchemeId =
   | 'AIR_RAID'
   | 'WEST_COAST'
@@ -743,14 +775,40 @@ export interface CareerSave {
   isCutFreeAgent?: boolean;
   coachFired?: boolean;
   coachSecurity?: number;
+  coachSecurityPrev?: number;
   coachScheme?: 'PRO_STYLE' | 'AIR_RAID' | 'SMASHMOUTH' | 'SPREAD_OPTION';
+  pendingFantasyDraft?: boolean;
+  adGoalsSeenSeason?: number;
+  pendingNewsPopup?: {
+    id: string;
+    category: string;
+    headline: string;
+    subline?: string;
+    moreHint?: string;
+    week: number;
+    scores?: Array<{
+      away: string;
+      awayScore: number;
+      home: string;
+      homeScore: number;
+      upset?: boolean;
+    }>;
+  } | null;
   coachOfTheYearCount?: number;
+  coachDev?: {
+    ranks: Record<string, number>;
+    focusPlayerIds: string[];
+  };
   duoChemistry?: DuoChemistryEntry[] | Record<string, DuoChemistryEntry>;
   timeOfDayPreference?: TimeOfDayLighting;
   weeklyActionPoints?: number;
   maxWeeklyActionPoints?: number;
   lastWeekRecap?: WeeklyRecapDeltas;
   life?: LifeHubState;
+  commissionerConfig?: CommissionerConfig;
+  commissionerFixtures?: CommissionerFixture[];
+  recruitingBoard?: unknown[];
+  committedRecruits?: unknown[];
 }
 
 export type SocialAccountRole =
@@ -934,6 +992,20 @@ export type DatingStage =
   | 'EXCLUSIVE'
   | 'POWER_COUPLE';
 
+export type DatingPersonality =
+  | 'CHILL'
+  | 'AMBITIOUS'
+  | 'HUMOROUS'
+  | 'SHY_SWEET'
+  | 'ADVENTUROUS'
+  | 'COMPETITIVE'
+  | 'CREATIVE'
+  | 'LOYAL'
+  | 'SOCIAL_BUTTERFLY'
+  | 'NERDY'
+  | 'DIRECT'
+  | 'NURTURING';
+
 export interface DatingLook {
   skin: string;
   hairColor: string;
@@ -949,6 +1021,7 @@ export interface DatingCandidate {
   name: string;
   handle: string;
   archetype: 'ATHLETE' | 'INFLUENCER' | 'HONOR_ROLL' | 'TEAM_MGR' | 'MUSICIAN';
+  personality?: DatingPersonality;
   vibe: string;
   perkHint: string;
   accentColor: string;
@@ -961,6 +1034,8 @@ export interface DatingCandidate {
   location?: string;
   interests?: string[];
   lastMessage?: string;
+  matchReason?: string;
+  matchScore?: number;
   look?: DatingLook;
 }
 

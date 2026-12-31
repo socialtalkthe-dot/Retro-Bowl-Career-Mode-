@@ -7,8 +7,10 @@ import {
 import { formatDivisionTitle, getTeamByIdForEra } from '../../data/teams';
 import { getLifestylePerks, NRG_DRINK_PRICE } from '../../data/shopping';
 import {
+  applyCoachTeamPracticeSession,
   calcNextLevelXp,
   calculateStarRating,
+  COACH_PRACTICE_SESSIONS,
   computeDepthChart,
   evaluateHighSchoolRecruiting,
   generateCollegeOffers,
@@ -34,6 +36,7 @@ import {
 import { buildDefaultFieldConfig } from '../../engine/fieldDesigner';
 import { RetroBowlEngineFrame } from '../game/RetroBowlEngineFrame';
 import { ContractNegotiationModal } from './ContractNegotiationModal';
+import { CoachGmModal, CoachGmTab } from './CoachGmModal';
 import { PixelPortrait } from '../shared/PixelPortrait';
 import { PixelSidePlayer } from '../shared/PixelSidePlayer';
 import { TeamLogo } from '../shared/TeamLogo';
@@ -65,6 +68,11 @@ interface CareerHubProps {
   onOpenDepthChart?: () => void;
   onOpenStandings?: () => void;
   onOpenFrontOffice?: () => void;
+  onOpenFrontOfficeSection?: (section: 'PORTAL' | 'FREE_AGENTS' | 'STAFF') => void;
+  onOpenJobSecurity?: () => void;
+  onOpenCoachDev?: () => void;
+  onOpenAvailableStaff?: () => void;
+  onOpenRecruiting?: () => void;
   onOpenHallOfFame?: () => void;
   onOpenTrophyCase?: () => void;
   onOpenNonConfScheduler?: () => void;
@@ -182,6 +190,11 @@ export const CareerHub: React.FC<CareerHubProps> = ({
   onOpenDepthChart,
   onOpenStandings,
   onOpenFrontOffice,
+  onOpenFrontOfficeSection,
+  onOpenJobSecurity,
+  onOpenCoachDev,
+  onOpenAvailableStaff,
+  onOpenRecruiting,
   onOpenHallOfFame,
   onOpenTrophyCase,
   onOpenPlaybook,
@@ -204,6 +217,7 @@ export const CareerHub: React.FC<CareerHubProps> = ({
   const [showLevelUpModal, setShowLevelUpModal] = useState(false);
   const [showTrainingModal, setShowTrainingModal] = useState(false);
   const [showContractModal, setShowContractModal] = useState(false);
+  const [hubGmTab, setHubGmTab] = useState<CoachGmTab | null>(null);
   const [livePracticeSession, setLivePracticeSession] = useState<{
     drillType: 1 | 2 | 3 | 4;
     sequence: 'ALL' | 'PASS' | 'RUSH' | 'KICK' | 'TWO_MIN';
@@ -234,7 +248,8 @@ export const CareerHub: React.FC<CareerHubProps> = ({
   const currentTrust = clamp100(save.player.relationships.coach ?? save.coachTrustGrade ?? 74);
   const currentMood = clamp100(save.player.morale);
   const currentGpa = Number(save.player.relationships.gpa) || 3.0;
-  const hasAcademicBlock = save.era !== 'NFL' && currentGpa < 1.85;
+  const hasAcademicBlock = !isCoach && save.era !== 'NFL' && currentGpa < 1.85;
+  const coachSecurity = clamp100(save.coachSecurity ?? 75);
   const userInjuryWeeks = Math.max(0, Math.round(Number(save.player.injuryWeeks) || 0));
 
   const ovr = getPlayerOvr(save);
@@ -471,6 +486,17 @@ export const CareerHub: React.FC<CareerHubProps> = ({
     next.weeklyTrainingDone = nextReps >= MAX_WEEKLY_TRAINING_REPS;
     next.player.morale = clamp100(next.player.morale + 2);
     let clutchMsg = '';
+    if (isCoach && isTwoMinWin) {
+      const nextFo = next.frontOffice
+        ? { ...getDefaultFrontOffice(next.era), ...next.frontOffice }
+        : getDefaultFrontOffice(next.era);
+      nextFo.cc += 3;
+      next.frontOffice = nextFo;
+      next.roster.forEach((tm) => {
+        tm.morale = clamp100(tm.morale + 3);
+      });
+      clutchMsg = ' · +3 CC · TEAM MORALE +3!';
+    }
     if (!isCoach) {
       next.player.condition = clamp100(next.player.condition - condCost);
       if (next.era !== 'NFL' && gpaCost > 0) {
@@ -577,24 +603,32 @@ export const CareerHub: React.FC<CareerHubProps> = ({
     ? 'Season complete — check recap'
     : !isCoach && userInjuryWeeks > 0
       ? 'Sidelined until cleared'
-      : currentCond < 40
+      : !isCoach && currentCond < 40
         ? 'Low stamina — rest or NRG'
-        : hasAcademicBlock
+        : !isCoach && hasAcademicBlock
           ? 'Academic warning — study up'
-          : 'Ready for game day';
+          : isCoach
+            ? coachSecurity < 35
+              ? 'Hot seat — win now'
+              : coachSecurity >= 75
+                ? 'AD backing strong'
+                : 'Ready for game day'
+            : 'Ready for game day';
 
   const recap = save.lastWeekRecap;
   const recapParts: string[] = [];
   if (recap) {
-    if (recap.moodDelta) recapParts.push(`MOOD ${recap.moodDelta > 0 ? '+' : ''}${recap.moodDelta}`);
-    if (recap.moneyDelta) recapParts.push(`MONEY ${recap.moneyDelta > 0 ? '+' : ''}${recap.moneyDelta}`);
-    if (recap.followersDelta) recapParts.push(`FOL +${recap.followersDelta}`);
-    if (recap.trustDelta) recapParts.push(`TRUST ${recap.trustDelta > 0 ? '+' : ''}${recap.trustDelta}`);
+    if (recap.moodDelta) recapParts.push(`MORALE ${recap.moodDelta > 0 ? '+' : ''}${recap.moodDelta}`);
+    if (!isCoach && recap.moneyDelta) recapParts.push(`MONEY ${recap.moneyDelta > 0 ? '+' : ''}${recap.moneyDelta}`);
+    if (!isCoach && recap.followersDelta) recapParts.push(`FOL +${recap.followersDelta}`);
+    if (!isCoach && recap.trustDelta) recapParts.push(`TRUST ${recap.trustDelta > 0 ? '+' : ''}${recap.trustDelta}`);
   }
   const recapLine =
     recapParts.length > 0
       ? `RECAP  ${recapParts.join('  ·  ')}`
-      : `BANK $${(Number(save.player.cash) || 0).toLocaleString()}  ·  REPS ${repsLeft}/${MAX_WEEKLY_TRAINING_REPS}  ·  FOL ${life.followers.toLocaleString()}`;
+      : isCoach
+        ? `RECORD ${myRow.wins}-${myRow.losses}  ·  ${fo.cc} CC  ·  ${safeEra === 'NFL' ? 'OWNER' : 'AD'} SEC ${coachSecurity}%`
+        : `BANK $${(Number(save.player.cash) || 0).toLocaleString()}  ·  REPS ${repsLeft}/${MAX_WEEKLY_TRAINING_REPS}  ·  FOL ${life.followers.toLocaleString()}`;
 
   const navTiles: Array<{
     id: string;
@@ -603,113 +637,221 @@ export const CareerHub: React.FC<CareerHubProps> = ({
     badge?: number;
     highlight?: boolean;
     onClick: () => void;
-  }> = [
-    {
-      id: 'MY_PLAYER',
-      label: isCoach ? 'ROSTER' : 'MY PLAYER',
-      icon: <PixelPersonIcon size={24} />,
-      badge: !isCoach && save.player.skillPoints > 0 ? save.player.skillPoints : undefined,
-      highlight: true,
-      onClick: () => {
-        retroAudio.play('click');
-        if (!isCoach && save.player.skillPoints > 0) setShowLevelUpModal(true);
-        else onOpenRoster?.();
-      },
-    },
-    {
-      id: 'PLAYBOOK',
-      label: 'PLAYBOOK',
-      icon: <PixelFootballIcon size={26} />,
-      onClick: () => {
-        retroAudio.play('click');
-        if (onOpenPlaybook) onOpenPlaybook();
-        else onOpenFrontOffice?.();
-      },
-    },
-    {
-      id: 'PRACTICE',
-      label: 'PRACTICE',
-      icon: <PixelConeIcon size={24} />,
-      onClick: () => {
-        retroAudio.play('click');
-        setShowTrainingModal(true);
-      },
-    },
-    {
-      id: 'DEPTH',
-      label: 'DEPTH',
-      icon: <PixelHelmetIcon size={24} stripe={uni.logo || '#FFFFFF'} />,
-      onClick: () => {
-        retroAudio.play('click');
-        if (onOpenDepthChart) onOpenDepthChart();
-        else onOpenRoster?.();
-      },
-    },
-    {
-      id: 'LEAGUE',
-      label: 'LEAGUE',
-      icon: <PixelTrophyIcon size={24} />,
-      onClick: () => {
-        retroAudio.play('click');
-        onOpenStandings?.();
-      },
-    },
-    {
-      id: 'MESSAGES',
-      label: 'MESSAGES',
-      icon: <PixelPencilIcon size={24} />,
-      badge: unreadMsgCount > 0 ? unreadMsgCount : undefined,
-      onClick: () => {
-        retroAudio.play('click');
-        onOpenPhone?.('MESSAGES');
-      },
-    },
-    {
-      id: 'PHONE',
-      label: 'PHONE',
-      icon: <PixelPhoneHandIcon size={24} />,
-      onClick: () => {
-        retroAudio.play('click');
-        onOpenPhone?.('HOME_GRID');
-      },
-    },
-    {
-      id: 'LIFESTYLE',
-      label: 'SHOP',
-      icon: <PixelCartIcon size={24} />,
-      onClick: () => {
-        retroAudio.play('click');
-        onOpenShop?.();
-      },
-    },
-    {
-      id: 'AWARDS',
-      label: 'AWARDS',
-      icon: <PixelMedalIcon size={24} />,
-      onClick: () => {
-        retroAudio.play('click');
-        if (onOpenHallOfFame) onOpenHallOfFame();
-        else onOpenTrophyCase?.();
-      },
-    },
-    {
-      id: 'LEGACY',
-      label: 'LEGACY',
-      icon: <PixelBannerIcon size={24} />,
-      onClick: () => {
-        retroAudio.play('click');
-        if (onOpenTrophyCase) onOpenTrophyCase();
-        else onOpenHallOfFame?.();
-      },
-    },
-  ];
+  }> = isCoach
+    ? [
+        {
+          id: 'ROSTER',
+          label: 'ROSTER',
+          icon: <PixelPersonIcon size={24} />,
+          highlight: true,
+          onClick: () => {
+            retroAudio.play('click');
+            onOpenRoster?.();
+          },
+        },
+        {
+          id: 'OFFICE',
+          label: safeEra === 'NFL' ? 'FRONT OFF' : 'OFFICE',
+          icon: <PixelBannerIcon size={24} />,
+          onClick: () => {
+            retroAudio.play('click');
+            onOpenFrontOffice?.();
+          },
+        },
+        {
+          id: 'JOB_SECURITY',
+          label: 'JOB SEC',
+          icon: <PixelMedalIcon size={24} />,
+          badge: coachSecurity < 40 ? 1 : undefined,
+          onClick: () => {
+            retroAudio.play('click');
+            if (onOpenJobSecurity) onOpenJobSecurity();
+            else onOpenFrontOffice?.();
+          },
+        },
+        {
+          id: 'COACH_DEV',
+          label: 'COACH DEV',
+          icon: <PixelTrophyIcon size={24} />,
+          onClick: () => {
+            retroAudio.play('click');
+            if (onOpenCoachDev) onOpenCoachDev();
+            else onOpenFrontOffice?.();
+          },
+        },
+        {
+          id: 'STAFF',
+          label: 'STAFF',
+          icon: <PixelHelmetIcon size={24} stripe={uni.logo || '#FFFFFF'} />,
+          onClick: () => {
+            retroAudio.play('click');
+            if (onOpenAvailableStaff) onOpenAvailableStaff();
+            else onOpenFrontOffice?.();
+          },
+        },
+        {
+          id: 'RECRUITING',
+          label: safeEra === 'NFL' ? 'DRAFT' : safeEra === 'HIGH_SCHOOL' ? 'SCOUT' : 'RECRUIT',
+          icon: <PixelPencilIcon size={24} />,
+          onClick: () => {
+            retroAudio.play('click');
+            setHubGmTab('DRAFT_BOARD');
+          },
+        },
+        {
+          id: 'PLAYBOOK',
+          label: 'PLAYBOOK',
+          icon: <PixelFootballIcon size={26} />,
+          onClick: () => {
+            retroAudio.play('click');
+            if (onOpenPlaybook) onOpenPlaybook();
+            else onOpenFrontOffice?.();
+          },
+        },
+        {
+          id: 'PRACTICE',
+          label: 'PRACTICE',
+          icon: <PixelConeIcon size={24} />,
+          onClick: () => {
+            retroAudio.play('click');
+            setShowTrainingModal(true);
+          },
+        },
+        {
+          id: 'DEPTH',
+          label: 'DEPTH',
+          icon: <PixelHelmetIcon size={24} stripe={uni.stripe || '#E8C14B'} />,
+          onClick: () => {
+            retroAudio.play('click');
+            if (onOpenDepthChart) onOpenDepthChart();
+            else onOpenRoster?.();
+          },
+        },
+        {
+          id: 'YEARBOOK',
+          label: 'YEARBOOK',
+          icon: <PixelTrophyIcon size={24} />,
+          onClick: () => {
+            retroAudio.play('click');
+            if (onOpenHallOfFame) onOpenHallOfFame();
+            else onOpenTrophyCase?.();
+          },
+        },
+      ]
+    : [
+        {
+          id: 'MY_PLAYER',
+          label: 'MY PLAYER',
+          icon: <PixelPersonIcon size={24} />,
+          badge: save.player.skillPoints > 0 ? save.player.skillPoints : undefined,
+          highlight: true,
+          onClick: () => {
+            retroAudio.play('click');
+            if (save.player.skillPoints > 0) setShowLevelUpModal(true);
+            else onOpenRoster?.();
+          },
+        },
+        {
+          id: 'PLAYBOOK',
+          label: 'PLAYBOOK',
+          icon: <PixelFootballIcon size={26} />,
+          onClick: () => {
+            retroAudio.play('click');
+            if (onOpenPlaybook) onOpenPlaybook();
+            else onOpenFrontOffice?.();
+          },
+        },
+        {
+          id: 'PRACTICE',
+          label: 'PRACTICE',
+          icon: <PixelConeIcon size={24} />,
+          onClick: () => {
+            retroAudio.play('click');
+            setShowTrainingModal(true);
+          },
+        },
+        {
+          id: 'DEPTH',
+          label: 'DEPTH',
+          icon: <PixelHelmetIcon size={24} stripe={uni.logo || '#FFFFFF'} />,
+          onClick: () => {
+            retroAudio.play('click');
+            if (onOpenDepthChart) onOpenDepthChart();
+            else onOpenRoster?.();
+          },
+        },
+        {
+          id: 'LEAGUE',
+          label: 'LEAGUE',
+          icon: <PixelTrophyIcon size={24} />,
+          onClick: () => {
+            retroAudio.play('click');
+            onOpenStandings?.();
+          },
+        },
+        {
+          id: 'MESSAGES',
+          label: 'MESSAGES',
+          icon: <PixelPencilIcon size={24} />,
+          badge: unreadMsgCount > 0 ? unreadMsgCount : undefined,
+          onClick: () => {
+            retroAudio.play('click');
+            onOpenPhone?.('MESSAGES');
+          },
+        },
+        {
+          id: 'PHONE',
+          label: 'PHONE',
+          icon: <PixelPhoneHandIcon size={24} />,
+          onClick: () => {
+            retroAudio.play('click');
+            onOpenPhone?.('HOME_GRID');
+          },
+        },
+        {
+          id: 'LIFESTYLE',
+          label: 'SHOP',
+          icon: <PixelCartIcon size={24} />,
+          onClick: () => {
+            retroAudio.play('click');
+            onOpenShop?.();
+          },
+        },
+        {
+          id: 'AWARDS',
+          label: 'AWARDS',
+          icon: <PixelMedalIcon size={24} />,
+          onClick: () => {
+            retroAudio.play('click');
+            if (onOpenHallOfFame) onOpenHallOfFame();
+            else onOpenTrophyCase?.();
+          },
+        },
+        {
+          id: 'LEGACY',
+          label: 'LEGACY',
+          icon: <PixelBannerIcon size={24} />,
+          onClick: () => {
+            retroAudio.play('click');
+            if (onOpenTrophyCase) onOpenTrophyCase();
+            else onOpenHallOfFame?.();
+          },
+        },
+      ];
 
-  const coreAttrs: Array<{ label: string; value: number }> = [
-    { label: isCoach ? 'IQ' : 'SKL', value: save.player.attributes[isCoach ? 'footballIq' : 'skill'] ?? 5 },
-    { label: 'SPD', value: save.player.attributes.speed ?? 5 },
-    { label: 'STR', value: save.player.attributes.strength ?? 5 },
-    { label: 'STA', value: save.player.attributes.stamina ?? 5 },
-  ];
+  const coreAttrs: Array<{ label: string; value: number }> = isCoach
+    ? [
+        { label: 'OFF', value: Math.max(1, Math.min(10, Math.round(teamStarRatings.off * 2))) },
+        { label: 'DEF', value: Math.max(1, Math.min(10, Math.round(teamStarRatings.def * 2))) },
+        { label: 'MOR', value: Math.max(1, Math.min(10, Math.round(currentMood / 10))) },
+        { label: 'SEC', value: Math.max(1, Math.min(10, Math.round(coachSecurity / 10))) },
+      ]
+    : [
+        { label: 'SKL', value: save.player.attributes.skill ?? 5 },
+        { label: 'SPD', value: save.player.attributes.speed ?? 5 },
+        { label: 'STR', value: save.player.attributes.strength ?? 5 },
+        { label: 'STA', value: save.player.attributes.stamina ?? 5 },
+      ];
 
   const fansPct = clamp100(save.player.relationships.fans);
   const standingsHeading =
@@ -742,7 +884,7 @@ export const CareerHub: React.FC<CareerHubProps> = ({
             </button>
           )}
           <span className="text-base sm:text-xl text-white rb-shadow tracking-wider truncate">
-            MY CAREER
+            {isCoach ? 'COACH MODE' : 'MY CAREER'}
           </span>
           {safeEra === 'COLLEGE' && myTeamRank.rank <= 25 && (
             <span className="px-1.5 py-0.5 bg-[#E8C14B] text-black text-[10px] border border-black rb-no-text-shadow">
@@ -756,41 +898,63 @@ export const CareerHub: React.FC<CareerHubProps> = ({
             <span className="rb-coin inline-block w-2.5 h-2.5 bg-[#E8C14B] border border-black" />
             {fo.cc} CC
           </span>
-          <button
-            type="button"
-            onClick={() => {
-              retroAudio.play('click');
-              onOpenShop?.();
-            }}
-            className="px-2 py-0.5 bg-[#14532D] hover:brightness-110 border border-[#4ADE80] text-[10px] text-[#86EFAC] tabular-nums cursor-pointer"
-            title="Open Lifestyle Shop"
-          >
-            ${(Number(save.player.cash) || 0).toLocaleString()}
-          </button>
-          {!isCoach && (
+          {isCoach ? (
             <button
               type="button"
-              onClick={handleDrinkNrg}
-              className="px-2 py-0.5 bg-black/45 hover:brightness-110 border border-white/55 text-[10px] text-[#38BDF8] tabular-nums cursor-pointer"
-              title={`Use Energy Drink (+22% COND, ${save.player.nrgDrinks} owned / $${NRG_DRINK_PRICE})`}
+              onClick={() => {
+                retroAudio.play('click');
+                if (onOpenJobSecurity) onOpenJobSecurity();
+                else onOpenFrontOffice?.();
+              }}
+              className={`px-2 py-0.5 border text-[10px] tabular-nums cursor-pointer ${
+                coachSecurity < 35
+                  ? 'bg-[#7F1D1D] border-[#FCA5A5] text-[#FCA5A5]'
+                  : coachSecurity >= 75
+                    ? 'bg-[#14532D] border-[#4ADE80] text-[#86EFAC]'
+                    : 'bg-black/45 border-[#E8C14B] text-[#E8C14B]'
+              }`}
+              title="Open Job Security Dashboard"
             >
-              {currentCond}% NRG({save.player.nrgDrinks})
+              {safeEra === 'NFL' ? 'OWNER' : 'AD'} SEC {coachSecurity}%
             </button>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  retroAudio.play('click');
+                  onOpenShop?.();
+                }}
+                className="px-2 py-0.5 bg-[#14532D] hover:brightness-110 border border-[#4ADE80] text-[10px] text-[#86EFAC] tabular-nums cursor-pointer"
+                title="Open Lifestyle Shop"
+              >
+                ${(Number(save.player.cash) || 0).toLocaleString()}
+              </button>
+              <button
+                type="button"
+                onClick={handleDrinkNrg}
+                className="px-2 py-0.5 bg-black/45 hover:brightness-110 border border-white/55 text-[10px] text-[#38BDF8] tabular-nums cursor-pointer"
+                title={`Use Energy Drink (+22% COND, ${save.player.nrgDrinks} owned / $${NRG_DRINK_PRICE})`}
+              >
+                {currentCond}% NRG({save.player.nrgDrinks})
+              </button>
+            </>
           )}
           <button
             type="button"
             onClick={() => {
               retroAudio.play('click');
               if (!isCoach) setShowLevelUpModal(true);
+              else if (onOpenCoachDev) onOpenCoachDev();
             }}
             className={`px-2 py-0.5 border text-[10px] tabular-nums cursor-pointer ${
               !isCoach && save.player.skillPoints > 0
                 ? 'bg-[#E8C14B] text-black border-white rb-no-text-shadow'
                 : 'bg-black/40 text-white border-white/50'
             }`}
-            title="Player Level & Skill Points"
+            title={isCoach ? 'Open Coach Development' : 'Player Level & Skill Points'}
           >
-            LVL {save.player.level}
+            {isCoach ? `HC YR ${save.seasonNumber}` : `LVL ${save.player.level}`}
             {!isCoach && save.player.skillPoints > 0 ? ` (+${save.player.skillPoints} SP)` : ''}
           </button>
         </div>
@@ -943,15 +1107,28 @@ export const CareerHub: React.FC<CareerHubProps> = ({
                   <TeamLogo team={myTeam} size="md" />
                 </div>
                 <div className="flex flex-col items-center">
-                  <span className="text-3xl sm:text-4xl text-[#E8C14B] leading-none rb-shadow tabular-nums">
-                    {ovr}
-                  </span>
-                  <span className="text-[9px] text-white/85 mt-1 tracking-wider tabular-nums">
-                    OVR {potOvr} POT
-                  </span>
+                  {isCoach ? (
+                    <>
+                      <span className="text-3xl sm:text-4xl text-[#E8C14B] leading-none rb-shadow tabular-nums">
+                        {myRow.wins}-{myRow.losses}
+                      </span>
+                      <span className="text-[9px] text-white/85 mt-1 tracking-wider tabular-nums">
+                        SEASON RECORD
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <span className="text-3xl sm:text-4xl text-[#E8C14B] leading-none rb-shadow tabular-nums">
+                        {ovr}
+                      </span>
+                      <span className="text-[9px] text-white/85 mt-1 tracking-wider tabular-nums">
+                        OVR {potOvr} POT
+                      </span>
+                    </>
+                  )}
                 </div>
                 <div className="w-11 h-11 border-2 border-[#E8C14B] bg-black/35 flex items-center justify-center text-base text-[#E8C14B] rb-shadow shrink-0">
-                  {classBadge}
+                  {isCoach ? 'HC' : classBadge}
                 </div>
               </div>
 
@@ -1012,7 +1189,7 @@ export const CareerHub: React.FC<CareerHubProps> = ({
                 className="flex-1 h-10 px-2.5 flex items-center justify-center border-t-2 border-l-2 border-b-2 border-r-2 border-b-black/60 border-r-black/60 text-[10px] text-[#E8C14B] rb-shadow tracking-wider cursor-pointer hover:brightness-110 whitespace-nowrap"
                 style={{ backgroundColor: theme.tile, borderTopColor: theme.borderHi, borderLeftColor: theme.borderHi }}
               >
-                FRONT OFFICE
+                {isCoach && safeEra !== 'NFL' ? 'ATHLETICS OFFICE' : 'FRONT OFFICE'}
               </button>
               {!isCoach && save.era !== 'HIGH_SCHOOL' && (
                 <button
@@ -1090,73 +1267,158 @@ export const CareerHub: React.FC<CareerHubProps> = ({
               </span>
             </div>
 
-            {/* 4 Horizontal Gauges Row: CONDITION | COACH TRUST | MOOD | GPA/HYPE */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 items-center px-1 py-1 shrink-0">
-              <button
-                type="button"
-                onClick={handleDrinkNrg}
-                title={`Tap to use NRG drink (${save.player.nrgDrinks} left)`}
-                className="flex items-center gap-2 text-left cursor-pointer hover:brightness-110"
-              >
-                <PixelMedCrossIcon size={20} />
-                <div className="flex-1 min-w-0">
-                  <div className="text-[9px] text-white/85 truncate">CONDITION</div>
-                  <div className="flex items-center gap-1.5 mt-0.5">
-                    <div className="flex-1 h-2 bg-black/50">
-                      <div
-                        className="h-full"
-                        style={{
-                          width: `${currentCond}%`,
-                          backgroundColor: currentCond < 40 ? '#F87171' : '#FCA5A5',
-                        }}
-                      />
+            {/* 4 Horizontal Gauges Row: Coach (OFFENSE | DEFENSE | MORALE | JOB SEC) vs Player (CONDITION | COACH TRUST | MOOD | GPA/HYPE) */}
+            {isCoach ? (
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 items-center px-1 py-1 shrink-0">
+                <div className="flex items-center gap-2">
+                  <PixelFootballIcon size={18} />
+                  <div className="flex-1 min-w-0">
+                    <div className="text-[9px] text-white/85 truncate">OFFENSE</div>
+                    <div className="flex items-center gap-1.5 mt-0.5">
+                      <div className="flex-1 h-2 bg-black/50">
+                        <div
+                          className="h-full"
+                          style={{
+                            width: `${Math.min(100, teamStarRatings.off * 20)}%`,
+                            backgroundColor: '#5CC8FF',
+                          }}
+                        />
+                      </div>
+                      <span className="text-[11px] text-white tabular-nums">
+                        {teamStarRatings.off.toFixed(1)}
+                      </span>
                     </div>
-                    <span className="text-[11px] text-white tabular-nums">{currentCond}</span>
                   </div>
                 </div>
-              </button>
 
-              <div className="flex items-center gap-2">
-                <PixelPersonIcon size={18} color="#FFFFFF" />
-                <div className="flex-1 min-w-0">
-                  <div className="text-[9px] text-white/85 truncate">COACH TRUST</div>
-                  <div className="flex items-center gap-1.5 mt-0.5">
-                    <div className="flex-1 h-2 bg-black/50">
-                      <div
-                        className="h-full"
-                        style={{ width: `${currentTrust}%`, backgroundColor: '#FDE68A' }}
-                      />
+                <div className="flex items-center gap-2">
+                  <PixelHelmetIcon size={18} stripe={uni.logo || '#FFFFFF'} />
+                  <div className="flex-1 min-w-0">
+                    <div className="text-[9px] text-white/85 truncate">DEFENSE</div>
+                    <div className="flex items-center gap-1.5 mt-0.5">
+                      <div className="flex-1 h-2 bg-black/50">
+                        <div
+                          className="h-full"
+                          style={{
+                            width: `${Math.min(100, teamStarRatings.def * 20)}%`,
+                            backgroundColor: '#7CE8A8',
+                          }}
+                        />
+                      </div>
+                      <span className="text-[11px] text-white tabular-nums">
+                        {teamStarRatings.def.toFixed(1)}
+                      </span>
                     </div>
-                    <span className="text-[11px] text-white tabular-nums">{currentTrust}</span>
                   </div>
                 </div>
-              </div>
 
-              <div className="flex items-center gap-2">
-                <PixelFaceIcon size={20} />
-                <div className="flex-1 min-w-0">
-                  <div className="text-[9px] text-white/85 truncate">MOOD</div>
-                  <div className="flex items-center gap-1.5 mt-0.5">
-                    <div className="flex-1 h-2 bg-black/50">
-                      <div
-                        className="h-full"
-                        style={{ width: `${currentMood}%`, backgroundColor: '#C4B5FD' }}
-                      />
+                <div className="flex items-center gap-2">
+                  <PixelFaceIcon size={20} />
+                  <div className="flex-1 min-w-0">
+                    <div className="text-[9px] text-white/85 truncate">MORALE</div>
+                    <div className="flex items-center gap-1.5 mt-0.5">
+                      <div className="flex-1 h-2 bg-black/50">
+                        <div
+                          className="h-full"
+                          style={{ width: `${currentMood}%`, backgroundColor: '#C4B5FD' }}
+                        />
+                      </div>
+                      <span className="text-[11px] text-white tabular-nums">{currentMood}</span>
                     </div>
-                    <span className="text-[11px] text-white tabular-nums">{currentMood}</span>
                   </div>
                 </div>
-              </div>
 
-              <div className="flex flex-col items-end sm:items-center justify-center">
-                <span className="text-[9px] text-white/85">
-                  {save.era === 'NFL' ? 'HYPE' : 'GPA'}
-                </span>
-                <span className="text-sm sm:text-base text-white rb-shadow tabular-nums leading-tight">
-                  {save.era === 'NFL' ? life.hype : currentGpa.toFixed(2)}
-                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    retroAudio.play('click');
+                    if (onOpenJobSecurity) onOpenJobSecurity();
+                    else onOpenFrontOffice?.();
+                  }}
+                  className="flex flex-col items-end sm:items-center justify-center cursor-pointer hover:brightness-110"
+                >
+                  <span className="text-[9px] text-white/85">JOB SEC</span>
+                  <span
+                    className={`text-sm sm:text-base rb-shadow tabular-nums leading-tight ${
+                      coachSecurity < 35
+                        ? 'text-[#F87171]'
+                        : coachSecurity >= 75
+                          ? 'text-[#4ADE80]'
+                          : 'text-[#E8C14B]'
+                    }`}
+                  >
+                    {coachSecurity}%
+                  </span>
+                </button>
               </div>
-            </div>
+            ) : (
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 items-center px-1 py-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleDrinkNrg}
+                  title={`Tap to use NRG drink (${save.player.nrgDrinks} left)`}
+                  className="flex items-center gap-2 text-left cursor-pointer hover:brightness-110"
+                >
+                  <PixelMedCrossIcon size={20} />
+                  <div className="flex-1 min-w-0">
+                    <div className="text-[9px] text-white/85 truncate">CONDITION</div>
+                    <div className="flex items-center gap-1.5 mt-0.5">
+                      <div className="flex-1 h-2 bg-black/50">
+                        <div
+                          className="h-full"
+                          style={{
+                            width: `${currentCond}%`,
+                            backgroundColor: currentCond < 40 ? '#F87171' : '#FCA5A5',
+                          }}
+                        />
+                      </div>
+                      <span className="text-[11px] text-white tabular-nums">{currentCond}</span>
+                    </div>
+                  </div>
+                </button>
+
+                <div className="flex items-center gap-2">
+                  <PixelPersonIcon size={18} color="#FFFFFF" />
+                  <div className="flex-1 min-w-0">
+                    <div className="text-[9px] text-white/85 truncate">COACH TRUST</div>
+                    <div className="flex items-center gap-1.5 mt-0.5">
+                      <div className="flex-1 h-2 bg-black/50">
+                        <div
+                          className="h-full"
+                          style={{ width: `${currentTrust}%`, backgroundColor: '#FDE68A' }}
+                        />
+                      </div>
+                      <span className="text-[11px] text-white tabular-nums">{currentTrust}</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <PixelFaceIcon size={20} />
+                  <div className="flex-1 min-w-0">
+                    <div className="text-[9px] text-white/85 truncate">MOOD</div>
+                    <div className="flex items-center gap-1.5 mt-0.5">
+                      <div className="flex-1 h-2 bg-black/50">
+                        <div
+                          className="h-full"
+                          style={{ width: `${currentMood}%`, backgroundColor: '#C4B5FD' }}
+                        />
+                      </div>
+                      <span className="text-[11px] text-white tabular-nums">{currentMood}</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex flex-col items-end sm:items-center justify-center">
+                  <span className="text-[9px] text-white/85">
+                    {save.era === 'NFL' ? 'HYPE' : 'GPA'}
+                  </span>
+                  <span className="text-sm sm:text-base text-white rb-shadow tabular-nums leading-tight">
+                    {save.era === 'NFL' ? life.hype : currentGpa.toFixed(2)}
+                  </span>
+                </div>
+              </div>
+            )}
 
             {/* 5 x 2 Pixel-Icon Action Tile Grid */}
             <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 flex-1 min-h-0 content-stretch">
@@ -1187,6 +1449,109 @@ export const CareerHub: React.FC<CareerHubProps> = ({
                   </span>
                 </button>
               ))}
+            </div>
+
+            {/* Direct Front Office & GM Quick Strip (Surface key tools directly from Hub) */}
+            <div className="flex flex-wrap items-center gap-1.5 pt-0.5 shrink-0">
+              {isCoach ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      retroAudio.play('click');
+                      setHubGmTab('DRAFT_BOARD');
+                    }}
+                    className="rb-pixel-btn bg-[#2563EB] text-white px-2.5 py-1.5 text-[9px]"
+                  >
+                    {safeEra === 'NFL' ? 'DRAFT BOARD' : safeEra === 'HIGH_SCHOOL' ? 'SCOUTING' : 'RECRUITING'}
+                  </button>
+                  {safeEra === 'NFL' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        retroAudio.play('click');
+                        setHubGmTab('TRADES');
+                      }}
+                      className="rb-pixel-btn bg-[#B45309] text-white px-2.5 py-1.5 text-[9px]"
+                    >
+                      TRADES
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      retroAudio.play('click');
+                      setHubGmTab('FANTASY');
+                    }}
+                    className="rb-pixel-btn bg-[#39B44A] text-white px-2.5 py-1.5 text-[9px]"
+                  >
+                    FANTASY DRAFT
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      retroAudio.play('click');
+                      if (onOpenFrontOfficeSection) {
+                        onOpenFrontOfficeSection(safeEra === 'NFL' ? 'FREE_AGENTS' : 'PORTAL');
+                      } else {
+                        onOpenFrontOffice?.();
+                      }
+                    }}
+                    className="rb-pixel-btn bg-[#0F766E] text-white px-2.5 py-1.5 text-[9px]"
+                  >
+                    {safeEra === 'NFL' ? 'FREE AGENTS' : safeEra === 'HIGH_SCHOOL' ? 'TRANSFERS' : 'PORTAL'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      retroAudio.play('click');
+                      onOpenRoster?.();
+                    }}
+                    className="rb-pixel-btn bg-[#4A325A] text-[#E8C14B] px-2.5 py-1.5 text-[9px]"
+                  >
+                    + CUSTOM PLAYER
+                  </button>
+                </>
+              ) : (
+                <>
+                  {(safeEra === 'NFL' || safeEra === 'COLLEGE') && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        retroAudio.play('click');
+                        setHubGmTab('FANTASY');
+                      }}
+                      className="rb-pixel-btn bg-[#39B44A] text-white px-2.5 py-1.5 text-[9px]"
+                    >
+                      FANTASY DRAFT
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      retroAudio.play('click');
+                      onOpenRoster?.();
+                    }}
+                    className="rb-pixel-btn bg-[#4A325A] text-[#E8C14B] px-2.5 py-1.5 text-[9px]"
+                  >
+                    TEAM &amp; CUSTOM PLAYER
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      retroAudio.play('click');
+                      if (onOpenFrontOfficeSection && safeEra !== 'NFL') {
+                        onOpenFrontOfficeSection('PORTAL');
+                      } else {
+                        onOpenFrontOffice?.();
+                      }
+                    }}
+                    className="rb-pixel-btn bg-[#0F766E] text-white px-2.5 py-1.5 text-[9px]"
+                  >
+                    {safeEra === 'HIGH_SCHOOL' ? 'OFFERS' : safeEra === 'COLLEGE' ? 'NIL & PORTAL' : 'FREE AGENTS'}
+                  </button>
+                </>
+              )}
             </div>
 
             {/* Wide Gold CONTINUE Game Bar */}
@@ -1608,32 +1973,72 @@ export const CareerHub: React.FC<CareerHubProps> = ({
               </div>
             )}
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {PRACTICE_DRILLS.map((d) => {
-                const effCondCost = isCoach ? 0 : getEffectiveCondCost(d.condCost);
-                const effGpaCost = !isCoach && save.era !== 'NFL' ? d.gpaCost : 0;
-                const tooTired = !isCoach && (currentCond < effCondCost || currentCond < 15);
-                const locked = repsLeft <= 0 || tooTired || (!isCoach && hasAcademicBlock);
-                const bonusXp = Math.round(d.xpBase * (1 + drillXpBonusPct / 100));
-                return (
-                  <button
-                    key={d.sequence}
-                    type="button"
-                    disabled={locked}
-                    onClick={() => launchLivePractice(d)}
-                    className={`rb-pixel-btn p-4 text-left flex flex-col justify-between gap-2 disabled:opacity-45 ${d.btnBg}`}
-                  >
-                    <div>
-                      <div className="text-[11px] font-bold">{d.title}</div>
-                      <div className="text-[9px] opacity-85 mt-1 leading-relaxed">{d.subtitle}</div>
-                    </div>
-                    <div className="text-[9px] pt-2 border-t border-current/25">
-                      +{bonusXp} XP{!isCoach ? ` · -${effCondCost} COND` : ''}{effGpaCost > 0 ? ` · -${effGpaCost.toFixed(2)} GPA` : ''}
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
+            {isCoach ? (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {COACH_PRACTICE_SESSIONS.map((cs) => {
+                  const locked = repsLeft <= 0;
+                  return (
+                    <button
+                      key={cs.id}
+                      type="button"
+                      disabled={locked}
+                      onClick={() => {
+                        if (locked) return;
+                        if (cs.isLiveScrimmage) {
+                          launchLivePractice(PRACTICE_DRILLS[4]);
+                          return;
+                        }
+                        retroAudio.play('starrating');
+                        const { next, summary } = applyCoachTeamPracticeSession(
+                          save,
+                          cs.id,
+                          drillXpBonusPct
+                        );
+                        onUpdateSave(next);
+                        setShowTrainingModal(false);
+                        setDrillBanner(summary);
+                      }}
+                      className={`rb-pixel-btn p-4 text-left flex flex-col justify-between gap-2 disabled:opacity-45 ${cs.btnBg}`}
+                    >
+                      <div>
+                        <div className="text-[11px] font-bold">{cs.title}</div>
+                        <div className="text-[9px] opacity-85 mt-1 leading-relaxed">{cs.subtitle}</div>
+                      </div>
+                      <div className="text-[9px] pt-2 border-t border-current/25">
+                        {cs.effectLabel}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {PRACTICE_DRILLS.map((d) => {
+                  const effCondCost = getEffectiveCondCost(d.condCost);
+                  const effGpaCost = save.era !== 'NFL' ? d.gpaCost : 0;
+                  const tooTired = currentCond < effCondCost || currentCond < 15;
+                  const locked = repsLeft <= 0 || tooTired || hasAcademicBlock;
+                  const bonusXp = Math.round(d.xpBase * (1 + drillXpBonusPct / 100));
+                  return (
+                    <button
+                      key={d.sequence}
+                      type="button"
+                      disabled={locked}
+                      onClick={() => launchLivePractice(d)}
+                      className={`rb-pixel-btn p-4 text-left flex flex-col justify-between gap-2 disabled:opacity-45 ${d.btnBg}`}
+                    >
+                      <div>
+                        <div className="text-[11px] font-bold">{d.title}</div>
+                        <div className="text-[9px] opacity-85 mt-1 leading-relaxed">{d.subtitle}</div>
+                      </div>
+                      <div className="text-[9px] pt-2 border-t border-current/25">
+                        +{bonusXp} XP · -{effCondCost} COND{effGpaCost > 0 ? ` · -${effGpaCost.toFixed(2)} GPA` : ''}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -1643,6 +2048,20 @@ export const CareerHub: React.FC<CareerHubProps> = ({
           save={save}
           onUpdateSave={onUpdateSave}
           onClose={() => setShowContractModal(false)}
+        />
+      )}
+
+      {(save.pendingFantasyDraft || hubGmTab) && (
+        <CoachGmModal
+          save={save}
+          initialTab={save.pendingFantasyDraft ? 'FANTASY' : (hubGmTab as CoachGmTab)}
+          onUpdateSave={onUpdateSave}
+          onClose={() => {
+            setHubGmTab(null);
+            if (save.pendingFantasyDraft) {
+              onUpdateSave({ ...save, pendingFantasyDraft: false });
+            }
+          }}
         />
       )}
     </div>

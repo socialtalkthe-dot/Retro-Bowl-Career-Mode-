@@ -526,6 +526,11 @@
       } catch (e) {}
     } else if (msg.type === 'RB_SET_SIDELINE_WATCH') {
       bridgeState.sidelineWatch = Boolean(msg.enabled);
+      if (bridgeState.sidelineWatch) {
+        bridgeState.activePlayerId = -4;
+        bridgeState.activeOffensivePlay = null;
+        resetBridgeInputs(0);
+      }
     } else if (msg.type === 'RB_SWITCH_PLAYER') {
       bridgeState.switchPlayerRequested = true;
     } else if (msg.type === 'RB_REMOTE_P2_INPUT') {
@@ -868,8 +873,9 @@
       bridgeState.activeOffensivePlay = msg.play || null;
       try {
         var cfgOP = readBridgeConfig();
-        if (cfgOP && msg.play) {
-          cfgOP.activeOffensivePlay = msg.play;
+        if (cfgOP) {
+          if (msg.play) cfgOP.activeOffensivePlay = msg.play;
+          else delete cfgOP.activeOffensivePlay;
           origSetItem.call(window.localStorage, BRIDGE_CONFIG_KEY, JSON.stringify(cfgOP));
         }
         var OBJ_CTRL_OP = YYASSET_REF(0x0000002B);
@@ -1211,9 +1217,14 @@
         if (d[cIdx + 3] < 230) return;
         if (Math.abs(d[cIdx] - r0) + Math.abs(d[cIdx + 1] - g0) + Math.abs(d[cIdx + 2] - b0) > 28) return;
       }
+      var opaqueBefore = 0;
+      for (var oi = 3; oi < d.length; oi += 4) {
+        if (d[oi] >= 20) opaqueBefore++;
+      }
       var visited = new Uint8Array(w * h);
       var queue = new Int32Array(w * h);
       var head = 0, tail = 0;
+      var clearedCount = 0;
       var tol = tolerance || 34;
       var tryPush = function (x, y) {
         if (x < 0 || y < 0 || x >= w || y >= h) return;
@@ -1229,6 +1240,7 @@
         if (dist <= tol) {
           visited[p] = 1;
           d[idx + 3] = 0;
+          clearedCount++;
           queue[tail++] = p;
         }
       };
@@ -1242,6 +1254,11 @@
         tryPush(cx - 1, cy);
         tryPush(cx, cy + 1);
         tryPush(cx, cy - 1);
+      }
+      // Safety abort: never wipe out a solid logo/crest if corner flood-fill removes too much
+      if (opaqueBefore > 0) {
+        var remaining = opaqueBefore - clearedCount;
+        if (clearedCount / opaqueBefore > 0.78 || remaining / (w * h) < 0.15) return;
       }
       ctx.putImageData(imgData, 0, 0);
     } catch (eStrip) {}
@@ -1261,13 +1278,16 @@
     if (!isGmlGraphicsReady() || typeof sprId !== 'number' || sprId < 0) return false;
     try {
       var sprObj = _34._44(sprId);
-      if (!sprObj || !Array.isArray(sprObj._23) || !sprObj._23[0]) return false;
+      if (!sprObj || sprObj.width <= 0 || sprObj.height <= 0 || !Array.isArray(sprObj._23) || !sprObj._23[0]) return false;
       var tpe = sprObj._23[0];
       if (!tpe.texture || _53[tpe.tp] !== tpe.texture || tpe.texture.complete !== true) return false;
       if (typeof _I6 !== 'undefined' && _I6 && !tpe.texture._g7 && typeof _f7 === 'function') {
         try {
           if (tpe.texture._DP1 === undefined) tpe.texture._DP1 = 0;
           _f7(tpe);
+          if (tpe.texture._g7 && typeof _h7 === 'function') {
+            _h7(tpe.texture._g7);
+          }
         } catch (eUp) {}
       }
       if (typeof _I6 !== 'undefined' && _I6 && !tpe.texture._g7) return false;
@@ -1328,20 +1348,33 @@
     if (!homeLogoUrl || !img || !img.complete || !img.naturalWidth || !img.naturalHeight) return null;
     if (!isGmlGraphicsReady()) return null;
     try {
-      var size = 112;
+      var size = 128;
       var cvs = document.createElement('canvas');
       cvs.width = size;
       cvs.height = size;
       var ctx = cvs.getContext('2d');
       if (!ctx) return null;
-      ctx.imageSmoothingEnabled = false;
-      var scale = (size - 8) / Math.max(img.naturalWidth, img.naturalHeight);
+      var isPixelDataUrl = homeLogoUrl.indexOf('data:image/') === 0 && Math.max(img.naturalWidth, img.naturalHeight) <= 96;
+      ctx.imageSmoothingEnabled = !isPixelDataUrl;
+      if (ctx.imageSmoothingEnabled && 'imageSmoothingQuality' in ctx) {
+        ctx.imageSmoothingQuality = 'high';
+      }
+      var scale = (size - 6) / Math.max(img.naturalWidth, img.naturalHeight);
       var dw = Math.max(1, Math.round(img.naturalWidth * scale));
       var dh = Math.max(1, Math.round(img.naturalHeight * scale));
       ctx.drawImage(img, Math.round((size - dw) * 0.5), Math.round((size - dh) * 0.5), dw, dh);
-      stripUniformBorderBackdrop(ctx, size, size, 32);
+      if (!isPixelDataUrl) {
+        stripUniformBorderBackdrop(ctx, size, size, 32);
+      }
       var spr = createSpriteFromCanvas(cvs, 0, 0);
-      if (spr < 0 || !isCachedSpriteValid(spr)) return null;
+      if (spr < 0 || !isCachedSpriteValid(spr)) {
+        if (typeof sprite_add === 'function') {
+          try {
+            spr = sprite_add(cvs.toDataURL('image/png'), 1, false, false, 0, 0, true);
+          } catch (eAdd) {}
+        }
+      }
+      if (spr < 0) return null;
       var entry = { spr: spr, w: size, h: size, ready: true };
       bridgeState.midfieldLogoCache[homeLogoUrl] = entry;
       return entry;
@@ -1353,10 +1386,10 @@
   function ensureMidfieldLogoSprite(homeLogoUrl) {
     if (!homeLogoUrl) return null;
     var cached = bridgeState.midfieldLogoCache[homeLogoUrl];
-    if (cached && cached.ready && isCachedSpriteValid(cached.spr)) {
+    if (cached && cached.ready && cached.spr >= 0 && (isCachedSpriteValid(cached.spr) || (typeof sprite_exists === 'function' && yyGetBool(sprite_exists(cached.spr))))) {
       return cached;
     }
-    if (cached && cached.ready && !isCachedSpriteValid(cached.spr)) {
+    if (cached && cached.ready) {
       delete bridgeState.midfieldLogoCache[homeLogoUrl];
     }
     var loadedImg = bridgeState.midfieldLogoImgCache && bridgeState.midfieldLogoImgCache[homeLogoUrl];
@@ -1370,6 +1403,9 @@
   function startMidfieldLogoLoad(homeLogoUrl) {
     if (!homeLogoUrl) return;
     if (!bridgeState.midfieldLogoImgCache) bridgeState.midfieldLogoImgCache = {};
+    if (!bridgeState.midfieldLogoFailed) bridgeState.midfieldLogoFailed = {};
+    var failTs = bridgeState.midfieldLogoFailed[homeLogoUrl] || 0;
+    if (failTs && Date.now() - failTs < 6000) return;
     if (bridgeState.midfieldLogoImgCache[homeLogoUrl]) {
       if (isGmlGraphicsReady()) {
         buildMidfieldLogoSpriteFromImg(homeLogoUrl, bridgeState.midfieldLogoImgCache[homeLogoUrl]);
@@ -1384,11 +1420,16 @@
         resolvedUrl = window.location.origin + (resolvedUrl.charAt(0) === '/' ? resolvedUrl : '/' + resolvedUrl);
       }
       var img = new Image();
-      if (resolvedUrl.indexOf('http') === 0 && resolvedUrl.indexOf(window.location.origin) !== 0) {
+      if (
+        resolvedUrl.indexOf('data:') !== 0 &&
+        resolvedUrl.indexOf('http') === 0 &&
+        resolvedUrl.indexOf(window.location.origin) !== 0
+      ) {
         img.crossOrigin = 'anonymous';
       }
       img.onload = function () {
         bridgeState.midfieldLogoLoading[homeLogoUrl] = false;
+        delete bridgeState.midfieldLogoFailed[homeLogoUrl];
         if (img.complete && img.naturalWidth > 0 && img.naturalHeight > 0) {
           bridgeState.midfieldLogoImgCache[homeLogoUrl] = img;
           if (isGmlGraphicsReady()) {
@@ -1398,10 +1439,12 @@
       };
       img.onerror = function () {
         bridgeState.midfieldLogoLoading[homeLogoUrl] = false;
+        bridgeState.midfieldLogoFailed[homeLogoUrl] = Date.now();
       };
       img.src = resolvedUrl;
     } catch (e) {
       bridgeState.midfieldLogoLoading[homeLogoUrl] = false;
+      bridgeState.midfieldLogoFailed[homeLogoUrl] = Date.now();
     }
   }
 
@@ -1564,28 +1607,42 @@
         }
         tpe._b71 = cvs;
         if (typeof _I6 !== 'undefined' && _I6 && typeof _f7 === 'function') {
-          try { _f7(tpe); } catch (ef) {}
+          try {
+            _f7(tpe);
+            if (tpe.texture && tpe.texture._g7 && typeof _h7 === 'function') {
+              _h7(tpe.texture._g7);
+            }
+          } catch (ef) {}
+        }
+        if (isCachedSpriteValid(sprId)) return sprId;
+        if (typeof sprite_add === 'function') {
+          try {
+            var fbSpr = sprite_add(cvs.toDataURL('image/png'), 1, false, false, xOrig || 0, yOrig || 0, true);
+            if (fbSpr >= 0) return fbSpr;
+          } catch (efb) {}
         }
         return sprId;
       }
       if (typeof sprite_add === 'function') {
-        return sprite_add(cvs.toDataURL('image/png'), 1, false, false, xOrig || 0, yOrig || 0);
+        return sprite_add(cvs.toDataURL('image/png'), 1, false, false, xOrig || 0, yOrig || 0, true);
       }
     } catch (e) {
       try {
         if (typeof sprite_add === 'function') {
-          return sprite_add(cvs.toDataURL('image/png'), 1, false, false, xOrig || 0, yOrig || 0);
+          return sprite_add(cvs.toDataURL('image/png'), 1, false, false, xOrig || 0, yOrig || 0, true);
         }
       } catch (e2) {}
     }
     return -1;
   }
 
-  function getOrCreatePixelFieldSprite(cacheKey, w, h, drawFn) {
+  function getOrCreatePixelFieldSprite(cacheKey, w, h, drawFn, drawScale) {
     if (!isGmlGraphicsReady()) return null;
     if (!bridgeState.pixelFieldCache) bridgeState.pixelFieldCache = {};
     var hit = bridgeState.pixelFieldCache[cacheKey];
-    if (hit && hit.spr >= 0 && isCachedSpriteValid(hit.spr)) return hit;
+    if (hit && hit.spr >= 0 && (isCachedSpriteValid(hit.spr) || (typeof sprite_exists === 'function' && yyGetBool(sprite_exists(hit.spr))))) {
+      return hit;
+    }
     if (hit) delete bridgeState.pixelFieldCache[cacheKey];
     try {
       var cvs = document.createElement('canvas');
@@ -1596,8 +1653,8 @@
       ctx.imageSmoothingEnabled = false;
       drawFn(ctx, w, h);
       var spr = createSpriteFromCanvas(cvs, 0, 0);
-      if (spr < 0 || !isCachedSpriteValid(spr)) return null;
-      var entry = { spr: spr, w: w, h: h };
+      if (spr < 0) return null;
+      var entry = { spr: spr, w: w, h: h, scale: typeof drawScale === 'number' ? drawScale : 1 };
       bridgeState.pixelFieldCache[cacheKey] = entry;
       return entry;
     } catch (e) {
@@ -1609,7 +1666,8 @@
     if (!entry || entry.spr < 0 || typeof draw_sprite_ext !== 'function') return;
     if (typeof sprite_exists === 'function' && !yyGetBool(sprite_exists(entry.spr))) return;
     if (typeof sprite_get_width === 'function' && sprite_get_width(entry.spr) <= 0) return;
-    draw_sprite_ext(inst, entry.spr, 0, x, y, 1, 1, 0, 16777215, typeof alpha === 'number' ? alpha : 1);
+    var sc = typeof entry.scale === 'number' ? entry.scale : 1;
+    draw_sprite_ext(inst, entry.spr, 0, x, y, sc, sc, 0, 16777215, typeof alpha === 'number' ? alpha : 1);
   }
 
   function startTurfAtlasLoad(isCoMode) {
@@ -1764,6 +1822,124 @@
     });
   }
 
+  // Authentic Athletic Varsity Block / Slab-Serif vector font on a 10x14 coordinate box (zero OS font dependency!)
+  var VARSITY_BLOCK_PATHS = {
+    A: [[[0,14],[3,0],[7,0],[10,14],[7.1,14],[6.5,11],[3.5,11],[2.9,14]], [[4,8.6],[6,8.6],[5,3.2]]],
+    B: [[[0,0],[7.2,0],[9.4,2],[9.4,5.4],[7.6,6.8],[9.8,8.2],[9.8,12],[7.4,14],[0,14]], [[2.7,2.4],[6.2,2.4],[6.8,3.2],[6.8,5.0],[6.2,5.6],[2.7,5.6]], [[2.7,8.0],[6.4,8.0],[7.1,8.8],[7.1,10.8],[6.4,11.6],[2.7,11.6]]],
+    C: [[[2.2,0],[7.8,0],[10,2.2],[10,4.8],[7.3,4.8],[7.3,3.2],[6.5,2.4],[3.5,2.4],[2.7,3.2],[2.7,10.8],[3.5,11.6],[6.5,11.6],[7.3,10.8],[7.3,9.2],[10,9.2],[10,11.8],[7.8,14],[2.2,14],[0,11.8],[0,2.2]]],
+    D: [[[0,0],[7.2,0],[10,2.6],[10,11.4],[7.2,14],[0,14]], [[2.7,2.4],[6.2,2.4],[7.2,3.4],[7.2,10.6],[6.2,11.6],[2.7,11.6]]],
+    E: [[[0,0],[9.6,0],[9.6,2.8],[2.8,2.8],[2.8,5.6],[8.2,5.6],[8.2,8.2],[2.8,8.2],[2.8,11.2],[9.6,11.2],[9.6,14],[0,14]]],
+    F: [[[0,0],[9.6,0],[9.6,2.8],[2.8,2.8],[2.8,5.8],[8.2,5.8],[8.2,8.4],[2.8,8.4],[2.8,14],[0,14]]],
+    G: [[[2.2,0],[7.8,0],[10,2.2],[10,4.6],[7.2,4.6],[7.2,3.2],[6.4,2.4],[3.6,2.4],[2.8,3.2],[2.8,10.8],[3.6,11.6],[6.6,11.6],[7.4,10.8],[7.4,8.6],[5.2,8.6],[5.2,6.2],[10,6.2],[10,11.8],[7.8,14],[2.2,14],[0,11.8],[0,2.2]]],
+    H: [[[0,0],[2.8,0],[2.8,5.6],[7.2,5.6],[7.2,0],[10,0],[10,14],[7.2,14],[7.2,8.4],[2.8,8.4],[2.8,14],[0,14]]],
+    I: [[[1.2,0],[8.8,0],[8.8,2.5],[6.4,2.5],[6.4,11.5],[8.8,11.5],[8.8,14],[1.2,14],[1.2,11.5],[3.6,11.5],[3.6,2.5],[1.2,2.5]]],
+    J: [[[4.2,0],[9.8,0],[9.8,2.5],[7.6,2.5],[7.6,11.6],[5.4,14],[2.2,14],[0,11.8],[0,8.6],[2.8,8.6],[2.8,10.6],[3.5,11.5],[4.4,11.5],[4.9,10.6],[4.9,2.5],[4.2,2.5]]],
+    K: [[[0,0],[2.8,0],[2.8,5.8],[7.0,0],[10.2,0],[5.6,6.4],[10.4,14],[7.1,14],[3.7,8.4],[2.8,9.6],[2.8,14],[0,14]]],
+    L: [[[0,0],[2.9,0],[2.9,11.2],[9.8,11.2],[9.8,14],[0,14]]],
+    M: [[[0,0],[3.0,0],[5.0,6.6],[7.0,0],[10,0],[10,14],[7.4,14],[7.4,5.6],[5.8,10.8],[4.2,10.8],[2.6,5.6],[2.6,14],[0,14]]],
+    N: [[[0,0],[2.8,0],[7.2,8.2],[7.2,0],[10,0],[10,14],[7.2,14],[2.8,5.8],[2.8,14],[0,14]]],
+    O: [[[2.2,0],[7.8,0],[10,2.2],[10,11.8],[7.8,14],[2.2,14],[0,11.8],[0,2.2]], [[2.8,3.2],[3.6,2.4],[6.4,2.4],[7.2,3.2],[7.2,10.8],[6.4,11.6],[3.6,11.6],[2.8,10.8]]],
+    P: [[[0,0],[7.6,0],[10,2.2],[10,6.8],[7.6,9.0],[2.8,9.0],[2.8,14],[0,14]], [[2.8,2.4],[6.4,2.4],[7.2,3.2],[7.2,5.8],[6.4,6.6],[2.8,6.6]]],
+    Q: [[[2.2,0],[7.8,0],[10,2.2],[10,11.4],[8.6,12.8],[10.4,14.6],[8.0,15.6],[6.6,14],[2.2,14],[0,11.8],[0,2.2]], [[2.8,3.2],[3.6,2.4],[6.4,2.4],[7.2,3.2],[7.2,10.4],[6.2,11.6],[3.6,11.6],[2.8,10.8]]],
+    R: [[[0,0],[7.4,0],[9.8,2.2],[9.8,6.2],[7.6,8.0],[10.2,14],[7.2,14],[4.9,8.4],[2.8,8.4],[2.8,14],[0,14]], [[2.8,2.4],[6.2,2.4],[7.0,3.2],[7.0,5.2],[6.2,6.0],[2.8,6.0]]],
+    S: [[[2.2,0],[7.8,0],[10,2.0],[10,4.6],[7.2,4.6],[7.2,3.0],[6.4,2.4],[3.6,2.4],[2.8,3.0],[2.8,4.8],[3.6,5.6],[7.8,6.2],[10,8.2],[10,11.8],[7.8,14],[2.2,14],[0,11.8],[0,9.2],[2.8,9.2],[2.8,10.8],[3.6,11.6],[6.4,11.6],[7.2,10.8],[7.2,8.8],[6.4,8.2],[2.2,7.6],[0,5.6],[0,2.0]]],
+    T: [[[0,0],[10,0],[10,2.8],[6.4,2.8],[6.4,14],[3.6,14],[3.6,2.8],[0,2.8]]],
+    U: [[[0,0],[2.8,0],[2.8,10.8],[3.6,11.6],[6.4,11.6],[7.2,10.8],[7.2,0],[10,0],[10,11.8],[7.8,14],[2.2,14],[0,11.8]]],
+    V: [[[0,0],[2.9,0],[5.0,9.6],[7.1,0],[10,0],[6.4,14],[3.6,14]]],
+    W: [[[0,0],[2.5,0],[3.2,8.8],[4.4,3.4],[5.6,3.4],[6.8,8.8],[7.5,0],[10,0],[8.4,14],[6.0,14],[5.0,8.6],[4.0,14],[1.6,14]]],
+    X: [[[0,0],[3.1,0],[5.0,4.6],[6.9,0],[10,0],[6.8,7.0],[10.2,14],[7.0,14],[5.0,9.2],[3.0,14],[-0.2,14],[3.2,7.0]]],
+    Y: [[[0,0],[3.0,0],[5.0,5.4],[7.0,0],[10,0],[6.4,8.6],[6.4,14],[3.6,14],[3.6,8.6]]],
+    Z: [[[0,0],[10,0],[10,2.8],[3.6,11.2],[10,11.2],[10,14],[0,14],[0,11.2],[6.4,2.8],[0,2.8]]],
+    '0': [[[2.2,0],[7.8,0],[10,2.2],[10,11.8],[7.8,14],[2.2,14],[0,11.8],[0,2.2]], [[2.8,3.2],[3.6,2.4],[6.4,2.4],[7.2,3.2],[7.2,10.8],[6.4,11.6],[3.6,11.6],[2.8,10.8]]],
+    '1': [[[2.4,0],[6.4,0],[6.4,11.4],[8.8,11.4],[8.8,14],[1.4,14],[1.4,11.4],[3.6,11.4],[3.6,2.8],[1.8,2.8],[1.8,1.0]]],
+    '2': [[[0,2.2],[2.2,0],[7.8,0],[10,2.2],[10,6.2],[3.2,11.2],[10,11.2],[10,14],[0,14],[0,10.4],[7.0,5.4],[7.0,3.2],[6.2,2.4],[3.6,2.4],[2.8,3.2],[2.8,4.6],[0,4.6]]],
+    '3': [[[0,0],[8.0,0],[10,2.0],[10,5.6],[8.0,7.0],[10,8.4],[10,12.0],[8.0,14],[0,14],[0,11.4],[6.4,11.4],[7.2,10.6],[7.2,9.0],[6.4,8.2],[2.2,8.2],[2.2,5.8],[6.4,5.8],[7.2,5.0],[7.2,3.4],[6.4,2.6],[0,2.6]]],
+    '4': [[[0,0],[2.8,0],[2.8,6.8],[6.4,6.8],[6.4,0],[9.2,0],[9.2,14],[6.4,14],[6.4,9.4],[0,9.4]]],
+    '5': [[[0,0],[9.6,0],[9.6,2.6],[2.8,2.6],[2.8,5.4],[7.8,5.4],[10,7.6],[10,11.8],[7.8,14],[2.2,14],[0,11.8],[0,9.4],[2.8,9.4],[2.8,10.8],[3.6,11.6],[6.4,11.6],[7.2,10.8],[7.2,8.6],[6.4,7.8],[0,7.8]]],
+    '6': [[[2.2,0],[7.8,0],[10,2.2],[10,4.0],[7.2,4.0],[7.2,3.2],[6.4,2.4],[3.6,2.4],[2.8,3.2],[2.8,5.8],[7.8,5.8],[10,8.0],[10,11.8],[7.8,14],[2.2,14],[0,11.8],[0,2.2]], [[2.8,8.4],[7.2,8.4],[7.2,10.8],[6.4,11.6],[3.6,11.6],[2.8,10.8]]],
+    '7': [[[0,0],[10,0],[10,2.8],[5.4,14],[2.4,14],[6.8,2.8],[0,2.8]]],
+    '8': [[[2.2,0],[7.8,0],[10,2.0],[10,5.6],[8.2,7.0],[10,8.4],[10,12.0],[7.8,14],[2.2,14],[0,12.0],[0,8.4],[1.8,7.0],[0,5.6],[0,2.0]], [[2.8,2.4],[7.2,2.4],[7.2,5.6],[2.8,5.6]], [[2.8,8.4],[7.2,8.4],[7.2,11.6],[2.8,11.6]]],
+    '9': [[[2.2,0],[7.8,0],[10,2.2],[10,11.8],[7.8,14],[2.2,14],[0,11.8],[0,10.0],[2.8,10.0],[2.8,10.8],[3.6,11.6],[6.4,11.6],[7.2,10.8],[7.2,8.2],[2.2,8.2],[0,6.0],[0,2.2]], [[2.8,2.4],[7.2,2.4],[7.2,5.8],[2.8,5.8]]],
+    '-': [[[1.5,5.6],[8.5,5.6],[8.5,8.4],[1.5,8.4]]],
+    '.': [[[3.5,11.0],[6.5,11.0],[6.5,14.0],[3.5,14.0]]],
+  };
+
+  function traceVarsityGlyphPolys(ctx, polys, gx, gy, unitX, unitY) {
+    ctx.beginPath();
+    for (var pi = 0; pi < polys.length; pi++) {
+      var pts = polys[pi];
+      if (!pts || !pts.length) continue;
+      ctx.moveTo(gx + pts[0][0] * unitX, gy + pts[0][1] * unitY);
+      for (var k = 1; k < pts.length; k++) {
+        ctx.lineTo(gx + pts[k][0] * unitX, gy + pts[k][1] * unitY);
+      }
+      ctx.closePath();
+    }
+  }
+
+  function drawAthleticBlockText(ctx, rawText, cx, cy, maxW, targetH, fillHex, outlineHex, shadowHex, letterGapRatio, outlinePx) {
+    var s = String(rawText || '').toUpperCase().replace(/[^A-Z0-9\-\.\s]/g, '').trim();
+    if (!s) return;
+    var gapRatio = typeof letterGapRatio === 'number' ? letterGapRatio : 0.22;
+    var unitY = targetH / 14;
+    var baseUnitX = unitY * 0.78;
+    var computeW = function (ux) {
+      var total = 0;
+      for (var i = 0; i < s.length; i++) {
+        var ch = s.charAt(i);
+        total += ch === ' ' ? 5.2 * ux : ch === 'I' ? 8.2 * ux : ch === '.' ? 5.0 * ux : 10 * ux;
+        if (i < s.length - 1) total += gapRatio * 10 * ux;
+      }
+      return total;
+    };
+    var totalW = computeW(baseUnitX);
+    var unitX = baseUnitX;
+    if (maxW > 0 && totalW > maxW) {
+      unitX = baseUnitX * (maxW / totalW);
+      totalW = maxW;
+    }
+    var strokeW = typeof outlinePx === 'number' ? outlinePx : Math.max(4, Math.round(unitY * 2.1));
+    var startX = cx - totalW * 0.5;
+    var startY = cy - targetH * 0.5;
+
+    var drawPass = function (ox, oy, fillCol, strokeCol, sWidth) {
+      var cursor = startX + ox;
+      for (var i = 0; i < s.length; i++) {
+        var ch = s.charAt(i);
+        var adv = ch === ' ' ? 5.2 * unitX : ch === 'I' ? 8.2 * unitX : ch === '.' ? 5.0 * unitX : 10 * unitX;
+        var polys = VARSITY_BLOCK_PATHS[ch];
+        if (polys) {
+          var glyphW = ch === 'I' ? 8.2 * unitX : 10 * unitX;
+          var drawX = ch === 'I' ? cursor - 0.9 * unitX : cursor;
+          traceVarsityGlyphPolys(ctx, polys, drawX, startY + oy, glyphW / 10, unitY);
+          if (strokeCol && sWidth > 0) {
+            ctx.strokeStyle = strokeCol;
+            ctx.lineWidth = sWidth;
+            ctx.lineJoin = 'miter';
+            ctx.miterLimit = 3;
+            ctx.stroke();
+          }
+          if (fillCol) {
+            ctx.fillStyle = fillCol;
+            ctx.fill('evenodd');
+          }
+        }
+        cursor += adv + gapRatio * 10 * unitX;
+      }
+    };
+
+    // Pass 1: grounded turf drop shadow
+    if (shadowHex) {
+      drawPass(Math.round(strokeW * 0.35), Math.round(strokeW * 0.4), shadowHex, shadowHex, strokeW * 1.18);
+    }
+    // Pass 2: thick athletic contrast keyline / varsity outline
+    if (outlineHex && strokeW > 0) {
+      drawPass(0, 0, outlineHex, outlineHex, strokeW);
+    }
+    // Pass 3: crisp solid painted block fill
+    drawPass(0, 0, fillHex, null, 0);
+  }
+
   function getCustomEndzoneSprite(side, cfg) {
     var cf = cfg.customField || {};
     var isNeutral = Boolean(cfg.isNeutralSite);
@@ -1771,88 +1947,108 @@
     var bgHex = useAway ? cfg.awayEndzoneHex || '#1e3a8a' : cfg.homeEndzoneHex || cf.endzoneBg || '#1e3a8a';
     var secHex = useAway ? cfg.awayEndzoneSecondaryHex || '#ffffff' : cfg.homeEndzoneSecondaryHex || cf.endzoneBorderColor || '#ffffff';
     var labelRaw = useAway ? cfg.awayEndzoneText || cfg.awayShortName || 'AWAY' : cfg.homeEndzoneText || cf.endzoneText || cfg.homeShortName || 'HOME';
-    var label = String(labelRaw).toUpperCase().replace(/[^A-Z0-9\-\.\s]/g, '').trim().slice(0, 14) || 'HOME';
+    var label = String(labelRaw).toUpperCase().replace(/[^A-Z0-9\-\.\s]/g, '').trim().slice(0, 16) || 'HOME';
     var pattern = isNeutral ? 'SOLID' : String(cfg.endzonePattern || 'SOLID');
+    var eraUpperEz = String(cfg.homeEra || cfg.era || '').toUpperCase();
     var textHex = cf.endzoneTextColor && !useAway && cf.endzoneTextColor.toLowerCase() !== bgHex.toLowerCase()
       ? cf.endzoneTextColor
       : isLightColorHex(bgHex)
         ? '#0b1220'
         : '#ffffff';
     var outlineHex = secHex.toLowerCase() === textHex.toLowerCase() ? '#090d16' : secHex;
+    if (outlineHex.toLowerCase() === bgHex.toLowerCase()) {
+      outlineHex = isLightColorHex(bgHex) ? '#0f172a' : '#e2e8f0';
+    }
 
-    var key = 'ez_' + side + '_' + bgHex + '_' + secHex + '_' + textHex + '_' + pattern + '_' + label;
-    return getOrCreatePixelFieldSprite(key, 200, 336, function (ctx, w, h) {
-      ctx.imageSmoothingEnabled = false;
+    // 2x supersampled 400x672 canvas rendered at scale 0.5 -> razor-sharp 200x336 varsity endzone!
+    var key = 'ez_vblock_' + eraUpperEz + '_' + side + '_' + bgHex + '_' + secHex + '_' + textHex + '_' + pattern + '_' + label;
+    return getOrCreatePixelFieldSprite(key, 400, 672, function (ctx, w, h) {
+      ctx.imageSmoothingEnabled = true;
       ctx.fillStyle = bgHex;
       ctx.fillRect(0, 0, w, h);
 
       if (pattern === 'CHECKERBOARD') {
-        var sq = 36;
-        for (var ry = 6; ry < h - 6; ry += sq) {
-          for (var rx = 6; rx < w - 6; rx += sq) {
+        var sq = 64;
+        for (var ry = 12; ry < h - 12; ry += sq) {
+          for (var rx = 12; rx < w - 12; rx += sq) {
             if ((Math.floor(rx / sq) + Math.floor(ry / sq)) % 2 === 1) {
               ctx.fillStyle = secHex;
-              ctx.fillRect(rx, ry, Math.min(sq, w - 6 - rx), Math.min(sq, h - 6 - ry));
+              ctx.fillRect(rx, ry, Math.min(sq, w - 12 - rx), Math.min(sq, h - 12 - ry));
             }
           }
         }
         ctx.fillStyle = bgHex;
-        ctx.fillRect(54, 24, w - 108, h - 48);
+        ctx.fillRect(102, 46, w - 204, h - 92);
       } else if (pattern === 'DIAGONAL') {
         ctx.fillStyle = secHex;
-        for (var d = -h; d < w + h; d += 36) {
+        for (var d = -h; d < w + h; d += 72) {
           ctx.beginPath();
           ctx.moveTo(d, 0);
-          ctx.lineTo(d + 16, 0);
-          ctx.lineTo(d + 16 - h * 0.45, h);
+          ctx.lineTo(d + 30, 0);
+          ctx.lineTo(d + 30 - h * 0.45, h);
           ctx.lineTo(d - h * 0.45, h);
           ctx.closePath();
           ctx.fill();
         }
         ctx.fillStyle = bgHex;
-        ctx.fillRect(46, 22, w - 92, h - 44);
+        ctx.fillRect(88, 42, w - 176, h - 84);
       } else if (pattern === 'MARYLAND_FLAG') {
         var mColors = ['#0f172a', '#facc15', '#dc2626', '#ffffff'];
-        var tile = 28;
-        for (var my = 6; my < h - 6; my += tile) {
-          for (var mx = 6; mx < w - 6; mx += tile) {
+        var tile = 54;
+        for (var my = 12; my < h - 12; my += tile) {
+          for (var mx = 12; mx < w - 12; mx += tile) {
             var idx = (Math.floor(mx / tile) + Math.floor(my / tile)) % 4;
             ctx.fillStyle = mColors[idx];
-            ctx.fillRect(mx, my, Math.min(tile, w - 6 - mx), Math.min(tile, h - 6 - my));
+            ctx.fillRect(mx, my, Math.min(tile, w - 12 - mx), Math.min(tile, h - 12 - my));
           }
         }
         ctx.fillStyle = bgHex;
-        ctx.fillRect(54, 24, w - 108, h - 48);
+        ctx.fillRect(104, 46, w - 208, h - 92);
+      } else {
+        // Subtle stadium turf mowing bands inside solid endzones
+        ctx.fillStyle = 'rgba(0,0,0,0.06)';
+        for (var sy = 0; sy < h; sy += 64) {
+          ctx.fillRect(0, sy, w, 32);
+        }
       }
 
-      // Secondary inner border trim & crisp chalk perimeter
+      // Crisp double varsity border + bright goal-line chalk perimeter
       ctx.strokeStyle = secHex;
-      ctx.lineWidth = 4;
-      ctx.strokeRect(8, 8, w - 16, h - 16);
-      ctx.fillStyle = 'rgba(255,255,255,0.92)';
-      ctx.fillRect(0, 0, w, 3);
-      ctx.fillRect(0, h - 3, w, 3);
-      ctx.fillRect(0, 0, 3, h);
-      ctx.fillRect(w - 3, 0, 3, h);
+      ctx.lineWidth = 10;
+      ctx.strokeRect(18, 18, w - 36, h - 36);
+      ctx.strokeStyle = 'rgba(255,255,255,0.28)';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(32, 32, w - 64, h - 64);
 
-      // Bold uppercase rotated team lettering (strokeText + fillText)
-      var fontSize = label.length <= 7 ? 42 : label.length <= 10 ? 34 : label.length <= 12 ? 28 : 24;
+      ctx.fillStyle = 'rgba(255,255,255,0.95)';
+      ctx.fillRect(0, 0, w, 6);
+      ctx.fillRect(0, h - 6, w, 6);
+      ctx.fillRect(0, 0, 6, h);
+      ctx.fillRect(w - 6, 0, 6, h);
+
+      // High-quality rotated Athletic Varsity Block / Slab-Serif lettering
       ctx.save();
       ctx.translate(w * 0.5, h * 0.5);
       ctx.rotate(side === 'L' ? -Math.PI * 0.5 : Math.PI * 0.5);
-      ctx.font = '900 ' + fontSize + 'px Impact, "Arial Black", sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.lineJoin = 'round';
-      ctx.fillStyle = 'rgba(9,13,22,0.75)';
-      ctx.fillText(label, 2, 2);
-      ctx.strokeStyle = outlineHex;
-      ctx.lineWidth = 6;
-      ctx.strokeText(label, 0, 0);
-      ctx.fillStyle = textHex;
-      ctx.fillText(label, 0, 0);
+
+      var words = label.split(/\s+/).filter(Boolean);
+      var useTwoLines = words.length === 2 && label.length >= 10 && words[0].length <= 10 && words[1].length <= 10;
+
+      if (useTwoLines) {
+        drawAthleticBlockText(ctx, words[0], 0, -68, 560, 108, textHex, outlineHex, 'rgba(6,10,18,0.68)', 0.22, 13);
+        drawAthleticBlockText(ctx, words[1], 0, 68, 560, 108, textHex, outlineHex, 'rgba(6,10,18,0.68)', 0.22, 13);
+      } else {
+        var ezH = label.length <= 6 ? 176 : label.length <= 9 ? 156 : label.length <= 12 ? 136 : 118;
+        drawAthleticBlockText(ctx, label, 0, 0, 574, ezH, textHex, outlineHex, 'rgba(6,10,18,0.72)', 0.2, 16);
+      }
       ctx.restore();
-    });
+
+      // Subtle painted-turf micro-grain overlay so lettering sits naturally on the grass
+      ctx.fillStyle = 'rgba(0,0,0,0.035)';
+      for (var gy = 10; gy < h - 10; gy += 6) {
+        ctx.fillRect(10, gy, w - 20, 2);
+      }
+    }, 0.5);
   }
 
   // Exact non-overlapping rects in image_bee9dbb4.png (702x652)
@@ -2069,11 +2265,14 @@
     if (secondary.toLowerCase() === primary.toLowerCase()) {
       secondary = isLightColorHex(primary) ? '#0f172a' : '#ffffff';
     }
-    var pxScale = txt.length <= 2 ? 7 : txt.length === 3 ? 6 : 5;
-    return getOrCreatePixelFieldSprite('mid_hs_block_' + txt + '_' + primary + '_' + secondary, 132, 68, function (ctx, w, h) {
-      ctx.imageSmoothingEnabled = false;
-      drawPixelGlyphTextOutlined(ctx, txt, w * 0.5, h * 0.5, pxScale, primary, secondary, 'rgba(9,13,22,0.88)');
-    });
+    var trimRing = isLightColorHex(secondary) ? '#0b1220' : '#ffffff';
+    return getOrCreatePixelFieldSprite('mid_vblock_hi_' + txt + '_' + primary + '_' + secondary, 256, 148, function (ctx, w, h) {
+      ctx.imageSmoothingEnabled = true;
+      // Subtle outer varsity emblem stroke + high-res Athletic Block Letters
+      var targetH = txt.length <= 1 ? 116 : txt.length === 2 ? 104 : txt.length === 3 ? 92 : 78;
+      drawAthleticBlockText(ctx, txt, w * 0.5, h * 0.5, 224, targetH, primary, trimRing, 'rgba(6,10,18,0.68)', 0.16, 16);
+      drawAthleticBlockText(ctx, txt, w * 0.5, h * 0.5, 224, targetH, primary, secondary, null, 0.16, 9);
+    }, 0.78);
   }
 
   function saveInstantReplayClip(label, forceAutoPlay) {
@@ -2319,9 +2518,10 @@
     if (Number(ctrl.gmldown) < 1 || Number(ctrl.gmldown) > 4) return;
     var cfg = readBridgeConfig();
     if (!cfg || cfg.practiceMode) return;
+    if (cfg.controlMode === 'CPU_VS_CPU' || bridgeState.sidelineWatch) return;
     var isHumanOff = Number(ctrl.gmlpossession) === Number(ctrl.gmlhuman_team);
     if (!isHumanOff) return;
-    var play = bridgeState.activeOffensivePlay || cfg.activeOffensivePlay;
+    var play = bridgeState.activeOffensivePlay || (cfg.careerMode === 'COACH' ? cfg.activeOffensivePlay : null);
     if (!play || !Array.isArray(play.assignments)) return;
 
     var dir = Number(ctrl.gmldrivedir) || 1;
@@ -2704,7 +2904,7 @@
   }
 
   function findLockedUserInstance(cfg, ctrl) {
-    if (!cfg || !ctrl || cfg.controlMode === 'CPU_VS_CPU') return null;
+    if (!cfg || !ctrl || cfg.controlMode === 'CPU_VS_CPU' || bridgeState.sidelineWatch) return null;
     var pos = cfg.position || 'QB';
     var onUserOffense = Number(ctrl.gmlpossession) === Number(ctrl.gmlhuman_team);
 
@@ -3546,6 +3746,7 @@
 
           if (
             cfg.controlMode !== 'CPU_VS_CPU' &&
+            !bridgeState.sidelineWatch &&
             isHumanPoss &&
             isLateHalfFgOffer &&
             (cfg.playBothSides || (!isDefensivePosition(pos) && pos !== 'K' && pos !== 'P')) &&
@@ -3577,6 +3778,7 @@
           // 4th Down Modal for User Offense (with GO FOR IT / PUNT / FIELD GOAL; never skips or auto-throws!)
           if (
             cfg.controlMode !== 'CPU_VS_CPU' &&
+            !bridgeState.sidelineWatch &&
             isHumanPoss &&
             downNum === 4 &&
             !yyGetBool(argument0) &&
@@ -3606,7 +3808,7 @@
             return;
           }
 
-          if (cfg.controlMode === 'CPU_VS_CPU' && downNum === 4 && !yyGetBool(argument0) && bridgeState.fourthDownHandledKey !== down4Key) {
+          if ((cfg.controlMode === 'CPU_VS_CPU' || bridgeState.sidelineWatch) && downNum === 4 && !yyGetBool(argument0) && bridgeState.fourthDownHandledKey !== down4Key) {
             var cpuMyScore4 = _inst.gmlteam_score ? Number(_inst.gmlteam_score[Number(_inst.gmlpossession) === 1 ? 1 : 0]) || 0 : 0;
             var cpuOppScore4 = _inst.gmlteam_score ? Number(_inst.gmlteam_score[Number(_inst.gmlpossession) === 1 ? 0 : 1]) || 0 : 0;
             var cpuTrailLate4 = Number(_inst.gmlquarter) >= 4 && cpuMyScore4 < cpuOppScore4;
@@ -4020,7 +4222,7 @@
         if (cfg && ctrl && Number(ctrl.gmlstate) === 2 && !yyGetBool(ctrl.gmlkicking) && !cfg.practiceMode) {
           var pos = cfg.position || 'QB';
           var humanOffense = Number(ctrl.gmlpossession) === Number(ctrl.gmlhuman_team);
-          var needAiQb = cfg.controlMode === 'CPU_VS_CPU' || !humanOffense || (pos !== 'QB' && !cfg.playBothSides);
+          var needAiQb = cfg.controlMode === 'CPU_VS_CPU' || bridgeState.sidelineWatch || !humanOffense || (pos !== 'QB' && !cfg.playBothSides);
           if (needAiQb && (bs === 0 || bs === 1 || bs === 2 || bs === 18)) {
             if (bs === 0 || bs === 1 || bs === 18) {
               _inst.gmlstate = 0;
@@ -5356,20 +5558,20 @@
               bridgeState.lastScrambleRollAt = 0;
               bridgeState.aiPlayInitAt = now;
               bridgeState.snapOccurredAt = 0;
-              bridgeState.aiSnapCadenceMs = cfg.controlMode === 'CPU_VS_CPU' ? 1000 : humanOffense ? 950 : 2200 + Math.random() * 3400;
-              if (cfg.playBothSides || cfg.careerMode === 'COACH') bridgeState.activePlayerId = -4;
+              bridgeState.aiSnapCadenceMs = (cfg.controlMode === 'CPU_VS_CPU' || bridgeState.sidelineWatch) ? 1000 : humanOffense ? 950 : 2200 + Math.random() * 3400;
+              if (cfg.playBothSides || cfg.careerMode === 'COACH' || bridgeState.sidelineWatch) bridgeState.activePlayerId = -4;
               var baseRunRate =
                 !humanOffense && cfg.opponentTendencies && typeof cfg.opponentTendencies.runRate === 'number'
                   ? cfg.opponentTendencies.runRate
-                  : 0.36;
+                  : 0.38;
               var downNum = Number(_inst.gmldown) || 1;
               var ydsToGo = Number(_inst.gmlyards) || 10;
               if (downNum === 3 && ydsToGo >= 7) baseRunRate *= 0.35;
               else if (downNum >= 2 && ydsToGo <= 2) baseRunRate = Math.min(0.75, baseRunRate + 0.25);
-              var runBias = pos === 'RB' ? 0.52 : (pos === 'WR' || pos === 'TE') ? 0.26 : baseRunRate;
+              var runBias = bridgeState.sidelineWatch ? baseRunRate : pos === 'RB' ? 0.52 : (pos === 'WR' || pos === 'TE') ? 0.26 : baseRunRate;
               bridgeState.aiPlayType = Math.random() < runBias ? 'RUN' : 'PASS';
-              bridgeState.aiMinReadAt = now + 650;
-              bridgeState.aiPocketDeadlineAt = now + 2250; // Deterministic 2.25s 4-stage progression clock
+              bridgeState.aiMinReadAt = now + 620;
+              bridgeState.aiPocketDeadlineAt = now + 2450; // 2.45s progression clock
               bridgeState.aiDecisionTime = bridgeState.aiPocketDeadlineAt;
               applyKitToMasterAndControllers(cfg, yyInst(_inst, _other, OBJ_MASTER), _inst);
             }
@@ -5377,7 +5579,7 @@
             var bState = Number(bInst.gmlstate);
             var needAiQb =
               (!cfg.practiceMode || cfg.practiceMode === 4) &&
-              (cfg.controlMode === 'CPU_VS_CPU' || !humanOffense || (pos !== 'QB' && !cfg.playBothSides && cfg.careerMode !== 'COACH'));
+              (cfg.controlMode === 'CPU_VS_CPU' || bridgeState.sidelineWatch || !humanOffense || (pos !== 'QB' && !cfg.playBothSides && cfg.careerMode !== 'COACH'));
             var preSnapNow = isFieldPreSnap(_inst, bInst);
 
             // Detect exact snap transition (pre-snap -> live play) + check Illegal Motion
@@ -5546,7 +5748,7 @@
                 bridgeState.aiPlayInitAt = now;
               } else {
                 var readyForAiSnap = false;
-                if (cfg.controlMode === 'CPU_VS_CPU') {
+                if (cfg.controlMode === 'CPU_VS_CPU' || bridgeState.sidelineWatch) {
                   readyForAiSnap = now - bridgeState.aiPlayInitAt >= 1000;
                 } else if (humanOffense && pos !== 'QB' && cfg.careerMode !== 'COACH') {
                   readyForAiSnap = Boolean(bridgeState.offenseSetReady) || now - bridgeState.aiPlayInitAt >= 2500;
@@ -5556,6 +5758,7 @@
                 var userForcedSnap =
                   !humanOffense &&
                   cfg.controlMode !== 'CPU_VS_CPU' &&
+                  !bridgeState.sidelineWatch &&
                   bridgeState.keys.actionPressed &&
                   !bridgeState.keys.switchPressed &&
                   now >= bridgeState.simBufferUntil;
@@ -5566,8 +5769,8 @@
                   bridgeState.aiPlayInitAt = now;
                   bridgeState.scrambleCheckUsed = false;
                   bridgeState.qbScramble = false;
-                  bridgeState.aiMinReadAt = now + (bridgeState.aiPlayType === 'RUN' ? 280 : 650);
-                  bridgeState.aiPocketDeadlineAt = now + 2250;
+                  bridgeState.aiMinReadAt = now + (bridgeState.aiPlayType === 'RUN' ? 260 : 520);
+                  bridgeState.aiPocketDeadlineAt = now + 2450;
                   _inst.gmlplay_start = g_pBuiltIn.get_current_time();
                   bInst.gmlstate = 2; // Live snap!
                   bInst.gmldragdist = 0;
@@ -5590,7 +5793,7 @@
                 var p = ofList[i];
                 if (p.id === bInst.gmlholder || Number(p.gmlposition) === 1) qb = p;
                 if (Number(p.gmlposition) === 2) rb = p;
-                if (Number(p.gmlposition) === 2 || Number(p.gmlposition) === 3 || Number(p.gmlposition) === 4) {
+                if (Number(p.gmlposition) === 2 || (Number(p.gmlposition) === 3 && !yyGetBool(p.gmlte_blocking)) || Number(p.gmlposition) === 4) {
                   targets.push(p);
                 }
               }
@@ -5686,9 +5889,9 @@
                     : 0.55;
                   var curDown = Number(_inst.gmldown) || 1;
                   var rusherDist = minDefDist;
-                  var heavyPressure = (rusherDist < (effDiffQ >= 3 ? 28 : 24) && elapsedSinceSnap > 1250) || (rusherDist < 20 && elapsedSinceSnap > 750);
-                  var pocketExpired = elapsedSinceSnap >= 2250 || now >= bridgeState.aiPocketDeadlineAt;
-                  var readyToScan = elapsedSinceSnap >= 650 || bridgeState.callForBall || heavyPressure || rusherDist < 24;
+                  var heavyPressure = (rusherDist < (effDiffQ >= 3 ? 25 : 21) && elapsedSinceSnap > 1250) || (rusherDist < 17 && elapsedSinceSnap > 720);
+                  var pocketExpired = elapsedSinceSnap >= 2450 || now >= bridgeState.aiPocketDeadlineAt;
+                  var readyToScan = elapsedSinceSnap >= 520 || bridgeState.callForBall || heavyPressure || rusherDist < 22;
 
                   if (readyToScan && targets.length > 0) {
                     var ordered = targets.slice().sort(function (a, b) {
@@ -5700,8 +5903,8 @@
                       var pb = Number(b.gmlposition) === 4 ? 1 : Number(b.gmlposition) === 3 ? 2 : 3;
                       return pa - pb;
                     });
-                    // 4-Stage Deterministic Progression: 0.65-1.25s primary, 1.25-1.85s progression, 1.85-2.25s checkdown/scramble/throwaway
-                    var maxReads = elapsedSinceSnap < 1250 ? Math.min(ordered.length, 2) : ordered.length;
+                    // Sharp progression: scan 3 reads right out of breaks, full field after 0.90s
+                    var maxReads = elapsedSinceSnap < 900 ? Math.min(ordered.length, 3) : ordered.length;
                     if (heavyPressure || pocketExpired || bridgeState.callForBall || rusherDist < 24) {
                       maxReads = ordered.length;
                     }
@@ -5885,53 +6088,55 @@
                       // Refined so defender slightly in front still gives realistic catch fight, while undercut deep balls are avoided
                       var pPrimary;
                       if (trailingOrAlongside) {
-                        if (d1 <= 10) pPrimary = 0.28;
-                        else if (d1 < 16) pPrimary = 0.42 + (d1 - 10) * 0.045;
-                        else if (d1 < 24) pPrimary = 0.69 + (d1 - 16) * 0.025;
-                        else pPrimary = Math.min(0.99, 0.89 + (d1 - 24) * 0.008);
-                        if (isBehindDef && d1 >= 14) {
+                        if (d1 <= 10) pPrimary = 0.30;
+                        else if (d1 < 16) pPrimary = 0.48 + (d1 - 10) * 0.045;
+                        else if (d1 < 24) pPrimary = 0.74 + (d1 - 16) * 0.023;
+                        else pPrimary = Math.min(0.99, 0.91 + (d1 - 24) * 0.008);
+                        if (isBehindDef && d1 >= 12) {
                           pPrimary = Math.min(0.99, pPrimary + 0.08);
                         }
                       } else {
-                        var isUnderneathThrow = ((aimX - (Number(_inst.gmlx_scrim) || qb.x)) * driveDir) <= 220;
-                        if (d1 <= 10) pPrimary = isUnderneathThrow ? 0.46 : 0.28;
-                        else if (d1 < 16) pPrimary = (isUnderneathThrow ? 0.62 : 0.44) + (d1 - 10) * 0.032;
-                        else if (d1 < 24) pPrimary = 0.66 + (d1 - 16) * 0.030;
-                        else pPrimary = Math.min(0.98, 0.82 + (d1 - 24) * 0.01);
+                        var isUnderneathThrow = ((aimX - (Number(_inst.gmlx_scrim) || qb.x)) * driveDir) <= 260;
+                        if (d1 <= 10) pPrimary = isUnderneathThrow ? 0.48 : 0.28;
+                        else if (d1 < 16) pPrimary = (isUnderneathThrow ? 0.65 : 0.46) + (d1 - 10) * 0.032;
+                        else if (d1 < 24) pPrimary = 0.70 + (d1 - 16) * 0.028;
+                        else pPrimary = Math.min(0.98, 0.85 + (d1 - 24) * 0.01);
                       }
 
-                      // 3. Multi-defender crowding penalty
+                      // 3. Multi-defender crowding penalty (hard protection against throwing into bracketed/triple coverage)
                       var crowdMult = 1.0;
-                      if (crowd45 >= 2) crowdMult *= 0.28;
-                      if (crowd75 === 2) crowdMult *= 0.85;
-                      else if (crowd75 === 3) crowdMult *= 0.12;
+                      if (crowd45 >= 2) crowdMult *= 0.26;
+                      if (crowd75 === 2) crowdMult *= 0.86;
+                      else if (crowd75 === 3) crowdMult *= 0.10;
                       else if (crowd75 >= 4) crowdMult *= 0.02;
-                      if (crowd105 === 3) crowdMult *= 0.70;
-                      else if (crowd105 >= 4) crowdMult *= 0.08;
-                      if (d2 < 26) crowdMult *= 0.72;
+                      if (crowd105 === 3) crowdMult *= 0.72;
+                      else if (crowd105 >= 4) crowdMult *= 0.06;
+                      if (d2 < 24) crowdMult *= 0.74;
 
-                      // 4. Trajectory path occlusion penalty (avoid deep throws over lurking LBs/safeties)
+                      // 4. Trajectory path occlusion penalty (avoid throws right at lurking LBs/safeties)
                       var laneMult = 1.0;
-                      if (laneMinDist < 14) laneMult = 0.05;
-                      else if (laneMinDist < 24) laneMult = 0.50 + (laneMinDist - 14) * 0.048;
-                      if (jumpRiskDist < 16) laneMult *= 0.64;
+                      if (laneMinDist < 13) laneMult = 0.04;
+                      else if (laneMinDist < 22) laneMult = 0.56 + (laneMinDist - 13) * 0.048;
+                      if (jumpRiskDist < 15) laneMult *= 0.66;
 
                       // 5. Sideline safety factor
                       var boundMult = aimY < 162 || aimY > 438 ? 0.90 : 1.0;
 
                       var catchProb = Math.max(
                         0,
-                        Math.min(0.99, pRec * pPrimary * crowdMult * laneMult * boundMult * (0.95 + qbSkill * 0.006))
+                        Math.min(0.99, pRec * pPrimary * crowdMult * laneMult * boundMult * (0.96 + qbSkill * 0.007))
                       );
 
                       var estYdsHere = ((aimX - (Number(_inst.gmlx_scrim) || qb.x)) * driveDir) / 20;
+                      // Hard safety guards prevent reckless Jameis-style picks while permitting tight-window intermediate shots
                       var hardUnsafe =
                         crowd75 >= 3 ||
                         crowd105 >= 4 ||
-                        (crowd45 >= 2 && d1 < 22) ||
-                        laneMinDist < 14 ||
-                        (estYdsHere > 12 && laneMinDist < 17) ||
-                        (!trailingOrAlongside && d1 < 13 && estYdsHere > 10);
+                        (crowd45 >= 2 && d1 < 20) ||
+                        laneMinDist < 13 ||
+                        (estYdsHere > 18 && laneMinDist < 15.5) ||
+                        (!trailingOrAlongside && d1 < 10.5 && estYdsHere > 13) ||
+                        (estYdsHere > 24 && catchProb < 0.34);
 
                       return {
                         cand: cand,
@@ -5967,16 +6172,18 @@
                       if (cand.y < 152 || cand.y > 448 || cand.x < 185 || cand.x > 2415) continue;
                       var forwardDelta = (cand.x - qb.x) * driveDir;
                       var isRbOrTeCheck = Number(cand.gmlposition) === 2 || Number(cand.gmlposition) === 3;
-                      if (forwardDelta < (isRbOrTeCheck ? 2 : 10)) continue;
+                      if (forwardDelta < (isRbOrTeCheck ? -16 : 6)) continue;
 
                       var rvx = typeof cand.__rbVx === 'number' && Math.abs(cand.__rbVx) > 0.01 ? cand.__rbVx : (Number(cand.hspeed) || 0);
                       var rvy = typeof cand.__rbVy === 'number' && Math.abs(cand.__rbVy) > 0.01 ? cand.__rbVy : (Number(cand.vspeed) || 0);
 
-                      var minForwardX = Math.max(
-                        driveDir === 1 ? qb.x + 10 : 240,
-                        driveDir === 1 ? (Number(_inst.gmlx_scrim) || qb.x) + 2 : 240
-                      );
-                      var maxForwardX = driveDir === 1 ? 2365 : Math.min(qb.x - 10, (Number(_inst.gmlx_scrim) || qb.x) - 2);
+                      var scrimFloor = (Number(_inst.gmlx_scrim) || qb.x);
+                      var minForwardX = isRbOrTeCheck
+                        ? (driveDir === 1 ? Math.max(240, qb.x - 16) : 240)
+                        : Math.max(driveDir === 1 ? qb.x + 8 : 240, driveDir === 1 ? scrimFloor : 240);
+                      var maxForwardX = isRbOrTeCheck
+                        ? (driveDir === 1 ? 2365 : Math.min(2365, qb.x + 16))
+                        : (driveDir === 1 ? 2365 : Math.min(qb.x - 8, scrimFloor));
 
                       // Fixed-point convergence between ball flight time & receiver route position
                       var baseAimX = cand.x;
@@ -6024,15 +6231,15 @@
                       var aimOffsets = [{ ox: 0, oy: 0 }];
                       if (nearDefY !== null && nearDefDist < 90) {
                         var awaySign = baseAimY >= nearDefY ? 1 : -1;
-                        aimOffsets.push({ ox: 0, oy: awaySign * 12 });
+                        aimOffsets.push({ ox: 0, oy: awaySign * 14 });
                       }
                       if (safetyAhead || predMeta.endDirX * driveDir < 0.2) {
-                        aimOffsets.push({ ox: -9 * driveDir, oy: 0 });
+                        aimOffsets.push({ ox: -10 * driveDir, oy: 0 });
                       } else if (predMeta.endDirX * driveDir > 0.5 && qbSkill >= 5) {
-                        aimOffsets.push({ ox: 8 * driveDir, oy: 0 });
+                        aimOffsets.push({ ox: 10 * driveDir, oy: 0 });
                       }
                       if (Math.abs(predMeta.endDirY) > 0.35) {
-                        aimOffsets.push({ ox: Math.round(predMeta.endDirX * 7), oy: Math.round(predMeta.endDirY * 10) });
+                        aimOffsets.push({ ox: Math.round(predMeta.endDirX * 8), oy: Math.round(predMeta.endDirY * 12) });
                       }
 
                       var bestEvalForCand = null;
@@ -6065,17 +6272,20 @@
                       var userHasRouteBreakLev = nearDefNow ? (Math.abs(predMeta.endDirY) > 0.35 && predMeta.endDirY * (cand.y - nearDefNow.y) >= 0) : false;
                       var userHasLeverage = userHasSep || userHasUnderneathLev || userHasInsideLev || userHasRouteBreakLev;
 
-                      var canThrowHere = !bestEvalForCand.hardUnsafe && bestEvalForCand.catchProb >= minProbReq;
-
-                      // Primary ranking = highest catch probability + real underneath preference over risky deep lanes
                       var gainedYdsEst = ((bestEvalForCand.aimX - (Number(_inst.gmlx_scrim) || qb.x)) * driveDir) / 20;
+                      var dynMinProb = gainedYdsEst > 24 ? 0.34 : 0.22;
+                      var canThrowHere = !bestEvalForCand.hardUnsafe && bestEvalForCand.catchProb >= Math.max(minProbReq, dynMinProb);
+
+                      // Smart-aggressive ranking: reward clean layered 8-24 yd windows without forcing reckless deep heaves
                       var isUnderneathWindow = gainedYdsEst >= 1.5 && gainedYdsEst <= 11 && bestEvalForCand.laneMinDist >= 16;
+                      var isIntermediateWindow = gainedYdsEst >= 8 && gainedYdsEst <= 24 && bestEvalForCand.laneMinDist >= 16 && bestEvalForCand.catchProb >= 0.44;
                       var sc =
                         bestEvalForCand.catchProb * 100 +
-                        (isUnderneathWindow && bestEvalForCand.catchProb >= 0.54 ? 14 : 0) +
-                        (bestEvalForCand.catchProb >= 0.60 ? Math.min(8, Math.max(-2, gainedYdsEst * 0.35)) : 0) +
-                        (bestEvalForCand.trailingOrAlongside && bestEvalForCand.d1 >= 16 ? 5 : 0) +
-                        (passAggr > 0.68 && bestEvalForCand.catchProb >= 0.60 && gainedYdsEst >= 10 ? 3 : 0);
+                        (isIntermediateWindow ? 12 + (qbSkill >= 6 ? 5 : 0) : 0) +
+                        (isUnderneathWindow && bestEvalForCand.catchProb >= 0.54 ? 9 : 0) +
+                        (bestEvalForCand.catchProb >= 0.50 ? Math.min(10, Math.max(-2, gainedYdsEst * 0.42)) : 0) +
+                        (bestEvalForCand.trailingOrAlongside && bestEvalForCand.d1 >= 14 ? 6 : 0) +
+                        (passAggr > 0.65 && bestEvalForCand.catchProb >= 0.48 && gainedYdsEst >= 10 ? 5 : 0);
                       if (isUserTarget && canThrowHere && (userHasLeverage || bridgeState.callForBall)) {
                         sc += bridgeState.callForBall ? 28 : 16;
                       }
@@ -6088,9 +6298,9 @@
                       // Track best available contested receiver for 4th-down must-make situations
                       var anySc =
                         bestEvalForCand.catchProb * 100 +
-                        (isUnderneathWindow ? 10 : 0) +
+                        (isIntermediateWindow ? 10 : isUnderneathWindow ? 8 : 0) +
                         (isUserTarget && userHasLeverage ? 12 : 0) -
-                        (bestEvalForCand.crowd75 >= 4 ? 30 : bestEvalForCand.crowd75 >= 3 ? 12 : 0);
+                        (bestEvalForCand.crowd75 >= 4 ? 30 : bestEvalForCand.crowd75 >= 3 ? 14 : 0);
                       if (anySc > bestAnyScore) {
                         bestAnyScore = anySc;
                         bestAnyEval = bestEvalForCand;
@@ -6104,7 +6314,7 @@
                         bestEvalForCand.laneMinDist >= 14 &&
                         bestEvalForCand.catchProb >= 0.24
                       ) {
-                        var checkSc = bestEvalForCand.catchProb * 100 + (isRbOrTeCheck ? 18 : 10) + (isUserTarget && userHasLeverage ? 12 : 0);
+                        var checkSc = bestEvalForCand.catchProb * 100 + (isRbOrTeCheck ? 14 : 8) + (isUserTarget && userHasLeverage ? 12 : 0);
                         if (checkSc > bestCheckScore) {
                           bestCheckScore = checkSc;
                           checkdown = bestEvalForCand;
@@ -6114,13 +6324,14 @@
 
                     var chosenEval = bestOpen;
 
+                    // Stop mindless early checkdowns: attack downfield first, check down only late or when primary reads are clamped
                     if (
                       checkdown &&
-                      checkdown.catchProb >= 0.56 &&
-                      (!chosenEval || (chosenEval.catchProb < 0.62 && elapsedSinceSnap > 620))
+                      checkdown.catchProb >= 0.54 &&
+                      (!chosenEval || (chosenEval.catchProb < 0.44 && elapsedSinceSnap > 1050))
                     ) {
                       chosenEval = checkdown;
-                    } else if (!chosenEval && checkdown && (elapsedSinceSnap > 640 || heavyPressure || pocketExpired || rusherDist < 26)) {
+                    } else if (!chosenEval && checkdown && (elapsedSinceSnap > 1100 || heavyPressure || pocketExpired || rusherDist < 26)) {
                       chosenEval = checkdown;
                     }
 
@@ -6188,10 +6399,10 @@
                       var profScatter = diffProfileQ && typeof diffProfileQ.qbAccuracyErrorPx === 'number'
                         ? diffProfileQ.qbAccuracyErrorPx
                         : (effDiffQ >= 4 ? 1.2 : effDiffQ === 3 ? 2.5 : effDiffQ === 2 ? 4.5 : 8.0);
-                      var skillScatter = Math.max(0, (8 - qbSkill) * 1.15);
-                      var scatterAmp = profScatter * 0.3 + skillScatter;
-                      if (heavyPressure) scatterAmp += qbSkill >= 8 ? 2.0 : 4.2;
-                      if (humanOffense && (pos === 'WR' || pos === 'TE' || pos === 'RB')) scatterAmp = Math.min(scatterAmp, 3.0 + Math.max(0, (7 - qbSkill) * 0.7));
+                      var skillScatter = Math.max(0, (8 - qbSkill) * 0.85);
+                      var scatterAmp = profScatter * 0.28 + skillScatter;
+                      if (heavyPressure) scatterAmp += qbSkill >= 8 ? 1.6 : 3.2;
+                      if (humanOffense && (pos === 'WR' || pos === 'TE' || pos === 'RB')) scatterAmp = Math.min(scatterAmp, 2.6 + Math.max(0, (7 - qbSkill) * 0.55));
 
                       var tgtX = targetEval.aimX + (Math.random() * 2 - 1) * scatterAmp;
                       if (driveDir === 1) tgtX = Math.max(qb.x + 12, Math.min(2368, tgtX));
@@ -6227,24 +6438,24 @@
 
                     var canScrambleNow =
                       laneClear &&
-                      (elapsedSinceSnap >= 1850 || heavyPressure) &&
+                      (elapsedSinceSnap >= 1650 || heavyPressure) &&
                       !bridgeState.scrambleCheckUsed;
                     var allowScrambleRoll = function () {
                       if (!canScrambleNow) return false;
                       bridgeState.scrambleCheckUsed = true;
                       bridgeState.lastScrambleRollAt = now;
-                      var scrambleChance = qbSpeed >= 8 ? 0.55 : qbSpeed >= 6 ? 0.35 : 0.18;
+                      var scrambleChance = qbSpeed >= 8 ? 0.65 : qbSpeed >= 6 ? 0.45 : 0.28;
                       return Math.random() < scrambleChance;
                     };
-                    if (!chosenEval && (elapsedSinceSnap >= 1850 || heavyPressure) && bestAnyEval && bestAnyEval.catchProb >= 0.14) {
+                    if (!chosenEval && (elapsedSinceSnap >= 1950 || heavyPressure) && bestAnyEval && bestAnyEval.catchProb >= 0.13 && bestAnyEval.crowd75 < 3) {
                       chosenEval = bestAnyEval;
                     }
 
                     if (chosenEval) {
                       firePassToEval(chosenEval);
                     } else if (curDown === 4) {
-                      // 4th Down Hard Rule: NEVER throw away OOB! Force checkdown / best target / scramble before 2.25s deadline
-                      if (pocketExpired || heavyPressure || rusherDist < 22 || elapsedSinceSnap >= 1850) {
+                      // 4th Down Hard Rule: NEVER throw away OOB! Force checkdown / best target / scramble
+                      if (pocketExpired || heavyPressure || rusherDist < 20 || elapsedSinceSnap >= 2000) {
                         if (checkdown && typeof gml_Script_s_throw_ball === 'function') {
                           firePassToEval(checkdown);
                         } else if (bestAnyEval && typeof gml_Script_s_throw_ball === 'function') {
@@ -6259,14 +6470,16 @@
                           gml_Script_s_throw_ball(bInst, _inst);
                         }
                       }
-                    } else if (pocketExpired || heavyPressure || rusherDist <= 22 || elapsedSinceSnap >= 1850) {
-                      // Stage 3/4 (1.85s - 2.25s): Checkdown -> Open-Lane Scramble -> 1st-3rd Down Safe OOB Throwaway (NEVER frozen sack!)
+                    } else if (pocketExpired || heavyPressure || (rusherDist <= 18 && elapsedSinceSnap >= 750) || elapsedSinceSnap >= 2150) {
+                      // Late pocket: Checkdown -> Scramble -> Tight-window throw -> Last-resort OOB Throwaway
                       if (checkdown && typeof gml_Script_s_throw_ball === 'function') {
                         firePassToEval(checkdown);
                       } else if (allowScrambleRoll() && typeof gml_Script_s_qb_run === 'function') {
                         triggerQbScramble(bestScrambleLaneY);
-                      } else if (bestAnyEval && bestAnyEval.catchProb >= 0.16 && typeof gml_Script_s_throw_ball === 'function') {
+                      } else if (bestAnyEval && bestAnyEval.catchProb >= 0.12 && bestAnyEval.crowd75 < 3 && typeof gml_Script_s_throw_ball === 'function') {
                         firePassToEval(bestAnyEval);
+                      } else if (laneClear && typeof gml_Script_s_qb_run === 'function') {
+                        triggerQbScramble(bestScrambleLaneY);
                       } else if (typeof gml_Script_s_throw_ball === 'function') {
                         var oobX = Math.max(200, Math.min(2400, qb.x + 125 * driveDir));
                         var oobY = qb.y < 300 ? 88 : 512;
@@ -6736,7 +6949,7 @@
         var inPracticeHC = Boolean((cfg && cfg.practiceMode > 0) || (mastHC && Number(mastHC.gmlgamepractice) > 0));
 
         if (!inPracticeHC) {
-          if (cfg && cfg.controlMode === 'CPU_VS_CPU') {
+          if (cfg && (cfg.controlMode === 'CPU_VS_CPU' || bridgeState.sidelineWatch)) {
             return;
           }
           if (cfg && cfg.playBothSides) {
@@ -7324,16 +7537,27 @@
           if (
             cfg.onlineRole === 'HOST' &&
             _inst.id !== bridgeState.activePlayerId &&
-            Date.now() - (bridgeState.remoteP2Input.updatedAt || 0) < 4000
+            Date.now() - (bridgeState.remoteP2Input.updatedAt || 0) < 1200
           ) {
             var p2In = bridgeState.remoteP2Input;
             var hostPoss = Number(ctrl.gmlpossession) === Number(ctrl.gmlhuman_team);
             var oppPoolP2 = hostPoss ? collectPlayers(OBJ_PLAYER_DF) : collectPlayers(OBJ_PLAYER_OF);
             var validP2 = null;
-            for (var p2i = 0; p2i < oppPoolP2.length; p2i++) {
-              if (oppPoolP2[p2i] && oppPoolP2[p2i].id === bridgeState.remoteP2PlayerId) {
-                validP2 = oppPoolP2[p2i];
-                break;
+            if (!hostPoss && bInst.gmlholder && bInst.gmlholder !== -4) {
+              for (var h2i = 0; h2i < oppPoolP2.length; h2i++) {
+                if (oppPoolP2[h2i] && oppPoolP2[h2i].id === bInst.gmlholder) {
+                  validP2 = oppPoolP2[h2i];
+                  bridgeState.remoteP2PlayerId = validP2.id;
+                  break;
+                }
+              }
+            }
+            if (!validP2) {
+              for (var p2i = 0; p2i < oppPoolP2.length; p2i++) {
+                if (oppPoolP2[p2i] && oppPoolP2[p2i].id === bridgeState.remoteP2PlayerId) {
+                  validP2 = oppPoolP2[p2i];
+                  break;
+                }
               }
             }
             if (!validP2 && oppPoolP2.length > 0) {
@@ -7545,40 +7769,81 @@
               }
             } catch (eL2b) {}
 
-            // Layer 3: 25-yard Conference Emblems (COLLEGE ONLY)
+            // Layer 3: 25-yard Conference Emblems (COLLEGE) or subtle Home/Away secondary logo marks (NFL / Custom HS Logo)
             var confSpr = null;
             try {
               confSpr = eraUpper === 'COLLEGE' ? getConferenceEmblemSprite(cfg, false) : null;
               if (confSpr) {
-                drawCachedPixelSprite(_inst, confSpr, Math.round(800 - confSpr.w * 0.5), Math.round(210 - confSpr.h * 0.5), 0.98);
-                drawCachedPixelSprite(_inst, confSpr, Math.round(1800 - confSpr.w * 0.5), Math.round(390 - confSpr.h * 0.5), 0.98);
+                drawCachedPixelSprite(_inst, confSpr, Math.round(800 - confSpr.w * 0.5), Math.round(210 - confSpr.h * 0.5), 0.96);
+                drawCachedPixelSprite(_inst, confSpr, Math.round(1800 - confSpr.w * 0.5), Math.round(390 - confSpr.h * 0.5), 0.96);
+              } else if (cfg.homeLogoUrl && cfg.homeHasRealLogo !== false && typeof draw_sprite_ext === 'function') {
+                var sideLogoEntry = ensureMidfieldLogoSprite(cfg.homeLogoUrl);
+                if (sideLogoEntry && sideLogoEntry.ready && sideLogoEntry.spr >= 0) {
+                  var sideScale = 0.48;
+                  var sideSz = sideLogoEntry.w * sideScale;
+                  draw_sprite_ext(_inst, sideLogoEntry.spr, 0, Math.round(800 - sideSz * 0.5), Math.round(210 - sideSz * 0.5), sideScale, sideScale, 0, 16777215, 0.72);
+                  draw_sprite_ext(_inst, sideLogoEntry.spr, 0, Math.round(1800 - sideSz * 0.5), Math.round(390 - sideSz * 0.5), sideScale, sideScale, 0, 16777215, 0.72);
+                }
               }
             } catch (eL3) {}
 
-            // Layer 4: 50-yard Midfield Logo / Pixel Crest / Varsity Block Monogram
+            // Layer 4: 50-yard Midfield Logo / Conference Badge / High-Res Varsity Block Monogram (real-life ~9.2 yd span!)
             try {
-              var mfType = cfg.customField && cfg.customField.midfieldType ? cfg.customField.midfieldType : 'TEAM_LOGO';
+              var mfType =
+                cfg.customField && cfg.customField.midfieldType
+                  ? cfg.customField.midfieldType
+                  : (eraUpper === 'HIGH_SCHOOL' && cfg.homeHasRealLogo === false ? 'LETTER' : 'TEAM_LOGO');
+              var wantsVarsityLetters =
+                mfType === 'LETTER' ||
+                mfType === 'CUSTOM_TEXT' ||
+                mfType === 'MONOGRAM' ||
+                mfType === 'BLOCK_LETTERS' ||
+                (eraUpper === 'HIGH_SCHOOL' && cfg.homeHasRealLogo === false && !cfg.eventLogoUrl && mfType === 'TEAM_LOGO');
               var midfieldImgUrl =
                 cfg.eventLogoUrl ||
-                (mfType === 'TEAM_LOGO' || mfType === 'RETRO_CREST' || mfType === 'STATE_OUTLINE'
+                (!wantsVarsityLetters && (mfType === 'TEAM_LOGO' || mfType === 'RETRO_CREST' || mfType === 'STATE_OUTLINE')
                   ? cfg.homeLogoUrl
                   : '');
-              if (midfieldImgUrl) {
+              var drewMidfieldLogo = false;
+              if (midfieldImgUrl && mfType !== 'CONF_BADGE') {
                 var logoEntry = ensureMidfieldLogoSprite(midfieldImgUrl);
-                if (logoEntry && logoEntry.ready && logoEntry.spr >= 0) {
-                  drawCachedPixelSprite(_inst, logoEntry, Math.round(1300 - logoEntry.w * 0.5), Math.round(300 - logoEntry.h * 0.5), 0.98);
+                if (logoEntry && logoEntry.ready && logoEntry.spr >= 0 && typeof draw_sprite_ext === 'function') {
+                  var drawScale = 1.44;
+                  var drawSz = logoEntry.w * drawScale;
+                  draw_sprite_ext(
+                    _inst,
+                    logoEntry.spr,
+                    0,
+                    Math.round(1300 - drawSz * 0.5),
+                    Math.round(300 - drawSz * 0.5),
+                    drawScale,
+                    drawScale,
+                    0,
+                    16777215,
+                    0.96
+                  );
+                  drewMidfieldLogo = true;
+                }
+              }
+              if (!drewMidfieldLogo) {
+                if (mfType === 'CONF_BADGE') {
+                  var centerConfSpr = confSpr || getConferenceEmblemSprite(cfg, true);
+                  if (centerConfSpr && centerConfSpr.spr >= 0 && typeof draw_sprite_ext === 'function') {
+                    draw_sprite_ext(_inst, centerConfSpr.spr, 0, Math.round(1300 - centerConfSpr.w * 0.9), Math.round(300 - centerConfSpr.h * 0.9), 1.8, 1.8, 0, 16777215, 0.96);
+                  }
                 } else {
-                  var fallbackMono = getMidfieldMonogramSprite(cfg);
-                  if (fallbackMono) drawCachedPixelSprite(_inst, fallbackMono, Math.round(1300 - fallbackMono.w * 0.5), Math.round(300 - fallbackMono.h * 0.5), 0.98);
+                  var letterSpr = getMidfieldMonogramSprite(cfg);
+                  if (letterSpr) {
+                    var lSc = typeof letterSpr.scale === 'number' ? letterSpr.scale : 0.78;
+                    drawCachedPixelSprite(
+                      _inst,
+                      letterSpr,
+                      Math.round(1300 - letterSpr.w * lSc * 0.5),
+                      Math.round(300 - letterSpr.h * lSc * 0.5),
+                      0.96
+                    );
+                  }
                 }
-              } else if (mfType === 'CONF_BADGE') {
-                var centerConfSpr = confSpr || getConferenceEmblemSprite(cfg, true);
-                if (centerConfSpr && centerConfSpr.spr >= 0 && isCachedSpriteValid(centerConfSpr.spr)) {
-                  draw_sprite_ext(_inst, centerConfSpr.spr, 0, Math.round(1300 - centerConfSpr.w * 0.85), Math.round(300 - centerConfSpr.h * 0.85), 1.7, 1.7, 0, 16777215, 0.98);
-                }
-              } else {
-                var letterSpr = getMidfieldMonogramSprite(cfg);
-                if (letterSpr) drawCachedPixelSprite(_inst, letterSpr, Math.round(1300 - letterSpr.w * 0.5), Math.round(300 - letterSpr.h * 0.5), 0.98);
               }
             } catch (eL4) {}
 
@@ -7728,7 +7993,7 @@
 
           // Layer 8: Crisp RED Circle (#EF4444) + YOU tag under user-controlled player (never shown in CPU_VS_CPU)
           try {
-            if (cfg.controlMode !== 'CPU_VS_CPU') {
+            if (cfg.controlMode !== 'CPU_VS_CPU' && !bridgeState.sidelineWatch) {
               var drawCtrlInst = null;
               if (bridgeState.activePlayerId && bridgeState.activePlayerId !== -4) {
                 try {

@@ -48,10 +48,12 @@ export const WireBox: React.FC<WireBoxProps> = ({
 }) => {
   const bg = stageBg || 'var(--rb-stage-bg, #392751)';
   return (
-    <div className={`rb-wire-box bg-black/20 pt-5 pb-3.5 px-3 sm:px-4 ${className}`}>
+    <div className={`rb-wire-box bg-transparent pt-5 pb-3.5 px-3.5 sm:px-5 ${className}`}>
       {(title || centerLabel || rightLabel) && (
         <div
-          className="absolute -top-3 left-3 right-3 z-10 flex items-center justify-between gap-2 pointer-events-none"
+          className={`absolute -top-3 left-3 right-3 z-10 flex items-center gap-2 pointer-events-none ${
+            !title && !rightLabel && centerLabel ? 'justify-center' : 'justify-between'
+          }`}
         >
           {title ? (
             <span
@@ -60,12 +62,12 @@ export const WireBox: React.FC<WireBoxProps> = ({
             >
               {title}
             </span>
-          ) : (
+          ) : !centerLabel || rightLabel ? (
             <span />
-          )}
+          ) : null}
           {centerLabel ? (
             <span
-              className="px-2 text-[11px] sm:text-xs text-white uppercase tracking-wider rb-shadow"
+              className="px-2.5 text-[11px] sm:text-xs text-white uppercase tracking-wider rb-shadow"
               style={{ backgroundColor: bg }}
             >
               {centerLabel}
@@ -85,6 +87,29 @@ export const WireBox: React.FC<WireBoxProps> = ({
     </div>
   );
 };
+
+/** Clean white pixel home house icon matching reference bottom-left navigation */
+export const PixelHomeIcon: React.FC<{ size?: number; color?: string }> = ({
+  size = 20,
+  color = '#FFFFFF',
+}) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 12 12"
+    shapeRendering="crispEdges"
+    className="inline-block shrink-0"
+    aria-hidden="true"
+  >
+    <rect x="5" y="1" width="2" height="1" fill={color} />
+    <rect x="4" y="2" width="4" height="1" fill={color} />
+    <rect x="3" y="3" width="6" height="1" fill={color} />
+    <rect x="2" y="4" width="8" height="1" fill={color} />
+    <rect x="1" y="5" width="10" height="1" fill={color} />
+    <rect x="2" y="6" width="8" height="5" fill={color} />
+    <rect x="5" y="8" width="2" height="3" fill="#000000" />
+  </svg>
+);
 
 /** Exact Retro Bowl header line with pixel stars flanking centered uppercase title */
 export const RetroSectionTitle: React.FC<{ title: React.ReactNode; className?: string }> = ({

@@ -1,12 +1,15 @@
 import {
   Archetype,
   AwardCeremonyItem,
+  BroadcastNetwork,
   CareerEra,
   CareerModeRole,
   CareerSave,
   CfpBracketSize,
   CoachObjective,
   CombineDrillResults,
+  CommissionerConfig,
+  CommissionerFixture,
   Coordinator,
   DuoChemistryEntry,
   DuoChemistryTier,
@@ -242,7 +245,7 @@ export function calcTrainingDrillXp(pts: number, xpBonusPct = 0): number {
 
 export function getDefaultFrontOffice(era: CareerEra): FrontOfficeState {
   return {
-    cc: era === 'HIGH_SCHOOL' ? 8 : era === 'COLLEGE' ? 12 : 15,
+    cc: 0,
     salaryCapM: era === 'NFL' ? 200 : 150,
     stadiumLevel: 2,
     trainingLevel: 2,
@@ -1005,18 +1008,18 @@ export function computeDepthChart(save: CareerSave): {
       userGames;
     const perfBonus = Math.round(
       Math.max(
-        -24,
+        -18,
         Math.min(
-          90,
-          (trust - 52) * 1.0 +
-            ((Number(save.seasonStats.games) || 0) > 0 ? Math.min(42, prodPerGame * 0.25) : 0) +
-            (save.era === 'HIGH_SCHOOL' && trust >= 55 ? 36 : save.era === 'COLLEGE' && trust >= 62 ? 22 : 10)
+          110,
+          (trust - 44) * 1.1 +
+            ((Number(save.seasonStats.games) || 0) > 0 ? Math.min(48, prodPerGame * 0.28) : 0) +
+            (save.era === 'HIGH_SCHOOL' ? 56 : save.era === 'COLLEGE' ? 42 : 28)
         )
       )
     );
     const uInjuryWeeks = Math.max(0, Math.round(Number(save.player.injuryWeeks) || 0));
     const uIneligible = save.era !== 'NFL' && (Number(save.player.relationships.gpa) || 3.0) < 1.85;
-    const uBenched = trust < 24 && !uInjuryWeeks;
+    const uBenched = trust < 18 && !uInjuryWeeks;
     buckets.get(uPos)?.push({
       id: '__USER__',
       kind: 'USER',
@@ -1915,6 +1918,7 @@ export interface NewCareerConfig {
   careerMode?: CareerModeRole;
   cfpPlayoffTeams?: CfpBracketSize;
   coachScheme?: CareerSave['coachScheme'];
+  startWithFantasyDraft?: boolean;
   playClockSeconds?: CareerSave['playClockSeconds'];
   customBuild?: {
     attrs: PlayerAttributes;
@@ -1965,10 +1969,11 @@ export function createNewCareer(config: NewCareerConfig): CareerSave {
   }
 
   const isCoachCareer = config.careerMode === 'COACH';
+  const isCommissionerCareer = config.careerMode === 'COMMISSIONER';
   const starRating = calculateStarRating(attrs, config.position);
   const { schedule, standings } = generateSchedule(era, teamId, effectiveState);
   const coaches = generateCoaches(era);
-  const roster = generateRoster(era, config.position, team, isCoachCareer);
+  const roster = generateRoster(era, config.position, team, isCoachCareer || isCommissionerCareer);
 
   const eraLabel = `${team.name}${era === 'HIGH_SCHOOL' ? ' Varsity' : ''}`;
 
@@ -1993,6 +1998,8 @@ export function createNewCareer(config: NewCareerConfig): CareerSave {
       }
     : coaches;
 
+  const commishConfig = isCommissionerCareer ? createDefaultCommissionerConfig(era) : undefined;
+
   const save: CareerSave = {
     id: `rb_career_${Date.now()}`,
     createdAt: Date.now(),
@@ -2006,17 +2013,17 @@ export function createNewCareer(config: NewCareerConfig): CareerSave {
     selectedState: effectiveState,
     teamId,
     player: {
-      firstName: config.firstName.trim() || (isCoachCareer ? 'Dan' : 'Marcus'),
-      lastName: config.lastName.trim() || (isCoachCareer ? 'Campbell' : 'Vance'),
-      jersey: isCoachCareer ? 0 : config.jersey,
-      position: isCoachCareer ? 'QB' : config.position,
+      firstName: config.firstName.trim() || (isCommissionerCareer ? 'Roger' : isCoachCareer ? 'Dan' : 'Marcus'),
+      lastName: config.lastName.trim() || (isCommissionerCareer ? 'Sterling' : isCoachCareer ? 'Campbell' : 'Vance'),
+      jersey: isCoachCareer || isCommissionerCareer ? 0 : config.jersey,
+      position: isCoachCareer || isCommissionerCareer ? 'QB' : config.position,
       archetype: config.archetype,
       height: config.position === 'OL' || config.position === 'DL' ? `6'4"` : config.position === 'WR' || config.position === 'QB' ? `6'2"` : `6'0"`,
       weight: config.position === 'OL' ? 305 : config.position === 'DL' ? 280 : config.position === 'TE' || config.position === 'LB' ? 242 : 204,
       age: (() => {
-        if (isCoachCareer) {
-          const rawCoachAge = typeof config.age === 'number' && Number.isFinite(config.age) ? Math.round(config.age) : 38;
-          return Math.max(26, Math.min(72, rawCoachAge));
+        if (isCoachCareer || isCommissionerCareer) {
+          const rawCoachAge = typeof config.age === 'number' && Number.isFinite(config.age) ? Math.round(config.age) : 45;
+          return Math.max(26, Math.min(74, rawCoachAge));
         }
         const defaultAge = era === 'HIGH_SCHOOL' ? 16 : era === 'COLLEGE' ? 19 : 22;
         const rawAge = typeof config.age === 'number' && Number.isFinite(config.age) ? Math.round(config.age) : defaultAge;
@@ -2034,7 +2041,7 @@ export function createNewCareer(config: NewCareerConfig): CareerSave {
       level: 1,
       xp: 0,
       xpToNext: 260,
-      skillPoints: isCoachCareer ? 0 : startingSkillPoints,
+      skillPoints: isCoachCareer || isCommissionerCareer ? 0 : startingSkillPoints,
       attributes: attrs,
       maxAttributes: max,
       trainingProgress: { speed: 0, strength: 0, stamina: 0, skill: 0, footballIq: 0, clutch: 0 },
@@ -2043,10 +2050,16 @@ export function createNewCareer(config: NewCareerConfig): CareerSave {
       injuryWeeks: 0,
       injuryType: '',
       traits: [],
-      unlockedBadges: isCoachCareer ? [] : evaluateEarnedBadgeIds(config.position, 1, attrs as unknown as Record<string, number>),
-      equippedBadges: isCoachCareer ? [] : evaluateEarnedBadgeIds(config.position, 1, attrs as unknown as Record<string, number>).slice(0, MAX_EQUIPPED_BADGES),
+      unlockedBadges:
+        isCoachCareer || isCommissionerCareer
+          ? []
+          : evaluateEarnedBadgeIds(config.position, 1, attrs as unknown as Record<string, number>),
+      equippedBadges:
+        isCoachCareer || isCommissionerCareer
+          ? []
+          : evaluateEarnedBadgeIds(config.position, 1, attrs as unknown as Record<string, number>).slice(0, MAX_EQUIPPED_BADGES),
       relationships: {
-        coach: isCoachCareer ? 80 : 65,
+        coach: isCoachCareer || isCommissionerCareer ? 80 : 65,
         teammates: 75,
         fans: era === 'HIGH_SCHOOL' ? 50 : 60,
         agent: 65,
@@ -2056,21 +2069,23 @@ export function createNewCareer(config: NewCareerConfig): CareerSave {
       nrgDrinks: 2,
       ownedItemIds: [],
       contract: {
-        salaryPerYear: isCoachCareer
-          ? era === 'HIGH_SCHOOL'
-            ? 65000
-            : era === 'COLLEGE'
-              ? 1850000
-              : 6500000
-          : era === 'HIGH_SCHOOL'
-            ? 0
-            : era === 'COLLEGE'
-              ? 25000
-              : 1400000,
-        tdBonus: isCoachCareer ? 0 : era === 'HIGH_SCHOOL' ? 0 : era === 'COLLEGE' ? 500 : 15000,
+        salaryPerYear: isCommissionerCareer
+          ? 24000000
+          : isCoachCareer
+            ? era === 'HIGH_SCHOOL'
+              ? 65000
+              : era === 'COLLEGE'
+                ? 1850000
+                : 6500000
+            : era === 'HIGH_SCHOOL'
+              ? 0
+              : era === 'COLLEGE'
+                ? 25000
+                : 1400000,
+        tdBonus: isCoachCareer || isCommissionerCareer ? 0 : era === 'HIGH_SCHOOL' ? 0 : era === 'COLLEGE' ? 500 : 15000,
         yearsLeft: era === 'HIGH_SCHOOL' ? 3 : era === 'COLLEGE' ? 4 : 5,
-        role: isCoachCareer ? 'Head Coach' : 'Starter',
-        nilDeals: !isCoachCareer && era === 'COLLEGE' ? ['Local Campus Athletics'] : [],
+        role: isCommissionerCareer ? 'League Commissioner' : isCoachCareer ? 'Head Coach' : 'Starter',
+        nilDeals: !isCoachCareer && !isCommissionerCareer && era === 'COLLEGE' ? ['Local Campus Athletics'] : [],
       },
     },
     roster,
@@ -2091,22 +2106,27 @@ export function createNewCareer(config: NewCareerConfig): CareerSave {
       {
         id: 'news_init',
         week: 1,
-        headline: isCoachCareer
-          ? `Head Coach ${config.firstName} ${config.lastName} Hired at ${eraLabel}`
-          : `${config.firstName} ${config.lastName} Named Starting ${config.position} for ${eraLabel}`,
-        body: isCoachCareer
-          ? `Taking full command of operations, recruiting/roster moves, and play-calling (${(config.coachScheme ?? 'PRO_STYLE').replace(/_/g, ' ')}) for ${eraLabel}.`
-          : `Out of ${config.state}, ${config.firstName} ${config.lastName} (#${config.jersey}) steps onto the field as a ${config.archetype}. Coaches expect big things this season.`,
+        headline: isCommissionerCareer
+          ? `Commissioner ${config.firstName} ${config.lastName} Opens ${era.replace('_', ' ')} Season`
+          : isCoachCareer
+            ? `Head Coach ${config.firstName} ${config.lastName} Hired at ${eraLabel}`
+            : `${config.firstName} ${config.lastName} Named Starting ${config.position} for ${eraLabel}`,
+        body: isCommissionerCareer
+          ? `Full league oversight active: watch live CPU matchups across the nation, track standings & stat leaders, and pass rule changes at League Meetings.`
+          : isCoachCareer
+            ? `Taking full command of operations, recruiting/roster moves, and play-calling (${(config.coachScheme ?? 'PRO_STYLE').replace(/_/g, ' ')}) for ${eraLabel}.`
+            : `Out of ${config.state}, ${config.firstName} ${config.lastName} (#${config.jersey}) steps onto the field as a ${config.archetype}. Coaches expect big things this season.`,
       },
     ],
     pendingDilemma: null,
-    activeObjective: isCoachCareer
-      ? null
-      : generateCoachObjective({
-          era,
-          week: 1,
-          player: { position: config.position, starRating },
-        }),
+    activeObjective:
+      isCoachCareer || isCommissionerCareer
+        ? null
+        : generateCoachObjective({
+            era,
+            week: 1,
+            player: { position: config.position, starRating },
+          }),
     lastObjectiveResult: null,
     pendingOffers: [],
     weeklyTrainingDone: false,
@@ -2119,7 +2139,7 @@ export function createNewCareer(config: NewCareerConfig): CareerSave {
     driveDirection: 'BOTH',
     preferredNetwork: 'AUTO',
     useMaxPrepsSpreads: era !== 'HIGH_SCHOOL',
-    manualRbControl: config.manualRbControl ?? true,
+    manualRbControl: isCoachCareer || config.position === 'RB',
     frontOffice: getDefaultFrontOffice(era),
     playerRecords: getDefaultPlayerRecords(),
     careerMode: config.careerMode ?? 'PLAYER',
@@ -2131,12 +2151,17 @@ export function createNewCareer(config: NewCareerConfig): CareerSave {
     coachFired: false,
     coachSecurity: isCoachCareer ? 78 : undefined,
     coachScheme: isCoachCareer ? config.coachScheme ?? 'PRO_STYLE' : undefined,
+    pendingFantasyDraft: !isCommissionerCareer && Boolean(config.startWithFantasyDraft),
     coachOfTheYearCount: 0,
     duoChemistry: initDuoChemistry(roster),
     timeOfDayPreference: undefined,
+    commissionerConfig: commishConfig,
   };
 
-  if (!isCoachCareer) {
+  if (isCommissionerCareer) {
+    save.commissionerFixtures = generateCommissionerWeekFixtures(save, 1);
+  }
+  if (!isCoachCareer && !isCommissionerCareer) {
     save.depthChartString = computeDepthChart(save).userString;
   }
   save.weeklyActionPoints = MAX_WEEKLY_ACTION_POINTS;
@@ -2774,9 +2799,10 @@ export function applyMatchOutcome(
     next.player.injuryWeeks = 0;
     next.player.injuryType = '';
     next.player.morale = Math.min(100, Math.max(20, next.player.morale + (won ? 5 : -4) + (safeRating >= 7 ? 3 : -1)));
+    next.coachSecurityPrev = Math.max(5, Math.min(100, Number(next.coachSecurity ?? 78) || 78));
     next.coachSecurity = Math.max(
       5,
-      Math.min(100, (Number(next.coachSecurity ?? 78) || 78) + (won ? 4 : -6) + (safeRating >= 8 ? 3 : 0))
+      Math.min(100, next.coachSecurityPrev + (won ? 4 : -6) + (safeRating >= 8 ? 3 : 0))
     );
     next.player.relationships.coach = next.coachSecurity;
     next.player.relationships.fans = Math.min(100, Math.max(10, next.player.relationships.fans + (won ? 5 : -4) + facilityFansBonus));
@@ -2907,6 +2933,61 @@ export function applyMatchOutcome(
       : `${next.player.firstName} ${next.player.lastName} earned a ${gameRating.toFixed(1)}/10 game grade (+${earnedXP} XP${gamePay > 0 ? `, +$${gamePay.toLocaleString()}` : ''}${outsideLifeNet > 0 ? `, +$${outsideLifeNet.toLocaleString()} passive` : ''}).`,
   });
   next.newsFeed = next.newsFeed.slice(0, 20);
+
+  // Queue post-game News popup (Around the Nation / Final Score)
+  {
+    const myStr = (Number(team.offense || 6) + Number(team.defense || 6)) / 2;
+    const oppStr = (Number(opp.offense || 6) + Number(opp.defense || 6)) / 2;
+    const isUpset = (won && oppStr - myStr >= 1.2) || (!won && myStr - oppStr >= 1.2);
+    const isBlowout = Math.abs(playerScore - oppScore) >= 21;
+    const otherIds = Object.keys(next.standings || {}).filter((id) => id !== next.teamId && id !== opp.id);
+    const otherScores: Array<{ away: string; awayScore: number; home: string; homeScore: number; upset?: boolean }> = [];
+    const seed = (next.week || 1) * 31 + (next.seasonNumber || 1) * 17;
+    if (otherIds.length >= 4) {
+      for (let i = 0; i < 2; i++) {
+        const aId = otherIds[(seed + i * 7) % otherIds.length];
+        const hId = otherIds[(seed + i * 7 + 3) % otherIds.length];
+        if (!aId || !hId || aId === hId) continue;
+        const aT = getTeamByIdForEra(aId, next.era, next.selectedState);
+        const hT = getTeamByIdForEra(hId, next.era, next.selectedState);
+        const aSc = 13 + ((seed + i * 11) % 24);
+        const hSc = 14 + ((seed + i * 13 + 5) % 26);
+        const aOvr = (Number(aT.offense || 6) + Number(aT.defense || 6)) / 2;
+        const hOvr = (Number(hT.offense || 6) + Number(hT.defense || 6)) / 2;
+        otherScores.push({
+          away: aT.shortName,
+          awayScore: aSc,
+          home: hT.shortName,
+          homeScore: hSc,
+          upset: (aSc > hSc && hOvr - aOvr >= 1.5) || (hSc > aSc && aOvr - hOvr >= 1.5),
+        });
+      }
+    }
+    next.pendingNewsPopup = {
+      id: `np_${Date.now()}`,
+      category: isUpset
+        ? next.era === 'NFL'
+          ? 'AROUND THE LEAGUE'
+          : 'AROUND THE NATION'
+        : won
+          ? 'FINAL SCORE'
+          : 'POSTGAME WIRE',
+      headline: isUpset
+        ? won
+          ? `${team.shortName} stuns ${opp.shortName}, ${playerScore}-${oppScore}.`
+          : `${opp.shortName} stuns ${team.shortName}, ${oppScore}-${playerScore}.`
+        : isBlowout
+          ? won
+            ? `${team.shortName} dominates ${opp.shortName}, ${playerScore}-${oppScore}.`
+            : `${opp.shortName} rolls past ${team.shortName}, ${oppScore}-${playerScore}.`
+          : won
+            ? `${team.shortName} tops ${opp.shortName}, ${playerScore}-${oppScore}.`
+            : `${opp.shortName} edges ${team.shortName}, ${oppScore}-${playerScore}.`,
+      moreHint: 'More in League > NEWS.',
+      week: next.week,
+      scores: otherScores,
+    };
+  }
 
   // Achievements check
   if (won && !next.achievements.includes('First Victory')) next.achievements.push('First Victory');
@@ -5126,6 +5207,56 @@ export function startNextSeasonSameTeam(save: CareerSave, newTeamId?: string, ne
         stats: { yards: 0, tds: 0, tackles: 0 },
       };
     });
+
+    // Enroll signed Recruiting Class commits onto the roster for the new season
+    if (Array.isArray(next.committedRecruits) && next.committedRecruits.length > 0) {
+      const enrolled: Teammate[] = next.committedRecruits.map((raw: unknown, idx: number) => {
+        const r = raw as Record<string, unknown>;
+        const attrs = (r.attributes as PlayerAttributes | undefined) ?? {
+          speed: 5,
+          strength: 5,
+          stamina: 6,
+          skill: 5,
+          footballIq: 5,
+          clutch: 5,
+        };
+        const maxAttrs = (r.maxAttributes as PlayerAttributes | undefined) ?? {
+          speed: 8,
+          strength: 8,
+          stamina: 8,
+          skill: 8,
+          footballIq: 8,
+          clutch: 8,
+        };
+        const pos = (r.position as Position) || 'WR';
+        const rating = Number(r.rating) || calculateStarRating(attrs, pos);
+        return {
+          id: `signee_${next.seasonNumber}_${idx}_${Date.now()}`,
+          name: String(r.name || `Recruit ${idx + 1}`),
+          position: pos,
+          jersey: Number(r.jersey) || 10 + idx,
+          age: targetEra === 'HIGH_SCHOOL' ? 15 : 18,
+          rating,
+          potential: Number(r.potential) || 4.0,
+          attributes: attrs,
+          maxAttributes: maxAttrs,
+          morale: 92,
+          condition: 100,
+          faceId: Number(r.faceId) || idx % 12,
+          skinTone: String(r.skinTone || '#e0ac69'),
+          hairColor: String(r.hairColor || '#18181b'),
+          isStar: rating >= 3.5,
+          salaryM: 0,
+          contractYears: targetEra === 'HIGH_SCHOOL' ? 3 : 4,
+          classYear: 'Fr',
+          trait: String(r.archetype || 'Incoming Signee'),
+          stats: { yards: 0, tds: 0, tackles: 0 },
+        };
+      });
+      next.roster = [...enrolled, ...next.roster].slice(0, 26);
+      next.committedRecruits = [];
+    }
+    next.recruitingBoard = [];
   }
 
   const { schedule, standings } = generateSchedule(targetEra, targetTeamId, next.selectedState);
@@ -5179,7 +5310,9 @@ export function sanitizeCareerSave(save: CareerSave): CareerSave {
     typeof save.depthChartString !== 'number' ||
     typeof save.coachTrustGrade !== 'number' ||
     typeof save.weeklyActionPoints !== 'number' ||
-    !save.life;
+    !save.life ||
+    (save.careerMode === 'COMMISSIONER' &&
+      (!save.commissionerConfig || !Array.isArray(save.commissionerFixtures) || save.commissionerFixtures.length === 0));
 
   if (!scheduleNeedsRepair && !standingsNeedRepair && !stateMismatch && save.teamId === myTeam.id && !missingNewFields) {
     return save;
@@ -5195,6 +5328,14 @@ export function sanitizeCareerSave(save: CareerSave): CareerSave {
   if (typeof next.weeklyActionPoints !== 'number') next.weeklyActionPoints = MAX_WEEKLY_ACTION_POINTS;
   if (typeof next.maxWeeklyActionPoints !== 'number') next.maxWeeklyActionPoints = MAX_WEEKLY_ACTION_POINTS;
   if (!next.life) next.life = ensureLifeState(next);
+  if (next.careerMode === 'COMMISSIONER') {
+    if (!next.commissionerConfig) {
+      next.commissionerConfig = createDefaultCommissionerConfig(targetEra);
+    }
+    if (!Array.isArray(next.commissionerFixtures) || next.commissionerFixtures.length === 0) {
+      next.commissionerFixtures = generateCommissionerWeekFixtures(next, next.week || 1);
+    }
+  }
   next.teamId = myTeam.id;
   if (effectiveState) {
     next.selectedState = effectiveState;
@@ -5300,4 +5441,459 @@ export function sanitizeCareerSave(save: CareerSave): CareerSave {
 
   next.standings = cleanStandings;
   return next;
+}
+
+export function createDefaultCommissionerConfig(era: CareerEra): CommissionerConfig {
+  return {
+    injuryRate: 'NORMAL',
+    weatherRate: 'NORMAL',
+    capMultiplier: 1.0,
+    overtimeMode: era === 'COLLEGE' ? 'COLLEGE' : 'NFL',
+    pointSpreadsEnabled: era !== 'HIGH_SCHOOL',
+    teamOvrOverrides: {},
+    rulesLog: [
+      {
+        id: 'comm_init_rule',
+        season: 1,
+        week: 1,
+        title: 'LEAGUE CHARTER RATIFIED',
+        summary: `${era.replace('_', ' ')} ruleset locked for Season 1.`,
+      },
+    ],
+  };
+}
+
+const COMMISH_NETWORKS: BroadcastNetwork[] = ['ESPN', 'FOX', 'CBS', 'NBC', 'ABC', 'NFHS'];
+
+export function generateCommissionerWeekFixtures(
+  save: CareerSave,
+  weekNum: number
+): CommissionerFixture[] {
+  const targetEra = save.era === 'RETIRED' ? 'NFL' : save.era;
+  const pool =
+    targetEra === 'HIGH_SCHOOL'
+      ? getTeamsForEra('HIGH_SCHOOL', save.selectedState)
+      : targetEra === 'COLLEGE'
+        ? COLLEGE_TEAMS.filter((t) => (t.subdivision ?? 'FBS') === 'FBS')
+        : NFL_TEAMS;
+
+  const unique = shuffleArr(pool.length >= 4 ? pool : getTeamsForEra(targetEra, save.selectedState));
+  // Guarantee featured anchor team shows up in top marquee matchup if available
+  const anchorIdx = unique.findIndex((t) => t.id === save.teamId);
+  if (anchorIdx > 1) {
+    const tmp = unique[1];
+    unique[1] = unique[anchorIdx];
+    unique[anchorIdx] = tmp;
+  }
+
+  const maxMatches = Math.min(16, Math.floor(unique.length / 2));
+  const fixtures: CommissionerFixture[] = [];
+  for (let i = 0; i < maxMatches; i++) {
+    const a = unique[i * 2];
+    const b = unique[i * 2 + 1];
+    if (!a || !b || a.id === b.id) continue;
+    fixtures.push({
+      id: `cfix_s${save.seasonNumber}_w${weekNum}_${i}`,
+      week: weekNum,
+      awayTeamId: a.id,
+      homeTeamId: b.id,
+      played: false,
+      network: COMMISH_NETWORKS[(weekNum + i) % COMMISH_NETWORKS.length],
+    });
+  }
+  return fixtures;
+}
+
+function applyStandingsOutcome(
+  standings: Record<string, StandingsRow>,
+  awayId: string,
+  homeId: string,
+  awayPts: number,
+  homePts: number
+): Record<string, StandingsRow> {
+  const next = { ...standings };
+  const aRow = safeStandingsRow(next, awayId);
+  const hRow = safeStandingsRow(next, homeId);
+  aRow.pointsFor += awayPts;
+  aRow.pointsAgainst += homePts;
+  hRow.pointsFor += homePts;
+  hRow.pointsAgainst += awayPts;
+  aRow.opponentsPlayed?.push(homeId);
+  hRow.opponentsPlayed?.push(awayId);
+  if (awayPts > homePts) {
+    aRow.wins += 1;
+    hRow.losses += 1;
+    aRow.opponentsBeaten?.push(homeId);
+    hRow.opponentsLostTo?.push(awayId);
+  } else if (homePts > awayPts) {
+    hRow.wins += 1;
+    aRow.losses += 1;
+    hRow.opponentsBeaten?.push(awayId);
+    aRow.opponentsLostTo?.push(homeId);
+  } else {
+    aRow.ties += 1;
+    hRow.ties += 1;
+  }
+  next[awayId] = aRow;
+  next[homeId] = hRow;
+  return next;
+}
+
+export function recordCommissionerLiveGame(
+  save: CareerSave,
+  fixtureId: string,
+  awayScore: number,
+  homeScore: number
+): CareerSave {
+  const next: CareerSave = JSON.parse(JSON.stringify(save));
+  const fix = (next.commissionerFixtures || []).find((f) => f.id === fixtureId);
+  if (!fix || fix.played) return next;
+  const aPts = Math.max(0, Math.round(Number(awayScore) || 0));
+  const hPts = Math.max(0, Math.round(Number(homeScore) || 0));
+  fix.played = true;
+  fix.awayScore = aPts;
+  fix.homeScore = hPts;
+  next.standings = applyStandingsOutcome(next.standings || {}, fix.awayTeamId, fix.homeTeamId, aPts, hPts);
+
+  const awayT = getTeamById(fix.awayTeamId);
+  const homeT = getTeamById(fix.homeTeamId);
+  next.newsFeed = [
+    {
+      id: `news_comm_live_${Date.now()}`,
+      week: next.week,
+      headline: `FINAL: ${awayT.shortName} ${aPts}, ${homeT.shortName} ${hPts}`,
+      body: `Commissioner broadcast watch game completed in Week ${next.week}.`,
+    },
+    ...(next.newsFeed || []).slice(0, 24),
+  ];
+  next.updatedAt = Date.now();
+  return next;
+}
+
+export function advanceCommissionerWeek(save: CareerSave): CareerSave {
+  const next: CareerSave = JSON.parse(JSON.stringify(save));
+  const targetEra = next.era === 'RETIRED' ? 'NFL' : next.era;
+  const overrides = next.commissionerConfig?.teamOvrOverrides ?? {};
+
+  const getEffStr = (tid: string) => {
+    const t = getTeamByIdForEra(tid, targetEra, next.selectedState);
+    const ov = overrides[tid];
+    return {
+      off: ov?.offense ?? t.offense ?? 6,
+      def: ov?.defense ?? t.defense ?? 6,
+    };
+  };
+
+  let standings = { ...(next.standings || {}) };
+  const playedIds = new Set<string>();
+  const fixtures = next.commissionerFixtures || [];
+
+  for (const fix of fixtures) {
+    playedIds.add(fix.awayTeamId);
+    playedIds.add(fix.homeTeamId);
+    if (fix.played) continue;
+
+    const aStr = getEffStr(fix.awayTeamId);
+    const hStr = getEffStr(fix.homeTeamId);
+    const base = targetEra === 'NFL' ? 12 : targetEra === 'COLLEGE' ? 14 : 11;
+    let aPts = Math.max(0, Math.min(56, Math.round(base + (aStr.off - hStr.def) * 1.4 + aStr.off * 0.9 + (Math.random() - 0.4) * 16)));
+    let hPts = Math.max(0, Math.min(56, Math.round(base + 2 + (hStr.off - aStr.def) * 1.4 + hStr.off * 0.9 + (Math.random() - 0.4) * 16)));
+    if (aPts === 1 || aPts === 4) aPts += 2;
+    if (hPts === 1 || hPts === 4) hPts += 2;
+    if (aPts === hPts && !(targetEra === 'NFL' && next.commissionerConfig?.overtimeMode === 'NFL' && Math.random() < 0.1)) {
+      if (hStr.off + hStr.def + Math.random() * 4 >= aStr.off + aStr.def) hPts += 3;
+      else aPts += 3;
+    }
+    fix.played = true;
+    fix.awayScore = aPts;
+    fix.homeScore = hPts;
+    standings = applyStandingsOutcome(standings, fix.awayTeamId, fix.homeTeamId, aPts, hPts);
+  }
+
+  // Simulate rest of league teams so standings stay realistic week-to-week
+  const restIds = shuffleArr(
+    Object.keys(standings).filter(
+      (id) => !playedIds.has(id) && isKnownTeamId(id) && getTeamById(id).era === targetEra
+    )
+  );
+  for (let i = 0; i + 1 < restIds.length; i += 2) {
+    const aId = restIds[i];
+    const bId = restIds[i + 1];
+    const aStr = getEffStr(aId);
+    const bStr = getEffStr(bId);
+    const base = targetEra === 'NFL' ? 12 : targetEra === 'COLLEGE' ? 14 : 11;
+    let aPts = Math.max(0, Math.min(52, Math.round(base + (aStr.off - bStr.def) * 1.2 + aStr.off * 0.8 + (Math.random() - 0.4) * 15)));
+    let bPts = Math.max(0, Math.min(52, Math.round(base + (bStr.off - aStr.def) * 1.2 + bStr.off * 0.8 + (Math.random() - 0.4) * 15)));
+    if (aPts === bPts) bPts += 3;
+    standings = applyStandingsOutcome(standings, aId, bId, aPts, bPts);
+  }
+
+  next.standings = standings;
+
+  // Advance week or roll over to next Commissioner Season
+  if (next.week < next.totalWeeks) {
+    next.week += 1;
+    next.commissionerFixtures = generateCommissionerWeekFixtures(next, next.week);
+  } else {
+    const sorted = Object.values(standings).sort((a, b) => {
+      if (b.wins !== a.wins) return b.wins - a.wins;
+      return b.pointsFor - b.pointsAgainst - (a.pointsFor - a.pointsAgainst);
+    });
+    const champId = sorted[0]?.teamId ?? next.teamId;
+    const champTeam = getTeamById(champId);
+    const champRow = sorted[0];
+
+    next.history = [
+      ...(next.history || []),
+      {
+        seasonNumber: next.seasonNumber,
+        eraYear: next.eraYear,
+        era: next.era,
+        teamId: champId,
+        teamName: champTeam.name,
+        wins: champRow?.wins ?? 0,
+        losses: champRow?.losses ?? 0,
+        record: `${champRow?.wins ?? 0}-${champRow?.losses ?? 0}`,
+        finish: 'CHAMPION',
+        awards: [`S${next.seasonNumber} CHAMPION: ${champTeam.name.toUpperCase()}`],
+        highlights: `${champTeam.name} captured the Season ${next.seasonNumber} title (${champRow?.wins ?? 0}-${champRow?.losses ?? 0}).`,
+        stats: emptyStats(),
+      },
+    ];
+    next.trophies = [...(next.trophies || []), `S${next.seasonNumber} ${champTeam.shortName} TITLE`];
+    next.newsFeed = [
+      {
+        id: `news_comm_champ_${next.seasonNumber}`,
+        week: next.week,
+        headline: `${champTeam.name.toUpperCase()} WIN SEASON ${next.seasonNumber} CHAMPIONSHIP!`,
+        body: `Commissioner certifies ${champTeam.name} (${champRow?.wins ?? 0}-${champRow?.losses ?? 0}) as league champions.`,
+      },
+      ...(next.newsFeed || []).slice(0, 24),
+    ];
+
+    next.seasonNumber += 1;
+    next.eraYear += 1;
+    next.week = 1;
+    const freshStandings: Record<string, StandingsRow> = {};
+    for (const id of Object.keys(standings)) {
+      freshStandings[id] = {
+        teamId: id,
+        wins: 0,
+        losses: 0,
+        ties: 0,
+        pointsFor: 0,
+        pointsAgainst: 0,
+        opponentsPlayed: [],
+        opponentsBeaten: [],
+        opponentsLostTo: [],
+      };
+    }
+    next.standings = freshStandings;
+    next.commissionerFixtures = generateCommissionerWeekFixtures(next, 1);
+  }
+
+  next.updatedAt = Date.now();
+  return next;
+}
+
+export function updateCommissionerRules(
+  save: CareerSave,
+  opts: {
+    savePatch?: Partial<CareerSave>;
+    configPatch?: Partial<CommissionerConfig>;
+    ruleTitle: string;
+    ruleSummary: string;
+  }
+): CareerSave {
+  const prevCfg = save.commissionerConfig ?? createDefaultCommissionerConfig(save.era);
+  const nextCfg: CommissionerConfig = {
+    ...prevCfg,
+    ...(opts.configPatch ?? {}),
+    rulesLog: [
+      {
+        id: `rule_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
+        season: save.seasonNumber,
+        week: save.week,
+        title: opts.ruleTitle,
+        summary: opts.ruleSummary,
+      },
+      ...(prevCfg.rulesLog || []),
+    ].slice(0, 30),
+  };
+  return {
+    ...save,
+    ...(opts.savePatch ?? {}),
+    commissionerConfig: nextCfg,
+    newsFeed: [
+      {
+        id: `news_rule_${Date.now()}`,
+        week: save.week,
+        headline: `LEAGUE MEETING: ${opts.ruleTitle}`,
+        body: opts.ruleSummary,
+      },
+      ...(save.newsFeed || []).slice(0, 24),
+    ],
+    updatedAt: Date.now(),
+  };
+}
+
+export interface CoachTeamPracticeOption {
+  id: 'OFFENSE_INSTALL' | 'DEFENSE_CIRCUIT' | 'FILM_STUDY' | 'RECOVERY_WALKTHROUGH' | 'TWO_MIN_SCRIMMAGE';
+  title: string;
+  subtitle: string;
+  effectLabel: string;
+  btnBg: string;
+  isLiveScrimmage?: boolean;
+}
+
+export const COACH_PRACTICE_SESSIONS: CoachTeamPracticeOption[] = [
+  {
+    id: 'OFFENSE_INSTALL',
+    title: 'OFFENSE INSTALL & RED ZONE',
+    subtitle: 'COACH QB/RB/WR/TE/OL TIMING, ROUTE TREES & PROTECTION',
+    effectLabel: '+5 OFF MORALE · UP TO +1 ATTR · +50 COACH XP',
+    btnBg: 'bg-[#2855FF] text-white',
+  },
+  {
+    id: 'DEFENSE_CIRCUIT',
+    title: 'DEFENSE & TACKLING CIRCUIT',
+    subtitle: 'RUN DL/LB/DB PURSUIT DRILLS, PRESS COVERAGE & GAP FITS',
+    effectLabel: '+5 DEF MORALE · UP TO +1 ATTR · +50 COACH XP',
+    btnBg: 'bg-[#C82323] text-white',
+  },
+  {
+    id: 'FILM_STUDY',
+    title: 'FILM STUDY & GAMEPLAN PREP',
+    subtitle: 'INSTALL TENDENCIES, AUDIBLES & SITUATIONAL AWARENESS',
+    effectLabel: '+4 TEAM MORALE · +2 CC · +2% SEC · +45 COACH XP',
+    btnBg: 'bg-[#E8C14B] text-black',
+  },
+  {
+    id: 'RECOVERY_WALKTHROUGH',
+    title: 'WALKTHROUGH & CONDITIONING',
+    subtitle: 'FRESHEN LEGS BEFORE GAMEDAY & REBUILD STAMINA',
+    effectLabel: '+12% TEAM CONDITION · +4 TEAM MORALE · +35 COACH XP',
+    btnBg: 'bg-[#39B44A] text-white',
+  },
+  {
+    id: 'TWO_MIN_SCRIMMAGE',
+    title: 'LIVE 2-MIN TEAM SCRIMMAGE',
+    subtitle: 'CALL PLAYS IN LIVE TWO-MINUTE OFFENSE (TD WINS +3 CC)',
+    effectLabel: 'LIVE SCRIMMAGE · +75 COACH XP · +3 CC ON TD',
+    btnBg: 'bg-[#392751] text-[#E8C14B]',
+    isLiveScrimmage: true,
+  },
+];
+
+export function applyCoachTeamPracticeSession(
+  save: CareerSave,
+  sessionId: CoachTeamPracticeOption['id'],
+  xpBonusPct = 0
+): { next: CareerSave; summary: string } {
+  const clamp100 = (n: number) => Math.max(0, Math.min(100, Math.round(n)));
+  const next: CareerSave = JSON.parse(JSON.stringify(save));
+  const curReps =
+    typeof next.weeklyTrainingRepsUsed === 'number'
+      ? Math.max(0, next.weeklyTrainingRepsUsed)
+      : next.weeklyTrainingDone
+        ? 1
+        : 0;
+  const nextReps = Math.min(MAX_WEEKLY_TRAINING_REPS, curReps + 1);
+  next.weeklyTrainingRepsUsed = nextReps;
+  next.weeklyTrainingDone = nextReps >= MAX_WEEKLY_TRAINING_REPS;
+
+  const isOffPos = (p: Position) => p === 'QB' || p === 'RB' || p === 'WR' || p === 'TE' || p === 'OL';
+  const isDefPos = (p: Position) => p === 'DL' || p === 'LB' || p === 'CB' || p === 'S' || p === 'DB';
+  let upgradedName = '';
+  let baseXp = 45;
+  let ccEarned = 0;
+
+  if (sessionId === 'OFFENSE_INSTALL') {
+    baseXp = 50;
+    const offGroup = next.roster.filter((tm) => isOffPos(tm.position));
+    offGroup.forEach((tm) => {
+      tm.morale = clamp100(tm.morale + 5);
+    });
+    const candidate = offGroup.find((tm) => tm.attributes && tm.maxAttributes && (
+      tm.attributes.skill < tm.maxAttributes.skill ||
+      (tm.attributes.footballIq ?? 5) < (tm.maxAttributes.footballIq ?? 8)
+    ));
+    if (candidate && candidate.attributes && candidate.maxAttributes) {
+      if (candidate.attributes.skill < candidate.maxAttributes.skill) {
+        candidate.attributes.skill += 1;
+      } else if ((candidate.attributes.footballIq ?? 5) < (candidate.maxAttributes.footballIq ?? 8)) {
+        candidate.attributes.footballIq = (candidate.attributes.footballIq ?? 5) + 1;
+      }
+      candidate.rating = calculateStarRating(candidate.attributes, candidate.position);
+      candidate.isStar = candidate.rating >= 3.5;
+      upgradedName = `${candidate.position} ${candidate.name}`;
+    }
+    next.coachSecurity = Math.min(100, (Number(next.coachSecurity ?? 78) || 78) + 2);
+  } else if (sessionId === 'DEFENSE_CIRCUIT') {
+    baseXp = 50;
+    const defGroup = next.roster.filter((tm) => isDefPos(tm.position));
+    defGroup.forEach((tm) => {
+      tm.morale = clamp100(tm.morale + 5);
+    });
+    const candidate = defGroup.find((tm) => tm.attributes && tm.maxAttributes && (
+      tm.attributes.skill < tm.maxAttributes.skill ||
+      tm.attributes.strength < tm.maxAttributes.strength
+    ));
+    if (candidate && candidate.attributes && candidate.maxAttributes) {
+      if (candidate.attributes.skill < candidate.maxAttributes.skill) {
+        candidate.attributes.skill += 1;
+      } else {
+        candidate.attributes.strength += 1;
+      }
+      candidate.rating = calculateStarRating(candidate.attributes, candidate.position);
+      candidate.isStar = candidate.rating >= 3.5;
+      upgradedName = `${candidate.position} ${candidate.name}`;
+    }
+    next.coachSecurity = Math.min(100, (Number(next.coachSecurity ?? 78) || 78) + 2);
+  } else if (sessionId === 'FILM_STUDY') {
+    baseXp = 45;
+    ccEarned = 2;
+    next.roster.forEach((tm) => {
+      tm.morale = clamp100(tm.morale + 4);
+      if (tm.attributes && tm.maxAttributes && (tm.attributes.footballIq ?? 5) < (tm.maxAttributes.footballIq ?? 8) && Math.random() < 0.25) {
+        tm.attributes.footballIq = (tm.attributes.footballIq ?? 5) + 1;
+        tm.rating = calculateStarRating(tm.attributes, tm.position);
+      }
+    });
+    next.coachSecurity = Math.min(100, (Number(next.coachSecurity ?? 78) || 78) + 2);
+  } else if (sessionId === 'RECOVERY_WALKTHROUGH') {
+    baseXp = 35;
+    next.roster.forEach((tm) => {
+      tm.condition = clamp100((tm.condition ?? 85) + 12);
+      tm.morale = clamp100(tm.morale + 4);
+    });
+  }
+
+  if (ccEarned > 0) {
+    const fo = next.frontOffice ? { ...getDefaultFrontOffice(next.era), ...next.frontOffice } : getDefaultFrontOffice(next.era);
+    fo.cc += ccEarned;
+    next.frontOffice = fo;
+  }
+
+  next.player.morale = clamp100(next.player.morale + 3);
+  const gainedXp = Math.round(baseXp * (1 + xpBonusPct / 100));
+  next.player.xp += gainedXp;
+  while (next.player.xp >= next.player.xpToNext) {
+    next.player.xp -= next.player.xpToNext;
+    next.player.level += 1;
+    next.player.xpToNext = calcNextLevelXp(next.player.xpToNext);
+  }
+
+  const label = COACH_PRACTICE_SESSIONS.find((s) => s.id === sessionId)?.title ?? 'TEAM PRACTICE';
+  const extras = [
+    `+${gainedXp} COACH XP`,
+    upgradedName ? `${upgradedName.toUpperCase()} +1 ATTR` : null,
+    ccEarned > 0 ? `+${ccEarned} CC` : null,
+    sessionId === 'RECOVERY_WALKTHROUGH' ? '+12% ROSTER CONDITION' : '+TEAM MORALE',
+  ].filter(Boolean).join(' · ');
+
+  return {
+    next,
+    summary: `${label} COMPLETE: ${extras}`,
+  };
 }

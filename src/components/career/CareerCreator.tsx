@@ -144,19 +144,21 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
   const [difficulty, setDifficulty] = useState<CareerSave['difficulty']>('Dynamic');
   const [quarterLength, setQuarterLength] = useState<2 | 2.5 | 3>(2.5);
   const [playClockSeconds, setPlayClockSeconds] = useState<PlayClockSeconds>(25);
-  const [manualRbControl, setManualRbControl] = useState<boolean>(true);
   const [careerMode, setCareerMode] = useState<CareerModeRole>('PLAYER');
   const [coachScheme, setCoachScheme] = useState<NonNullable<CareerSave['coachScheme']>>('PRO_STYLE');
+  const [startWithFantasyDraft, setStartWithFantasyDraft] = useState<boolean>(false);
   const [cfpPlayoffTeams, setCfpPlayoffTeams] = useState<CfpBracketSize>(12);
 
   const isCoachMode = careerMode === 'COACH';
-  const totalFaces = isCoachMode ? TOTAL_RETRO_COACH_FACES : TOTAL_RETRO_PLAYER_FACES;
-  const totalFacePages = Math.ceil(totalFaces / FACES_PER_PAGE); // 8 pages for Player (96 faces), 3 pages for Coach (36 faces)
+  const isCommissionerMode = careerMode === 'COMMISSIONER';
+  const isNonPlayerMode = isCoachMode || isCommissionerMode;
+  const totalFaces = isNonPlayerMode ? TOTAL_RETRO_COACH_FACES : TOTAL_RETRO_PLAYER_FACES;
+  const totalFacePages = Math.ceil(totalFaces / FACES_PER_PAGE); // 8 pages for Player (96 faces), 3 pages for Coach/Commissioner (36 faces)
 
-  const getAgeBounds = (era: 'HIGH_SCHOOL' | 'COLLEGE' | 'NFL', coach: boolean): [number, number] =>
-    coach ? [26, 68] : era === 'HIGH_SCHOOL' ? [14, 18] : era === 'COLLEGE' ? [18, 22] : [21, 38];
+  const getAgeBounds = (era: 'HIGH_SCHOOL' | 'COLLEGE' | 'NFL', nonPlayer: boolean): [number, number] =>
+    nonPlayer ? [26, 72] : era === 'HIGH_SCHOOL' ? [14, 18] : era === 'COLLEGE' ? [18, 22] : [21, 38];
 
-  const [ageMin, ageMax] = getAgeBounds(startEra, isCoachMode);
+  const [ageMin, ageMax] = getAgeBounds(startEra, isNonPlayerMode);
   const faceStyle = ((selectedFaceIndex % totalFaces) + totalFaces) % totalFaces;
 
   const [selectedState, setSelectedState] = useState<string>('Texas');
@@ -295,12 +297,16 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
     setSelectedFaceIndex(0);
     setFacePage(0);
     if (nextMode === 'COACH') {
-      setFirstName((prev) => (prev === 'Marcus' ? 'Dan' : prev));
-      setLastName((prev) => (prev === 'Vance' ? 'Campbell' : prev));
-      setAge((prev) => (prev < 26 ? 38 : Math.min(68, prev)));
+      setFirstName((prev) => (prev === 'Marcus' || prev === 'Roger' ? 'Dan' : prev));
+      setLastName((prev) => (prev === 'Vance' || prev === 'Sterling' ? 'Campbell' : prev));
+      setAge((prev) => (prev < 26 ? 38 : Math.min(72, prev)));
+    } else if (nextMode === 'COMMISSIONER') {
+      setFirstName((prev) => (prev === 'Marcus' || prev === 'Dan' ? 'Roger' : prev));
+      setLastName((prev) => (prev === 'Vance' || prev === 'Campbell' ? 'Sterling' : prev));
+      setAge((prev) => (prev < 26 ? 48 : Math.min(72, prev)));
     } else {
-      setFirstName((prev) => (prev === 'Dan' ? 'Marcus' : prev));
-      setLastName((prev) => (prev === 'Campbell' ? 'Vance' : prev));
+      setFirstName((prev) => (prev === 'Dan' || prev === 'Roger' ? 'Marcus' : prev));
+      setLastName((prev) => (prev === 'Campbell' || prev === 'Sterling' ? 'Vance' : prev));
       const [lo, hi] = getAgeBounds(startEra, false);
       setAge((prev) => (prev > hi ? lo + 2 : Math.max(lo, prev)));
     }
@@ -308,7 +314,7 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
 
   const handleRandomizeName = () => {
     retroAudio.play('click');
-    if (isCoachMode) {
+    if (isNonPlayerMode) {
       setFirstName(RANDOM_COACH_FIRST[Math.floor(Math.random() * RANDOM_COACH_FIRST.length)]);
       setLastName(RANDOM_COACH_LAST[Math.floor(Math.random() * RANDOM_COACH_LAST.length)]);
       const [lo, hi] = getAgeBounds(startEra, true);
@@ -360,7 +366,7 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
     if (isCoachMode) {
       const randScheme = COACH_SCHEME_OPTIONS[Math.floor(Math.random() * COACH_SCHEME_OPTIONS.length)];
       setCoachScheme(randScheme.id);
-    } else {
+    } else if (!isCommissionerMode) {
       const randPos = POSITIONS[Math.floor(Math.random() * POSITIONS.length)];
       setPosition(randPos.id);
       const randArch = randPos.archetypes[Math.floor(Math.random() * randPos.archetypes.length)];
@@ -396,7 +402,7 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
     const save = createNewCareer({
       firstName,
       lastName,
-      jersey: isCoachMode ? 0 : Math.max(0, Math.min(99, jersey)),
+      jersey: isNonPlayerMode ? 0 : Math.max(0, Math.min(99, jersey)),
       position,
       archetype,
       faceStyle,
@@ -411,11 +417,15 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
       quarterLength,
       playClockSeconds,
       age,
-      manualRbControl,
+      manualRbControl: isCoachMode || position === 'RB',
       careerMode,
       coachScheme: isCoachMode ? coachScheme : undefined,
+      startWithFantasyDraft:
+        !isCommissionerMode && (startEra === 'NFL' || startEra === 'COLLEGE' || isCoachMode)
+          ? startWithFantasyDraft
+          : false,
       cfpPlayoffTeams,
-      customBuild: isCoachMode
+      customBuild: isNonPlayerMode
         ? undefined
         : {
             attrs: buildAttrs,
@@ -685,12 +695,12 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
         className="w-full flex-1 bg-[#392751] text-white p-4 sm:p-8 flex flex-col items-center justify-center gap-6"
         style={{ ['--rb-stage-bg' as string]: '#392751' }}
       >
-        <div className="max-w-xl w-full bg-[#2E1A39] border-4 border-white p-6 shadow-[6px_6px_0_#000] space-y-6 text-center">
+        <div className="max-w-3xl w-full bg-[#2E1A39] border-4 border-white p-6 shadow-[6px_6px_0_#000] space-y-6 text-center">
           <RetroSectionTitle title="CHOOSE CAREER TYPE" />
           <div className="text-[9px] text-[#E8C14B]">
-            SELECT WHETHER YOU WANT TO BUILD AN INDIVIDUAL PLAYER OR TAKE THE REINS AS HEAD COACH
+            BUILD AN INDIVIDUAL PLAYER, COACH &amp; RECRUIT A TEAM, OR GOVERN THE ENTIRE LEAGUE AS COMMISSIONER
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2">
             <button
               type="button"
               onClick={() => {
@@ -717,6 +727,20 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
               <div className="text-[11px] text-[#E8C14B] font-bold">COACH CAREER</div>
               <div className="text-[7px] text-white/85 leading-relaxed">
                 HEAD COACH &amp; GM · CONTROL FULL TEAM · RECRUITING / PORTAL / DRAFT · JOB SECURITY
+              </div>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                retroAudio.play('click');
+                switchCareerMode('COMMISSIONER');
+                setScreen('NEW_SAVE');
+              }}
+              className="rb-pixel-btn bg-[#0C2D57] border-2 border-[#38BDF8] p-5 flex flex-col items-center gap-2 hover:bg-[#12407A] cursor-pointer"
+            >
+              <div className="text-[11px] text-[#38BDF8] font-bold">COMMISSIONER</div>
+              <div className="text-[7px] text-white/85 leading-relaxed">
+                WATCH ANY LIVE LEAGUE MATCHUP · FULL STANDINGS &amp; STATS · PASS RULE CHANGES AT LEAGUE MEETINGS
               </div>
             </button>
           </div>
@@ -771,7 +795,7 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
           </button>
 
           <h1 className="text-base sm:text-2xl text-white rb-shadow tracking-wider truncate">
-            {isCoachMode ? 'CREATE COACH' : 'CREATE PLAYER'}
+            {isCommissionerMode ? 'CREATE COMMISSIONER' : isCoachMode ? 'CREATE COACH' : 'CREATE PLAYER'}
           </h1>
 
           <button
@@ -793,7 +817,7 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
               <div className="flex flex-col justify-end pt-1 pb-1">
                 <div className="flex items-center justify-between mb-1.5 px-1">
                   <span className="text-sm sm:text-base text-white rb-shadow tracking-wider">
-                    {isCoachMode ? `HC ${activeTeam.shortName.toUpperCase()}` : `#${jersey} ${position}`}
+                    {isCommissionerMode ? `COMM · ${eraFull}` : isCoachMode ? `HC ${activeTeam.shortName.toUpperCase()}` : `#${jersey} ${position}`}
                   </span>
                   <span className="text-[10px] sm:text-[11px] text-[#E8C14B] tracking-wider">
                     {eraFull}
@@ -817,13 +841,13 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
                       jerseyColor={uni.shirt}
                       sleeveColor={uni.sleeve}
                       helmetColor={uni.helmet}
-                      jerseyNumber={isCoachMode ? undefined : jersey}
-                      isCoach={isCoachMode}
+                      jerseyNumber={isNonPlayerMode ? undefined : jersey}
+                      isCoach={isNonPlayerMode}
                       size={96}
                       transparent
                     />
                   </button>
-                  {!isCoachMode ? (
+                  {!isNonPlayerMode ? (
                     <PixelSidePlayer uniform={uni} skinTone={skinTone} size={84} />
                   ) : (
                     <div className="pb-2">
@@ -843,9 +867,11 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
                     {(firstName || 'FIRST').toUpperCase()} {(lastName || 'LAST').toUpperCase()}
                   </div>
                   <div className="text-[11px] sm:text-xs text-[#E8C14B] tracking-widest mt-0.5 truncate">
-                    {isCoachMode
-                      ? coachScheme.replace(/_/g, ' ')
-                      : archetype.toUpperCase().replace('TECHNICIAN', 'TECH')}
+                    {isCommissionerMode
+                      ? `${eraFull} COMMISSIONER`
+                      : isCoachMode
+                        ? coachScheme.replace(/_/g, ' ')
+                        : archetype.toUpperCase().replace('TECHNICIAN', 'TECH')}
                   </div>
                 </div>
 
@@ -855,13 +881,13 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
                     <TeamLogo team={activeTeam} size="md" />
                   </div>
                   <div className="flex flex-col items-center">
-                    {isCoachMode ? (
+                    {isNonPlayerMode ? (
                       <>
                         <span className="text-2xl sm:text-3xl text-[#E8C14B] leading-none rb-shadow tabular-nums">
                           AGE {age}
                         </span>
                         <span className="text-[10px] text-white/80 mt-1 tracking-wider">
-                          HEAD COACH
+                          {isCommissionerMode ? 'COMMISSIONER' : 'HEAD COACH'}
                         </span>
                       </>
                     ) : (
@@ -876,7 +902,7 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
                     )}
                   </div>
                   <div className="w-11 h-11 border-2 border-[#E8C14B] bg-black/35 flex items-center justify-center text-sm text-[#E8C14B] rb-shadow shrink-0">
-                    {isCoachMode ? 'HC' : eraShort}
+                    {isCommissionerMode ? 'CM' : isCoachMode ? 'HC' : eraShort}
                   </div>
                 </div>
 
@@ -905,8 +931,15 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
                   </button>
                 </div>
 
-                {/* Player Attributes & Stars OR Coach Summary */}
-                {isCoachMode ? (
+                {/* Player Attributes & Stars OR Coach/Commissioner Summary */}
+                {isCommissionerMode ? (
+                  <div className="mt-auto bg-black/25 border border-white/15 p-3 space-y-1.5 text-[10px] sm:text-[11px] text-white/90 leading-relaxed">
+                    <div className="text-[#38BDF8] tracking-wider">COMMISSIONER OFFICE</div>
+                    <p className="normal-case text-white/80">
+                      Watch live CPU matchups across the league, inspect standings and stat leaders, and pass rule changes at League Meetings.
+                    </p>
+                  </div>
+                ) : isCoachMode ? (
                   <div className="mt-auto bg-black/25 border border-white/15 p-3 space-y-1.5 text-[10px] sm:text-[11px] text-white/90 leading-relaxed">
                     <div className="text-[#E8C14B] tracking-wider">HEAD COACH DUTIES</div>
                     <p className="normal-case text-white/80">
@@ -1043,7 +1076,7 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
                       className="w-full bg-white border-2 border-black px-3 py-2 text-xs text-black font-bold uppercase shadow-[inset_0_2px_0_rgba(0,0,0,0.14)]"
                     />
                   </div>
-                  <div className={`${isCoachMode ? 'sm:col-span-6' : 'sm:col-span-4'} space-y-1`}>
+                  <div className={`${isNonPlayerMode ? 'sm:col-span-6' : 'sm:col-span-4'} space-y-1`}>
                     <label className="block text-[9px] text-white/75 tracking-wider">LAST NAME</label>
                     <input
                       type="text"
@@ -1055,7 +1088,7 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
                       className="w-full bg-white border-2 border-black px-3 py-2 text-xs text-black font-bold uppercase shadow-[inset_0_2px_0_rgba(0,0,0,0.14)]"
                     />
                   </div>
-                  {!isCoachMode && (
+                  {!isNonPlayerMode && (
                     <div className="sm:col-span-2 space-y-1">
                       <label className="block text-[9px] text-white/75 tracking-wider">JERSEY #</label>
                       <input
@@ -1084,7 +1117,7 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
                 <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
                   <div className="flex items-center gap-2.5 bg-black/30 border border-white/15 px-3 py-1.5">
                     <span className="text-[10px] text-[#E8C14B]">
-                      {isCoachMode ? 'COACH AGE' : 'AGE'} ({ageMin}-{ageMax})
+                      {isCommissionerMode ? 'AGE' : isCoachMode ? 'COACH AGE' : 'AGE'} ({ageMin}-{ageMax})
                     </span>
                     <button
                       type="button"
@@ -1111,8 +1144,8 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
                     </button>
                   </div>
 
-                  <div className="flex items-center gap-2">
-                    {(['PLAYER', 'COACH'] as const).map((cm) => (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {(['PLAYER', 'COACH', 'COMMISSIONER'] as const).map((cm) => (
                       <button
                         key={cm}
                         type="button"
@@ -1120,21 +1153,89 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
                           retroAudio.play('click');
                           switchCareerMode(cm);
                         }}
-                        className={`px-3.5 py-2 border-2 text-[10px] tracking-wider cursor-pointer ${
+                        className={`px-3 py-2 border-2 text-[9px] tracking-wider cursor-pointer ${
                           careerMode === cm
                             ? 'bg-[#E8C14B] text-[#0B1E46] border-white font-bold rb-no-text-shadow'
                             : 'bg-black/35 text-white border-white/30 hover:border-white/65'
                         }`}
                       >
-                        {cm === 'PLAYER' ? 'PLAYER CAREER' : 'COACH CAREER'}
+                        {cm === 'PLAYER' ? 'PLAYER' : cm === 'COACH' ? 'COACH' : 'COMMISH'}
                       </button>
                     ))}
                   </div>
                 </div>
+
+                {/* Prominent Starting Roster Selector: Current Rosters vs Fantasy Draft (NFL & College Player/Coach + HS Coach) */}
+                {!isCommissionerMode && (startEra === 'NFL' || startEra === 'COLLEGE' || isCoachMode) && (
+                  <div className="pt-2.5 border-t border-white/20 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10px] text-[#E8C14B] font-bold tracking-wider">
+                        STARTING ROSTER ({startEra === 'NFL' ? 'NFL' : startEra === 'COLLEGE' ? 'COLLEGE' : 'HIGH SCHOOL'})
+                      </span>
+                      <span className="text-[9px] text-white/75 tracking-wider">
+                        {startWithFantasyDraft ? 'DRAFT RIGHT AFTER CREATION' : 'STANDARD LINEUPS'}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          retroAudio.play('click');
+                          setStartWithFantasyDraft(false);
+                        }}
+                        className={`p-2.5 border-2 text-left cursor-pointer ${
+                          !startWithFantasyDraft
+                            ? 'bg-[#E8C14B] text-[#0B1E46] border-white rb-no-text-shadow'
+                            : 'bg-black/30 text-white border-white/25 hover:border-white/65'
+                        }`}
+                      >
+                        <div className="text-[11px] font-bold tracking-wide">
+                          {startEra === 'NFL' ? 'CURRENT NFL ROSTERS' : startEra === 'COLLEGE' ? 'CURRENT COLLEGE ROSTERS' : 'CURRENT HS ROSTER'}
+                        </div>
+                        <div className={`text-[9px] mt-0.5 normal-case ${!startWithFantasyDraft ? 'text-[#0B1E46]/80' : 'text-white/75'}`}>
+                          Start immediately with real team rosters and depth chart.
+                        </div>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          retroAudio.play('click');
+                          setStartWithFantasyDraft(true);
+                        }}
+                        className={`p-2.5 border-2 text-left cursor-pointer ${
+                          startWithFantasyDraft
+                            ? 'bg-[#39B44A] text-white border-white'
+                            : 'bg-black/30 text-white border-white/25 hover:border-white/65'
+                        }`}
+                      >
+                        <div className="text-[11px] font-bold tracking-wide">FANTASY DRAFT</div>
+                        <div className={`text-[9px] mt-0.5 normal-case ${startWithFantasyDraft ? 'text-white/95' : 'text-white/75'}`}>
+                          {startEra === 'NFL'
+                            ? 'Snake-draft real NFL players across an 8-team league right after setup!'
+                            : startEra === 'COLLEGE'
+                              ? 'Snake-draft real CFB database stars right after setup!'
+                              : 'Redraft your HS varsity squad from scratch right after setup!'}
+                        </div>
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
 
-              {/* Card 2: POSITION & ARCHETYPE (Player) OR COACHING SCHEME (Coach) */}
-              {isCoachMode ? (
+              {/* Card 2: POSITION & ARCHETYPE (Player) OR COACHING SCHEME (Coach) OR LEAGUE AUTHORITY (Commissioner) */}
+              {isCommissionerMode ? (
+                <div
+                  className="relative pt-5 pb-4 px-4 border-t border-l border-white/15 border-b-2 border-r-2 border-b-black/50 border-r-black/50 space-y-2"
+                  style={bevelCardStyle}
+                >
+                  <div className="absolute -top-2.5 left-4 px-2.5 py-0.5 bg-[#38BDF8] border border-black text-[10px] text-[#0B1E46] tracking-wider font-bold rb-no-text-shadow">
+                    LEAGUE GOVERNANCE
+                  </div>
+                  <div className="text-[10px] text-white/90 leading-relaxed normal-case">
+                    You oversee the entire {startEra.replace('_', ' ')} league. Watch any weekly CPU game live, inspect league stats and standings, adjust team power ratings, and pass rule changes at League Meetings.
+                  </div>
+                </div>
+              ) : isCoachMode ? (
                 <div
                   className="relative pt-5 pb-4 px-4 border-t border-l border-white/15 border-b-2 border-r-2 border-b-black/50 border-r-black/50 space-y-2.5"
                   style={bevelCardStyle}
@@ -1241,9 +1342,9 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
                       onClick={() => {
                         retroAudio.play('click');
                         setStartEra(era.id);
-                        const [lo, hi] = getAgeBounds(era.id, isCoachMode);
+                        const [lo, hi] = getAgeBounds(era.id, isNonPlayerMode);
                         setAge((prev) => Math.max(lo, Math.min(hi, prev)));
-                        if (!isCoachMode) {
+                        if (!isNonPlayerMode) {
                           rollBuildPreset(position, archetype, buildTier, era.id);
                         }
                       }}
@@ -1374,41 +1475,7 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
                     </div>
                   </div>
 
-                  {!isCoachMode ? (
-                    <div>
-                      <div className="text-[9px] text-white/75 tracking-wider mb-1.5">RB RUN CONTROL</div>
-                      <div className="grid grid-cols-2 gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            retroAudio.play('click');
-                            setManualRbControl(true);
-                          }}
-                          className={`py-1.5 border text-[10px] cursor-pointer ${
-                            manualRbControl
-                              ? 'bg-[#E8C14B] text-[#0B1E46] border-white font-bold rb-no-text-shadow'
-                              : 'bg-black/35 text-white border-white/25 hover:border-white/60'
-                          }`}
-                        >
-                          MANUAL
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            retroAudio.play('click');
-                            setManualRbControl(false);
-                          }}
-                          className={`py-1.5 border text-[10px] cursor-pointer ${
-                            !manualRbControl
-                              ? 'bg-[#E8C14B] text-[#0B1E46] border-white font-bold rb-no-text-shadow'
-                              : 'bg-black/35 text-white border-white/25 hover:border-white/60'
-                          }`}
-                        >
-                          CPU AI
-                        </button>
-                      </div>
-                    </div>
-                  ) : startEra === 'COLLEGE' ? (
+                  {isCoachMode && startEra === 'COLLEGE' ? (
                     <div>
                       <div className="text-[9px] text-white/75 tracking-wider mb-1.5">CFP PLAYOFF TEAMS</div>
                       <div className="grid grid-cols-5 gap-1">
@@ -1481,16 +1548,24 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
           </button>
 
           <div className="hidden md:block text-[11px] text-white/90 tracking-wide truncate">
-            {isCoachMode
-              ? `HC ${(firstName || 'FIRST').toUpperCase()} ${(lastName || 'LAST').toUpperCase()} · ${coachScheme.replace(/_/g, ' ')} · ${activeTeam.name.toUpperCase()}`
-              : `${(firstName || 'FIRST').toUpperCase()} ${(lastName || 'LAST').toUpperCase()} · #${jersey} ${position} · ${ovrDisplay} OVR · ${activeTeam.name.toUpperCase()}`}
+            {isCommissionerMode
+              ? `COMMISH ${(firstName || 'FIRST').toUpperCase()} ${(lastName || 'LAST').toUpperCase()} · ${eraFull} · ${activeTeam.name.toUpperCase()}`
+              : isCoachMode
+                ? `HC ${(firstName || 'FIRST').toUpperCase()} ${(lastName || 'LAST').toUpperCase()} · ${coachScheme.replace(/_/g, ' ')} · ${activeTeam.name.toUpperCase()}`
+                : `${(firstName || 'FIRST').toUpperCase()} ${(lastName || 'LAST').toUpperCase()} · #${jersey} ${position} · ${ovrDisplay} OVR · ${activeTeam.name.toUpperCase()}`}
           </div>
 
           <button
             type="submit"
             className="px-6 py-2.5 bg-[#E8C14B] hover:brightness-105 text-[#0B1E46] border-t-2 border-l-2 border-[#FFF1B5] border-b-2 border-r-2 border-b-[#9A7A1C] border-r-[#9A7A1C] text-xs sm:text-sm font-bold tracking-wider inline-flex items-center gap-2 cursor-pointer rb-no-text-shadow"
           >
-            <span>{isCoachMode ? 'HIRE COACH & START' : 'START CAREER'}</span>
+            <span>
+              {isCommissionerMode
+                ? 'OPEN LEAGUE OFFICE'
+                : isCoachMode
+                  ? 'HIRE COACH & START'
+                  : 'START CAREER'}
+            </span>
             <PixelPlayArrow color="#0B1E46" size={12} />
           </button>
         </div>
@@ -1504,7 +1579,7 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
                   <span className="text-[#EF4444]">*</span>
                   <span className="text-white">*</span>
                   <span className="mx-2 text-[#E8C14B]">
-                    {isCoachMode ? 'COACH FACES' : 'ALL RETRO BOWL FACES'} · PAGE {facePage + 1}/{totalFacePages}
+                    {isNonPlayerMode ? 'COACH & EXEC FACES' : 'ALL RETRO BOWL FACES'} · PAGE {facePage + 1}/{totalFacePages}
                   </span>
                   <span className="text-white">*</span>
                   <span className="text-[#EF4444]">*</span>
@@ -1588,8 +1663,8 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
                         jerseyColor={activeTeam.uniforms.home.shirt}
                         sleeveColor={activeTeam.uniforms.home.sleeve}
                         helmetColor={activeTeam.uniforms.home.helmet}
-                        jerseyNumber={isCoachMode ? undefined : jersey}
-                        isCoach={isCoachMode}
+                        jerseyNumber={isNonPlayerMode ? undefined : jersey}
+                        isCoach={isNonPlayerMode}
                         size={56}
                       />
                       <span className={`text-[8px] ${selected ? 'text-[#E8C14B]' : 'text-white'}`}>
@@ -1727,18 +1802,22 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
                     jerseyColor={uni.shirt}
                     sleeveColor={uni.sleeve}
                     helmetColor={uni.helmet}
-                    jerseyNumber={s.careerMode === 'COACH' ? undefined : s.player.jersey}
-                    isCoach={s.careerMode === 'COACH'}
+                    jerseyNumber={s.careerMode === 'COACH' || s.careerMode === 'COMMISSIONER' ? undefined : s.player.jersey}
+                    isCoach={s.careerMode === 'COACH' || s.careerMode === 'COMMISSIONER'}
                     size={36}
                   />
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span className="text-[9px] sm:text-[10px] text-white truncate">
-                        {s.careerMode === 'COACH' ? 'HC ' : ''}
+                        {s.careerMode === 'COMMISSIONER' ? 'COMM ' : s.careerMode === 'COACH' ? 'HC ' : ''}
                         {s.player.firstName.toUpperCase()} {s.player.lastName.toUpperCase()}
                       </span>
-                      <span className="px-1.5 py-0.5 bg-[#E8C14B] text-black border border-black text-[7px]">
-                        {s.careerMode === 'COACH' ? 'COACH' : `${s.player.position} #${s.player.jersey}`}
+                      <span className={`px-1.5 py-0.5 text-black border border-black text-[7px] ${s.careerMode === 'COMMISSIONER' ? 'bg-[#38BDF8]' : 'bg-[#E8C14B]'}`}>
+                        {s.careerMode === 'COMMISSIONER'
+                          ? 'COMMISH'
+                          : s.careerMode === 'COACH'
+                            ? 'COACH'
+                            : `${s.player.position} #${s.player.jersey}`}
                       </span>
                       <span className="px-1.5 py-0.5 bg-[#4A325A] text-white border border-white text-[7px]">
                         {stageBadge}

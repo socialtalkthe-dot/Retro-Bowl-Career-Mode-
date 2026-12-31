@@ -46,13 +46,13 @@ export const DatingFacePortrait: React.FC<DatingFacePortraitProps> = ({
 
   const skin = look?.skin ?? SKIN_PALETTE[h % SKIN_PALETTE.length];
   const skinShadow = shadeHex(skin, -26);
-  const hair = look?.hairColor ?? HAIR_PALETTE[(h >> 3) % HAIR_PALETTE.length];
+  const hair = look?.hairColor ?? HAIR_PALETTE[(h >>> 3) % HAIR_PALETTE.length];
   const hairLight = shadeHex(hair, 24);
-  const eyes = look?.eyeColor ?? EYE_PALETTE[(h >> 5) % EYE_PALETTE.length];
+  const eyes = look?.eyeColor ?? EYE_PALETTE[(h >>> 5) % EYE_PALETTE.length];
   const outfit = look?.outfitColor ?? accentColor;
   const outfitShade = shadeHex(outfit, -30);
-  const hairStyle = look?.hairStyle ?? styles[(h >> 7) % styles.length];
-  const accessory = look?.accessory ?? accessories[(h >> 9) % accessories.length];
+  const hairStyle = look?.hairStyle ?? styles[(h >>> 7) % styles.length];
+  const accessory = look?.accessory ?? accessories[(h >>> 9) % accessories.length];
   const bgTop = shadeHex(accentColor, -95);
   const bgBot = shadeHex(accentColor, -55);
   const lipColor = shadeHex(skin, -42);

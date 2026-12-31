@@ -446,10 +446,30 @@ for (const [k, v] of Object.entries(COLLEGE_NORMALIZED_ALIASES)) {
   ASSET_BY_NORMALIZED_KEY.set(k, v);
 }
 
+function readCustomLogoOverride(teamId?: string): string | undefined {
+  if (!teamId || typeof localStorage === 'undefined') return undefined;
+  try {
+    const raw = localStorage.getItem('rb_custom_team_logos_v1');
+    if (!raw) return undefined;
+    const map = JSON.parse(raw) as Record<string, string>;
+    const v = map?.[teamId];
+    return typeof v === 'string' && v.trim().length > 0 ? v.trim() : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export function resolveNormalizedTeamLogoUrl(
   team: Partial<LeagueTeam> & { id?: string; name?: string; shortName?: string; mascot?: string; era?: string; logoUrl?: string; endzoneText?: string }
 ): string | undefined {
   if (!team) return undefined;
+
+  const customOverride = readCustomLogoOverride(team.id);
+  if (customOverride) return customOverride;
+
+  if (team.logoUrl && team.logoUrl.trim().length > 0) {
+    return team.logoUrl.trim();
+  }
 
   if (team.era === 'NFL') {
     const fromId = (team.id || '').replace(/^nfl_/i, '').toLowerCase();
@@ -457,10 +477,6 @@ export function resolveNormalizedTeamLogoUrl(
     const fromShort = (team.shortName || '').replace(/\./g, '').toLowerCase();
     const alias = fromShort === 'wsh' ? 'was' : fromShort === 'la' ? 'lar' : fromShort === 'jac' ? 'jax' : fromShort;
     if (NFL_LOGO_ABBRS.has(alias)) return `/assets/nfl/${alias}.png`;
-  }
-
-  if (team.logoUrl && team.logoUrl.trim().length > 0) {
-    return team.logoUrl.trim();
   }
 
   if (team.era === 'HIGH_SCHOOL') return undefined;
