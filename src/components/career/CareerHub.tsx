@@ -1212,7 +1212,9 @@ export const CareerHub: React.FC<CareerHubProps> = ({
             {/* Matchup Card with Top Gold YEAR X WEEK Y Tab */}
             <div className="relative pt-3 shrink-0">
               <div className="absolute top-0 left-1/2 -translate-x-1/2 z-10 px-5 py-0.5 bg-[#E8C14B] border border-black text-[11px] sm:text-xs text-[#0B1E46] rb-no-text-shadow whitespace-nowrap tracking-wider">
-                YEAR {save.seasonNumber} WEEK {save.week}
+                {nextGame?.isPlayoff && nextGame.playoffRoundName
+                  ? nextGame.playoffRoundName.toUpperCase()
+                  : `YEAR ${save.seasonNumber} WEEK ${save.week}`}
               </div>
               <div
                 className="px-4 sm:px-6 pt-5 pb-3.5 border-t border-l border-white/15 border-b-2 border-r-2 border-b-black/50 border-r-black/50 flex items-center justify-between gap-3"
@@ -2051,7 +2053,9 @@ export const CareerHub: React.FC<CareerHubProps> = ({
         />
       )}
 
-      {(save.pendingFantasyDraft || hubGmTab) && (
+      {((save.pendingFantasyDraft &&
+        (save.careerMode !== 'COACH' || save.adGoalsSeenSeason === save.seasonNumber)) ||
+        hubGmTab) && (
         <CoachGmModal
           save={save}
           initialTab={save.pendingFantasyDraft ? 'FANTASY' : (hubGmTab as CoachGmTab)}
@@ -2059,7 +2063,7 @@ export const CareerHub: React.FC<CareerHubProps> = ({
           onClose={() => {
             setHubGmTab(null);
             if (save.pendingFantasyDraft) {
-              onUpdateSave({ ...save, pendingFantasyDraft: false });
+              onUpdateSave({ ...save, pendingFantasyDraft: false, rosterSetupPrompted: true });
             }
           }}
         />

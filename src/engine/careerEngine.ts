@@ -10,6 +10,9 @@ import {
   CombineDrillResults,
   CommissionerConfig,
   CommissionerFixture,
+  CommissionerGameBoxScore,
+  CommissionerPlayerBoxLine,
+  CommissionerPlayerStatLine,
   Coordinator,
   DuoChemistryEntry,
   DuoChemistryTier,
@@ -3483,31 +3486,34 @@ export function applyMatchOutcome(
         }
       }
     } else {
-      // High School: Top 8 in the State Standings qualify for State Playoffs
+      // High School State Playoffs: Top 16 (if >=16 schools in state) or Top 8 advance!
+      const effectiveState = team.state || next.selectedState || 'State';
       const stateSorted = getHsStatePlayoffField();
+      const fieldSize = stateSorted.length >= 16 ? 16 : 8;
       const myStateSeed = stateSorted.findIndex((t) => t.id === team.id) + 1;
-      if (myStateSeed < 1 || myStateSeed > 8) {
+      if (myStateSeed < 1 || myStateSeed > fieldSize) {
         return finishSeason(next, 'Missed State Playoffs');
       }
-      const oppSeed = 9 - myStateSeed; // 1v8, 2v7, 3v6, 4v5
-      const qfOpp = stateSorted[oppSeed - 1] ?? stateSorted[stateSorted.length - 1];
-      const isHome = myStateSeed <= 4;
+      const oppSeed = fieldSize + 1 - myStateSeed;
+      const firstOpp = stateSorted[oppSeed - 1] ?? stateSorted[Math.min(stateSorted.length - 1, fieldSize - 1)];
+      const isHome = myStateSeed <= fieldSize / 2;
+      const firstRoundName = fieldSize === 16 ? 'State First Round' : 'State Quarterfinal';
       next.phase = 'PLAYOFFS';
       next.week += 1;
       next.schedule.push({
         week: next.week,
-        opponentId: qfOpp.id,
+        opponentId: firstOpp.id,
         isHome,
         isPlayoff: true,
-        playoffRoundName: 'State Quarterfinal',
+        playoffRoundName: firstRoundName,
         played: false,
-        weather: getWeatherForTeam(isHome ? team : qfOpp),
+        weather: getWeatherForTeam(isHome ? team : firstOpp, { week: next.week, isPlayoff: true }),
       });
       next.newsFeed.unshift({
         id: `po_${Date.now()}`,
         week: next.week,
-        headline: `#${myStateSeed} ${team.name} Clinch ${next.selectedState} State Playoffs!`,
-        body: `Quarterfinal matchup vs #${oppSeed} ${qfOpp.name}.`,
+        headline: `#${myStateSeed} ${team.name} Clinch ${effectiveState} State Playoffs!`,
+        body: `${firstRoundName} (${fieldSize}-Team Bracket): ${isHome ? 'Hosting' : '@'} #${oppSeed} ${firstOpp.name}.`,
       });
     }
   } else if (next.phase === 'PLAYOFFS') {
@@ -3580,17 +3586,18 @@ export function applyMatchOutcome(
     }
 
     // Won current playoff round -> check if Championship won or advance to next seeded round
+    const hsStateName = team.state || next.selectedState || 'State';
     const isFinalRound =
       roundName === 'Retro Bowl Championship' ||
       roundName === 'CFP National Championship' ||
       roundName === 'FCS National Championship' ||
       roundName === 'D2 National Championship' ||
-      roundName === `${next.selectedState} State Championship`;
+      roundName.endsWith('State Championship');
 
     if (isFinalRound) {
       const titleName =
         next.era === 'HIGH_SCHOOL'
-          ? `${next.selectedState} State Champions`
+          ? `${hsStateName} State Champions`
           : next.era === 'COLLEGE'
             ? roundName.startsWith('D2')
               ? 'D2 National Champions'
@@ -3811,16 +3818,31 @@ export function applyMatchOutcome(
         }
       }
     } else {
-      // High School State Playoffs: Quarterfinal -> Semifinal -> State Championship
+      // High School State Playoffs: (First Round ->) Quarterfinal -> Semifinal -> State Championship
+      const hsStateName = team.state || next.selectedState || 'State';
       const stateSorted = getHsStatePlayoffField();
+      const fieldSize = stateSorted.length >= 16 ? 16 : 8;
       const myStateSeed = Math.max(1, stateSorted.findIndex((t) => t.id === team.id) + 1);
       const remainingTop = stateSorted
-        .slice(0, 8)
+        .slice(0, fieldSize)
         .filter((t) => t.id !== team.id && !priorPlayoffOppIds.has(t.id));
 
-      if (roundName === 'State Quarterfinal') {
+      if (roundName === 'State First Round') {
+        const qfOpp = remainingTop[Math.min(remainingTop.length - 1, myStateSeed <= 4 ? 2 : 0)] ?? remainingTop[0];
+        const oppSeed = Math.max(1, stateSorted.findIndex((t) => t.id === qfOpp.id) + 1);
+        const isHome = myStateSeed < oppSeed;
+        next.schedule.push({
+          week: next.week,
+          opponentId: qfOpp.id,
+          isHome,
+          isPlayoff: true,
+          playoffRoundName: 'State Quarterfinal',
+          played: false,
+          weather: getWeatherForTeam(isHome ? team : qfOpp, { week: next.week, isPlayoff: true }),
+        });
+      } else if (roundName === 'State Quarterfinal') {
         const sfOpp = remainingTop[Math.min(remainingTop.length - 1, myStateSeed <= 2 ? 1 : 0)] ?? remainingTop[0];
-        const oppSeed = stateSorted.findIndex((t) => t.id === sfOpp.id) + 1;
+        const oppSeed = Math.max(1, stateSorted.findIndex((t) => t.id === sfOpp.id) + 1);
         const isHome = myStateSeed < oppSeed;
         next.schedule.push({
           week: next.week,
@@ -3829,7 +3851,7 @@ export function applyMatchOutcome(
           isPlayoff: true,
           playoffRoundName: 'State Semifinal',
           played: false,
-          weather: getWeatherForTeam(isHome ? team : sfOpp),
+          weather: getWeatherForTeam(isHome ? team : sfOpp, { week: next.week, isPlayoff: true }),
         });
       } else {
         const finalOpp = remainingTop[0] ?? stateSorted.find((t) => t.id !== team.id)!;
@@ -3838,9 +3860,9 @@ export function applyMatchOutcome(
           opponentId: finalOpp.id,
           isHome: false,
           isPlayoff: true,
-          playoffRoundName: `${next.selectedState} State Championship`,
+          playoffRoundName: `${hsStateName} State Championship`,
           played: false,
-          weather: getWeatherForTeam(team),
+          weather: getWeatherForTeam(team, { week: next.week, isPlayoff: true }),
         });
       }
     }
@@ -5539,6 +5561,342 @@ function applyStandingsOutcome(
   return next;
 }
 
+const COMMISH_FALLBACK_FIRST = [
+  'Marcus', 'Jalen', 'Devon', 'Trevon', 'Caleb', 'Tyson', 'Bryce', 'Kobe',
+  'Jaylen', 'Malik', 'Xavier', 'Colton', 'Hunter', 'Landon', 'Carter', 'Noah',
+];
+const COMMISH_FALLBACK_LAST = [
+  'Brooks', 'Carter', 'Hayes', 'Mitchell', 'Walker', 'Bennett', 'Price', 'Foster',
+  'Sanders', 'Coleman', 'Howard', 'Jenkins', 'Wright', 'Bell', 'Turner', 'Ward',
+];
+
+function getCommishRosterSlots(team: LeagueTeam): Array<{ id: string; name: string; pos: string; rating: number }> {
+  const real = (REAL_ROSTERS_BY_TEAM[team.id] ?? []).filter(
+    (p) => p && p.f && p.l && p.f !== 'TBD' && p.l !== 'TBD'
+  );
+  const used = new Set<string>();
+  const pick = (pos: string, fallbackIdx: number): { id: string; name: string; pos: string; rating: number } => {
+    const found = real.find((p) => p.p === pos && !used.has(`${p.f} ${p.l}`));
+    if (found) {
+      const fullName = `${found.f} ${found.l}`;
+      used.add(fullName);
+      return {
+        id: `cpstat_${team.id}_${pos}_${fullName.replace(/[^a-zA-Z0-9]/g, '').toLowerCase()}`,
+        name: fullName,
+        pos,
+        rating: Math.max(1.5, Math.min(5, found.r || 3)),
+      };
+    }
+    const seed = team.id.split('').reduce((s, c) => s + c.charCodeAt(0), 0) + fallbackIdx * 13;
+    const f = COMMISH_FALLBACK_FIRST[seed % COMMISH_FALLBACK_FIRST.length];
+    const l = COMMISH_FALLBACK_LAST[(seed * 3 + fallbackIdx * 7) % COMMISH_FALLBACK_LAST.length];
+    const fullName = `${f} ${l}`;
+    return {
+      id: `cpstat_${team.id}_${pos}_${fallbackIdx}`,
+      name: fullName,
+      pos,
+      rating: Math.max(2, Math.min(4.5, ((team.offense + team.defense) / 4) - (fallbackIdx % 2) * 0.4)),
+    };
+  };
+
+  return [
+    pick('QB', 1),
+    pick('RB', 2),
+    pick('WR', 3),
+    pick('WR', 4),
+    pick('TE', 5),
+    pick('DL', 6),
+    pick('LB', 7),
+    pick('DB', 8),
+  ];
+}
+
+function splitScoreIntoQuarters(total: number): [number, number, number, number] {
+  const q: [number, number, number, number] = [0, 0, 0, 0];
+  let rem = Math.max(0, total);
+  const scoringPlays: number[] = [];
+  while (rem >= 7) {
+    const play = rem >= 10 && Math.random() < 0.72 ? 7 : Math.random() < 0.65 ? 7 : 3;
+    if (play <= rem) {
+      scoringPlays.push(play);
+      rem -= play;
+    } else break;
+  }
+  while (rem >= 3) {
+    scoringPlays.push(3);
+    rem -= 3;
+  }
+  if (rem > 0) {
+    if (scoringPlays.length > 0) scoringPlays[0] += rem;
+    else scoringPlays.push(rem);
+  }
+  for (const pts of scoringPlays) {
+    const qi = Math.floor(Math.random() * 4);
+    q[qi] += pts;
+  }
+  return q;
+}
+
+function buildTeamBoxLines(
+  team: LeagueTeam,
+  pts: number,
+  oppPts: number,
+  scoringBoostPct: number
+): {
+  players: CommissionerPlayerBoxLine[];
+  totalYds: number;
+  turnovers: number;
+  tds: Array<{ label: string; kind: 'PASS' | 'RUSH' }>;
+} {
+  const slots = getCommishRosterSlots(team);
+  const qb = slots[0];
+  const rb = slots[1];
+  const wr1 = slots[2];
+  const wr2 = slots[3];
+  const te = slots[4];
+  const dl = slots[5];
+  const lb = slots[6];
+  const db = slots[7];
+
+  const boostMult = 1 + scoringBoostPct / 150;
+  const totalTds = Math.floor(pts / 7);
+  const passTds = Math.max(0, Math.round(totalTds * (0.52 + Math.random() * 0.25)));
+  const rushTds = Math.max(0, totalTds - passTds);
+
+  const passYds = Math.max(
+    90,
+    Math.round((145 + qb.rating * 24 + pts * 4.4 + (Math.random() - 0.35) * 90) * boostMult)
+  );
+  const passAtt = Math.max(18, Math.round(22 + passYds / 14 + (Math.random() - 0.5) * 8));
+  const passComp = Math.min(passAtt, Math.max(10, Math.round(passAtt * (0.58 + qb.rating * 0.025 + (Math.random() - 0.5) * 0.08))));
+  const passInt = Math.random() < (oppPts > pts ? 0.55 : 0.28) ? (Math.random() < 0.22 ? 2 : 1) : 0;
+
+  const rushYds = Math.max(
+    35,
+    Math.round((55 + rb.rating * 15 + pts * 1.9 + (Math.random() - 0.4) * 55) * boostMult)
+  );
+  const rushAtt = Math.max(12, Math.round(14 + rushYds / 6.5));
+  const qbRushYds = Math.round(Math.random() * 34);
+  const rbRushYds = Math.max(18, rushYds - qbRushYds);
+
+  const wr1Share = 0.38 + Math.random() * 0.14;
+  const wr2Share = 0.24 + Math.random() * 0.1;
+  const teShare = Math.max(0.12, 1 - wr1Share - wr2Share - 0.1);
+
+  const wr1Yds = Math.round(passYds * wr1Share);
+  const wr2Yds = Math.round(passYds * wr2Share);
+  const teYds = Math.round(passYds * teShare);
+  const wr1Rec = Math.max(2, Math.round(passComp * wr1Share));
+  const wr2Rec = Math.max(1, Math.round(passComp * wr2Share));
+  const teRec = Math.max(1, Math.round(passComp * teShare));
+
+  const recTdTargets = [wr1, wr2, te];
+  const wr1Td = passTds > 0 ? Math.min(passTds, Math.ceil(passTds * 0.5)) : 0;
+  const remTdAfterWr1 = Math.max(0, passTds - wr1Td);
+  const wr2Td = remTdAfterWr1 > 0 && Math.random() < 0.6 ? 1 : 0;
+  const teTd = Math.max(0, remTdAfterWr1 - wr2Td);
+
+  const tds: Array<{ label: string; kind: 'PASS' | 'RUSH' }> = [];
+  for (let i = 0; i < passTds; i++) {
+    const tgt = i < wr1Td ? wr1 : i < wr1Td + wr2Td ? wr2 : te;
+    const dist = 6 + Math.floor(Math.random() * 38);
+    tds.push({ label: `${team.shortName} TD — ${qb.name} ${dist} yd pass to ${tgt.name}`, kind: 'PASS' });
+  }
+  for (let i = 0; i < rushTds; i++) {
+    const runner = i === 0 ? rb : Math.random() < 0.2 ? qb : rb;
+    const dist = 2 + Math.floor(Math.random() * 24);
+    tds.push({ label: `${team.shortName} TD — ${runner.name} ${dist} yd rush`, kind: 'RUSH' });
+  }
+  void recTdTargets;
+
+  const players: CommissionerPlayerBoxLine[] = [
+    {
+      id: qb.id,
+      name: qb.name,
+      position: 'QB',
+      passComp,
+      passAtt,
+      passYds,
+      passTd: passTds,
+      passInt,
+      rushAtt: Math.max(1, Math.round(Math.random() * 5)),
+      rushYds: qbRushYds,
+      rushTd: 0,
+    },
+    {
+      id: rb.id,
+      name: rb.name,
+      position: 'RB',
+      rushAtt,
+      rushYds: rbRushYds,
+      rushTd: rushTds,
+      rec: Math.max(0, passComp - wr1Rec - wr2Rec - teRec),
+      recYds: Math.max(0, passYds - wr1Yds - wr2Yds - teYds),
+      recTd: 0,
+    },
+    {
+      id: wr1.id,
+      name: wr1.name,
+      position: 'WR',
+      rec: wr1Rec,
+      recYds: wr1Yds,
+      recTd: wr1Td,
+    },
+    {
+      id: wr2.id,
+      name: wr2.name,
+      position: 'WR',
+      rec: wr2Rec,
+      recYds: wr2Yds,
+      recTd: wr2Td,
+    },
+    {
+      id: te.id,
+      name: te.name,
+      position: 'TE',
+      rec: teRec,
+      recYds: teYds,
+      recTd: teTd,
+    },
+    {
+      id: dl.id,
+      name: dl.name,
+      position: 'DL',
+      tackles: 3 + Math.floor(Math.random() * 5),
+      sacks: Math.random() < 0.55 ? (Math.random() < 0.25 ? 2 : 1) : 0,
+    },
+    {
+      id: lb.id,
+      name: lb.name,
+      position: 'LB',
+      tackles: 5 + Math.floor(Math.random() * 7),
+      sacks: Math.random() < 0.35 ? 1 : 0,
+    },
+    {
+      id: db.id,
+      name: db.name,
+      position: 'DB',
+      tackles: 3 + Math.floor(Math.random() * 5),
+      defInt: Math.random() < 0.28 ? 1 : 0,
+    },
+  ];
+
+  return {
+    players,
+    totalYds: passYds + rushYds,
+    turnovers: passInt + (Math.random() < 0.25 ? 1 : 0),
+    tds,
+  };
+}
+
+export function generateCommissionerBoxScore(
+  awayTeam: LeagueTeam,
+  homeTeam: LeagueTeam,
+  awayPts: number,
+  homePts: number,
+  scoringBoostPct = 0
+): CommissionerGameBoxScore {
+  const awayBox = buildTeamBoxLines(awayTeam, awayPts, homePts, scoringBoostPct);
+  const homeBox = buildTeamBoxLines(homeTeam, homePts, awayPts, scoringBoostPct);
+  const awayQ = splitScoreIntoQuarters(awayPts);
+  const homeQ = splitScoreIntoQuarters(homePts);
+
+  const winIsHome = homePts >= awayPts;
+  const winTeam = winIsHome ? homeTeam : awayTeam;
+  const winPlayers = winIsHome ? homeBox.players : awayBox.players;
+  const winQb = winPlayers[0];
+  const winRb = winPlayers[1];
+  const winWr = winPlayers[2];
+  const qbScore = (winQb.passYds || 0) * 0.08 + (winQb.passTd || 0) * 6;
+  const rbScore = (winRb.rushYds || 0) * 0.14 + (winRb.rushTd || 0) * 6;
+  const wrScore = (winWr.recYds || 0) * 0.15 + (winWr.recTd || 0) * 6;
+
+  let mvpName = winQb.name;
+  let mvpLine = `${winQb.passComp}/${winQb.passAtt}, ${winQb.passYds} YDS, ${winQb.passTd} TD`;
+  if (rbScore > qbScore && rbScore >= wrScore) {
+    mvpName = winRb.name;
+    mvpLine = `${winRb.rushAtt} CAR, ${winRb.rushYds} YDS, ${winRb.rushTd} TD`;
+  } else if (wrScore > qbScore && wrScore > rbScore) {
+    mvpName = winWr.name;
+    mvpLine = `${winWr.rec} REC, ${winWr.recYds} YDS, ${winWr.recTd} TD`;
+  }
+
+  const scoringLog = [...awayBox.tds, ...homeBox.tds].slice(0, 10).map((t, i) => `Q${Math.min(4, Math.floor(i / 2) + 1)} · ${t.label}`);
+  if (scoringLog.length === 0) {
+    scoringLog.push(`Defensive battle — field goals decided ${awayTeam.shortName} vs ${homeTeam.shortName}.`);
+  }
+
+  return {
+    awayQuarters: awayQ,
+    homeQuarters: homeQ,
+    awayTotalYds: awayBox.totalYds,
+    homeTotalYds: homeBox.totalYds,
+    awayTurnovers: awayBox.turnovers,
+    homeTurnovers: homeBox.turnovers,
+    awayPlayers: awayBox.players,
+    homePlayers: homeBox.players,
+    mvpName,
+    mvpTeamId: winTeam.id,
+    mvpLine,
+    scoringLog,
+  };
+}
+
+function accumulateBoxScoreStats(
+  existing: Record<string, CommissionerPlayerStatLine> | undefined,
+  boxScore: CommissionerGameBoxScore,
+  awayTeamId: string,
+  homeTeamId: string
+): Record<string, CommissionerPlayerStatLine> {
+  const next: Record<string, CommissionerPlayerStatLine> = { ...(existing ?? {}) };
+  const mergeList = (players: CommissionerPlayerBoxLine[], teamId: string) => {
+    for (const p of players) {
+      const prev = next[p.id] ?? {
+        id: p.id,
+        name: p.name,
+        teamId,
+        position: p.position,
+        games: 0,
+        passComp: 0,
+        passAtt: 0,
+        passYds: 0,
+        passTd: 0,
+        passInt: 0,
+        rushAtt: 0,
+        rushYds: 0,
+        rushTd: 0,
+        rec: 0,
+        recYds: 0,
+        recTd: 0,
+        tackles: 0,
+        sacks: 0,
+        defInt: 0,
+      };
+      next[p.id] = {
+        ...prev,
+        games: prev.games + 1,
+        passComp: prev.passComp + (p.passComp || 0),
+        passAtt: prev.passAtt + (p.passAtt || 0),
+        passYds: prev.passYds + (p.passYds || 0),
+        passTd: prev.passTd + (p.passTd || 0),
+        passInt: prev.passInt + (p.passInt || 0),
+        rushAtt: prev.rushAtt + (p.rushAtt || 0),
+        rushYds: prev.rushYds + (p.rushYds || 0),
+        rushTd: prev.rushTd + (p.rushTd || 0),
+        rec: prev.rec + (p.rec || 0),
+        recYds: prev.recYds + (p.recYds || 0),
+        recTd: prev.recTd + (p.recTd || 0),
+        tackles: prev.tackles + (p.tackles || 0),
+        sacks: prev.sacks + (p.sacks || 0),
+        defInt: prev.defInt + (p.defInt || 0),
+      };
+    }
+  };
+  mergeList(boxScore.awayPlayers, awayTeamId);
+  mergeList(boxScore.homePlayers, homeTeamId);
+  return next;
+}
+
 export function recordCommissionerLiveGame(
   save: CareerSave,
   fixtureId: string,
@@ -5548,21 +5906,74 @@ export function recordCommissionerLiveGame(
   const next: CareerSave = JSON.parse(JSON.stringify(save));
   const fix = (next.commissionerFixtures || []).find((f) => f.id === fixtureId);
   if (!fix || fix.played) return next;
+  const targetEra = next.era === 'RETIRED' ? 'NFL' : next.era;
   const aPts = Math.max(0, Math.round(Number(awayScore) || 0));
   const hPts = Math.max(0, Math.round(Number(homeScore) || 0));
+  const awayT = getTeamByIdForEra(fix.awayTeamId, targetEra, next.selectedState);
+  const homeT = getTeamByIdForEra(fix.homeTeamId, targetEra, next.selectedState);
+  const cfg = next.commissionerConfig ?? createDefaultCommissionerConfig(next.era);
+  const boxScore = generateCommissionerBoxScore(awayT, homeT, aPts, hPts, cfg.scoringBoostPct ?? 0);
+
   fix.played = true;
   fix.awayScore = aPts;
   fix.homeScore = hPts;
-  next.standings = applyStandingsOutcome(next.standings || {}, fix.awayTeamId, fix.homeTeamId, aPts, hPts);
+  fix.watchedLive = true;
+  fix.boxScore = boxScore;
 
-  const awayT = getTeamById(fix.awayTeamId);
-  const homeT = getTeamById(fix.homeTeamId);
+  next.standings = applyStandingsOutcome(next.standings || {}, fix.awayTeamId, fix.homeTeamId, aPts, hPts);
+  next.commissionerConfig = {
+    ...cfg,
+    playerStats: accumulateBoxScoreStats(cfg.playerStats, boxScore, fix.awayTeamId, fix.homeTeamId),
+    completedFixturesHistory: [{ ...fix }, ...(cfg.completedFixturesHistory ?? [])].slice(0, 80),
+  };
+
   next.newsFeed = [
     {
       id: `news_comm_live_${Date.now()}`,
       week: next.week,
       headline: `FINAL: ${awayT.shortName} ${aPts}, ${homeT.shortName} ${hPts}`,
-      body: `Commissioner broadcast watch game completed in Week ${next.week}.`,
+      body: `MVP: ${boxScore.mvpName} (${boxScore.mvpLine}). Watch broadcast completed in Week ${next.week}.`,
+    },
+    ...(next.newsFeed || []).slice(0, 24),
+  ];
+  next.updatedAt = Date.now();
+  return next;
+}
+
+export function forceCommissionerGameOutcome(
+  save: CareerSave,
+  fixtureId: string,
+  awayScore: number,
+  homeScore: number
+): CareerSave {
+  const next: CareerSave = JSON.parse(JSON.stringify(save));
+  const fix = (next.commissionerFixtures || []).find((f) => f.id === fixtureId);
+  if (!fix || fix.played) return next;
+  const targetEra = next.era === 'RETIRED' ? 'NFL' : next.era;
+  const aPts = Math.max(0, Math.min(99, Math.round(Number(awayScore) || 0)));
+  const hPts = Math.max(0, Math.min(99, Math.round(Number(homeScore) || 0)));
+  const awayT = getTeamByIdForEra(fix.awayTeamId, targetEra, next.selectedState);
+  const homeT = getTeamByIdForEra(fix.homeTeamId, targetEra, next.selectedState);
+  const cfg = next.commissionerConfig ?? createDefaultCommissionerConfig(next.era);
+  const boxScore = generateCommissionerBoxScore(awayT, homeT, aPts, hPts, cfg.scoringBoostPct ?? 0);
+
+  fix.played = true;
+  fix.awayScore = aPts;
+  fix.homeScore = hPts;
+  fix.boxScore = boxScore;
+
+  next.standings = applyStandingsOutcome(next.standings || {}, fix.awayTeamId, fix.homeTeamId, aPts, hPts);
+  next.commissionerConfig = {
+    ...cfg,
+    playerStats: accumulateBoxScoreStats(cfg.playerStats, boxScore, fix.awayTeamId, fix.homeTeamId),
+    completedFixturesHistory: [{ ...fix }, ...(cfg.completedFixturesHistory ?? [])].slice(0, 80),
+  };
+  next.newsFeed = [
+    {
+      id: `news_comm_force_${Date.now()}_${Math.random().toString(36).slice(2, 4)}`,
+      week: next.week,
+      headline: `RULING: ${awayT.shortName} ${aPts}, ${homeT.shortName} ${hPts}`,
+      body: `Commissioner finalized game outcome. MVP: ${boxScore.mvpName} (${boxScore.mvpLine}).`,
     },
     ...(next.newsFeed || []).slice(0, 24),
   ];
@@ -5573,7 +5984,15 @@ export function recordCommissionerLiveGame(
 export function advanceCommissionerWeek(save: CareerSave): CareerSave {
   const next: CareerSave = JSON.parse(JSON.stringify(save));
   const targetEra = next.era === 'RETIRED' ? 'NFL' : next.era;
-  const overrides = next.commissionerConfig?.teamOvrOverrides ?? {};
+  const cfg = next.commissionerConfig ?? createDefaultCommissionerConfig(next.era);
+  const overrides = cfg.teamOvrOverrides ?? {};
+  const scoringBoostPct = cfg.scoringBoostPct ?? 0;
+  const chaos = cfg.upsetChaosLevel ?? 'NORMAL';
+  const chaosSwing = chaos === 'CHAOS' ? 28 : chaos === 'LOW' ? 9 : 16;
+  const strWeight = chaos === 'CHAOS' ? 0.65 : cfg.salaryCapEnabled === false ? 1.85 : 1.4;
+  const scoreScale = 1 + scoringBoostPct / 100;
+  let playerStats = { ...(cfg.playerStats ?? {}) };
+  const newlyCompleted: CommissionerFixture[] = [];
 
   const getEffStr = (tid: string) => {
     const t = getTeamByIdForEra(tid, targetEra, next.selectedState);
@@ -5593,24 +6012,34 @@ export function advanceCommissionerWeek(save: CareerSave): CareerSave {
     playedIds.add(fix.homeTeamId);
     if (fix.played) continue;
 
+    const aTeam = getTeamByIdForEra(fix.awayTeamId, targetEra, next.selectedState);
+    const hTeam = getTeamByIdForEra(fix.homeTeamId, targetEra, next.selectedState);
     const aStr = getEffStr(fix.awayTeamId);
     const hStr = getEffStr(fix.homeTeamId);
     const base = targetEra === 'NFL' ? 12 : targetEra === 'COLLEGE' ? 14 : 11;
-    let aPts = Math.max(0, Math.min(56, Math.round(base + (aStr.off - hStr.def) * 1.4 + aStr.off * 0.9 + (Math.random() - 0.4) * 16)));
-    let hPts = Math.max(0, Math.min(56, Math.round(base + 2 + (hStr.off - aStr.def) * 1.4 + hStr.off * 0.9 + (Math.random() - 0.4) * 16)));
+    let aPts = Math.max(0, Math.min(72, Math.round((base + (aStr.off - hStr.def) * strWeight + aStr.off * 0.9 + (Math.random() - 0.4) * chaosSwing) * scoreScale)));
+    let hPts = Math.max(0, Math.min(72, Math.round((base + 2 + (hStr.off - aStr.def) * strWeight + hStr.off * 0.9 + (Math.random() - 0.4) * chaosSwing) * scoreScale)));
+    if (cfg.overtimeMode === 'SHOOTOUT' && Math.abs(aPts - hPts) <= 7) {
+      aPts += 7;
+      hPts += 7;
+    }
     if (aPts === 1 || aPts === 4) aPts += 2;
     if (hPts === 1 || hPts === 4) hPts += 2;
-    if (aPts === hPts && !(targetEra === 'NFL' && next.commissionerConfig?.overtimeMode === 'NFL' && Math.random() < 0.1)) {
-      if (hStr.off + hStr.def + Math.random() * 4 >= aStr.off + aStr.def) hPts += 3;
-      else aPts += 3;
+    if (aPts === hPts && !(targetEra === 'NFL' && cfg.overtimeMode === 'NFL' && Math.random() < 0.1)) {
+      if (hStr.off + hStr.def + Math.random() * 4 >= aStr.off + aStr.def) hPts += cfg.overtimeMode === 'SHOOTOUT' ? 6 : 3;
+      else aPts += cfg.overtimeMode === 'SHOOTOUT' ? 6 : 3;
     }
+    const boxScore = generateCommissionerBoxScore(aTeam, hTeam, aPts, hPts, scoringBoostPct);
     fix.played = true;
     fix.awayScore = aPts;
     fix.homeScore = hPts;
+    fix.boxScore = boxScore;
+    newlyCompleted.push({ ...fix });
     standings = applyStandingsOutcome(standings, fix.awayTeamId, fix.homeTeamId, aPts, hPts);
+    playerStats = accumulateBoxScoreStats(playerStats, boxScore, fix.awayTeamId, fix.homeTeamId);
   }
 
-  // Simulate rest of league teams so standings stay realistic week-to-week
+  // Simulate rest of league teams so standings AND real player stats stay accurate week-to-week
   const restIds = shuffleArr(
     Object.keys(standings).filter(
       (id) => !playedIds.has(id) && isKnownTeamId(id) && getTeamById(id).era === targetEra
@@ -5619,16 +6048,41 @@ export function advanceCommissionerWeek(save: CareerSave): CareerSave {
   for (let i = 0; i + 1 < restIds.length; i += 2) {
     const aId = restIds[i];
     const bId = restIds[i + 1];
+    const aTeam = getTeamByIdForEra(aId, targetEra, next.selectedState);
+    const bTeam = getTeamByIdForEra(bId, targetEra, next.selectedState);
     const aStr = getEffStr(aId);
     const bStr = getEffStr(bId);
     const base = targetEra === 'NFL' ? 12 : targetEra === 'COLLEGE' ? 14 : 11;
-    let aPts = Math.max(0, Math.min(52, Math.round(base + (aStr.off - bStr.def) * 1.2 + aStr.off * 0.8 + (Math.random() - 0.4) * 15)));
-    let bPts = Math.max(0, Math.min(52, Math.round(base + (bStr.off - aStr.def) * 1.2 + bStr.off * 0.8 + (Math.random() - 0.4) * 15)));
+    let aPts = Math.max(0, Math.min(68, Math.round((base + (aStr.off - bStr.def) * (strWeight * 0.9) + aStr.off * 0.8 + (Math.random() - 0.4) * chaosSwing) * scoreScale)));
+    let bPts = Math.max(0, Math.min(68, Math.round((base + (bStr.off - aStr.def) * (strWeight * 0.9) + bStr.off * 0.8 + (Math.random() - 0.4) * chaosSwing) * scoreScale)));
     if (aPts === bPts) bPts += 3;
     standings = applyStandingsOutcome(standings, aId, bId, aPts, bPts);
+    const bgBox = generateCommissionerBoxScore(aTeam, bTeam, aPts, bPts, scoringBoostPct);
+    playerStats = accumulateBoxScoreStats(playerStats, bgBox, aId, bId);
   }
 
   next.standings = standings;
+  next.commissionerConfig = {
+    ...cfg,
+    playerStats,
+    completedFixturesHistory: [...newlyCompleted, ...(cfg.completedFixturesHistory ?? [])].slice(0, 80),
+  };
+
+  // Highlight top Week game on news wire
+  const marquee = newlyCompleted[0];
+  if (marquee && marquee.boxScore) {
+    const aT = getTeamByIdForEra(marquee.awayTeamId, targetEra, next.selectedState);
+    const hT = getTeamByIdForEra(marquee.homeTeamId, targetEra, next.selectedState);
+    next.newsFeed = [
+      {
+        id: `news_comm_wk_${next.seasonNumber}_${next.week}_${Date.now()}`,
+        week: next.week,
+        headline: `WK ${next.week}: ${aT.shortName} ${marquee.awayScore}, ${hT.shortName} ${marquee.homeScore}`,
+        body: `MVP: ${marquee.boxScore.mvpName} (${marquee.boxScore.mvpLine}). Full league stats updated.`,
+      },
+      ...(next.newsFeed || []).slice(0, 24),
+    ];
+  }
 
   // Advance week or roll over to next Commissioner Season
   if (next.week < next.totalWeeks) {
@@ -5689,11 +6143,31 @@ export function advanceCommissionerWeek(save: CareerSave): CareerSave {
       };
     }
     next.standings = freshStandings;
+    next.commissionerConfig = {
+      ...next.commissionerConfig,
+      playerStats: {},
+      completedFixturesHistory: [],
+    };
     next.commissionerFixtures = generateCommissionerWeekFixtures(next, 1);
   }
 
   next.updatedAt = Date.now();
   return next;
+}
+
+export function simCommissionerWeeks(save: CareerSave, count: number): CareerSave {
+  let curr = save;
+  const startSeason = save.seasonNumber;
+  const steps = Math.max(1, Math.min(20, Math.round(count)));
+  for (let i = 0; i < steps; i++) {
+    curr = advanceCommissionerWeek(curr);
+    if (curr.seasonNumber !== startSeason) break;
+  }
+  return curr;
+}
+
+export function simCommissionerFullSeason(save: CareerSave): CareerSave {
+  return simCommissionerWeeks(save, Math.max(1, save.totalWeeks - save.week + 1));
 }
 
 export function updateCommissionerRules(

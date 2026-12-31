@@ -1275,22 +1275,11 @@
   }
 
   function isCachedSpriteValid(sprId) {
-    if (!isGmlGraphicsReady() || typeof sprId !== 'number' || sprId < 0) return false;
+    if (typeof sprId !== 'number' || sprId < 0) return false;
+    if (typeof _34 === 'undefined' || typeof _34._44 !== 'function') return false;
     try {
       var sprObj = _34._44(sprId);
       if (!sprObj || sprObj.width <= 0 || sprObj.height <= 0 || !Array.isArray(sprObj._23) || !sprObj._23[0]) return false;
-      var tpe = sprObj._23[0];
-      if (!tpe.texture || _53[tpe.tp] !== tpe.texture || tpe.texture.complete !== true) return false;
-      if (typeof _I6 !== 'undefined' && _I6 && !tpe.texture._g7 && typeof _f7 === 'function') {
-        try {
-          if (tpe.texture._DP1 === undefined) tpe.texture._DP1 = 0;
-          _f7(tpe);
-          if (tpe.texture._g7 && typeof _h7 === 'function') {
-            _h7(tpe.texture._g7);
-          }
-        } catch (eUp) {}
-      }
-      if (typeof _I6 !== 'undefined' && _I6 && !tpe.texture._g7) return false;
       return true;
     } catch (eVal) {
       return false;
@@ -1310,37 +1299,6 @@
     var hasContext = (typeof _I6 !== 'undefined' && Boolean(_I6)) || (typeof _v8 !== 'undefined' && Boolean(_v8));
     if (!hasContext) return false;
     bridgeState.gmGraphicsReady = true;
-    if (!bridgeState._preReadyCachesCleared) {
-      bridgeState._preReadyCachesCleared = true;
-      var kPF;
-      if (bridgeState.pixelFieldCache) {
-        for (kPF in bridgeState.pixelFieldCache) {
-          if (Object.prototype.hasOwnProperty.call(bridgeState.pixelFieldCache, kPF)) {
-            if (!isCachedSpriteValid(bridgeState.pixelFieldCache[kPF] && bridgeState.pixelFieldCache[kPF].spr)) {
-              delete bridgeState.pixelFieldCache[kPF];
-            }
-          }
-        }
-      }
-      if (bridgeState.confSheetCache) {
-        for (kPF in bridgeState.confSheetCache) {
-          if (Object.prototype.hasOwnProperty.call(bridgeState.confSheetCache, kPF)) {
-            if (!isCachedSpriteValid(bridgeState.confSheetCache[kPF] && bridgeState.confSheetCache[kPF].spr)) {
-              delete bridgeState.confSheetCache[kPF];
-            }
-          }
-        }
-      }
-      if (bridgeState.midfieldLogoCache) {
-        for (kPF in bridgeState.midfieldLogoCache) {
-          if (Object.prototype.hasOwnProperty.call(bridgeState.midfieldLogoCache, kPF)) {
-            if (!isCachedSpriteValid(bridgeState.midfieldLogoCache[kPF] && bridgeState.midfieldLogoCache[kPF].spr)) {
-              delete bridgeState.midfieldLogoCache[kPF];
-            }
-          }
-        }
-      }
-    }
     return true;
   }
 

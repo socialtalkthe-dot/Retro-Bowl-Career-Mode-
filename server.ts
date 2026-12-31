@@ -47,6 +47,10 @@ interface RoomRecord {
   teamAId: string;
   teamBId: string;
   evenTeams?: boolean;
+  difficulty?: string;
+  player1Ready?: boolean;
+  player2Ready?: boolean;
+  countdownEndsAt?: number;
   weather: WeatherType;
   hostClientId: string;
   quarter: number;
@@ -1580,10 +1584,53 @@ async function startServer() {
         return;
       }
 
+      if (type === 'room:lobby_patch' && room.status === 'LOBBY') {
+        const patch = (msg.patch && typeof msg.patch === 'object'
+          ? msg.patch
+          : msg) as Record<string, unknown>;
+        const isHost = room.hostClientId === meta.clientId;
+        const isSettingChange =
+          typeof patch.difficulty === 'string' || typeof patch.evenTeams === 'boolean';
+
+        if (isHost && typeof patch.difficulty === 'string' && patch.difficulty.trim()) {
+          room.difficulty = patch.difficulty.trim().slice(0, 16);
+        }
+        if (isHost && typeof patch.evenTeams === 'boolean') {
+          room.evenTeams = patch.evenTeams;
+        }
+        if (typeof patch.hostTeam === 'string' && patch.hostTeam.trim() && isHost) {
+          room.teamAId = patch.hostTeam.trim().slice(0, 48);
+        }
+        if (typeof patch.guestTeam === 'string' && patch.guestTeam.trim()) {
+          room.teamBId = patch.guestTeam.trim().slice(0, 48);
+        }
+        if (isSettingChange) {
+          room.player1Ready = false;
+          room.player2Ready = false;
+          room.countdownEndsAt = 0;
+        } else {
+          if (typeof patch.player1Ready === 'boolean') room.player1Ready = patch.player1Ready;
+          if (typeof patch.player2Ready === 'boolean') room.player2Ready = patch.player2Ready;
+          if (typeof patch.countdownEndsAt === 'number' && Number.isFinite(patch.countdownEndsAt)) {
+            room.countdownEndsAt = Math.max(0, Math.round(patch.countdownEndsAt));
+          } else if (room.player1Ready && room.player2Ready && room.members.length >= 2) {
+            if (!room.countdownEndsAt || room.countdownEndsAt <= Date.now()) {
+              room.countdownEndsAt = Date.now() + 3100;
+            }
+          } else {
+            room.countdownEndsAt = 0;
+          }
+        }
+        broadcastRoomState(room);
+        broadcastPublicRoomsList();
+        return;
+      }
+
       if (type === 'room:start') {
         if (room.hostClientId !== meta.clientId) return;
         room.status = 'LIVE';
         room.matchmakingOpen = false;
+        room.countdownEndsAt = 0;
         room.quarter = 1;
         room.clockSec = Math.round(room.quarterLength * 60);
         room.myScore = 0;
@@ -1683,6 +1730,43 @@ async function startServer() {
             action,
           });
         }
+        return;
+      }
+
+      if (type === 'match:state') {
+        if (room.hostClientId !== meta.clientId) return;
+        if (!msg.state || typeof msg.state !== 'object') return;
+        const payload = { type: 'match:state', state: msg.state };
+        for (const m of room.members) {
+          if (m.clientId === meta.clientId) continue;
+          const target = clients.get(m.clientId);
+          if (target) sendJson(target.ws, payload);
+        }
+        return;
+      }
+
+      if (type === 'match:p2_input') {
+        if (room.hostClientId === meta.clientId) return;
+        if (!msg.input || typeof msg.input !== 'object') return;
+        const host = clients.get(room.hostClientId);
+        if (host) {
+          sendJson(host.ws, {
+            type: 'match:p2_input',
+            input: msg.input,
+          });
+        }
+        return;
+      }
+
+      if (type === 'match:chat') {
+        if (!msg.message || typeof msg.message !== 'object') return;
+        const payload = { type: 'match:chat', message: msg.message };
+        for (const m of room.members) {
+          if (m.clientId === meta.clientId) continue;
+          const target = clients.get(m.clientId);
+          if (target) sendJson(target.ws, payload);
+        }
+        return;
       }
     });
 

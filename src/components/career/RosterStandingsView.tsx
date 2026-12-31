@@ -2137,14 +2137,190 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
 
           {viewMode === 'PLAYOFFS' && save.era !== 'NFL' && (() => {
             const cfpSize: CfpBracketSize = save.cfpPlayoffTeams ?? 12;
-            const fieldCut = save.era === 'COLLEGE' ? cfpSize : 8;
+            const isHs = save.era === 'HIGH_SCHOOL';
+            const hsFieldSize = isHs ? (top25Rows.length >= 16 ? 16 : 8) : 0;
+            const fieldCut = save.era === 'COLLEGE' ? cfpSize : hsFieldSize;
+            const hsStateLabel = (myTeam.state || save.selectedState || 'STATE').toUpperCase();
+            const playoffGames = save.schedule.filter((g) => g.isPlayoff);
+            const mySeedIdx = top25Rows.findIndex((r) => r.teamId === save.teamId);
+            const mySeedNum = mySeedIdx >= 0 ? mySeedIdx + 1 : null;
+            const inProjectedField = mySeedNum !== null && mySeedNum <= fieldCut;
+
+            if (isHs) {
+              const seeded = top25Rows.slice(0, hsFieldSize);
+              const qfPairs =
+                hsFieldSize === 16
+                  ? [
+                      [0, 15], [7, 8], [3, 12], [4, 11],
+                      [1, 14], [6, 9], [2, 13], [5, 10],
+                    ]
+                  : [
+                      [0, 7], [3, 4], [2, 5], [1, 6],
+                    ];
+              return (
+                <WireBox title={`${hsStateLabel} HIGH SCHOOL STATE PLAYOFFS (${hsFieldSize}-TEAM BRACKET)`}>
+                  <div className="space-y-4 text-[8px] text-white">
+                    {/* Live Status Banner */}
+                    <div
+                      className={`border-2 px-3 py-2 flex flex-wrap items-center justify-between gap-2 ${
+                        save.phase === 'PLAYOFFS'
+                          ? 'bg-[#14532D] border-[#4ADE80] text-[#86EFAC]'
+                          : inProjectedField
+                            ? 'bg-[#2E1A39] border-[#E8C14B] text-[#E8C14B]'
+                            : 'bg-[#3B1822] border-[#F87171] text-[#FCA5A5]'
+                      }`}
+                    >
+                      <span className="font-bold">
+                        {save.phase === 'PLAYOFFS'
+                          ? `LIVE IN STATE PLAYOFFS · ${playoffGames.find((g) => !g.played)?.playoffRoundName?.toUpperCase() || 'ACTIVE RUN'}`
+                          : inProjectedField
+                            ? `PROJECTED #${mySeedNum} SEED IN ${hsStateLabel} STATE PLAYOFFS`
+                            : `OUTSIDE TOP ${hsFieldSize} — ${mySeedNum ? `CURRENTLY #${mySeedNum}` : 'WIN GAMES TO QUALIFY'}`}
+                      </span>
+                      <span className="text-white/85 tabular-nums">
+                        {hsFieldSize === 16 ? 'FIRST RD → QF → SEMI → STATE FINAL' : 'QF → SEMI → STATE FINAL'}
+                      </span>
+                    </div>
+
+                    {/* User's Actual Playoff Path (when in/finished playoffs) */}
+                    {playoffGames.length > 0 && (
+                      <div className="border-2 border-[#E8C14B] bg-[#1A0E24] p-2.5 space-y-1.5">
+                        <div className="text-[#E8C14B] text-[8px]">YOUR STATE PLAYOFF RUN</div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+                          {playoffGames.map((pg, idx) => {
+                            const opp = getTeamByIdForEra(pg.opponentId, 'HIGH_SCHOOL', myTeam.state || save.selectedState);
+                            const myPts = pg.playerTeamScore ?? 0;
+                            const oppPts = pg.opponentScore ?? 0;
+                            const pgWon = myPts > oppPts;
+                            return (
+                              <div
+                                key={`${pg.week}_${idx}`}
+                                className={`border p-2 space-y-1 ${
+                                  pg.played
+                                    ? pgWon
+                                      ? 'border-[#4ADE80] bg-[#12261A]'
+                                      : 'border-[#F87171] bg-[#2D1419]'
+                                    : 'border-[#E8C14B] bg-[#2E1A39]'
+                                }`}
+                              >
+                                <div className="text-[7px] text-[#38BDF8] truncate">
+                                  {(pg.playoffRoundName || 'PLAYOFFS').toUpperCase()}
+                                </div>
+                                <div className="flex items-center gap-1.5">
+                                  <TeamLogo team={opp} size="xs" />
+                                  <span className="truncate">{pg.isHome ? 'VS' : '@'} {opp.shortName}</span>
+                                </div>
+                                <div className="text-[7px] tabular-nums text-[#E8C14B]">
+                                  {pg.played
+                                    ? `${pgWon ? 'WIN' : 'LOSS'} ${myPts}-${oppPts}`
+                                    : `UPCOMING · WK ${pg.week}`}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Visual Bracket Matchups */}
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                      <div className="border border-white/40 bg-[#1E1027] p-2.5 space-y-2">
+                        <div className="text-[#E8C14B] text-[8px] border-b border-white/20 pb-1">
+                          {hsFieldSize === 16 ? 'ROUND 1 · STATE FIRST ROUND MATCHUPS' : 'STATE QUARTERFINAL MATCHUPS'}
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          {qfPairs.map(([idxA, idxB]) => {
+                            const rA = seeded[idxA];
+                            const rB = seeded[idxB];
+                            if (!rA) return null;
+                            const tA = getTeamByIdForEra(rA.teamId, 'HIGH_SCHOOL', myTeam.state || save.selectedState);
+                            const tB = rB ? getTeamByIdForEra(rB.teamId, 'HIGH_SCHOOL', myTeam.state || save.selectedState) : null;
+                            const hasMine = tA.id === save.teamId || tB?.id === save.teamId;
+                            return (
+                              <div
+                                key={`hs_pair_${idxA}_${idxB}`}
+                                className={`border p-1.5 space-y-1 ${
+                                  hasMine ? 'border-[#E8C14B] bg-[#361E45]' : 'border-white/25 bg-[#160B1E]'
+                                }`}
+                              >
+                                <div className={`flex items-center justify-between gap-1 text-[7px] ${tA.id === save.teamId ? 'text-[#E8C14B]' : 'text-white'}`}>
+                                  <div className="flex items-center gap-1 min-w-0">
+                                    <span className="px-1 bg-[#39B44A] text-white shrink-0">#{idxA + 1}</span>
+                                    <TeamLogo team={tA} size="xs" />
+                                    <span className="truncate">{tA.shortName}</span>
+                                  </div>
+                                  <span className="tabular-nums shrink-0">{rA.wins}-{rA.losses}</span>
+                                </div>
+                                {tB && rB && (
+                                  <div className={`flex items-center justify-between gap-1 text-[7px] ${tB.id === save.teamId ? 'text-[#E8C14B]' : 'text-white/85'}`}>
+                                    <div className="flex items-center gap-1 min-w-0">
+                                      <span className="px-1 bg-[#4A325A] text-white shrink-0">#{idxB + 1}</span>
+                                      <TeamLogo team={tB} size="xs" />
+                                      <span className="truncate">{tB.shortName}</span>
+                                    </div>
+                                    <span className="tabular-nums shrink-0">{rB.wins}-{rB.losses}</span>
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      {/* Championship Track & Bubble Watch */}
+                      <div className="space-y-3">
+                        <div className="border-2 border-[#E8C14B] bg-[#24132E] p-2.5 space-y-1.5">
+                          <div className="text-[#E8C14B] text-[8px]">ROAD TO {hsStateLabel} STATE TITLE</div>
+                          <div className="text-[7px] text-white/85 leading-relaxed">
+                            {hsFieldSize === 16
+                              ? '1. State First Round (16 Schools) → 2. State Quarterfinal (8) → 3. State Semifinal (4) → 4. State Championship'
+                              : '1. State Quarterfinal (8 Schools) → 2. State Semifinal (4) → 3. State Championship'}
+                          </div>
+                          <div className="text-[7px] text-[#4ADE80]">
+                            WIN IT ALL TO EARN THE {hsStateLabel} STATE CHAMPIONSHIP TROPHY &amp; BOOST COLLEGE OFFERS!
+                          </div>
+                        </div>
+
+                        <div className="border border-white/40 bg-[#1E1027] p-2.5 space-y-1">
+                          <div className="text-[#38BDF8] text-[8px] border-b border-white/20 pb-1">
+                            BUBBLE WATCH (#{hsFieldSize + 1}–#25)
+                          </div>
+                          {top25Rows.slice(hsFieldSize, 25).length === 0 ? (
+                            <div className="text-[7px] text-white/60">ALL SCHOOLS IN STATE POOL ARE IN THE BRACKET.</div>
+                          ) : (
+                            <div className="max-h-40 overflow-y-auto space-y-1 pr-1">
+                              {top25Rows.slice(hsFieldSize, 25).map((r, i) => {
+                                const t = getTeamByIdForEra(r.teamId, 'HIGH_SCHOOL', myTeam.state || save.selectedState);
+                                const isMine = t.id === save.teamId;
+                                return (
+                                  <div
+                                    key={r.teamId}
+                                    className={`flex items-center justify-between text-[7px] ${
+                                      isMine ? 'text-[#E8C14B]' : 'text-white/80'
+                                    }`}
+                                  >
+                                    <div className="flex items-center gap-1.5 min-w-0">
+                                      <span className="w-5 text-white/55 shrink-0">#{hsFieldSize + i + 1}</span>
+                                      <TeamLogo team={t} size="xs" />
+                                      <span className="truncate">{t.name.toUpperCase()}</span>
+                                    </div>
+                                    <span className="tabular-nums shrink-0">{r.wins}-{r.losses}</span>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </WireBox>
+              );
+            }
+
             return (
               <WireBox
-                title={
-                  save.era === 'COLLEGE'
-                    ? `${myTeam.subdivision ?? 'FBS'} PLAYOFF BRACKET & TOP 25`
-                    : `${save.selectedState.toUpperCase()} STATE PLAYOFF PICTURE`
-                }
+                title={`${myTeam.subdivision ?? 'FBS'} PLAYOFF BRACKET & TOP 25`}
               >
                 <div className="space-y-3 text-[9px] text-white">
                   {save.era === 'COLLEGE' && onUpdateSave && (
@@ -2172,9 +2348,7 @@ export const RosterStandingsView: React.FC<RosterStandingsViewProps> = ({
                     </div>
                   )}
                   <div className="text-[#E8C14B]">
-                    {save.era === 'COLLEGE'
-                      ? `TOP ${cfpSize} FBS CFP · TOP 16 FCS · TOP 8 D2 PLAYOFFS`
-                      : 'TOP 8 STATE TEAMS ADVANCE TO PLAYOFF BRACKET'}
+                    {`TOP ${cfpSize} FBS CFP · TOP 16 FCS · TOP 8 D2 PLAYOFFS`}
                   </div>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
                     <div className="border border-white/40 p-2.5 space-y-1">

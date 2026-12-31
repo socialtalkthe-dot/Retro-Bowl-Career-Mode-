@@ -119,7 +119,7 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
   onOpenModes,
   onOpenOptions,
 }) => {
-  const [screen, setScreen] = useState<'SLOTS' | 'CHOOSE_TYPE' | 'NEW_SAVE'>('SLOTS');
+  const [screen, setScreen] = useState<'SLOTS' | 'CHOOSE_TYPE' | 'NEW_SAVE' | 'ROSTER_CHOICE'>('SLOTS');
   const [showTeamPicker, setShowTeamPicker] = useState(false);
   const [showStateGrid, setShowStateGrid] = useState(false);
   const [statePage, setStatePage] = useState(0);
@@ -146,7 +146,7 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
   const [playClockSeconds, setPlayClockSeconds] = useState<PlayClockSeconds>(25);
   const [careerMode, setCareerMode] = useState<CareerModeRole>('PLAYER');
   const [coachScheme, setCoachScheme] = useState<NonNullable<CareerSave['coachScheme']>>('PRO_STYLE');
-  const [startWithFantasyDraft, setStartWithFantasyDraft] = useState<boolean>(false);
+  const [rosterSizeChoice, setRosterSizeChoice] = useState<10 | 12 | 30>(12);
   const [cfpPlayoffTeams, setCfpPlayoffTeams] = useState<CfpBracketSize>(12);
 
   const isCoachMode = careerMode === 'COACH';
@@ -395,8 +395,7 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
         ? COLLEGE_TEAMS.find((t) => t.id === collegeTeamId) ?? COLLEGE_TEAMS[0]
         : NFL_TEAMS.find((t) => t.id === nflTeamId) ?? NFL_TEAMS[0];
 
-  const handleStart = (e: React.FormEvent) => {
-    e.preventDefault();
+  const finalizeAndCreateSave = (useFantasyDraft: boolean) => {
     retroAudio.play('success');
     const resolvedHs = activeTeam.era === 'HIGH_SCHOOL' ? activeTeam : stateSchools[0];
     const save = createNewCareer({
@@ -420,10 +419,7 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
       manualRbControl: isCoachMode || position === 'RB',
       careerMode,
       coachScheme: isCoachMode ? coachScheme : undefined,
-      startWithFantasyDraft:
-        !isCommissionerMode && (startEra === 'NFL' || startEra === 'COLLEGE' || isCoachMode)
-          ? startWithFantasyDraft
-          : false,
+      startWithFantasyDraft: !isCommissionerMode && useFantasyDraft,
       cfpPlayoffTeams,
       customBuild: isNonPlayerMode
         ? undefined
@@ -433,8 +429,158 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
             remainingSkillPoints: bonusPointsLeft,
           },
     });
+    save.rosterLimit = rosterSizeChoice;
+    save.rosterSetupPrompted = true;
+    save.pendingFantasyDraft = !isCommissionerMode && useFantasyDraft;
     onCreateSave(save, targetSlotIndex ?? undefined);
   };
+
+  const handleStart = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (isCommissionerMode) {
+      finalizeAndCreateSave(false);
+      return;
+    }
+    retroAudio.play('click');
+    setScreen('ROSTER_CHOICE');
+  };
+
+  // SCREEN 0: DEDICATED FULL-PAGE ROSTER CHOICE (Current Rosters vs Full-League Fantasy Draft)
+  if (screen === 'ROSTER_CHOICE') {
+    const eraTeams =
+      startEra === 'NFL'
+        ? NFL_TEAMS
+        : startEra === 'COLLEGE'
+          ? COLLEGE_TEAMS.filter((t) => (t.subdivision ?? 'FBS') === (activeTeam.subdivision ?? 'FBS'))
+          : stateSchools;
+    const leagueLabel =
+      startEra === 'NFL'
+        ? `${NFL_TEAMS.length} NFL FRANCHISES`
+        : startEra === 'COLLEGE'
+          ? `${eraTeams.length} ${activeTeam.subdivision ?? 'FBS'} PROGRAMS`
+          : `${Math.min(64, Math.max(8, eraTeams.length))} HS SCHOOLS`;
+    const uni = activeTeam.uniforms.home;
+    const theme = getTeamBackdropColors(uni.shirt);
+
+    return (
+      <div
+        className="w-full flex-1 text-white flex flex-col justify-between select-none"
+        style={{ backgroundColor: theme.bg, ['--rb-stage-bg' as string]: theme.bg }}
+      >
+        <div
+          className="px-4 sm:px-6 py-3 flex items-center justify-between gap-3 border-b-2 border-black/45 shrink-0"
+          style={{ backgroundColor: theme.dark }}
+        >
+          <button
+            type="button"
+            onClick={() => {
+              retroAudio.play('click');
+              setScreen('NEW_SAVE');
+            }}
+            className="px-3 py-1.5 border-2 border-white/60 bg-black/35 text-[10px] text-white cursor-pointer hover:brightness-110"
+          >
+            ◀ BACK TO {isCoachMode ? 'COACH' : 'PLAYER'}
+          </button>
+          <h1 className="text-sm sm:text-xl text-[#E8C14B] rb-shadow tracking-wider">
+            CHOOSE STARTING ROSTERS
+          </h1>
+          <div className="flex items-center gap-2">
+            <TeamLogo team={activeTeam} size="xs" />
+            <span className="hidden sm:inline text-[10px] text-white/90">{activeTeam.shortName.toUpperCase()}</span>
+          </div>
+        </div>
+
+        <div className="w-full max-w-4xl mx-auto flex-1 px-4 py-6 flex flex-col justify-center gap-5">
+          <div className="text-center space-y-1.5">
+            <div className="text-[10px] text-[#38BDF8] tracking-widest">
+              {(firstName || 'PLAYER').toUpperCase()} {(lastName || '').toUpperCase()} · {activeTeam.name.toUpperCase()} · {leagueLabel}
+            </div>
+            <h2 className="text-lg sm:text-2xl text-white rb-shadow">
+              HOW DO YOU WANT TO BUILD THE LEAGUE?
+            </h2>
+            <p className="text-[10px] sm:text-[11px] text-white/85 normal-case max-w-2xl mx-auto leading-relaxed">
+              This locks in your Season 1 format. If you choose Current Rosters, Fantasy Draft is disabled. If you choose Fantasy Draft, recruiting and trades unlock after the full draft finishes.
+            </p>
+          </div>
+
+          {/* Roster Size Selector */}
+          <div className="bg-black/35 border-2 border-white/30 p-3 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div className="text-[10px] text-[#E8C14B] font-bold">ACTIVE ROSTER LIMIT</div>
+              <div className="text-[9px] text-white/75 normal-case">
+                Determines how many players each team carries on its full roster.
+              </div>
+            </div>
+            <div className="flex gap-2">
+              {([10, 12, 30] as const).map((sz) => (
+                <button
+                  key={sz}
+                  type="button"
+                  onClick={() => {
+                    retroAudio.play('click');
+                    setRosterSizeChoice(sz);
+                  }}
+                  className={`px-4 py-2 border-2 text-[10px] font-bold cursor-pointer ${
+                    rosterSizeChoice === sz
+                      ? 'bg-[#E8C14B] text-[#0B1E46] border-white rb-no-text-shadow'
+                      : 'bg-black/40 text-white border-white/30 hover:border-white/70'
+                  }`}
+                >
+                  {sz === 30 ? 'FULL 30' : `${sz}-MAN`}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <button
+              type="button"
+              onClick={() => finalizeAndCreateSave(false)}
+              className="bg-[#1B1024] border-4 border-white hover:border-[#E8C14B] p-5 text-left space-y-3 cursor-pointer shadow-[5px_5px_0_#000] transition-colors"
+            >
+              <div className="flex items-center justify-between">
+                <span className="px-2 py-0.5 bg-[#E8C14B] text-[#0B1E46] text-[9px] font-bold rb-no-text-shadow">
+                  STANDARD
+                </span>
+                <span className="text-[9px] text-white/65">IMMEDIATE KICKOFF</span>
+              </div>
+              <div className="text-base sm:text-lg text-[#E8C14B] rb-shadow">
+                CURRENT {startEra === 'NFL' ? 'NFL' : startEra === 'COLLEGE' ? 'COLLEGE' : 'HS'} ROSTERS
+              </div>
+              <p className="text-[10px] text-white/85 normal-case leading-relaxed">
+                Keep real team lineups, real starters, and authentic depth charts across the entire league. Jump straight into Week 1 (and Job Security first if Head Coach).
+              </p>
+              <div className="pt-2 text-[10px] text-[#E8C14B] font-bold">
+                SELECT CURRENT ROSTERS ▶
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => finalizeAndCreateSave(true)}
+              className="bg-[#10291B] border-4 border-[#4ADE80] hover:brightness-110 p-5 text-left space-y-3 cursor-pointer shadow-[5px_5px_0_#000] transition-all"
+            >
+              <div className="flex items-center justify-between">
+                <span className="px-2 py-0.5 bg-[#4ADE80] text-[#052E16] text-[9px] font-bold rb-no-text-shadow">
+                  SNAKE DRAFT
+                </span>
+                <span className="text-[9px] text-[#4ADE80]">{leagueLabel}</span>
+              </div>
+              <div className="text-base sm:text-lg text-[#4ADE80] rb-shadow">
+                FULL-LEAGUE FANTASY DRAFT
+              </div>
+              <p className="text-[10px] text-white/90 normal-case leading-relaxed">
+                Every team in {startEra === 'NFL' ? 'the NFL (all 32)' : startEra === 'COLLEGE' ? `${activeTeam.subdivision ?? 'FBS'} (all ${eraTeams.length})` : 'your league'} drafts a complete roster in snake order. Elite stars disappear fast — build your squad from scratch!
+              </p>
+              <div className="pt-2 text-[10px] text-[#4ADE80] font-bold">
+                START FULL FANTASY DRAFT ▶
+              </div>
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   // SCREEN A: CHOOSE TEAM GRID (within New Save Launch)
   if (screen === 'NEW_SAVE' && showTeamPicker) {
@@ -1165,61 +1311,7 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
                   </div>
                 </div>
 
-                {/* Prominent Starting Roster Selector: Current Rosters vs Fantasy Draft (NFL & College Player/Coach + HS Coach) */}
-                {!isCommissionerMode && (startEra === 'NFL' || startEra === 'COLLEGE' || isCoachMode) && (
-                  <div className="pt-2.5 border-t border-white/20 space-y-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[10px] text-[#E8C14B] font-bold tracking-wider">
-                        STARTING ROSTER ({startEra === 'NFL' ? 'NFL' : startEra === 'COLLEGE' ? 'COLLEGE' : 'HIGH SCHOOL'})
-                      </span>
-                      <span className="text-[9px] text-white/75 tracking-wider">
-                        {startWithFantasyDraft ? 'DRAFT RIGHT AFTER CREATION' : 'STANDARD LINEUPS'}
-                      </span>
-                    </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          retroAudio.play('click');
-                          setStartWithFantasyDraft(false);
-                        }}
-                        className={`p-2.5 border-2 text-left cursor-pointer ${
-                          !startWithFantasyDraft
-                            ? 'bg-[#E8C14B] text-[#0B1E46] border-white rb-no-text-shadow'
-                            : 'bg-black/30 text-white border-white/25 hover:border-white/65'
-                        }`}
-                      >
-                        <div className="text-[11px] font-bold tracking-wide">
-                          {startEra === 'NFL' ? 'CURRENT NFL ROSTERS' : startEra === 'COLLEGE' ? 'CURRENT COLLEGE ROSTERS' : 'CURRENT HS ROSTER'}
-                        </div>
-                        <div className={`text-[9px] mt-0.5 normal-case ${!startWithFantasyDraft ? 'text-[#0B1E46]/80' : 'text-white/75'}`}>
-                          Start immediately with real team rosters and depth chart.
-                        </div>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          retroAudio.play('click');
-                          setStartWithFantasyDraft(true);
-                        }}
-                        className={`p-2.5 border-2 text-left cursor-pointer ${
-                          startWithFantasyDraft
-                            ? 'bg-[#39B44A] text-white border-white'
-                            : 'bg-black/30 text-white border-white/25 hover:border-white/65'
-                        }`}
-                      >
-                        <div className="text-[11px] font-bold tracking-wide">FANTASY DRAFT</div>
-                        <div className={`text-[9px] mt-0.5 normal-case ${startWithFantasyDraft ? 'text-white/95' : 'text-white/75'}`}>
-                          {startEra === 'NFL'
-                            ? 'Snake-draft real NFL players across an 8-team league right after setup!'
-                            : startEra === 'COLLEGE'
-                              ? 'Snake-draft real CFB database stars right after setup!'
-                              : 'Redraft your HS varsity squad from scratch right after setup!'}
-                        </div>
-                      </button>
-                    </div>
-                  </div>
-                )}
+                {/* Roster choice now lives on its own dedicated full-page screen right after creation */}
               </div>
 
               {/* Card 2: POSITION & ARCHETYPE (Player) OR COACHING SCHEME (Coach) OR LEAGUE AUTHORITY (Commissioner) */}
@@ -1359,41 +1451,72 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
                   ))}
                 </div>
 
-                <div className="flex flex-col sm:flex-row items-stretch gap-2.5">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      retroAudio.play('click');
-                      setShowTeamPicker(true);
-                    }}
-                    className="flex-1 bg-black/35 hover:bg-black/50 border-2 border-white/40 hover:border-[#E8C14B] px-3.5 py-2.5 flex items-center justify-between gap-3 text-left cursor-pointer min-w-0"
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <TeamLogo team={activeTeam} size="sm" />
-                      <div className="min-w-0">
-                        <div className="text-xs sm:text-sm text-white truncate tracking-wide">
-                          {activeTeam.name.toUpperCase()}
+                {isCommissionerMode ? (
+                  <div className="bg-black/30 border-2 border-[#38BDF8]/60 px-3.5 py-2.5 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <div className="text-xs text-[#38BDF8] font-bold tracking-wide">
+                          {startEra === 'NFL'
+                            ? 'NATIONAL FOOTBALL LEAGUE (32 TEAMS)'
+                            : startEra === 'COLLEGE'
+                              ? `NCAA COLLEGE FOOTBALL (${COLLEGE_TEAMS.length} PROGRAMS)`
+                              : `${selectedState.toUpperCase()} HIGH SCHOOL ASSOCIATION`}
                         </div>
-                        <div className="text-[10px] text-[#E8C14B] truncate mt-0.5">
-                          {activeTeam.era === 'NFL'
-                            ? formatDivisionTitle(activeTeam.conference, activeTeam.division)
-                            : `${activeTeam.conference.toUpperCase()} · ${activeTeam.division.toUpperCase()}`}
+                        <div className="text-[9px] text-white/75 normal-case mt-0.5">
+                          Commissioner oversees the entire league — no single team required.
                         </div>
                       </div>
+                      {startEra === 'HIGH_SCHOOL' && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            retroAudio.play('click');
+                            setShowStateGrid(true);
+                          }}
+                          className="px-3 py-1.5 border border-[#38BDF8] bg-[#0B1E46] text-[9px] text-[#38BDF8] cursor-pointer hover:brightness-110"
+                        >
+                          STATE: {selectedState.toUpperCase()} ▸
+                        </button>
+                      )}
                     </div>
-                    <span className="text-[10px] text-[#E8C14B] shrink-0 px-2 py-1 bg-black/40 border border-[#E8C14B]/50">
-                      CHANGE ▸
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleRandomizeTeam(startEra)}
-                    className="px-4 py-2.5 border-t-2 border-l-2 border-b-2 border-r-2 border-b-black/60 border-r-black/60 text-[10px] text-[#E8C14B] cursor-pointer hover:brightness-110 shrink-0"
-                    style={bevelTileStyle}
-                  >
-                    RND TEAM
-                  </button>
-                </div>
+                  </div>
+                ) : (
+                  <div className="flex flex-col sm:flex-row items-stretch gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        retroAudio.play('click');
+                        setShowTeamPicker(true);
+                      }}
+                      className="flex-1 bg-black/35 hover:bg-black/50 border-2 border-white/40 hover:border-[#E8C14B] px-3.5 py-2.5 flex items-center justify-between gap-3 text-left cursor-pointer min-w-0"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <TeamLogo team={activeTeam} size="sm" />
+                        <div className="min-w-0">
+                          <div className="text-xs sm:text-sm text-white truncate tracking-wide">
+                            {activeTeam.name.toUpperCase()}
+                          </div>
+                          <div className="text-[10px] text-[#E8C14B] truncate mt-0.5">
+                            {activeTeam.era === 'NFL'
+                              ? formatDivisionTitle(activeTeam.conference, activeTeam.division)
+                              : `${activeTeam.conference.toUpperCase()} · ${activeTeam.division.toUpperCase()}`}
+                          </div>
+                        </div>
+                      </div>
+                      <span className="text-[10px] text-[#E8C14B] shrink-0 px-2 py-1 bg-black/40 border border-[#E8C14B]/50">
+                        CHANGE ▸
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleRandomizeTeam(startEra)}
+                      className="px-4 py-2.5 border-t-2 border-l-2 border-b-2 border-r-2 border-b-black/60 border-r-black/60 text-[10px] text-[#E8C14B] cursor-pointer hover:brightness-110 shrink-0"
+                      style={bevelTileStyle}
+                    >
+                      RND TEAM
+                    </button>
+                  </div>
+                )}
               </div>
 
               {/* Card 4: GAME OPTIONS */}
@@ -1562,9 +1685,7 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
             <span>
               {isCommissionerMode
                 ? 'OPEN LEAGUE OFFICE'
-                : isCoachMode
-                  ? 'HIRE COACH & START'
-                  : 'START CAREER'}
+                : 'NEXT: CHOOSE ROSTERS'}
             </span>
             <PixelPlayArrow color="#0B1E46" size={12} />
           </button>

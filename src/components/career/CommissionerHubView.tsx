@@ -17,8 +17,12 @@ import {
 import { REAL_ROSTERS_BY_TEAM } from '../../data/realRosters';
 import {
   advanceCommissionerWeek,
+  forceCommissionerGameOutcome,
+  generateCommissionerBoxScore,
   generateCommissionerWeekFixtures,
   recordCommissionerLiveGame,
+  simCommissionerFullSeason,
+  simCommissionerWeeks,
   updateCommissionerRules,
 } from '../../engine/careerEngine';
 import { buildDefaultFieldConfig } from '../../engine/fieldDesigner';
@@ -52,7 +56,11 @@ export const CommissionerHubView: React.FC<CommissionerHubViewProps> = ({
   const [commTab, setCommTab] = useState<CommTab>('WATCH_GAMES');
   const [standingsSearch, setStandingsSearch] = useState('');
   const [selectedConfFilter, setSelectedConfFilter] = useState<string>('ALL');
-  const [statLeaderFilter, setStatLeaderFilter] = useState<'PASS' | 'RUSH' | 'REC'>('PASS');
+  const [statLeaderFilter, setStatLeaderFilter] = useState<'PASS' | 'RUSH' | 'REC' | 'DEF'>('PASS');
+  const [selectedBoxScoreFix, setSelectedBoxScoreFix] = useState<CommissionerFixture | null>(null);
+  const [forceTargetFix, setForceTargetFix] = useState<CommissionerFixture | null>(null);
+  const [forceAwayPts, setForceAwayPts] = useState<number>(24);
+  const [forceHomePts, setForceHomePts] = useState<number>(27);
   const [liveWatch, setLiveWatch] = useState<{
     fixture: CommissionerFixture;
     snapshot: RetroBowlSaveSnapshot;
@@ -68,11 +76,18 @@ export const CommissionerHubView: React.FC<CommissionerHubViewProps> = ({
     capMultiplier: 1.0,
     overtimeMode: era === 'COLLEGE' ? ('COLLEGE' as const) : ('NFL' as const),
     pointSpreadsEnabled: era !== 'HIGH_SCHOOL',
+    salaryCapEnabled: true,
+    transferPortalEnabled: era === 'COLLEGE',
+    scoringBoostPct: 0,
+    upsetChaosLevel: 'NORMAL' as const,
     teamOvrOverrides: {},
+    playerStats: {},
+    completedFixturesHistory: [],
     rulesLog: [],
   };
   const overrides = cfg.teamOvrOverrides ?? {};
   const fixtures = save.commissionerFixtures ?? [];
+  const completedHistory = cfg.completedFixturesHistory ?? [];
   const anchorTeam = getTeamByIdForEra(save.teamId, era, save.selectedState);
 
   const eraTeamsPool = useMemo(() => {
@@ -124,37 +139,78 @@ export const CommissionerHubView: React.FC<CommissionerHubViewProps> = ({
       });
   }, [eraTeamsPool, standingsSearch, selectedConfFilter, save.standings, overrides]);
 
-  // Deterministic League Stat Leaders driven by actual team pointsFor + real roster stars
+  // Live League Stat Leaders accumulated from REAL game box scores & player database names
   const leagueStatLeaders = useMemo(() => {
-    const posTarget = statLeaderFilter === 'PASS' ? 'QB' : statLeaderFilter === 'RUSH' ? 'RB' : 'WR';
-    const weeksPlayed = Math.max(1, save.week - 1);
-    return standingsList.slice(0, 18).map((entry, idx) => {
+    const statMap = cfg.playerStats ?? {};
+    const allStats = Object.values(statMap);
+
+    if (allStats.length > 0) {
+      const sorted = [...allStats]
+        .filter((p) => {
+          if (statLeaderFilter === 'PASS') return p.passAtt > 0;
+          if (statLeaderFilter === 'RUSH') return p.rushAtt > 0;
+          if (statLeaderFilter === 'REC') return p.rec > 0;
+          return p.tackles > 0 || p.sacks > 0 || p.defInt > 0;
+        })
+        .sort((a, b) => {
+          if (statLeaderFilter === 'PASS') return b.passYds - a.passYds;
+          if (statLeaderFilter === 'RUSH') return b.rushYds - a.rushYds;
+          if (statLeaderFilter === 'REC') return b.recYds - a.recYds;
+          return b.tackles + b.sacks * 5 + b.defInt * 8 - (a.tackles + a.sacks * 5 + a.defInt * 8);
+        })
+        .slice(0, 24);
+
+      return sorted.map((p, idx) => ({
+        rank: idx + 1,
+        playerName: p.name,
+        pos: p.position,
+        team: getTeamByIdForEra(p.teamId, era, save.selectedState),
+        games: p.games,
+        summary:
+          statLeaderFilter === 'PASS'
+            ? `${p.passYds.toLocaleString()} YDS · ${p.passTd} TD · ${p.passInt} INT`
+            : statLeaderFilter === 'RUSH'
+              ? `${p.rushYds.toLocaleString()} YDS · ${p.rushTd} TD · ${p.rushAtt} CAR`
+              : statLeaderFilter === 'REC'
+                ? `${p.recYds.toLocaleString()} YDS · ${p.recTd} TD · ${p.rec} REC`
+                : `${p.tackles} TKL · ${p.sacks} SCK · ${p.defInt} INT`,
+      }));
+    }
+
+    // Empty pre-kickoff fallback showing top database stars at 0 stats until games happen
+    const posTarget =
+      statLeaderFilter === 'PASS' ? 'QB' : statLeaderFilter === 'RUSH' ? 'RB' : statLeaderFilter === 'REC' ? 'WR' : 'LB';
+    return standingsList.slice(0, 14).map((entry, idx) => {
       const realRoster = REAL_ROSTERS_BY_TEAM[entry.team.id] ?? [];
-      const star =
-        realRoster.find((p) => p.p === posTarget && p.f !== 'TBD') ??
-        realRoster[0];
-      const playerName = star ? `${star.f} ${star.l}` : `${entry.team.shortName} ${posTarget}1`;
-      const ratingBoost = star ? star.r : Math.max(3, Math.round(entry.effOff / 2));
-      const pf = Math.max(weeksPlayed * 14, entry.row.pointsFor);
-      const yards =
-        statLeaderFilter === 'PASS'
-          ? Math.round(pf * 11.4 + ratingBoost * 110 + weeksPlayed * 95)
-          : statLeaderFilter === 'RUSH'
-            ? Math.round(pf * 4.8 + ratingBoost * 62 + weeksPlayed * 42)
-            : Math.round(pf * 4.5 + ratingBoost * 58 + weeksPlayed * 40);
-      const tds =
-        statLeaderFilter === 'PASS'
-          ? Math.max(weeksPlayed, Math.round(pf / 11.5 + ratingBoost * 0.7))
-          : Math.max(1, Math.round(pf / 24 + ratingBoost * 0.4));
+      const star = realRoster.find((p) => p.p === posTarget && p.f !== 'TBD') ?? realRoster[0];
       return {
         rank: idx + 1,
-        playerName,
+        playerName: star ? `${star.f} ${star.l}` : `${entry.team.shortName} ${posTarget}1`,
+        pos: posTarget,
         team: entry.team,
-        yards,
-        tds,
+        games: 0,
+        summary: '0 YDS · 0 TD (PLAY OR SIM)',
       };
     });
-  }, [standingsList, statLeaderFilter, save.week]);
+  }, [cfg.playerStats, statLeaderFilter, era, save.selectedState, standingsList]);
+
+  const openFixtureBoxScore = (fix: CommissionerFixture) => {
+    retroAudio.play('click');
+    if (fix.boxScore) {
+      setSelectedBoxScoreFix(fix);
+      return;
+    }
+    const awayT = getTeamByIdForEra(fix.awayTeamId, era, save.selectedState);
+    const homeT = getTeamByIdForEra(fix.homeTeamId, era, save.selectedState);
+    const synth = generateCommissionerBoxScore(
+      awayT,
+      homeT,
+      fix.awayScore ?? 0,
+      fix.homeScore ?? 0,
+      cfg.scoringBoostPct ?? 0
+    );
+    setSelectedBoxScoreFix({ ...fix, boxScore: synth });
+  };
 
   const handleLaunchWatchGame = (fixture: CommissionerFixture) => {
     retroAudio.play('click');
@@ -351,16 +407,38 @@ export const CommissionerHubView: React.FC<CommissionerHubViewProps> = ({
           ))}
         </div>
 
-        <button
-          type="button"
-          onClick={() => {
-            retroAudio.play('success');
-            onUpdateSave(advanceCommissionerWeek(save));
-          }}
-          className="rb-pixel-btn bg-[#39B44A] text-[#E8C14B] px-5 py-2 text-[9px] rb-no-text-shadow"
-        >
-          {save.week < save.totalWeeks ? `SIM & ADVANCE TO WK ${save.week + 1} ▶` : 'CROWN CHAMPION & NEXT SEASON ▶'}
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              retroAudio.play('success');
+              onUpdateSave(simCommissionerWeeks(save, 4));
+            }}
+            className="rb-pixel-btn bg-[#2855FF] text-white px-3.5 py-2 text-[8px]"
+          >
+            SIM 4 WKS
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              retroAudio.play('starrating');
+              onUpdateSave(simCommissionerFullSeason(save));
+            }}
+            className="rb-pixel-btn bg-[#7C3AED] text-white px-3.5 py-2 text-[8px]"
+          >
+            SIM SEASON
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              retroAudio.play('success');
+              onUpdateSave(advanceCommissionerWeek(save));
+            }}
+            className="rb-pixel-btn bg-[#39B44A] text-[#E8C14B] px-5 py-2 text-[9px] rb-no-text-shadow"
+          >
+            {save.week < save.totalWeeks ? `SIM TO WK ${save.week + 1} ▶` : 'CROWN CHAMP ▶'}
+          </button>
+        </div>
       </div>
 
       {/* TAB 1: WATCH LIVE LEAGUE GAMES */}
@@ -438,14 +516,36 @@ export const CommissionerHubView: React.FC<CommissionerHubViewProps> = ({
                           {fix.played ? fix.homeScore : ''}
                         </span>
                       </div>
-                      {!fix.played && (
+                      {fix.played ? (
                         <button
                           type="button"
-                          onClick={() => handleLaunchWatchGame(fix)}
-                          className="rb-pixel-btn bg-[#39B44A] text-white w-full py-1.5 text-[8px]"
+                          onClick={() => openFixtureBoxScore(fix)}
+                          className="rb-pixel-btn bg-[#2855FF] text-white w-full py-1.5 text-[8px]"
                         >
-                          WATCH LIVE ▶
+                          VIEW BOX SCORE
                         </button>
+                      ) : (
+                        <div className="grid grid-cols-3 gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => handleLaunchWatchGame(fix)}
+                            className="col-span-2 rb-pixel-btn bg-[#39B44A] text-white py-1.5 text-[8px]"
+                          >
+                            WATCH LIVE ▶
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              retroAudio.play('click');
+                              setForceAwayPts(21);
+                              setForceHomePts(24);
+                              setForceTargetFix(fix);
+                            }}
+                            className="rb-pixel-btn bg-[#E8C14B] text-black py-1.5 text-[7px] rb-no-text-shadow"
+                          >
+                            FORCE
+                          </button>
+                        </div>
                       )}
                     </div>
                   );
@@ -455,6 +555,34 @@ export const CommissionerHubView: React.FC<CommissionerHubViewProps> = ({
           </div>
 
           <div className="lg:col-span-4 space-y-4">
+            {completedHistory.length > 0 && (
+              <WireBox
+                title={`RECENT FINALS (${completedHistory.length})`}
+                stageBg="#392751"
+                className="bg-[#2E1A39]/90 space-y-1.5 max-h-60 overflow-y-auto"
+              >
+                <div className="text-[7px] text-[#38BDF8] mb-1">CLICK ANY GAME FOR BOX SCORE</div>
+                {completedHistory.slice(0, 14).map((histFix) => {
+                  const away = getTeamByIdForEra(histFix.awayTeamId, era, save.selectedState);
+                  const home = getTeamByIdForEra(histFix.homeTeamId, era, save.selectedState);
+                  return (
+                    <button
+                      key={`hist_${histFix.id}`}
+                      type="button"
+                      onClick={() => openFixtureBoxScore(histFix)}
+                      className="w-full text-left border border-white/25 bg-[#1D0F26] hover:border-[#E8C14B] px-2 py-1.5 flex items-center justify-between gap-2 text-[7px] cursor-pointer"
+                    >
+                      <span className="text-white/60 shrink-0">W{histFix.week}</span>
+                      <span className="truncate flex-1">
+                        {away.shortName} <b className="text-[#E8C14B]">{histFix.awayScore}</b> @ {home.shortName} <b className="text-[#E8C14B]">{histFix.homeScore}</b>
+                      </span>
+                      <span className="text-[#38BDF8] shrink-0">BOX</span>
+                    </button>
+                  );
+                })}
+              </WireBox>
+            )}
+
             <WireBox
               title="LEAGUE WIRE & NEWS"
               stageBg="#392751"
@@ -602,16 +730,17 @@ export const CommissionerHubView: React.FC<CommissionerHubViewProps> = ({
 
           <div className="lg:col-span-5">
             <WireBox
-              title="LEAGUE STAT LEADERS"
+              title="LIVE STAT LEADERS (REAL PLAYERS)"
               stageBg="#392751"
               className="bg-[#2E1A39]/90 space-y-3"
             >
-              <div className="grid grid-cols-3 gap-1.5">
+              <div className="grid grid-cols-4 gap-1">
                 {(
                   [
-                    { id: 'PASS', label: 'PASSING' },
-                    { id: 'RUSH', label: 'RUSHING' },
-                    { id: 'REC', label: 'RECEIVING' },
+                    { id: 'PASS', label: 'PASS' },
+                    { id: 'RUSH', label: 'RUSH' },
+                    { id: 'REC', label: 'REC' },
+                    { id: 'DEF', label: 'DEF' },
                   ] as const
                 ).map((st) => (
                   <button
@@ -632,7 +761,7 @@ export const CommissionerHubView: React.FC<CommissionerHubViewProps> = ({
               <div className="space-y-1.5 max-h-[55vh] overflow-y-auto pr-1">
                 {leagueStatLeaders.map((ld) => (
                   <div
-                    key={`${ld.team.id}_${ld.rank}`}
+                    key={`${ld.team.id}_${ld.playerName}_${ld.rank}`}
                     className="flex items-center justify-between gap-2 text-[8px] py-1 border-b border-white/15"
                   >
                     <div className="flex items-center gap-2 min-w-0">
@@ -640,11 +769,13 @@ export const CommissionerHubView: React.FC<CommissionerHubViewProps> = ({
                       <TeamLogo team={ld.team} size="xs" />
                       <div className="min-w-0">
                         <div className="text-white truncate">{ld.playerName.toUpperCase()}</div>
-                        <div className="text-[6px] text-white/60">{ld.team.shortName}</div>
+                        <div className="text-[6px] text-white/60">
+                          {ld.team.shortName} · {ld.pos} · {ld.games}G
+                        </div>
                       </div>
                     </div>
-                    <span className="tabular-nums text-[#4ADE80] shrink-0">
-                      {ld.yards.toLocaleString()} YDS · {ld.tds} TD
+                    <span className="tabular-nums text-[#4ADE80] text-[7px] shrink-0 text-right">
+                      {ld.summary}
                     </span>
                   </div>
                 ))}
@@ -756,20 +887,20 @@ export const CommissionerHubView: React.FC<CommissionerHubViewProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 border-b border-white/20 pb-3">
                 <div className="space-y-1.5">
                   <div className="text-[8px] text-white">OVERTIME FORMAT</div>
-                  <div className="grid grid-cols-2 gap-1.5">
-                    {(['NFL', 'COLLEGE'] as const).map((ot) => (
+                  <div className="grid grid-cols-3 gap-1">
+                    {(['NFL', 'COLLEGE', 'SHOOTOUT'] as const).map((ot) => (
                       <button
                         key={ot}
                         type="button"
                         onClick={() =>
                           handleRuleVote(
                             `${ot} OVERTIME FORMAT`,
-                            `League adopted ${ot === 'COLLEGE' ? 'college alternating shootout' : 'NFL guaranteed possession'} OT rules.`,
+                            `League adopted ${ot === 'SHOOTOUT' ? 'wild shootout OT (+7/+6 bursts)' : ot === 'COLLEGE' ? 'college alternating shootout' : 'NFL guaranteed possession'} OT rules.`,
                             {},
                             { overtimeMode: ot }
                           )
                         }
-                        className={`rb-pixel-btn py-2 text-[8px] ${
+                        className={`rb-pixel-btn py-2 text-[7px] ${
                           cfg.overtimeMode === ot
                             ? 'bg-[#38BDF8] text-[#0B1E46] rb-no-text-shadow'
                             : 'bg-[#1D0F26] text-white'
@@ -869,7 +1000,7 @@ export const CommissionerHubView: React.FC<CommissionerHubViewProps> = ({
               </div>
 
               {/* Cap / NIL Scaling */}
-              <div className="space-y-1.5">
+              <div className="space-y-1.5 border-b border-white/20 pb-3">
                 <div className="text-[8px] text-white">
                   {era === 'NFL' ? 'SALARY CAP MULTIPLIER' : era === 'COLLEGE' ? 'NIL BUDGET MULTIPLIER' : 'PROGRAM BUDGET'}
                 </div>
@@ -897,6 +1028,106 @@ export const CommissionerHubView: React.FC<CommissionerHubViewProps> = ({
                   ))}
                 </div>
               </div>
+
+              {/* Sandbox Experiment Controls: Scoring Boost, Upset Chaos, Salary Cap / Portal */}
+              <div className="space-y-3 pt-1">
+                <div className="text-[8px] text-[#38BDF8]">SANDBOX EXPERIMENT SLIDERS</div>
+
+                <label className="block space-y-1 text-[8px]">
+                  <div className="flex justify-between">
+                    <span className="text-white">OFFENSIVE SCORING BOOST</span>
+                    <span className="text-[#E8C14B] tabular-nums">
+                      {(cfg.scoringBoostPct ?? 0) >= 0 ? `+${cfg.scoringBoostPct ?? 0}%` : `${cfg.scoringBoostPct}%`}
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={-30}
+                    max={50}
+                    step={5}
+                    value={cfg.scoringBoostPct ?? 0}
+                    onChange={(e) => {
+                      const v = Number(e.target.value);
+                      onUpdateSave(
+                        updateCommissionerRules(save, {
+                          configPatch: { scoringBoostPct: v },
+                          ruleTitle: `SCORING BOOST ${v >= 0 ? `+${v}%` : `${v}%`}`,
+                          ruleSummary: `All simulated scores and box score yardage tuned by ${v >= 0 ? `+${v}%` : `${v}%`}.`,
+                        })
+                      );
+                    }}
+                    className="w-full accent-[#E8C14B] cursor-pointer"
+                  />
+                </label>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-1.5">
+                    <div className="text-[8px] text-white">UPSET / PARITY CHAOS</div>
+                    <div className="grid grid-cols-3 gap-1">
+                      {(['LOW', 'NORMAL', 'CHAOS'] as const).map((lvl) => (
+                        <button
+                          key={lvl}
+                          type="button"
+                          onClick={() =>
+                            handleRuleVote(
+                              `PARITY LEVEL: ${lvl}`,
+                              lvl === 'CHAOS'
+                                ? 'Wild upsets activated — anyone can beat anyone.'
+                                : `League parity variance set to ${lvl}.`,
+                              {},
+                              { upsetChaosLevel: lvl }
+                            )
+                          }
+                          className={`rb-pixel-btn py-1.5 text-[7px] ${
+                            (cfg.upsetChaosLevel ?? 'NORMAL') === lvl
+                              ? 'bg-[#C82323] text-white'
+                              : 'bg-[#1D0F26] text-white'
+                          }`}
+                        >
+                          {lvl}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="text-[8px] text-white">
+                      {era === 'COLLEGE' ? 'TRANSFER PORTAL' : 'HARD SALARY CAP'}
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {([true, false] as const).map((on) => (
+                        <button
+                          key={String(on)}
+                          type="button"
+                          onClick={() =>
+                            handleRuleVote(
+                              era === 'COLLEGE'
+                                ? `TRANSFER PORTAL ${on ? 'OPEN' : 'FROZEN'}`
+                                : `SALARY CAP ${on ? 'ENABLED' : 'ABOLISHED'}`,
+                              era === 'COLLEGE'
+                                ? `College transfer portal rules ${on ? 'active' : 'disabled'}.`
+                                : on
+                                  ? 'Salary cap parity enforced across franchises.'
+                                  : 'No salary cap — powerhouse teams dominate wider.',
+                              {},
+                              era === 'COLLEGE' ? { transferPortalEnabled: on } : { salaryCapEnabled: on }
+                            )
+                          }
+                          className={`rb-pixel-btn py-1.5 text-[7px] ${
+                            (era === 'COLLEGE'
+                              ? (cfg.transferPortalEnabled ?? true)
+                              : (cfg.salaryCapEnabled ?? true)) === on
+                              ? 'bg-[#39B44A] text-white'
+                              : 'bg-[#1D0F26] text-white'
+                          }`}
+                        >
+                          {on ? 'ON' : 'OFF'}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </div>
             </WireBox>
           </div>
 
@@ -920,6 +1151,178 @@ export const CommissionerHubView: React.FC<CommissionerHubViewProps> = ({
           </div>
         </div>
       )}
+      {/* BOX SCORE MODAL */}
+      {selectedBoxScoreFix && selectedBoxScoreFix.boxScore && (() => {
+        const bs = selectedBoxScoreFix.boxScore!;
+        const awayT = getTeamByIdForEra(selectedBoxScoreFix.awayTeamId, era, save.selectedState);
+        const homeT = getTeamByIdForEra(selectedBoxScoreFix.homeTeamId, era, save.selectedState);
+        return (
+          <div className="fixed inset-0 z-50 bg-black/90 flex items-center justify-center p-2 sm:p-4 select-none">
+            <div className="w-full max-w-4xl max-h-[90vh] bg-[#24132E] border-4 border-[#E8C14B] shadow-[0_10px_0_#000] flex flex-col overflow-hidden">
+              <div className="bg-[#180C20] border-b-2 border-[#715586] px-4 py-3 flex items-center justify-between gap-2 shrink-0">
+                <div className="flex items-center gap-3">
+                  <TeamLogo team={awayT} size="xs" />
+                  <span className="text-xs sm:text-sm text-[#E8C14B] rb-shadow">
+                    {awayT.shortName} {selectedBoxScoreFix.awayScore} — {homeT.shortName} {selectedBoxScoreFix.homeScore}
+                  </span>
+                  <TeamLogo team={homeT} size="xs" />
+                  <span className="text-[7px] text-[#4ADE80]">WK {selectedBoxScoreFix.week} FINAL</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSelectedBoxScoreFix(null)}
+                  className="rb-pixel-btn bg-[#C82323] text-white px-3 py-1.5 text-[8px]"
+                >
+                  CLOSE
+                </button>
+              </div>
+
+              <div className="flex-1 min-h-0 overflow-y-auto p-3 sm:p-4 space-y-4">
+                {/* Linescore */}
+                <div className="border-2 border-white/40 bg-[#1A0E24] p-2.5 overflow-x-auto">
+                  <table className="w-full text-[8px] tabular-nums">
+                    <thead>
+                      <tr className="text-[#E8C14B] border-b border-white/20">
+                        <th className="text-left py-1">TEAM</th>
+                        <th className="text-center py-1">Q1</th>
+                        <th className="text-center py-1">Q2</th>
+                        <th className="text-center py-1">Q3</th>
+                        <th className="text-center py-1">Q4</th>
+                        <th className="text-center py-1">TOT</th>
+                        <th className="text-center py-1">YDS</th>
+                        <th className="text-center py-1">TO</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr className="border-b border-white/10">
+                        <td className="py-1.5 flex items-center gap-1.5"><TeamLogo team={awayT} size="xs" />{awayT.name.toUpperCase()}</td>
+                        {bs.awayQuarters.map((q, i) => <td key={i} className="text-center">{q}</td>)}
+                        <td className="text-center text-[#E8C14B] font-bold">{selectedBoxScoreFix.awayScore}</td>
+                        <td className="text-center text-[#38BDF8]">{bs.awayTotalYds}</td>
+                        <td className="text-center text-[#F87171]">{bs.awayTurnovers}</td>
+                      </tr>
+                      <tr>
+                        <td className="py-1.5 flex items-center gap-1.5"><TeamLogo team={homeT} size="xs" />{homeT.name.toUpperCase()}</td>
+                        {bs.homeQuarters.map((q, i) => <td key={i} className="text-center">{q}</td>)}
+                        <td className="text-center text-[#E8C14B] font-bold">{selectedBoxScoreFix.homeScore}</td>
+                        <td className="text-center text-[#38BDF8]">{bs.homeTotalYds}</td>
+                        <td className="text-center text-[#F87171]">{bs.homeTurnovers}</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* MVP Banner */}
+                <div className="border-2 border-[#4ADE80] bg-[#10261A] px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[8px]">
+                  <span className="text-[#4ADE80]">PLAYER OF THE GAME: <b className="text-white">{bs.mvpName.toUpperCase()}</b></span>
+                  <span className="text-[#E8C14B] tabular-nums">{bs.mvpLine}</span>
+                </div>
+
+                {/* Team Box Lines */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {([
+                    { team: awayT, players: bs.awayPlayers },
+                    { team: homeT, players: bs.homePlayers },
+                  ]).map(({ team, players }) => (
+                    <div key={team.id} className="border-2 border-white/30 bg-[#1D0F26] p-2.5 space-y-1.5">
+                      <div className="flex items-center gap-2 text-[8px] text-[#E8C14B] border-b border-white/20 pb-1">
+                        <TeamLogo team={team} size="xs" />
+                        <span>{team.name.toUpperCase()} STATS</span>
+                      </div>
+                      {players.map((p) => (
+                        <div key={p.id} className="flex items-center justify-between gap-2 text-[7px] py-0.5 border-b border-white/10 last:border-b-0">
+                          <span className="text-white truncate">
+                            <b className="text-[#38BDF8] mr-1">{p.position}</b>
+                            {p.name.toUpperCase()}
+                          </span>
+                          <span className="text-[#4ADE80] tabular-nums shrink-0 text-right">
+                            {p.position === 'QB'
+                              ? `${p.passComp}/${p.passAtt} ${p.passYds}Y ${p.passTd}TD ${p.passInt}I`
+                              : p.position === 'RB'
+                                ? `${p.rushAtt}C ${p.rushYds}Y ${p.rushTd}TD`
+                                : p.position === 'WR' || p.position === 'TE'
+                                  ? `${p.rec}R ${p.recYds}Y ${p.recTd}TD`
+                                  : `${p.tackles || 0}T ${p.sacks || 0}S ${p.defInt || 0}I`}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  ))}
+                </div>
+
+                {/* Scoring Log */}
+                <div className="border-2 border-white/25 bg-[#1A0E24] p-2.5 space-y-1">
+                  <div className="text-[8px] text-[#E8C14B] pb-1 border-b border-white/15">SCORING LOG</div>
+                  {bs.scoringLog.map((line, i) => (
+                    <div key={i} className="text-[7px] text-white/85 normal-case leading-relaxed">
+                      • {line}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* FORCE SCORE MODAL */}
+      {forceTargetFix && (() => {
+        const awayT = getTeamByIdForEra(forceTargetFix.awayTeamId, era, save.selectedState);
+        const homeT = getTeamByIdForEra(forceTargetFix.homeTeamId, era, save.selectedState);
+        return (
+          <div className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-4 select-none">
+            <div className="w-full max-w-md bg-[#24132E] border-4 border-[#E8C14B] p-4 space-y-4 shadow-[0_8px_0_#000]">
+              <div className="text-xs text-[#E8C14B] rb-shadow">COMMISSIONER RULING: SET SCORE</div>
+              <div className="grid grid-cols-2 gap-3 text-[8px]">
+                <label className="space-y-1 block">
+                  <div className="flex items-center gap-1.5"><TeamLogo team={awayT} size="xs" /><span>{awayT.shortName}</span></div>
+                  <input
+                    type="number"
+                    min={0}
+                    max={99}
+                    value={forceAwayPts}
+                    onChange={(e) => setForceAwayPts(Number(e.target.value))}
+                    className="w-full bg-[#1D0F26] border-2 border-white px-2 py-2 text-center text-sm text-[#E8C14B]"
+                  />
+                </label>
+                <label className="space-y-1 block">
+                  <div className="flex items-center gap-1.5"><TeamLogo team={homeT} size="xs" /><span>{homeT.shortName}</span></div>
+                  <input
+                    type="number"
+                    min={0}
+                    max={99}
+                    value={forceHomePts}
+                    onChange={(e) => setForceHomePts(Number(e.target.value))}
+                    className="w-full bg-[#1D0F26] border-2 border-white px-2 py-2 text-center text-sm text-[#E8C14B]"
+                  />
+                </label>
+              </div>
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setForceTargetFix(null)}
+                  className="rb-pixel-btn bg-[#4A325A] text-white px-4 py-2 text-[8px]"
+                >
+                  CANCEL
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    retroAudio.play('success');
+                    onUpdateSave(
+                      forceCommissionerGameOutcome(save, forceTargetFix.id, forceAwayPts, forceHomePts)
+                    );
+                    setForceTargetFix(null);
+                  }}
+                  className="rb-pixel-btn bg-[#39B44A] text-white px-4 py-2 text-[8px]"
+                >
+                  FINALIZE &amp; UPDATE STATS
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 };

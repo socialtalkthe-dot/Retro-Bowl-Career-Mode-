@@ -432,16 +432,120 @@ export function generateIncomingTradeOffers(save: CareerSave): IncomingTradeOffe
   return offers;
 }
 
+export function getFantasyDraftLeagueTeams(save: CareerSave): LeagueTeam[] {
+  const safeEra = save.era === 'RETIRED' ? 'NFL' : save.era;
+  const allEraTeams = getTeamsForEra(safeEra, save.selectedState);
+  const myTeam = allEraTeams.find((t) => t.id === save.teamId) ?? allEraTeams[0];
+  if (safeEra === 'NFL') {
+    return allEraTeams;
+  }
+  if (safeEra === 'COLLEGE') {
+    const mySub = myTeam?.subdivision ?? 'FBS';
+    const subTeams = allEraTeams.filter((t) => (t.subdivision ?? 'FBS') === mySub);
+    return subTeams.length >= 8 ? subTeams : allEraTeams;
+  }
+  // High school: draft against everyone in the same state division/league (capped at 64 for snappiness)
+  const sameDiv = allEraTeams.filter((t) => t.division === myTeam?.division);
+  const pool = sameDiv.length >= 8 ? sameDiv : allEraTeams;
+  if (pool.length <= 64) return pool;
+  const others = pool.filter((t) => t.id !== myTeam?.id).slice(0, 63);
+  return myTeam ? [myTeam, ...others] : pool.slice(0, 64);
+}
+
+export const FANTASY_DRAFT_ROUND_OPTIONS: ReadonlyArray<10 | 12 | 30> = [10, 12, 30];
+
+export function getFantasyRosterTargets(numRounds: number): Array<{ pos: Position; target: number }> {
+  if (numRounds <= 10) {
+    return [
+      { pos: 'QB', target: 1 },
+      { pos: 'RB', target: 1 },
+      { pos: 'WR', target: 2 },
+      { pos: 'TE', target: 1 },
+      { pos: 'OL', target: 1 },
+      { pos: 'DL', target: 1 },
+      { pos: 'LB', target: 1 },
+      { pos: 'DB', target: 1 },
+      { pos: 'K', target: 1 },
+      { pos: 'P', target: 0 },
+    ];
+  }
+  if (numRounds <= 12) {
+    return [
+      { pos: 'QB', target: 1 },
+      { pos: 'RB', target: 1 },
+      { pos: 'WR', target: 2 },
+      { pos: 'TE', target: 1 },
+      { pos: 'OL', target: 2 },
+      { pos: 'DL', target: 1 },
+      { pos: 'LB', target: 1 },
+      { pos: 'DB', target: 1 },
+      { pos: 'K', target: 1 },
+      { pos: 'P', target: 1 },
+    ];
+  }
+  if (numRounds >= 28) {
+    return [
+      { pos: 'QB', target: 2 },
+      { pos: 'RB', target: 3 },
+      { pos: 'WR', target: 4 },
+      { pos: 'TE', target: 2 },
+      { pos: 'OL', target: 5 },
+      { pos: 'DL', target: 4 },
+      { pos: 'LB', target: 4 },
+      { pos: 'DB', target: 4 },
+      { pos: 'K', target: 1 },
+      { pos: 'P', target: 1 },
+    ];
+  }
+  // Proportional fallback for intermediate round counts
+  const scale = numRounds / 12;
+  return [
+    { pos: 'QB', target: Math.max(1, Math.round(1 * scale)) },
+    { pos: 'RB', target: Math.max(1, Math.round(1.1 * scale)) },
+    { pos: 'WR', target: Math.max(2, Math.round(1.8 * scale)) },
+    { pos: 'TE', target: Math.max(1, Math.round(0.9 * scale)) },
+    { pos: 'OL', target: Math.max(1, Math.round(1.9 * scale)) },
+    { pos: 'DL', target: Math.max(1, Math.round(1.5 * scale)) },
+    { pos: 'LB', target: Math.max(1, Math.round(1.4 * scale)) },
+    { pos: 'DB', target: Math.max(1, Math.round(1.6 * scale)) },
+    { pos: 'K', target: 1 },
+    { pos: 'P', target: 1 },
+  ];
+}
+
+export function getFullRosterRoundDefault(save: CareerSave): number {
+  const baseLimit = Number(save.rosterLimit);
+  if (baseLimit === 10 || baseLimit === 12 || baseLimit === 30) {
+    return baseLimit;
+  }
+  return 12;
+}
+
 export function initFantasyDraft(
   save: CareerSave,
   userSlot = 0,
-  numTeams = 8,
+  numTeamsOverride?: number,
   numRounds = 12
 ): FantasyDraftState {
   const safeEra = save.era === 'RETIRED' ? 'NFL' : save.era;
-  const allTeams = getTeamsForEra(safeEra, save.selectedState);
-  const myTeam = allTeams.find((t) => t.id === save.teamId) ?? allTeams[0];
-  const others = allTeams.filter((t) => t.id !== myTeam.id).slice(0, numTeams - 1);
+  const leagueTeams = getFantasyDraftLeagueTeams(save);
+  const myTeam = leagueTeams.find((t) => t.id === save.teamId) ?? leagueTeams[0];
+  const desiredCount =
+    typeof numTeamsOverride === 'number' && numTeamsOverride >= 2
+      ? Math.min(leagueTeams.length, numTeamsOverride)
+      : leagueTeams.length;
+  const others = leagueTeams.filter((t) => t.id !== myTeam.id).slice(0, Math.max(1, desiredCount - 1));
+  const numTeams = 1 + others.length;
+
+  // Shuffle CPU team order deterministically so the draft order isn't strictly alphabetical
+  const randOrder = seededRand(save.seasonNumber * 991 + save.teamId.length * 73 + 17);
+  const shuffledOthers = [...others];
+  for (let i = shuffledOthers.length - 1; i > 0; i--) {
+    const j = Math.floor(randOrder() * (i + 1));
+    const tmp = shuffledOthers[i];
+    shuffledOthers[i] = shuffledOthers[j];
+    shuffledOthers[j] = tmp;
+  }
 
   const clampedSlot = Math.max(0, Math.min(numTeams - 1, userSlot));
   const teams: FantasyDraftState['teams'] = [];
@@ -450,15 +554,18 @@ export function initFantasyDraft(
     if (s === clampedSlot) {
       teams.push({ id: myTeam.id, name: myTeam.name, shortName: myTeam.shortName, isUser: true });
     } else {
-      const t = others[oIdx++] ?? myTeam;
+      const t = shuffledOthers[oIdx++] ?? myTeam;
       teams.push({ id: t.id, name: t.name, shortName: t.shortName, isUser: false });
     }
   }
 
+  const totalPicksNeeded = numTeams * numRounds;
+  const targetPoolSize = totalPicksNeeded + Math.max(60, Math.round(numTeams * 1.5));
+
   let pool: DraftProspect[] = [];
   if (safeEra === 'NFL' || safeEra === 'COLLEGE') {
     const prefix = safeEra === 'NFL' ? 'nfl_' : 'col_';
-    const teamLookup = new Map(allTeams.map((t) => [t.id, t]));
+    const teamLookup = new Map(getTeamsForEra(safeEra, save.selectedState).map((t) => [t.id, t]));
     const rand = seededRand(save.seasonNumber * 733 + save.teamId.length * 41);
     const seenNames = new Set<string>();
     const rawReal: DraftProspect[] = [];
@@ -541,9 +648,33 @@ export function initFantasyDraft(
       });
     });
 
-    const targetPoolSize = Math.max(numTeams * numRounds + 48, 180);
-    pool = rawReal
-      .sort((a, b) => (b.rating * 2.2 + b.potential + (b.position === 'QB' ? 0.15 : 0)) - (a.rating * 2.2 + a.potential + (a.position === 'QB' ? 0.15 : 0)))
+    // Keep ALL real players first, then top up with realistic depth recruits/FAs so EVERY team fills a whole roster!
+    const deficit = Math.max(0, targetPoolSize - rawReal.length);
+    const fillerPool: DraftProspect[] =
+      deficit > 0
+        ? generateDraftBoard(
+            safeEra,
+            save.seasonNumber * 1237 + numTeams * 19 + 77,
+            deficit,
+            true
+          ).map((fp, fIdx) => ({
+            ...fp,
+            id: `fd_depth_${fIdx}`,
+            rating: Math.max(1.5, Math.min(3.5, Number((fp.rating * 0.78).toFixed(1)))),
+            potential: Math.max(2.0, Math.min(4.0, Number((fp.potential * 0.85).toFixed(1)))),
+            stars: Math.max(2, Math.min(3, Math.round(fp.rating * 0.78))),
+            scoutGrade: fp.rating >= 3.8 ? 'B' : fp.rating >= 3.0 ? 'C+' : 'C',
+            scoutingNote: `Depth pool ${safeEra === 'NFL' ? 'free agent' : 'walk-on / transfer'} — ${fp.origin}.`,
+            scouted: true,
+          }))
+        : [];
+
+    pool = [...rawReal, ...fillerPool]
+      .sort(
+        (a, b) =>
+          b.rating * 2.2 + b.potential + (b.position === 'QB' ? 0.18 : 0) -
+          (a.rating * 2.2 + a.potential + (a.position === 'QB' ? 0.18 : 0))
+      )
       .slice(0, targetPoolSize)
       .map((p, idx) => ({
         ...p,
@@ -557,7 +688,7 @@ export function initFantasyDraft(
     pool = generateDraftBoard(
       safeEra,
       Date.now() % 99999 + save.seasonNumber * 31,
-      Math.max(numTeams * numRounds + 8, 96),
+      targetPoolSize,
       true
     );
   }
@@ -619,34 +750,119 @@ export function makeFantasyDraftPick(
     complete: nextIdx >= totalPicks,
     pool: updatedPool,
     userPicks: draftingTeam.isUser ? [...state.userPicks, target] : state.userPicks,
-    log: [entry, ...state.log],
+    log: [entry, ...state.log].slice(0, 600),
   };
 }
 
 export function advanceCpuFantasyPicks(state: FantasyDraftState): FantasyDraftState {
-  let cur = state;
-  const totalPicks = cur.numTeams * cur.numRounds;
-  while (!cur.complete && cur.currentPickIdx < totalPicks) {
-    const teamSlot = getTeamIndexForSnakePick(cur.currentPickIdx, cur.numTeams);
-    const team = cur.teams[teamSlot];
-    if (team.isUser) break;
-    // CPU picks best available weighted toward needed positions
-    const avail = cur.pool.filter((p) => !p.draftedByTeamId);
-    if (avail.length === 0) break;
-    const teamCounts = new Map<Position, number>();
-    cur.log
-      .filter((l) => l.teamId === team.id)
-      .forEach((l) => teamCounts.set(l.position, (teamCounts.get(l.position) ?? 0) + 1));
-    const chosen = [...avail]
-      .slice(0, 8)
-      .sort((a, b) => {
-        const aNeed = (teamCounts.get(a.position) ?? 0) === 0 ? 0.45 : (teamCounts.get(a.position) ?? 0) >= 2 ? -0.5 : 0;
-        const bNeed = (teamCounts.get(b.position) ?? 0) === 0 ? 0.45 : (teamCounts.get(b.position) ?? 0) >= 2 ? -0.5 : 0;
-        return b.rating + b.potential * 0.25 + bNeed - (a.rating + a.potential * 0.25 + aNeed);
-      })[0];
-    cur = makeFantasyDraftPick(cur, chosen.id);
+  if (state.complete) return state;
+  const totalPicks = state.numTeams * state.numRounds;
+  const roundTargetsMap = new Map<Position, number>(
+    getFantasyRosterTargets(state.numRounds).map((t) => [t.pos, t.target])
+  );
+
+  // Clone pool once and index available players cleanly for O(N) performance even with 134+ FBS teams!
+  const nextPool = state.pool.map((p) => (p.draftedByTeamId ? p : { ...p }));
+  const teamPosCounts = new Map<string, Map<Position, number>>();
+  for (const l of state.log) {
+    let m = teamPosCounts.get(l.teamId);
+    if (!m) {
+      m = new Map<Position, number>();
+      teamPosCounts.set(l.teamId, m);
+    }
+    m.set(l.position, (m.get(l.position) ?? 0) + 1);
   }
-  return cur;
+  // Also count from pool if log was capped at 600
+  if (state.log.length >= 600) {
+    teamPosCounts.clear();
+    for (const p of nextPool) {
+      if (!p.draftedByTeamId) continue;
+      let m = teamPosCounts.get(p.draftedByTeamId);
+      if (!m) {
+        m = new Map<Position, number>();
+        teamPosCounts.set(p.draftedByTeamId, m);
+      }
+      m.set(p.position, (m.get(p.position) ?? 0) + 1);
+    }
+  }
+
+  let pickIdx = state.currentPickIdx;
+  let scanCursor = 0;
+  const newLogEntries: FantasyDraftEntry[] = [];
+
+  while (pickIdx < totalPicks) {
+    const teamSlot = getTeamIndexForSnakePick(pickIdx, state.numTeams);
+    const team = state.teams[teamSlot];
+    if (team.isUser) break;
+
+    // Advance scanCursor to the first undrafted player in our sorted pool
+    while (scanCursor < nextPool.length && nextPool[scanCursor].draftedByTeamId) {
+      scanCursor++;
+    }
+    if (scanCursor >= nextPool.length) break;
+
+    let posMap = teamPosCounts.get(team.id);
+    if (!posMap) {
+      posMap = new Map<Position, number>();
+      teamPosCounts.set(team.id, posMap);
+    }
+
+    // Score up to 14 top undrafted candidates weighted by roster need
+    let bestIdx = scanCursor;
+    let bestScore = -999;
+    let checked = 0;
+    for (let i = scanCursor; i < nextPool.length && checked < 14; i++) {
+      const cand = nextPool[i];
+      if (cand.draftedByTeamId) continue;
+      checked++;
+      const curCount = posMap.get(cand.position) ?? 0;
+      const targetCount = roundTargetsMap.get(cand.position) ?? 1;
+      const needBonus =
+        targetCount === 0
+          ? -0.9
+          : curCount === 0
+            ? 0.55
+            : curCount < targetCount
+              ? 0.25
+              : -0.65 * (curCount - targetCount + 1);
+      const score = cand.rating + cand.potential * 0.25 + needBonus;
+      if (score > bestScore) {
+        bestScore = score;
+        bestIdx = i;
+      }
+    }
+
+    const chosen = nextPool[bestIdx];
+    const round = Math.floor(pickIdx / state.numTeams) + 1;
+    chosen.draftedByTeamId = team.id;
+    chosen.draftedByName = team.shortName;
+    posMap.set(chosen.position, (posMap.get(chosen.position) ?? 0) + 1);
+
+    newLogEntries.push({
+      pickNumber: pickIdx + 1,
+      round,
+      teamId: team.id,
+      teamName: team.name,
+      teamShort: team.shortName,
+      playerId: chosen.id,
+      playerName: chosen.name,
+      position: chosen.position,
+      rating: chosen.rating,
+      isUser: false,
+    });
+    pickIdx++;
+  }
+
+  // Keep most recent 400 log entries so UI stays snappy even in 134-team drafts
+  const combinedLog = [...newLogEntries.reverse(), ...state.log].slice(0, 400);
+
+  return {
+    ...state,
+    currentPickIdx: pickIdx,
+    complete: pickIdx >= totalPicks,
+    pool: nextPool,
+    log: combinedLog,
+  };
 }
 
 export function applyFantasyDraftRoster(

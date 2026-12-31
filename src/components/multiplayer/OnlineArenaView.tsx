@@ -518,6 +518,50 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
         } else if (type === 'matchmake:cancelled') {
           if (searchTimeoutRef.current) window.clearTimeout(searchTimeoutRef.current);
           setIsSearching(false);
+        } else if (type === 'match:state' && data.state && typeof data.state === 'object') {
+          const incoming = data.state as OnlineSyncedMatchState;
+          setRemoteMatchState((prev) => ({
+            ...incoming,
+            player2Input: prev?.player2Input ?? incoming.player2Input ?? null,
+          }));
+        } else if (type === 'match:p2_input' && data.input && typeof data.input === 'object') {
+          const incomingInput = data.input as OnlineMatchPlayer2Input;
+          const roomNow = activeRoomRef.current;
+          setRemoteMatchState((prev) => ({
+            ...(prev ?? {
+              roomId: roomNow?.code || '',
+              hostUid: roomNow?.hostClientId || '',
+              guestUid: '',
+              teamAId: roomNow?.teamAId || 'nfl_kc',
+              teamBId: roomNow?.teamBId || 'nfl_phi',
+              difficulty: roomNow?.difficulty || 'MEDIUM',
+              evenTeams: Boolean(roomNow?.evenTeams),
+              quarterLength: roomNow?.quarterLength || 2.5,
+              status: 'live' as const,
+              quarter: 1,
+              clock: Math.round((roomNow?.quarterLength || 2.5) * 60),
+              homeScore: 0,
+              awayScore: 0,
+              possession: 'home' as const,
+              down: 1,
+              distance: 10,
+              yardLine: -25,
+              ballState: null,
+              playerPositions: [],
+              playOutcome: '',
+              player2Input: null,
+              chatMessages: [],
+            }),
+            player2Input: incomingInput,
+          }));
+        } else if (type === 'match:chat' && data.message && typeof data.message === 'object') {
+          const incomingMsg = data.message as OnlineMatchChatMessage;
+          if (incomingMsg.id && incomingMsg.text) {
+            setMatchChatMessages((prev) => {
+              if (prev.some((m) => m.id === incomingMsg.id)) return prev;
+              return [...prev.slice(-49), incomingMsg];
+            });
+          }
         }
       };
 
@@ -1597,6 +1641,42 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
         });
       });
 
+    // Primary (Instant & NAT-proof): WebSocket game server on port 3000
+    const createPayload = {
+      playerName: resolvedPlayerName,
+      uid: myUid || undefined,
+      elo: myElo,
+      mode: selectedFormat === '1v1' ? 'SOLO' : 'COOP',
+      isPublic: !privateFlag,
+      matchmakingOpen: !privateFlag,
+      quarterLength,
+      teamAId,
+      teamBId: oppTeam,
+      evenTeams,
+      weather: 'SUN',
+      position: lockedPos,
+      roomName: cleanTitle,
+    };
+    if (sendWs({ type: 'room:create', ...createPayload })) {
+      setFbChatMessages([]);
+      setFbGuestTeamId('');
+      setPeerQueueStatus('ROOM LIVE ON SERVER — WAITING FOR OPPONENT');
+      return;
+    }
+
+    // Secondary: HTTP room create fallback on the same server
+    const httpCreated = await postOnlineApi<{ room?: ServerRoomRecord; rooms?: ServerRoomSummary[] }>(
+      '/api/online/rooms/create',
+      createPayload
+    );
+    if (httpCreated?.room) {
+      setActiveRoom(httpCreated.room);
+      if (Array.isArray(httpCreated.rooms)) setPublicRooms(httpCreated.rooms);
+      setPeerQueueStatus(`ROOM ${httpCreated.room.code} LIVE — WAITING FOR OPPONENT`);
+      return;
+    }
+
+    // Tertiary: Cross-device PeerJS signaling fallback
     try {
       const code = await openPeerRoom(0);
       const roomPayload: ServerRoomRecord = {
@@ -1638,35 +1718,7 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
       setActiveRoom(roomPayload);
       return;
     } catch {
-      setLobbyErrorMsg('PEERJS SIGNALING UNAVAILABLE — TRYING SERVER FALLBACK...');
-    }
-
-    const createPayload = {
-      playerName: resolvedPlayerName,
-      uid: myUid || undefined,
-      elo: myElo,
-      mode: selectedFormat === '1v1' ? 'SOLO' : 'COOP',
-      isPublic: !privateFlag,
-      matchmakingOpen: !privateFlag,
-      quarterLength,
-      teamAId,
-      teamBId: oppTeam,
-      evenTeams,
-      weather: 'SUN',
-      position: lockedPos,
-      roomName: cleanTitle,
-    };
-    const sent = sendWs({
-      type: 'room:create',
-      ...createPayload,
-    });
-    if (!sent) {
-      const res = await postOnlineApi<{ room?: ServerRoomRecord; rooms?: ServerRoomSummary[] }>(
-        '/api/online/rooms/create',
-        createPayload
-      );
-      if (res?.room) setActiveRoom(res.room);
-      if (Array.isArray(res?.rooms)) setPublicRooms(res.rooms);
+      setLobbyErrorMsg('COULD NOT REACH SERVER OR PEERJS SIGNALING — RETRYING...');
     }
   };
 
@@ -1767,8 +1819,35 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
       destroyPeerSession();
       setPeerQueueStatus(`CONNECTING TO ROOM ${clean}...`);
 
-      // Primary: Cross-device PeerJS room (`rb-career-room-${CODE}`)
-      const peerMatch = await connectToPeerTarget(`${PEER_ROOM_PREFIX}${clean}`, 6500);
+      // Primary (Instant & NAT-proof): Check WebSocket/HTTP server room first (no duplicate join)
+      const fastJoinPayload = {
+        code: clean,
+        playerName: resolvedPlayerName,
+        uid: myUid || undefined,
+        elo: myElo,
+        side: 'OPP',
+        position: lockedPos,
+      };
+      if (sendWs({ type: 'room:join', ...fastJoinPayload })) {
+        setPeerQueueStatus('');
+        return;
+      }
+      const httpJoin = await postOnlineApi<{ room?: ServerRoomRecord; rooms?: ServerRoomSummary[]; error?: string }>(
+        '/api/online/rooms/join',
+        fastJoinPayload
+      );
+      if (httpJoin?.room) {
+        setPeerQueueStatus('');
+        setActiveRoom(httpJoin.room);
+        if (Array.isArray(httpJoin.rooms)) setPublicRooms(httpJoin.rooms);
+        if (httpJoin.room.status === 'LIVE' && !liveSnapshotRef.current) {
+          launchLiveRoomMatch(httpJoin.room);
+        }
+        return;
+      }
+
+      // Secondary: Cross-device PeerJS room (`rb-career-room-${CODE}`)
+      const peerMatch = await connectToPeerTarget(`${PEER_ROOM_PREFIX}${clean}`, 4000);
       if (peerMatch) {
         peerRef.current = peerMatch.peer;
         attachPeerDataHandlers(peerMatch.conn, 'GUEST');
@@ -2008,9 +2087,37 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
     const scanSession = queueScanSessionRef.current;
     setIsSearching(true);
     setQueueSize(1);
-    setPeerQueueStatus('SCANNING GLOBAL QUEUE SLOTS 1–3...');
+    setPeerQueueStatus('SEARCHING LIVE SERVER QUEUE...');
 
-    // 1. Scan deterministic PeerJS Queue Slots 1..3 for a waiting opponent
+    // 1. Primary (Instant & NAT-proof): WebSocket / HTTP Matchmaking Queue
+    const fastFindPayload = {
+      playerName: resolvedPlayerName,
+      uid: myUid || undefined,
+      elo: myElo,
+      preferredMode: selectedFormat === '1v1' ? 'SOLO' : 'COOP',
+      preferredPosition: lockedPos,
+    };
+    if (sendWs({ type: 'matchmake:find', ...fastFindPayload })) {
+      return;
+    }
+    const fastFindRes = await postOnlineApi<{
+      matched?: boolean;
+      room?: ServerRoomRecord | null;
+      queueSize?: number;
+    }>('/api/online/matchmake/find', fastFindPayload);
+    if (fastFindRes?.matched && fastFindRes.room) {
+      setIsSearching(false);
+      setPeerQueueStatus('OPPONENT CONNECTED!');
+      setActiveRoom(fastFindRes.room);
+      return;
+    }
+    if (fastFindRes && typeof fastFindRes.queueSize === 'number') {
+      setQueueSize(fastFindRes.queueSize);
+      setPeerQueueStatus('WAITING IN LIVE SERVER QUEUE — READY FOR OPPONENT');
+      return;
+    }
+
+    // 2. Fallback: Scan deterministic PeerJS Queue Slots 1..3 for a waiting opponent
     for (let i = 0; i < PEER_QUEUE_SLOTS.length; i++) {
       if (queueScanSessionRef.current !== scanSession) return;
       const slotId = PEER_QUEUE_SLOTS[i];
@@ -2349,6 +2456,15 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
       };
       setActiveRoom(nextRoom);
 
+      sendWs({
+        type: 'room:lobby_patch',
+        patch: {
+          ...patch,
+          player1Ready: nextP1Ready,
+          player2Ready: nextP2Ready,
+          countdownEndsAt: nextCountdown,
+        },
+      });
       if (isHostOfRoom(room)) {
         sendPeerData({ type: 'lobby:sync', room: nextRoom });
       } else {
@@ -2372,7 +2488,7 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
         void updateDoc(doc(db, 'lobbies', room.code), fbPatch).catch(() => {});
       }
     },
-    [fbActiveUid, fbRulesMissing, isDistinctMember, isHostOfRoom, sendPeerData]
+    [fbActiveUid, fbRulesMissing, isDistinctMember, isHostOfRoom, sendPeerData, sendWs]
   );
 
   // Synchronized 3-second both-ready countdown ticker & auto-launch
@@ -2444,6 +2560,7 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
         player2Input: null,
         chatMessages: [],
       };
+      sendWs({ type: 'match:state', state: syncedState });
       sendPeerData({ type: 'match:state', state: syncedState });
 
       const peerActive = Boolean(peerConnRef.current?.open);
@@ -2465,7 +2582,7 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
         }).catch(() => {});
       }
     },
-    [fbActiveUid, fbRulesMissing, isDistinctMember, peerLocalId, sendPeerData]
+    [fbActiveUid, fbRulesMissing, isDistinctMember, peerLocalId, sendPeerData, sendWs]
   );
 
   const handleEmitGuestInput = useCallback(
@@ -2484,12 +2601,13 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
         seq: Math.round(input.seq),
         updatedMs: now,
       };
+      const sentWs = sendWs({ type: 'match:p2_input', input: clampedInput });
       const sentPeer = sendPeerData({ type: 'match:p2_input', input: clampedInput });
       if (
         db &&
         fbActiveUid &&
         !fbRulesMissing &&
-        (!sentPeer || isStopRelease || clampedInput.action || clampedInput.switchBtn || now - lastFbGuestSyncRef.current >= 220)
+        ((!sentWs && !sentPeer) || isStopRelease || clampedInput.action || clampedInput.switchBtn || now - lastFbGuestSyncRef.current >= 220)
       ) {
         lastFbGuestSyncRef.current = now;
         void updateDoc(doc(db, 'matches', room.code), {
@@ -2498,7 +2616,7 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
         }).catch(() => {});
       }
     },
-    [fbActiveUid, fbRulesMissing, sendPeerData]
+    [fbActiveUid, fbRulesMissing, sendPeerData, sendWs]
   );
 
   const handleSendMatchChat = useCallback(
@@ -2514,6 +2632,7 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
         ts: Date.now(),
       };
       setMatchChatMessages((prev) => [...prev.slice(-49), msg]);
+      sendWs({ type: 'match:chat', message: msg });
       sendPeerData({ type: 'match:chat', message: msg });
       if (db && fbActiveUid && !fbRulesMissing) {
         void updateDoc(doc(db, 'matches', room.code), {
@@ -2522,7 +2641,7 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
         }).catch(() => {});
       }
     },
-    [fbActiveUid, fbRulesMissing, myUid, peerLocalId, resolvedPlayerName, sendPeerData]
+    [fbActiveUid, fbRulesMissing, myUid, peerLocalId, resolvedPlayerName, sendPeerData, sendWs]
   );
 
   const handleSyncOnlineMatch = async (myScore: number, oppScore: number) => {

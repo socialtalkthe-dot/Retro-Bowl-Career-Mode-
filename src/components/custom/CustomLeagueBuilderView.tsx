@@ -83,6 +83,7 @@ export const CustomLeagueBuilderView: React.FC<CustomLeagueBuilderViewProps> = (
   const [roster, setRoster] = useState<CustomRosterPlayer[]>(() =>
     generateDefaultCustomRoster('METRO TITANS')
   );
+  const [expandedRosterPlayerId, setExpandedRosterPlayerId] = useState<string | null>(null);
   const [teamNotice, setTeamNotice] = useState<string | null>(null);
 
   // Custom Player Creator State (inside Teams)
@@ -1153,53 +1154,278 @@ export const CustomLeagueBuilderView: React.FC<CustomLeagueBuilderViewProps> = (
                 </div>
               </div>
 
-              {/* Quick Roster Editor (Editable Starters + Shortcut to Custom Player Creator) */}
-              <div className="border-2 border-white/60 bg-[#2E1A39] p-2.5 space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[8px] text-[#E8C14B]">CUSTOM ROSTER STARS</span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      retroAudio.play('click');
-                      setCpTargetMode('EDITOR');
-                      setTeamSubView('PLAYER_CREATOR');
-                    }}
-                    className="text-[7px] text-[#4ADE80] hover:underline cursor-pointer"
-                  >
-                    + CREATE CUSTOM PLAYER
-                  </button>
+              {/* Quick Roster Editor (Roster Size + Editable Stars & Stats + Shortcut to Custom Player Creator) */}
+              <div className="border-2 border-white/60 bg-[#2E1A39] p-2.5 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[8px] text-[#E8C14B]">
+                    CUSTOM ROSTER STARS ({roster.length} PLAYERS)
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        retroAudio.play('click');
+                        const nextId = `rp_custom_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`;
+                        const cyclePos: Position[] = ['QB', 'RB', 'WR', 'TE', 'OL', 'DL', 'LB', 'DB', 'K', 'P'];
+                        const pos = cyclePos[roster.length % cyclePos.length];
+                        const newRp: CustomRosterPlayer = {
+                          id: nextId,
+                          name: `${shortName || 'TEAM'} ${pos} ${roster.length + 1}`,
+                          position: pos,
+                          jersey: ((roster.length * 7 + 11) % 89) + 10,
+                          rating: 3.5,
+                          age: 22,
+                          attributes: { speed: 7, strength: 7, skill: 7, stamina: 7, footballIq: 7, clutch: 7 },
+                        };
+                        setRoster((prev) => [...prev, newRp]);
+                        setExpandedRosterPlayerId(nextId);
+                      }}
+                      className="text-[7px] text-[#38BDF8] hover:underline cursor-pointer"
+                    >
+                      + ADD SLOT
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        retroAudio.play('click');
+                        setCpTargetMode('EDITOR');
+                        setTeamSubView('PLAYER_CREATOR');
+                      }}
+                      className="text-[7px] text-[#4ADE80] hover:underline cursor-pointer"
+                    >
+                      + FULL CREATOR
+                    </button>
+                  </div>
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-40 overflow-y-auto pr-1">
-                  {roster.map((rp, idx) => (
-                    <div key={rp.id} className="flex items-center gap-1.5 text-[8px]">
-                      <span className="w-7 text-[#E8C14B] shrink-0">{rp.position}</span>
-                      <input
-                        type="text"
-                        maxLength={18}
-                        value={rp.name}
-                        onChange={(e) =>
-                          setRoster((prev) =>
-                            prev.map((item, i) => (i === idx ? { ...item, name: e.target.value } : item))
-                          )
-                        }
-                        className="flex-1 min-w-0 bg-[#2E1A39] border border-white/50 px-1.5 py-1 text-[8px] text-white"
-                      />
-                      <input
-                        type="number"
-                        min={0}
-                        max={99}
-                        value={rp.jersey}
-                        onChange={(e) =>
-                          setRoster((prev) =>
-                            prev.map((item, i) =>
-                              i === idx ? { ...item, jersey: Number(e.target.value) } : item
-                            )
-                          )
-                        }
-                        className="w-10 bg-[#2E1A39] border border-white/50 px-1 py-1 text-[8px] text-[#E8C14B] text-center"
-                      />
-                    </div>
+
+                {/* Roster Size Quick Presets */}
+                <div className="flex flex-wrap items-center gap-1.5 border-b border-white/15 pb-2">
+                  <span className="text-[7px] text-white/70 mr-1">ROSTER SIZE:</span>
+                  {([10, 12, 16, 20, 24, 30] as const).map((targetSize) => (
+                    <button
+                      key={targetSize}
+                      type="button"
+                      onClick={() => {
+                        retroAudio.play('click');
+                        const cyclePos: Position[] = ['QB', 'RB', 'WR', 'WR', 'TE', 'OL', 'OL', 'DL', 'DL', 'LB', 'LB', 'DB', 'DB', 'K', 'P'];
+                        setRoster((prev) => {
+                          if (prev.length === targetSize) return prev;
+                          if (prev.length > targetSize) {
+                            return prev.slice(0, targetSize);
+                          }
+                          const added: CustomRosterPlayer[] = [];
+                          for (let i = prev.length; i < targetSize; i++) {
+                            const pos = cyclePos[i % cyclePos.length];
+                            added.push({
+                              id: `rp_fill_${Date.now().toString(36)}_${i}_${Math.random().toString(36).slice(2, 4)}`,
+                              name: `${shortName || 'TEAM'} ${pos} #${i + 1}`,
+                              position: pos,
+                              jersey: ((i * 5 + 13) % 89) + 10,
+                              rating: 3,
+                              age: 21 + (i % 7),
+                              attributes: { speed: 6, strength: 6, skill: 6, stamina: 6, footballIq: 6, clutch: 6 },
+                            });
+                          }
+                          return [...prev, ...added];
+                        });
+                        setTeamNotice(`ROSTER RESIZED TO ${targetSize} PLAYERS.`);
+                      }}
+                      className={`px-2 py-0.5 text-[7px] border cursor-pointer ${
+                        roster.length === targetSize
+                          ? 'bg-[#E8C14B] text-black border-white font-bold'
+                          : 'bg-[#1E1027] text-white/80 border-white/40 hover:border-white'
+                      }`}
+                    >
+                      {targetSize}
+                    </button>
                   ))}
+                </div>
+
+                <div className="space-y-1.5 max-h-64 overflow-y-auto pr-1">
+                  {roster.map((rp, idx) => {
+                    const baseVal = Math.max(2, Math.min(10, Math.round((rp.rating || 3) * 2)));
+                    const attrs: PlayerAttributes = rp.attributes ?? {
+                      speed: baseVal,
+                      strength: baseVal,
+                      skill: baseVal,
+                      stamina: baseVal,
+                      footballIq: baseVal,
+                      clutch: baseVal,
+                    };
+                    const isOpen = expandedRosterPlayerId === rp.id;
+                    const updatePlayer = (patch: Partial<CustomRosterPlayer>) => {
+                      setRoster((prev) =>
+                        prev.map((item, i) => (i === idx ? { ...item, ...patch } : item))
+                      );
+                    };
+                    const updateAttr = (key: keyof PlayerAttributes, val: number) => {
+                      const nextVal = Math.max(1, Math.min(10, Math.round(val)));
+                      const nextAttrs: PlayerAttributes = { ...attrs, [key]: nextVal };
+                      const avg =
+                        (nextAttrs.speed +
+                          nextAttrs.strength +
+                          nextAttrs.skill +
+                          nextAttrs.stamina +
+                          nextAttrs.footballIq +
+                          nextAttrs.clutch) /
+                        6;
+                      const nextRating = Math.max(1, Math.min(5, Math.round(avg) / 2));
+                      updatePlayer({ attributes: nextAttrs, rating: nextRating });
+                    };
+
+                    return (
+                      <div
+                        key={rp.id}
+                        className="border border-white/30 bg-[#1E1027] p-1.5 space-y-1.5"
+                      >
+                        <div className="flex items-center gap-1.5 text-[8px]">
+                          <select
+                            value={rp.position}
+                            onChange={(e) => updatePlayer({ position: e.target.value as Position })}
+                            className="bg-[#2E1A39] border border-white/50 text-[#E8C14B] px-1 py-0.5 text-[7px] shrink-0"
+                          >
+                            {POSITIONS.map((p) => (
+                              <option key={p.id} value={p.id}>
+                                {p.id}
+                              </option>
+                            ))}
+                          </select>
+                          <input
+                            type="text"
+                            maxLength={22}
+                            value={rp.name}
+                            onChange={(e) => updatePlayer({ name: e.target.value })}
+                            className="flex-1 min-w-0 bg-[#2E1A39] border border-white/50 px-1.5 py-0.5 text-[8px] text-white"
+                          />
+                          <input
+                            type="number"
+                            min={0}
+                            max={99}
+                            value={rp.jersey}
+                            onChange={(e) =>
+                              updatePlayer({
+                                jersey: Math.max(0, Math.min(99, Number(e.target.value) || 0)),
+                              })
+                            }
+                            className="w-9 bg-[#2E1A39] border border-white/50 px-1 py-0.5 text-[8px] text-[#E8C14B] text-center"
+                            title="Jersey Number"
+                          />
+                          <span className="text-[7px] text-[#4ADE80] tabular-nums shrink-0 w-7 text-right">
+                            {rp.rating.toFixed(1)}★
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              retroAudio.play('click');
+                              setExpandedRosterPlayerId(isOpen ? null : rp.id);
+                            }}
+                            className={`px-1.5 py-0.5 text-[7px] border cursor-pointer shrink-0 ${
+                              isOpen
+                                ? 'bg-[#E8C14B] text-black border-white font-bold'
+                                : 'bg-[#2855FF] text-white border-white/60'
+                            }`}
+                          >
+                            {isOpen ? 'DONE' : 'STATS'}
+                          </button>
+                          {roster.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                retroAudio.play('click');
+                                setRoster((prev) => prev.filter((_, i) => i !== idx));
+                                if (isOpen) setExpandedRosterPlayerId(null);
+                              }}
+                              className="px-1 py-0.5 text-[7px] bg-[#C82323] text-white border border-white/40 cursor-pointer shrink-0"
+                              title="Remove Player"
+                            >
+                              X
+                            </button>
+                          )}
+                        </div>
+
+                        {isOpen && (
+                          <div className="border-t border-white/20 pt-2 space-y-2 bg-[#140A1C] p-2">
+                            <div className="flex flex-wrap items-center justify-between gap-2 text-[7px]">
+                              <div className="flex items-center gap-1.5">
+                                <span className="text-white/70">AGE</span>
+                                <input
+                                  type="number"
+                                  min={14}
+                                  max={42}
+                                  value={rp.age ?? 22}
+                                  onChange={(e) =>
+                                    updatePlayer({
+                                      age: Math.max(14, Math.min(42, Number(e.target.value) || 22)),
+                                    })
+                                  }
+                                  className="w-12 bg-[#2E1A39] border border-white/50 px-1 py-0.5 text-[7px] text-white text-center"
+                                />
+                              </div>
+                              <div className="flex items-center gap-1">
+                                <span className="text-white/70">PRESET:</span>
+                                {([
+                                  { label: 'DEPTH', val: 5 },
+                                  { label: 'START', val: 7 },
+                                  { label: 'STAR', val: 9 },
+                                  { label: '99 MAX', val: 10 },
+                                ] as const).map((pr) => (
+                                  <button
+                                    key={pr.label}
+                                    type="button"
+                                    onClick={() => {
+                                      const nextAttrs: PlayerAttributes = {
+                                        speed: pr.val,
+                                        strength: pr.val,
+                                        skill: pr.val,
+                                        stamina: pr.val,
+                                        footballIq: pr.val,
+                                        clutch: pr.val,
+                                      };
+                                      updatePlayer({
+                                        attributes: nextAttrs,
+                                        rating: Math.max(1, Math.min(5, pr.val / 2)),
+                                      });
+                                    }}
+                                    className="px-1.5 py-0.5 bg-[#2E1A39] border border-white/40 text-[#E8C14B] hover:bg-[#3E2450] cursor-pointer"
+                                  >
+                                    {pr.label}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+
+                            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                              {(
+                                [
+                                  ['speed', 'SPEED'],
+                                  ['strength', 'STRENGTH'],
+                                  ['skill', 'SKILL'],
+                                  ['stamina', 'STAMINA'],
+                                  ['footballIq', 'FOOTBALL IQ'],
+                                  ['clutch', 'CLUTCH'],
+                                ] as Array<[keyof PlayerAttributes, string]>
+                              ).map(([k, label]) => (
+                                <label key={k} className="block space-y-0.5 text-[7px]">
+                                  <div className="flex justify-between">
+                                    <span className="text-white/80">{label}</span>
+                                    <span className="text-[#E8C14B] tabular-nums">{attrs[k]}/10</span>
+                                  </div>
+                                  <input
+                                    type="range"
+                                    min={1}
+                                    max={10}
+                                    value={attrs[k]}
+                                    onChange={(e) => updateAttr(k, Number(e.target.value))}
+                                    className="w-full accent-[#E8C14B] h-1.5 cursor-pointer"
+                                  />
+                                </label>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
 

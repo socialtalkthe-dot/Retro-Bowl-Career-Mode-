@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   CareerSave,
   FrontOfficeState,
@@ -11,12 +11,16 @@ import {
   advanceRecruitingBoardWeek,
   applyFantasyDraftRoster,
   DraftProspect,
+  FANTASY_DRAFT_ROUND_OPTIONS,
   FantasyDraftState,
   generateCpuTradeAssets,
   generateDraftBoard,
   generateIncomingTradeOffers,
   generateRecruitingBoard,
   generateTransferPortalTargets,
+  getFantasyDraftLeagueTeams,
+  getFantasyRosterTargets,
+  getFullRosterRoundDefault,
   getTeamIndexForSnakePick,
   IncomingTradeOffer,
   initFantasyDraft,
@@ -63,10 +67,26 @@ export const CoachGmModal: React.FC<CoachGmModalProps> = ({
     [save.frontOffice, save.era]
   );
 
+  const isMidFantasyDraft = Boolean(save.pendingFantasyDraft);
+  const optedOutOfFantasyDraft = !isMidFantasyDraft && Boolean(save.rosterSetupPrompted);
   // Trades are NFL-only; College & High School route straight to Recruiting/Scouting or Fantasy
-  const safeInitialTab: CoachGmTab = !isNfl && initialTab === 'TRADES' ? 'DRAFT_BOARD' : initialTab;
+  const safeInitialTab: CoachGmTab = isMidFantasyDraft
+    ? 'FANTASY'
+    : optedOutOfFantasyDraft && initialTab === 'FANTASY'
+      ? 'DRAFT_BOARD'
+      : !isNfl && initialTab === 'TRADES'
+        ? 'DRAFT_BOARD'
+        : initialTab;
   const [tab, setTab] = useState<CoachGmTab>(safeInitialTab);
   const [notice, setNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (isMidFantasyDraft && tab !== 'FANTASY') {
+      setTab('FANTASY');
+    } else if (optedOutOfFantasyDraft && tab === 'FANTASY') {
+      setTab('DRAFT_BOARD');
+    }
+  }, [isMidFantasyDraft, optedOutOfFantasyDraft, tab]);
 
   const leagueTeams = useMemo(
     () => getTeamsForEra(safeEra, save.selectedState).filter((t) => t.id !== save.teamId),
@@ -579,19 +599,62 @@ export const CoachGmModal: React.FC<CoachGmModalProps> = ({
     setNotice(`${selectedPartnerTeam.shortName.toUpperCase()} ACCEPTED THE TRADE!`);
   };
 
-  // ---------- FANTASY DRAFT STATE ----------
-  const [fdSlotChoice, setFdSlotChoice] = useState<number>(0);
-  const [fdRoundsChoice, setFdRoundsChoice] = useState<number>(10);
+  // ---------- FANTASY DRAFT STATE (FULL LEAGUE · FULL ROSTER) ----------
+  const fantasyLeagueTeams = useMemo(() => getFantasyDraftLeagueTeams(save), [save]);
+  const fullLeagueCount = fantasyLeagueTeams.length;
+  const [fdSlotChoice, setFdSlotChoice] = useState<number>(-1); // -1 = Random across ALL league teams
+  const [fdRoundsChoice, setFdRoundsChoice] = useState<number>(() => getFullRosterRoundDefault(save));
   const [fantasyState, setFantasyState] = useState<FantasyDraftState | null>(null);
   const [fdPosFilter, setFdPosFilter] = useState<'ALL' | Position>('ALL');
+  const [fdSearchQuery, setFdSearchQuery] = useState<string>('');
+
+  const fantasyRosterGuide = useMemo(() => {
+    const rounds = fantasyState?.numRounds ?? fdRoundsChoice;
+    const targets = getFantasyRosterTargets(rounds);
+    const counts = new Map<Position, number>();
+    if (fantasyState) {
+      for (const p of fantasyState.userPicks) {
+        counts.set(p.position, (counts.get(p.position) ?? 0) + 1);
+      }
+    }
+    const rows = targets.map(({ pos, target }) => {
+      const count = counts.get(pos) ?? 0;
+      const needed = Math.max(0, target - count);
+      return { pos, target, count, needed, filled: target > 0 ? count >= target : true };
+    });
+    const totalTarget = rows.reduce((sum, r) => sum + r.target, 0);
+    const totalFilled = rows.reduce((sum, r) => sum + Math.min(r.count, r.target), 0);
+    const remainingNeeds = rows.filter((r) => r.needed > 0);
+    return { rows, totalTarget, totalFilled, remainingNeeds };
+  }, [fantasyState, fdRoundsChoice]);
+
+  const filteredFantasyPool = useMemo(() => {
+    if (!fantasyState) return [];
+    const q = fdSearchQuery.trim().toLowerCase();
+    return fantasyState.pool.filter((p) => {
+      if (p.draftedByTeamId) return false;
+      if (fdPosFilter !== 'ALL' && p.position !== fdPosFilter) return false;
+      if (!q) return true;
+      return (
+        p.name.toLowerCase().includes(q) ||
+        p.origin.toLowerCase().includes(q) ||
+        p.position.toLowerCase().includes(q) ||
+        p.archetype.toLowerCase().includes(q)
+      );
+    });
+  }, [fantasyState, fdPosFilter, fdSearchQuery]);
 
   const handleStartFantasyDraft = () => {
     retroAudio.play('starrating');
-    const slot = fdSlotChoice < 0 ? Math.floor(Math.random() * 8) : fdSlotChoice;
-    const initial = initFantasyDraft(save, slot, 8, fdRoundsChoice);
+    const slot = fdSlotChoice < 0 ? Math.floor(Math.random() * fullLeagueCount) : Math.min(fullLeagueCount - 1, fdSlotChoice);
+    const initial = initFantasyDraft(save, slot, fullLeagueCount, fdRoundsChoice);
     const advanced = advanceCpuFantasyPicks(initial);
     setFantasyState(advanced);
-    setNotice(`FANTASY DRAFT LIVE! YOU PICK #${slot + 1} IN ROUND 1 (SNAKE ORDER).`);
+    setFdPosFilter('ALL');
+    setFdSearchQuery('');
+    setNotice(
+      `FULL ${fullLeagueCount}-TEAM (${fdRoundsChoice}-ROUND) FANTASY DRAFT LIVE! YOU PICK #${slot + 1} IN ROUND 1 (SNAKE ORDER).`
+    );
   };
 
   const handleUserFantasyPick = (prospectId: string) => {
@@ -609,7 +672,14 @@ export const CoachGmModal: React.FC<CoachGmModalProps> = ({
     if (!fantasyState || fantasyState.complete) return;
     const avail = fantasyState.pool.filter((p) => !p.draftedByTeamId);
     if (avail.length === 0) return;
-    handleUserFantasyPick(avail[0].id);
+    const neededPosSet = new Set<Position>(fantasyRosterGuide.remainingNeeds.map((r) => r.pos));
+    const needCandidate = neededPosSet.size > 0
+      ? avail.find((p) => neededPosSet.has(p.position))
+      : undefined;
+    const picksLeft = fantasyState.numRounds - fantasyState.userPicks.length;
+    const totalNeeded = fantasyRosterGuide.remainingNeeds.reduce((s, r) => s + r.needed, 0);
+    const chosen = picksLeft <= totalNeeded && needCandidate ? needCandidate : avail[0];
+    handleUserFantasyPick(chosen.id);
   };
 
   const handleApplyFantasyRoster = () => {
@@ -619,6 +689,8 @@ export const CoachGmModal: React.FC<CoachGmModalProps> = ({
     retroAudio.play('starrating');
     setNotice(`LOCKED IN ${fantasyState.userPicks.length} FANTASY DRAFT STARS!`);
     setFantasyState(null);
+    setFdPosFilter('ALL');
+    setFdSearchQuery('');
     onClose();
   };
 
@@ -627,16 +699,18 @@ export const CoachGmModal: React.FC<CoachGmModalProps> = ({
       ? fantasyState.teams[getTeamIndexForSnakePick(fantasyState.currentPickIdx, fantasyState.numTeams)]
       : null;
 
-  const headerTabs: Array<{ id: CoachGmTab; label: string }> = isNfl
-    ? [
-        { id: 'DRAFT_BOARD', label: 'DRAFT BOARD' },
-        { id: 'TRADES', label: 'TRADES' },
-        { id: 'FANTASY', label: 'FANTASY DRAFT' },
-      ]
-    : [
-        { id: 'DRAFT_BOARD', label: isHs ? 'SCOUTING' : 'RECRUITING' },
-        { id: 'FANTASY', label: 'FANTASY DRAFT' },
-      ];
+  const headerTabs: Array<{ id: CoachGmTab; label: string }> = isMidFantasyDraft
+    ? [{ id: 'FANTASY', label: 'FANTASY DRAFT (IN PROGRESS)' }]
+    : isNfl
+      ? [
+          { id: 'DRAFT_BOARD', label: 'DRAFT BOARD' },
+          { id: 'TRADES', label: 'TRADES' },
+          ...(!optedOutOfFantasyDraft ? [{ id: 'FANTASY' as CoachGmTab, label: 'FANTASY DRAFT' }] : []),
+        ]
+      : [
+          { id: 'DRAFT_BOARD', label: isHs ? 'SCOUTING' : 'RECRUITING' },
+          ...(!optedOutOfFantasyDraft ? [{ id: 'FANTASY' as CoachGmTab, label: 'FANTASY DRAFT' }] : []),
+        ];
 
   return (
     <div className="fixed inset-0 z-50 bg-black/90 flex items-center justify-center p-2 sm:p-4 select-none">
@@ -677,13 +751,15 @@ export const CoachGmModal: React.FC<CoachGmModalProps> = ({
                 {t.label}
               </button>
             ))}
-            <button
-              type="button"
-              onClick={onClose}
-              className="rb-pixel-btn bg-[#C82323] text-white px-3 py-1.5 text-[9px]"
-            >
-              X
-            </button>
+            {!isMidFantasyDraft && (
+              <button
+                type="button"
+                onClick={onClose}
+                className="rb-pixel-btn bg-[#C82323] text-white px-3 py-1.5 text-[9px]"
+              >
+                X
+              </button>
+            )}
           </div>
         </div>
 
@@ -1477,52 +1553,74 @@ export const CoachGmModal: React.FC<CoachGmModalProps> = ({
                     </div>
                   )}
                   <div className="text-base text-[#E8C14B] rb-shadow">
-                    {isNfl ? 'NFL REAL-ROSTER FANTASY DRAFT' : safeEra === 'COLLEGE' ? 'CFB REAL-ROSTER FANTASY DRAFT' : 'SNAKE FANTASY DRAFT'}
+                    {isNfl
+                      ? `FULL ${fullLeagueCount}-TEAM NFL FANTASY DRAFT`
+                      : safeEra === 'COLLEGE'
+                        ? `FULL ${fullLeagueCount}-TEAM ${myTeam.subdivision ?? 'FBS'} FANTASY DRAFT`
+                        : `FULL ${fullLeagueCount}-TEAM VARSITY FANTASY DRAFT`}
                   </div>
                   <p className="text-[10px] text-white/85 normal-case leading-relaxed">
                     {isNfl
-                      ? 'Draft from real NFL stars in our full league database against 7 CPU franchises in a live snake fantasy draft, then lock in your new roster!'
+                      ? `Every single NFL franchise (${fullLeagueCount} teams) drafts a complete roster from the full real NFL player database in snake order. Elite stars fly off the board immediately — pick wisely!`
                       : safeEra === 'COLLEGE'
-                        ? 'Draft from real CFB players in our college database against 7 CPU programs in a live snake fantasy draft, then lock in your new squad!'
-                        : 'Redraft your entire varsity squad from scratch against 7 CPU schools in a live snake fantasy draft.'}
+                        ? `Every ${myTeam.subdivision ?? 'FBS'} program (${fullLeagueCount} teams) drafts a complete roster from the real CFB database in snake order (${fullLeagueCount * fdRoundsChoice} total picks). Not every star will be there when you're on the clock!`
+                        : `All ${fullLeagueCount} schools in your league draft full varsity rosters from scratch in snake order.`}
                   </p>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-left">
                     <div className="bg-black/40 border border-white/25 p-3 space-y-1.5">
-                      <div className="text-[8px] text-[#E8C14B]">YOUR DRAFT SLOT</div>
+                      <div className="text-[8px] text-[#E8C14B]">
+                        YOUR DRAFT SLOT (1–{fullLeagueCount})
+                      </div>
                       <select
                         value={fdSlotChoice}
                         onChange={(e) => setFdSlotChoice(Number(e.target.value))}
                         className="w-full bg-[#2E1A39] border border-white/50 text-white text-[9px] px-2 py-1.5"
                       >
-                        <option value={-1}>Random (1–8)</option>
-                        {[0, 1, 2, 3, 4, 5, 6, 7].map((i) => (
+                        <option value={-1}>Random (1–{fullLeagueCount})</option>
+                        {Array.from({ length: fullLeagueCount }, (_, i) => (
                           <option key={i} value={i}>
-                            Pick #{i + 1} (Snake)
+                            Pick #{i + 1} of {fullLeagueCount} (Snake)
                           </option>
                         ))}
                       </select>
                     </div>
                     <div className="bg-black/40 border border-white/25 p-3 space-y-1.5">
-                      <div className="text-[8px] text-[#E8C14B]">DRAFT ROUNDS</div>
-                      <select
-                        value={fdRoundsChoice}
-                        onChange={(e) => setFdRoundsChoice(Number(e.target.value))}
-                        className="w-full bg-[#2E1A39] border border-white/50 text-white text-[9px] px-2 py-1.5"
-                      >
-                        {[8, 10, 12, 14].map((r) => (
-                          <option key={r} value={r}>
-                            {r} Rounds ({r} Stars)
-                          </option>
-                        ))}
-                      </select>
+                      <div className="text-[8px] text-[#E8C14B]">ROSTER SIZE / ROUNDS</div>
+                      <div className="grid grid-cols-3 gap-1.5">
+                        {FANTASY_DRAFT_ROUND_OPTIONS.map((rounds) => {
+                          const isSelected = fdRoundsChoice === rounds;
+                          const isCareerSize = (save.rosterLimit ?? 12) === rounds;
+                          return (
+                            <button
+                              key={rounds}
+                              type="button"
+                              onClick={() => setFdRoundsChoice(rounds)}
+                              className={`py-2 px-1 border text-center cursor-pointer transition-colors ${
+                                isSelected
+                                  ? 'bg-[#E8C14B] text-black border-white font-bold'
+                                  : 'bg-[#2E1A39] text-white border-white/40 hover:bg-[#3D254B]'
+                              }`}
+                              style={isSelected ? { textShadow: 'none' } : undefined}
+                            >
+                              <div className="text-[10px] leading-tight">{rounds}</div>
+                              <div className="text-[6px] opacity-85 leading-tight mt-0.5">
+                                {isCareerSize ? 'YOUR SIZE' : 'ROUNDS'}
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
+                  </div>
+                  <div className="text-[8px] text-[#38BDF8] tabular-nums">
+                    TOTAL PICKS: {(fullLeagueCount * fdRoundsChoice).toLocaleString()} · REAL STARS + DEPTH POOL
                   </div>
                   <button
                     type="button"
                     onClick={handleStartFantasyDraft}
                     className="rb-pixel-btn bg-[#39B44A] text-white px-6 py-3 text-xs"
                   >
-                    START FANTASY DRAFT ▶
+                    START {fullLeagueCount}-TEAM DRAFT ▶
                   </button>
                 </div>
               ) : (
@@ -1533,13 +1631,13 @@ export const CoachGmModal: React.FC<CoachGmModalProps> = ({
                       <div className="text-[10px] text-[#E8C14B]">
                         {fantasyState.complete
                           ? 'DRAFT COMPLETE!'
-                          : `ROUND ${Math.floor(fantasyState.currentPickIdx / fantasyState.numTeams) + 1}/${fantasyState.numRounds} · PICK #${fantasyState.currentPickIdx + 1}`}
+                          : `ROUND ${Math.floor(fantasyState.currentPickIdx / fantasyState.numTeams) + 1}/${fantasyState.numRounds} · PICK #${fantasyState.currentPickIdx + 1} OF ${fantasyState.numTeams * fantasyState.numRounds} (${fantasyState.numTeams} TEAMS)`}
                       </div>
                       <div className="text-xs text-white">
                         {fantasyState.complete
                           ? `YOUR NEW SQUAD: ${fantasyState.userPicks.length} PLAYERS DRAFTED`
                           : onTheClockTeam?.isUser
-                            ? 'YOU ARE ON THE CLOCK!'
+                            ? `YOU ARE ON THE CLOCK! (${fantasyState.pool.filter((p) => !p.draftedByTeamId).length} LEFT)`
                             : `${onTheClockTeam?.name.toUpperCase()} PICKING...`}
                       </div>
                     </div>
@@ -1555,7 +1653,11 @@ export const CoachGmModal: React.FC<CoachGmModalProps> = ({
                           </button>
                           <button
                             type="button"
-                            onClick={() => setFantasyState(null)}
+                            onClick={() => {
+                              setFantasyState(null);
+                              setFdPosFilter('ALL');
+                              setFdSearchQuery('');
+                            }}
                             className="rb-pixel-btn bg-[#7F1D1D] text-white px-3 py-1.5 text-[8px]"
                           >
                             CANCEL
@@ -1573,9 +1675,91 @@ export const CoachGmModal: React.FC<CoachGmModalProps> = ({
                     </div>
                   </div>
 
+                  {/* Roster Needs Guide */}
+                  <div className="bg-[#1B0E24] border border-[#38BDF8]/60 p-2.5 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="text-[9px] text-[#38BDF8]">
+                        ROSTER GUIDE ({fantasyRosterGuide.totalFilled}/{fantasyRosterGuide.totalTarget} TARGET SPOTS FILLED)
+                      </div>
+                      <div
+                        className={`text-[7px] ${
+                          fantasyRosterGuide.remainingNeeds.length === 0
+                            ? 'text-[#4ADE80]'
+                            : 'text-[#FCD34D]'
+                        }`}
+                      >
+                        {fantasyRosterGuide.remainingNeeds.length === 0
+                          ? 'ALL TARGET POSITIONS FILLED ✓'
+                          : `STILL NEEDED: ${fantasyRosterGuide.remainingNeeds
+                              .map((r) => `${r.pos} (${r.needed})`)
+                              .join(', ')}`}
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-5 sm:grid-cols-10 gap-1">
+                      {fantasyRosterGuide.rows.map((row) => {
+                        const isActiveFilter = fdPosFilter === row.pos;
+                        const isOptional = row.target === 0;
+                        return (
+                          <button
+                            key={row.pos}
+                            type="button"
+                            onClick={() => setFdPosFilter(isActiveFilter ? 'ALL' : row.pos)}
+                            title={
+                              isOptional
+                                ? `${row.pos}: optional (${row.count} drafted)`
+                                : `${row.pos}: ${row.count}/${row.target} drafted${row.needed > 0 ? ` — need ${row.needed} more` : ' — filled'}`
+                            }
+                            className={`px-1 py-1 border text-center cursor-pointer transition-colors ${
+                              isActiveFilter
+                                ? 'bg-[#E8C14B] text-black border-white font-bold'
+                                : isOptional
+                                  ? 'bg-black/35 text-white/55 border-white/20 hover:border-white/45'
+                                  : row.filled
+                                    ? 'bg-[#12261A] text-[#4ADE80] border-[#4ADE80]/70 hover:bg-[#193524]'
+                                    : 'bg-[#3B1822] text-[#FCD34D] border-[#F59E0B]/70 hover:bg-[#4F212E]'
+                            }`}
+                            style={isActiveFilter ? { textShadow: 'none' } : undefined}
+                          >
+                            <div className="text-[8px] leading-none">{row.pos}</div>
+                            <div className="text-[7px] leading-none mt-1 tabular-nums">
+                              {isOptional ? `${row.count}/OPT` : `${row.count}/${row.target}${row.filled ? '✓' : ''}`}
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
                   <div className="grid grid-cols-1 lg:grid-cols-12 gap-3">
                     {/* Available Players */}
                     <div className="lg:col-span-7 space-y-2">
+                      {/* Search Bar */}
+                      <div className="flex items-center gap-1.5">
+                        <div className="relative flex-1">
+                          <input
+                            type="text"
+                            value={fdSearchQuery}
+                            onChange={(e) => setFdSearchQuery(e.target.value)}
+                            placeholder="SEARCH PLAYER, TEAM, OR POS..."
+                            aria-label="Search available players"
+                            className="w-full bg-[#180C20] border border-white/45 focus:border-[#E8C14B] outline-none text-white placeholder-white/40 text-[9px] px-2.5 py-1.5 pr-7"
+                          />
+                          {fdSearchQuery && (
+                            <button
+                              type="button"
+                              onClick={() => setFdSearchQuery('')}
+                              aria-label="Clear search"
+                              className="absolute right-1.5 top-1/2 -translate-y-1/2 text-[9px] text-white/65 hover:text-white cursor-pointer px-1"
+                            >
+                              ✕
+                            </button>
+                          )}
+                        </div>
+                        <div className="text-[7px] text-white/70 shrink-0 tabular-nums">
+                          {filteredFantasyPool.length} AVAIL
+                        </div>
+                      </div>
+
                       <div className="flex flex-wrap gap-1">
                         {POS_FILTERS.map((pos) => (
                           <button
@@ -1594,32 +1778,60 @@ export const CoachGmModal: React.FC<CoachGmModalProps> = ({
                         ))}
                       </div>
                       <div className="max-h-[340px] overflow-y-auto space-y-1.5 pr-1">
-                        {fantasyState.pool
-                          .filter((p) => !p.draftedByTeamId && (fdPosFilter === 'ALL' || p.position === fdPosFilter))
-                          .slice(0, 50)
-                          .map((p) => (
-                            <div
-                              key={p.id}
-                              className="bg-[#2E1A39] border border-white/35 p-2 flex items-center justify-between gap-2"
-                            >
-                              <div className="min-w-0">
-                                <div className="text-[9px] text-white truncate">
-                                  #{p.rank} {p.position} {p.name} ({p.rating.toFixed(1)}★ · POT {p.potential.toFixed(1)}★)
-                                </div>
-                                <div className="text-[7px] text-white/65 truncate">
-                                  {p.origin} · {p.archetype} · 40YD {p.fortyYard}s
-                                </div>
-                              </div>
-                              <button
-                                type="button"
-                                disabled={fantasyState.complete}
-                                onClick={() => handleUserFantasyPick(p.id)}
-                                className="rb-pixel-btn bg-[#39B44A] text-white px-2.5 py-1.5 text-[8px] shrink-0 disabled:opacity-40"
-                              >
-                                DRAFT
-                              </button>
+                        {filteredFantasyPool.length === 0 ? (
+                          <div className="bg-[#2E1A39]/70 border border-white/25 p-4 text-center space-y-2">
+                            <div className="text-[9px] text-white/75">
+                              NO AVAILABLE PLAYERS MATCH YOUR SEARCH.
                             </div>
-                          ))}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setFdSearchQuery('');
+                                setFdPosFilter('ALL');
+                              }}
+                              className="rb-pixel-btn bg-[#3D254B] text-white px-3 py-1 text-[7px]"
+                            >
+                              CLEAR FILTERS
+                            </button>
+                          </div>
+                        ) : (
+                          filteredFantasyPool.slice(0, 80).map((p) => {
+                            const needRow = fantasyRosterGuide.rows.find((r) => r.pos === p.position);
+                            const isNeed = Boolean(needRow && needRow.needed > 0);
+                            return (
+                              <div
+                                key={p.id}
+                                className={`bg-[#2E1A39] border p-2 flex items-center justify-between gap-2 ${
+                                  isNeed ? 'border-[#F59E0B]/70' : 'border-white/35'
+                                }`}
+                              >
+                                <div className="min-w-0">
+                                  <div className="text-[9px] text-white truncate flex items-center gap-1.5">
+                                    <span className="truncate">
+                                      #{p.rank} {p.position} {p.name} ({p.rating.toFixed(1)}★ · POT {p.potential.toFixed(1)}★)
+                                    </span>
+                                    {isNeed && (
+                                      <span className="text-[6px] bg-[#78350F] text-[#FCD34D] border border-[#F59E0B]/70 px-1 py-0.5 shrink-0">
+                                        NEED
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="text-[7px] text-white/65 truncate">
+                                    {p.origin} · {p.archetype} · 40YD {p.fortyYard}s
+                                  </div>
+                                </div>
+                                <button
+                                  type="button"
+                                  disabled={fantasyState.complete}
+                                  onClick={() => handleUserFantasyPick(p.id)}
+                                  className="rb-pixel-btn bg-[#39B44A] text-white px-2.5 py-1.5 text-[8px] shrink-0 disabled:opacity-40"
+                                >
+                                  DRAFT
+                                </button>
+                              </div>
+                            );
+                          })
+                        )}
                       </div>
                     </div>
 

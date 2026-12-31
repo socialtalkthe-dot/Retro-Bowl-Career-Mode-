@@ -1122,13 +1122,12 @@ export default function App() {
         />
       )}
 
-      {/* Season-start AD / Owner Goals popup for Coach Mode */}
+      {/* Season-start AD / Owner Goals popup for Coach Mode (shows FIRST before Fantasy Draft prompt) */}
       {appMode === 'CAREER' &&
         activeSave &&
         !inMatch &&
         !isOffseason &&
         !activeSave.pendingNewsPopup &&
-        !activeSave.pendingFantasyDraft &&
         activeSave.careerMode === 'COACH' &&
         activeSave.adGoalsSeenSeason !== activeSave.seasonNumber && (
           <AdGoalsPopupModal
@@ -1142,6 +1141,73 @@ export default function App() {
               setTab('JOB_SECURITY');
             }}
           />
+        )}
+
+      {/* Immediately AFTER Job Security (or first thing for Player Mode in S1 Wk1): Ask Current Rosters vs Full League Fantasy Draft */}
+      {appMode === 'CAREER' &&
+        activeSave &&
+        !inMatch &&
+        !isOffseason &&
+        !activeSave.pendingNewsPopup &&
+        !activeSave.pendingFantasyDraft &&
+        !activeSave.rosterSetupPrompted &&
+        activeSave.seasonNumber === 1 &&
+        activeSave.week === 1 &&
+        activeSave.careerMode !== 'COMMISSIONER' &&
+        (activeSave.careerMode !== 'COACH' || activeSave.adGoalsSeenSeason === activeSave.seasonNumber) && (
+          <div className="fixed inset-0 z-[70] bg-black/85 flex items-center justify-center p-4 select-none">
+            <div className="w-full max-w-lg bg-[#24132E] border-4 border-[#E8C14B] shadow-[6px_6px_0_#000] p-5 space-y-4">
+              <div className="text-center space-y-1.5">
+                <div className="text-[9px] text-[#38BDF8] tracking-widest">
+                  SEASON 1 · STARTING ROSTER SETUP
+                </div>
+                <h2 className="text-base sm:text-lg text-[#E8C14B] rb-shadow">
+                  CURRENT ROSTERS OR FANTASY DRAFT?
+                </h2>
+                <p className="text-[10px] text-white/85 normal-case leading-relaxed">
+                  {activeSave.era === 'NFL'
+                    ? 'Choose whether to keep real current NFL team lineups or kick off a full 32-team snake fantasy draft across every franchise.'
+                    : activeSave.era === 'COLLEGE'
+                      ? 'Choose whether to play with real current college rosters or run a full-subdivision snake fantasy draft against every school.'
+                      : 'Choose whether to start with the current varsity roster or redraft your whole school league from scratch.'}
+                </p>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    updateActiveSave({
+                      ...activeSave,
+                      rosterSetupPrompted: true,
+                      pendingFantasyDraft: false,
+                    });
+                  }}
+                  className="bg-[#1D0F26] border-2 border-white hover:border-[#E8C14B] p-3.5 text-left space-y-1 cursor-pointer transition-colors"
+                >
+                  <div className="text-[11px] text-[#E8C14B] font-bold">CURRENT ROSTERS</div>
+                  <div className="text-[9px] text-white/80 normal-case leading-snug">
+                    Keep existing real rosters and jump straight into Week 1.
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    updateActiveSave({
+                      ...activeSave,
+                      rosterSetupPrompted: true,
+                      pendingFantasyDraft: true,
+                    });
+                  }}
+                  className="bg-[#13311E] border-2 border-[#4ADE80] hover:brightness-110 p-3.5 text-left space-y-1 cursor-pointer transition-all"
+                >
+                  <div className="text-[11px] text-[#4ADE80] font-bold">FULL FANTASY DRAFT</div>
+                  <div className="text-[9px] text-white/90 normal-case leading-snug">
+                    Full-league snake draft with every team filling a complete roster.
+                  </div>
+                </button>
+              </div>
+            </div>
+          </div>
         )}
 
       {effectiveSettings.scanlines && (

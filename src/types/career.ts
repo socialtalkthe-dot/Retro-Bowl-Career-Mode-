@@ -484,6 +484,65 @@ export interface CombineDrillResults {
 
 export type CareerModeRole = 'PLAYER' | 'COACH' | 'COMMISSIONER';
 
+export interface CommissionerPlayerBoxLine {
+  id: string;
+  name: string;
+  position: string;
+  passComp?: number;
+  passAtt?: number;
+  passYds?: number;
+  passTd?: number;
+  passInt?: number;
+  rushAtt?: number;
+  rushYds?: number;
+  rushTd?: number;
+  rec?: number;
+  recYds?: number;
+  recTd?: number;
+  tackles?: number;
+  sacks?: number;
+  defInt?: number;
+}
+
+export interface CommissionerGameBoxScore {
+  awayQuarters: [number, number, number, number];
+  homeQuarters: [number, number, number, number];
+  awayOt?: number;
+  homeOt?: number;
+  awayTotalYds: number;
+  homeTotalYds: number;
+  awayTurnovers: number;
+  homeTurnovers: number;
+  awayPlayers: CommissionerPlayerBoxLine[];
+  homePlayers: CommissionerPlayerBoxLine[];
+  mvpName: string;
+  mvpTeamId: string;
+  mvpLine: string;
+  scoringLog: string[];
+}
+
+export interface CommissionerPlayerStatLine {
+  id: string;
+  name: string;
+  teamId: string;
+  position: string;
+  games: number;
+  passComp: number;
+  passAtt: number;
+  passYds: number;
+  passTd: number;
+  passInt: number;
+  rushAtt: number;
+  rushYds: number;
+  rushTd: number;
+  rec: number;
+  recYds: number;
+  recTd: number;
+  tackles: number;
+  sacks: number;
+  defInt: number;
+}
+
 export interface CommissionerFixture {
   id: string;
   week: number;
@@ -493,6 +552,8 @@ export interface CommissionerFixture {
   awayScore?: number;
   homeScore?: number;
   network?: BroadcastNetwork;
+  boxScore?: CommissionerGameBoxScore;
+  watchedLive?: boolean;
 }
 
 export interface CommissionerRuleChange {
@@ -507,9 +568,16 @@ export interface CommissionerConfig {
   injuryRate: 'LOW' | 'NORMAL' | 'HIGH';
   weatherRate: 'LOW' | 'NORMAL' | 'HIGH';
   capMultiplier: number;
-  overtimeMode: 'NFL' | 'COLLEGE';
+  overtimeMode: 'NFL' | 'COLLEGE' | 'SHOOTOUT';
   pointSpreadsEnabled: boolean;
+  playoffTeams?: number;
+  salaryCapEnabled?: boolean;
+  transferPortalEnabled?: boolean;
+  scoringBoostPct?: number; // -30 to +50 experiment slider
+  upsetChaosLevel?: 'LOW' | 'NORMAL' | 'CHAOS';
   teamOvrOverrides?: Record<string, { offense: number; defense: number }>;
+  playerStats?: Record<string, CommissionerPlayerStatLine>;
+  completedFixturesHistory?: CommissionerFixture[];
   rulesLog: CommissionerRuleChange[];
 }
 export type OffensiveSchemeId =
@@ -778,6 +846,7 @@ export interface CareerSave {
   coachSecurityPrev?: number;
   coachScheme?: 'PRO_STYLE' | 'AIR_RAID' | 'SMASHMOUTH' | 'SPREAD_OPTION';
   pendingFantasyDraft?: boolean;
+  rosterSetupPrompted?: boolean;
   adGoalsSeenSeason?: number;
   pendingNewsPopup?: {
     id: string;
