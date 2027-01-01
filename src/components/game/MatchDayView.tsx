@@ -158,6 +158,7 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
   const [garbageTimeRewardText, setGarbageTimeRewardText] = useState<string | null>(null);
   const [garbageTimeEligible, setGarbageTimeEligible] = useState<boolean>(false);
   const [pendingSimSaved, setPendingSimSaved] = useState<boolean>(false);
+  const [skipGarbageTimePrompt, setSkipGarbageTimePrompt] = useState<boolean>(false);
   const [presserQuote, setPresserQuote] = useState<string>('');
   const [presserTone, setPresserTone] = useState<QuoteTone | undefined>(undefined);
   const [presserResult, setPresserResult] = useState<PresserOutcome | null>(null);
@@ -313,6 +314,7 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
     }
     setGarbageTimeEligible(offeredGarbageTime);
     setGarbageTimeDone(false);
+    setSkipGarbageTimePrompt(false);
     setGarbageTimeRewardText(null);
     if (isBackupPlayer && !offeredGarbageTime) {
       setGarbageTimeNotice('COACH KEPT STARTER IN — NO GARBAGE TIME REPS THIS WEEK.');
@@ -486,7 +488,7 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
         careerMode={save.careerMode ?? 'PLAYER'}
         playBothSides={(save.careerMode ?? 'PLAYER') === 'COACH'}
         playbook={save.customPlaybook ?? getDefaultCustomPlaybook()}
-        initialSidelineWatch={isBackupPlayer}
+        initialSidelineWatch={isBackupPlayer && !isGarbageTimeLaunch}
         stadiumPulse={
           lockedGame.isHome
             ? 15
@@ -502,6 +504,27 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
               )
         }
         onUpdatePlaybook={(nextPb) => onUpdateSave?.({ ...save, customPlaybook: nextPb })}
+        onTrashTalkConsequence={(conseq) => {
+          if (!onUpdateSave) return;
+          const next: CareerSave = JSON.parse(JSON.stringify(save));
+          if (conseq.fineAmount > 0) {
+            next.player.cash = Math.max(0, (Number(next.player.cash) || 0) - conseq.fineAmount);
+          }
+          next.player.morale = Math.max(0, Math.min(100, (Number(next.player.morale) || 75) + conseq.moraleDelta));
+          next.player.relationships.coach = Math.max(
+            0,
+            Math.min(100, (Number(next.player.relationships.coach) || 50) + conseq.coachDelta)
+          );
+          next.player.relationships.fans = Math.max(
+            0,
+            Math.min(100, (Number(next.player.relationships.fans) || 50) + conseq.fansDelta)
+          );
+          if (next.life) {
+            next.life.teamBond = Math.max(0, Math.min(100, (Number(next.life.teamBond) || 60) + conseq.teamBondDelta));
+            next.life.hype = Math.max(0, Math.min(100, (Number(next.life.hype) || 50) + conseq.hypeDelta));
+          }
+          onUpdateSave(next);
+        }}
         onSyncCompletedMatch={handleSyncCompletedMatch}
         onAbort={onAbortMatch}
         onOpenOptions={onOpenOptions}
@@ -510,6 +533,67 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
   }
 
   if (stage === 'POSTGAME' && finalResult) {
+    // Do NOT reveal final score while Q4 garbage time opportunity is waiting for player's decision!
+    if (garbageTimeEligible && !garbageTimeDone && !isInjuredPlayer && !skipGarbageTimePrompt) {
+      return (
+        <div
+          className="w-screen h-screen overflow-y-auto flex items-center justify-center p-4 sm:p-6"
+          style={{ backgroundColor: stageBg }}
+        >
+          <div className="w-full max-w-xl bg-[#062B66] border-2 border-[#E8C14B] shadow-[4px_4px_0_#000] p-6 space-y-5 text-center">
+            <div className="inline-block bg-[#451A03] border border-[#E8C14B] px-3 py-1 text-[9px] text-[#E8C14B] tracking-wider">
+              COACH IS CALLING YOUR NUMBER
+            </div>
+            <div className="flex items-center justify-center gap-5">
+              <div className="flex flex-col items-center gap-1.5">
+                <TeamLogo team={myTeam} size="md" />
+                <span className="text-[10px] text-white rb-shadow">{myTeam.shortName}</span>
+              </div>
+              <div className="text-center space-y-1">
+                <div className="text-[8px] text-white/65 tracking-widest">FINAL SCORE</div>
+                <div className="text-xl sm:text-2xl text-[#E8C14B] rb-shadow tracking-widest">? - ?</div>
+                <div className="text-[8px] text-[#7CE8A8] tracking-wider">Q4 · GARBAGE TIME</div>
+              </div>
+              <div className="flex flex-col items-center gap-1.5">
+                <TeamLogo team={oppTeam} size="md" />
+                <span className="text-[10px] text-white rb-shadow">{oppTeam.shortName}</span>
+              </div>
+            </div>
+            <p className="text-[9px] text-white/85 leading-relaxed max-w-md mx-auto">
+              Late in the 4th quarter, the coach is waving you onto the field for live reps! The final score is hidden until you finish playing or choose to skip.
+            </p>
+            <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
+              <button
+                type="button"
+                onClick={() => handleLaunchGarbageTime(finalResult)}
+                className="rb-pixel-btn bg-[#E8C14B] text-black px-5 py-2.5 text-[10px] cursor-pointer"
+                style={{ textShadow: 'none' }}
+              >
+                JUMP IN Q4 ▶
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  retroAudio.play('click');
+                  if (!pendingSimSaved) {
+                    onSaveMatchResult(finalResult.myScore, finalResult.oppScore, finalResult.stats, finalResult.gameRating, {
+                      redRouteCompletions: 0,
+                      redRouteInts: 0,
+                    });
+                    setPendingSimSaved(true);
+                  }
+                  setSkipGarbageTimePrompt(true);
+                }}
+                className="rb-pixel-btn bg-[#1E293B] border-2 border-white/70 text-white px-4 py-2.5 text-[9px] cursor-pointer"
+              >
+                SKIP &amp; VIEW FINAL
+              </button>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
     const won = finalResult.myScore > finalResult.oppScore;
     const st = finalResult.stats;
     const perks = getLifestylePerks(save.player.ownedItemIds ?? []);
@@ -671,27 +755,6 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
                 {garbageTimeNotice && !garbageTimeEligible && !garbageTimeDone && (
                   <div className="bg-[#1E293B] border-2 border-white/40 p-2.5 text-[9px] text-white/85 text-center shadow-[2px_2px_0_#000]">
                     {garbageTimeNotice}
-                  </div>
-                )}
-
-                {garbageTimeEligible && !garbageTimeDone && !isInjuredPlayer && (
-                  <div className="bg-[#451A03] border-2 border-[#E8C14B] p-3 flex flex-wrap items-center justify-between gap-2 shadow-[2px_2px_0_#000]">
-                    <div className="space-y-0.5">
-                      <div className="text-[9px] text-[#E8C14B]">
-                        Q4 GARBAGE TIME OPPORTUNITY
-                      </div>
-                      <div className="text-[8px] text-white/85">
-                        COACH IS PUTTING YOU IN LATE Q4 ({myTeam.shortName} {Math.round(finalResult.myScore)} - {Math.round(finalResult.oppScore)} {oppTeam.shortName}). FULL LIVE GAME WITH REAL LOGOS &amp; SCOREBUG!
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => handleLaunchGarbageTime(finalResult)}
-                      className="rb-pixel-btn bg-[#E8C14B] text-black px-4 py-2 text-[9px]"
-                      style={{ textShadow: 'none' }}
-                    >
-                      JUMP IN Q4 ▶
-                    </button>
                   </div>
                 )}
 

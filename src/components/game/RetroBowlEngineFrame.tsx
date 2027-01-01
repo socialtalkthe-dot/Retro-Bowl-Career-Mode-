@@ -34,6 +34,7 @@ import { getTeamPixelCrestDataUrl } from '../../engine/pixelCrests';
 import { getConferenceEmblemCanvas } from '../../engine/conferenceEmblems';
 import { resolveNormalizedTeamLogoUrl, resolveTeamColors } from '../../data/teams';
 import { retroAudio } from '../../audio/retroAudio';
+import { evaluateTrashTalk, TrashTalkTier } from '../../engine/trashTalkEngine';
 
 interface OnlineMultiplayerFrameConfig {
   role: 'HOST' | 'GUEST';
@@ -113,6 +114,17 @@ interface RetroBowlEngineFrameProps {
   stadiumPulse?: number;
   initialSidelineWatch?: boolean;
   onUpdatePlaybook?: (next: CustomPlaybookState) => void;
+  onTrashTalkConsequence?: (payload: {
+    fineAmount: number;
+    moraleDelta: number;
+    coachDelta: number;
+    fansDelta: number;
+    teamBondDelta: number;
+    hypeDelta: number;
+    ejected: boolean;
+    tier: TrashTalkTier;
+    quote: string;
+  }) => void;
 }
 
 interface LiveEngineState {
@@ -233,6 +245,7 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
   stadiumPulse = 0,
   initialSidelineWatch = false,
   onUpdatePlaybook,
+  onTrashTalkConsequence,
 }) => {
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const guestCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -261,12 +274,26 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
   const swRecoveryRef = useRef(0);
   const [isPaused, setIsPaused] = useState(false);
   const [sidelineWatch, setSidelineWatch] = useState<boolean>(Boolean(initialSidelineWatch));
+  const [simPhaseMode, setSimPhaseMode] = useState<'OFFENSE' | 'DEFENSE' | null>(null);
+  React.useEffect(() => {
+    setSidelineWatch(Boolean(initialSidelineWatch));
+    if (!initialSidelineWatch) {
+      setSimPhaseMode(null);
+    }
+  }, [initialSidelineWatch]);
   const [phaseSummary, setPhaseSummary] = useState<string | null>(null);
   const [lightMode, setLightMode] = useState<'AUTO' | 'NIGHT' | 'DUSK' | 'DAY'>('AUTO');
   const [chirpOpen, setChirpOpen] = useState(false);
   const [chirpDraft, setChirpDraft] = useState('');
   const [chirpCount, setChirpCount] = useState(0);
-  const [chirpBanner, setChirpBanner] = useState<{ text: string; spicy: boolean; sub?: string } | null>(null);
+  const [chirpStrikes, setChirpStrikes] = useState(0);
+  const [isEjected, setIsEjected] = useState(false);
+  const [chirpBanner, setChirpBanner] = useState<{
+    text: string;
+    spicy: boolean;
+    tone: 'BOOST' | 'CHEER' | 'WARN' | 'EJECT' | 'NEUTRAL';
+    sub?: string;
+  } | null>(null);
   const [fumbleBanner, setFumbleBanner] = useState<string | null>(null);
   const hornPlayedRef = useRef(false);
   const [conversionPrompt, setConversionPrompt] = useState<{
@@ -1034,7 +1061,15 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
   const handleToggleSidelineWatch = () => {
     const next = !sidelineWatch;
     setSidelineWatch(next);
+    if (next) setSimPhaseMode(null);
     sendCommandToEngine({ type: 'RB_SET_SIDELINE_WATCH', enabled: next });
+  };
+
+  const handleToggleSimPhase = (mode: 'OFFENSE' | 'DEFENSE') => {
+    const next = simPhaseMode === mode ? null : mode;
+    setSimPhaseMode(next);
+    if (next) setSidelineWatch(false);
+    sendCommandToEngine({ type: 'RB_SIM_PHASE', mode: next || 'STOP' });
   };
 
   const handleChooseConversion = (points: 1 | 2) => {
@@ -1209,6 +1244,13 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
           });
         } else {
           setReplayPlaying(null);
+        }
+      } else if (data.type === 'RB_SIM_PHASE_STATUS') {
+        const rawSim = data as unknown as { mode?: 'OFFENSE' | 'DEFENSE' | null; ejected?: boolean };
+        setSimPhaseMode(rawSim.mode === 'OFFENSE' || rawSim.mode === 'DEFENSE' ? rawSim.mode : null);
+        if (rawSim.ejected) {
+          setIsEjected(true);
+          setSidelineWatch(true);
         }
       } else if (data.type === 'RB_BADGE_TRIGGERED') {
         const raw = data as unknown as { badgeId?: string; label?: string; detail?: string };
@@ -1551,23 +1593,66 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
   const fireInGameChirp = (rawText: string) => {
     const text = rawText.trim().slice(0, 72);
     if (!text) return;
-    const nextCount = chirpCount + 1;
-    setChirpCount(nextCount);
-    const spicy = /small|weak|trash|easy|locked|cook|blind|refs|cry|sleep|sit/i.test(text);
-    const flagged = nextCount >= 3 && Math.random() < 0.35;
-    retroAudio.playTrashTalk(spicy || flagged);
+    if (isEjected) {
+      setChirpOpen(false);
+      return;
+    }
+    const evalRes = evaluateTrashTalk(text, {
+      era: era ?? 'NFL',
+      priorStrikes: chirpStrikes,
+      priorChirps: chirpCount,
+      context: 'IN_GAME',
+    });
+    setChirpCount((c) => c + 1);
+    setChirpStrikes(evalRes.newStrikes);
+    if (evalRes.ejected) {
+      setIsEjected(true);
+      setSidelineWatch(true);
+      setSimPhaseMode(null);
+    }
+
+    if (evalRes.effect !== 'NONE') {
+      sendCommandToEngine({
+        type: 'RB_TRASH_TALK_EFFECT',
+        effect: evalRes.effect,
+        yards: evalRes.penaltyYards,
+        penaltyName: evalRes.headline,
+        description: evalRes.subtext,
+      });
+    }
+
+    onTrashTalkConsequence?.({
+      fineAmount: evalRes.fineAmount,
+      moraleDelta: evalRes.moraleDelta,
+      coachDelta: evalRes.coachDelta,
+      fansDelta: evalRes.fansDelta,
+      teamBondDelta: evalRes.teamBondDelta,
+      hypeDelta: evalRes.hypeDelta,
+      ejected: evalRes.ejected,
+      tier: evalRes.tier,
+      quote: text,
+    });
+
+    const isBad = evalRes.effect === 'FLAG_15' || evalRes.effect === 'EJECT';
+    retroAudio.playTrashTalk(isBad || evalRes.tier === 'COMPETITIVE');
     setChirpBanner({
-      text: `${playerName.split(' ').pop()?.toUpperCase() || 'YOU'}: "${text.toUpperCase()}"`,
-      spicy: spicy || flagged,
-      sub: flagged
-        ? 'REF WARNING: KEEP TALKING & YOU DRAW A TAUNTING FLAG!'
-        : spicy
-          ? 'CROWD ERUPTS · OPPONENT RATTLED!'
-          : 'SIDELINE FIRED UP!',
+      text: `${evalRes.headline} · "${text.toUpperCase()}"`,
+      spicy: isBad || evalRes.tier === 'COMPETITIVE',
+      tone:
+        evalRes.effect === 'EJECT'
+          ? 'EJECT'
+          : evalRes.effect === 'FLAG_15'
+            ? 'WARN'
+            : evalRes.effect === 'BOOST'
+              ? 'BOOST'
+              : evalRes.effect === 'CHEER'
+                ? 'CHEER'
+                : 'NEUTRAL',
+      sub: evalRes.subtext,
     });
     setChirpDraft('');
     setChirpOpen(false);
-    window.setTimeout(() => setChirpBanner(null), 3200);
+    window.setTimeout(() => setChirpBanner(null), evalRes.ejected ? 5200 : 3800);
     try {
       iframeRef.current?.focus();
       iframeRef.current?.contentWindow?.focus();
@@ -1620,9 +1705,15 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
         {chirpBanner && (
           <div
             className={`absolute top-14 left-1/2 -translate-x-1/2 z-40 px-4 py-2 border-2 shadow-[0_4px_0_#000] pointer-events-none text-center max-w-[90vw] ${
-              chirpBanner.spicy
-                ? 'bg-[#7F1D1D]/95 border-[#FDE047] text-white'
-                : 'bg-[#062B66]/95 border-[#7CE8A8] text-white'
+              chirpBanner.tone === 'EJECT'
+                ? 'bg-[#450A0A]/95 border-[#EF4444] text-white'
+                : chirpBanner.tone === 'WARN'
+                  ? 'bg-[#7F1D1D]/95 border-[#FDE047] text-white'
+                  : chirpBanner.tone === 'BOOST'
+                    ? 'bg-[#14532D]/95 border-[#4ADE80] text-white'
+                    : chirpBanner.spicy
+                      ? 'bg-[#7C2D12]/95 border-[#FDE047] text-white'
+                      : 'bg-[#062B66]/95 border-[#7CE8A8] text-white'
             }`}
           >
             <div className="text-[11px] sm:text-xs font-bold tracking-wide">{chirpBanner.text}</div>
@@ -1636,7 +1727,9 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
         {chirpOpen && practiceMode === 0 && (
           <div className="absolute top-10 right-3 z-40 w-[300px] sm:w-[340px] bg-[#1E0A0E]/95 border-2 border-[#EF4444] p-2.5 shadow-[0_4px_0_#000] space-y-2 pointer-events-auto">
             <div className="flex items-center justify-between">
-              <span className="text-[9px] text-[#FDE047] tracking-wider">SIDELINE TRASH TALK</span>
+              <span className="text-[9px] text-[#FDE047] tracking-wider">
+                {isEjected ? 'EJECTED · SIDELINE ONLY' : `SIDELINE MIC${chirpStrikes > 0 ? ` · ${chirpStrikes}/3 STRIKES` : ''}`}
+              </span>
               <button
                 type="button"
                 onClick={() => setChirpOpen(false)}
@@ -1645,15 +1738,26 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
                 ✕
               </button>
             </div>
+            <div className="text-[7px] text-white/65">
+              Hype = Team Boost · Banter = Crowd Energy · Abuse/Threats = Flag, Fine or Ejection
+            </div>
             <div className="flex flex-wrap gap-1">
-              {['TOO SMALL!', 'LIGHT WORK!', 'SEND TWO!', 'LOCKED UP!'].map((chip) => (
+              {[
+                { label: 'WE GOT THIS!', good: true },
+                { label: 'GOOD WORK!', good: true },
+                { label: 'TOO SMALL!', good: false },
+                { label: 'LIGHT WORK!', good: false },
+              ].map((chip) => (
                 <button
-                  key={chip}
+                  key={chip.label}
                   type="button"
-                  onClick={() => fireInGameChirp(chip)}
-                  className="px-2 py-1 bg-[#45141C] hover:bg-[#DC2626] border border-white/40 text-[8px] text-white cursor-pointer"
+                  disabled={isEjected}
+                  onClick={() => fireInGameChirp(chip.label)}
+                  className={`px-2 py-1 border border-white/40 text-[8px] text-white cursor-pointer disabled:opacity-40 ${
+                    chip.good ? 'bg-[#14532D] hover:bg-[#16A34A]' : 'bg-[#45141C] hover:bg-[#DC2626]'
+                  }`}
                 >
-                  {chip}
+                  {chip.label}
                 </button>
               ))}
             </div>
@@ -1839,17 +1943,49 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
             )}
 
             {!isCpuVsCpu && practiceMode === 0 && (
-              <button
-                type="button"
-                onClick={handleToggleSidelineWatch}
-                className={`px-2 py-0.5 border text-[9px] cursor-pointer ${
-                  sidelineWatch
-                    ? 'bg-[#2855FF] border-[#E8C14B] text-[#E8C14B]'
-                    : 'bg-[#040812]/80 border-white/70 text-white'
-                }`}
-              >
-                {sidelineWatch ? 'WATCH' : 'SIM'}
-              </button>
+              <>
+                <button
+                  type="button"
+                  disabled={isEjected}
+                  onClick={() => handleToggleSimPhase('OFFENSE')}
+                  title="Sim offensive drive (no player yardage counted)"
+                  className={`px-2 py-0.5 border text-[9px] cursor-pointer disabled:opacity-40 ${
+                    simPhaseMode === 'OFFENSE'
+                      ? 'bg-[#D97706] border-[#FDE047] text-black font-bold'
+                      : 'bg-[#040812]/80 border-white/70 text-[#FDE047]'
+                  }`}
+                >
+                  SIM OFF
+                </button>
+                <button
+                  type="button"
+                  disabled={isEjected}
+                  onClick={() => handleToggleSimPhase('DEFENSE')}
+                  title="Sim defensive drive (no player yardage counted)"
+                  className={`px-2 py-0.5 border text-[9px] cursor-pointer disabled:opacity-40 ${
+                    simPhaseMode === 'DEFENSE'
+                      ? 'bg-[#D97706] border-[#FDE047] text-black font-bold'
+                      : 'bg-[#040812]/80 border-white/70 text-[#7CE8A8]'
+                  }`}
+                >
+                  SIM DEF
+                </button>
+                <button
+                  type="button"
+                  disabled={isEjected}
+                  onClick={handleToggleSidelineWatch}
+                  title="Toggle full sideline sim/watch (no player yardage counted)"
+                  className={`px-2 py-0.5 border text-[9px] cursor-pointer disabled:opacity-40 ${
+                    isEjected
+                      ? 'bg-[#7F1D1D] border-[#EF4444] text-white'
+                      : sidelineWatch
+                        ? 'bg-[#2855FF] border-[#E8C14B] text-[#E8C14B]'
+                        : 'bg-[#040812]/80 border-white/70 text-white'
+                  }`}
+                >
+                  {isEjected ? 'EJECTED' : sidelineWatch ? 'WATCH' : 'SIM'}
+                </button>
+              </>
             )}
 
             {!isCpuVsCpu && practiceMode === 0 && (isDefensePos || playBothSides) && (
@@ -1945,7 +2081,7 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
         <iframe
           ref={iframeRef}
           key={reloadNonce}
-          src="/retrobowl/classic.html"
+          src="/retrobowl/classic.html?v=20261231c"
           title="Retro Bowl"
           tabIndex={0}
           onLoad={() => {

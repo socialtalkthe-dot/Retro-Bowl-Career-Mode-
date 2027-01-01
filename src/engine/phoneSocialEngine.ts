@@ -1,3 +1,4 @@
+import { evaluateTrashTalk, formatFineCurrency } from './trashTalkEngine';
 import {
   CareerEra,
   CareerSave,
@@ -2903,6 +2904,7 @@ export function sendTrashTalk(
   if (costFree > 0) next.weeklyActionPoints = free - costFree;
 
   const { tone, spice, mentionsRefs, mentionsCoach } = analyzeQuoteTone(text);
+  const evalRes = evaluateTrashTalk(text, { era: safeEra, context: 'SOCIAL' });
   const streakShield = life.winStreak >= 2 ? 3 : 0;
   const reachMult = costFree > 0 ? 1.55 : 1.0;
 
@@ -2914,7 +2916,25 @@ export function sendTrashTalk(
   let teamD = 0;
   let moodD = 0;
   let hypeD = 0;
-  if (tone === 'CALL_OUT') {
+  let fineApplied = 0;
+  if (evalRes.tier === 'EXTREME_EJECTION' || evalRes.tier === 'SEVERE_TOXIC') {
+    coachD = evalRes.coachDelta;
+    teamD = evalRes.teamBondDelta;
+    moodD = evalRes.moraleDelta;
+    hypeD = evalRes.hypeDelta;
+    fineApplied = evalRes.fineAmount;
+  } else if (evalRes.tier === 'REF_ABUSE') {
+    coachD = evalRes.coachDelta;
+    teamD = evalRes.teamBondDelta;
+    moodD = evalRes.moraleDelta;
+    hypeD = evalRes.hypeDelta;
+    fineApplied = evalRes.fineAmount;
+  } else if (evalRes.tier === 'POSITIVE_HYPE') {
+    coachD = evalRes.coachDelta;
+    teamD = evalRes.teamBondDelta;
+    moodD = evalRes.moraleDelta;
+    hypeD = evalRes.hypeDelta;
+  } else if (tone === 'CALL_OUT') {
     coachD = mentionsCoach || mentionsRefs ? -7 + streakShield : -4 + streakShield;
     teamD = mentionsCoach ? -3 : 2;
     moodD = 3;
@@ -2939,6 +2959,9 @@ export function sendTrashTalk(
     teamD = 2;
     moodD = 4;
     hypeD = 7;
+  }
+  if (fineApplied > 0) {
+    next.player.cash = Math.max(0, (Number(next.player.cash) || 0) - fineApplied);
   }
 
   const clapback =
@@ -3013,7 +3036,9 @@ export function sendTrashTalk(
   life.teamBond = clamp(life.teamBond + teamD);
   next.player.morale = clamp(next.player.morale + moodD);
   next.player.relationships.coach = clamp(next.player.relationships.coach + coachD);
-  next.player.relationships.fans = clamp(next.player.relationships.fans + (spice >= 70 ? 4 : 2));
+  next.player.relationships.fans = clamp(
+    next.player.relationships.fans + (evalRes.tier === 'EXTREME_EJECTION' ? evalRes.fansDelta : evalRes.tier === 'POSITIVE_HYPE' ? evalRes.fansDelta : spice >= 70 ? 4 : 2)
+  );
   const meAcc = life.accounts.find((a) => a.id === 'acc_me');
   if (meAcc) meAcc.followers = life.followers;
 
@@ -3057,11 +3082,20 @@ export function sendTrashTalk(
 
   addRecapDelta(next, { followersDelta: baseFol, moodDelta: moodD, trustDelta: coachD });
 
+  const fineTxt = fineApplied > 0 ? ` · FINED ${formatFineCurrency(fineApplied, safeEra)}` : '';
+  const tierTxt =
+    evalRes.tier === 'EXTREME_EJECTION'
+      ? 'FLAGRANT CONDUCT'
+      : evalRes.tier === 'SEVERE_TOXIC'
+        ? 'LEAGUE WARNING'
+        : evalRes.tier === 'POSITIVE_HYPE'
+          ? 'TEAM BOOST'
+          : tone.replace('_', ' ');
   return {
     nextSave: next,
     ok: true,
     clapback,
-    summary: `POSTED ${tone.replace('_', ' ')}! +${baseFol} FOL · ${coachD >= 0 ? `+${coachD}` : coachD} TRUST · +${hypeD} HYPE`,
+    summary: `POSTED ${tierTxt}! +${baseFol} FOL · ${coachD >= 0 ? `+${coachD}` : coachD} TRUST · ${hypeD >= 0 ? `+${hypeD}` : hypeD} HYPE${fineTxt}`,
   };
 }
 
