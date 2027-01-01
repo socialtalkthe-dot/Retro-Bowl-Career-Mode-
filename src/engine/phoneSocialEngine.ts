@@ -3120,6 +3120,7 @@ export function submitPostGamePresser(
     question: string;
     quote: string;
     forcedTone?: QuoteTone;
+    wasEjected?: boolean;
   }
 ): { nextSave: CareerSave; outcome: PresserOutcome } {
   const quote = params.quote.trim().slice(0, 220) || (params.won ? 'All glory to the squad, onto the next one.' : 'We gotta execute better. Back to work.');
@@ -3166,16 +3167,41 @@ export function submitPostGamePresser(
   }
 
   const isCoach = next.careerMode === 'COACH';
+  const wasEjected = Boolean(params.wasEjected);
   const speakerPrefix = isCoach ? `COACH ${next.player.lastName.toUpperCase()}` : next.player.lastName.toUpperCase();
-  const bossTitle = safeEra === 'NFL' ? 'OWNER' : safeEra === 'HIGH_SCHOOL' ? 'AD' : 'AD';
+  const bossTitle = safeEra === 'NFL' ? 'OWNER' : 'AD';
+
+  if (wasEjected) {
+    if (tone === 'HUMBLE') {
+      // Owning up softens the locker room blow
+      trustDelta = Math.max(-2, trustDelta - 2);
+      teamDelta = Math.max(-1, teamDelta - 1);
+      hypeDelta += 6;
+    } else if (tone === 'CALL_OUT' || tone === 'TRASH_TALK') {
+      // Doubling down after an ejection fractures locker room trust & draws extra heat
+      trustDelta -= 10;
+      teamDelta -= 8;
+      moodDelta -= 4;
+      hypeDelta += 14;
+    } else {
+      trustDelta -= 5;
+      teamDelta -= 4;
+      hypeDelta += 8;
+    }
+  }
 
   const followersDelta = Math.max(
     5,
-    Math.round((12 + spice * 0.65) * eraScale * winBoost * (0.85 + Math.random() * 0.35))
+    Math.round((12 + spice * 0.65 + (wasEjected ? 18 : 0)) * eraScale * winBoost * (0.85 + Math.random() * 0.35))
   );
-  const viralScore = clamp(Math.round(spice + (params.won ? 6 : 2)), 30, 99);
-  const headline =
-    tone === 'CALL_OUT' && mentionsRefs
+  const viralScore = clamp(Math.round(spice + (params.won ? 6 : 2) + (wasEjected ? 14 : 0)), 30, 99);
+  const headline = wasEjected
+    ? tone === 'HUMBLE'
+      ? `${speakerPrefix} APOLOGIZES TO TEAM AFTER EJECTION`
+      : tone === 'CALL_OUT' || tone === 'TRASH_TALK'
+        ? `${speakerPrefix} DOUBLES DOWN AFTER EJECTION — LOCKER ROOM DIVIDED!`
+        : `${speakerPrefix} ADDRESSES EJECTION AT POSTGAME PODIUM`
+    : tone === 'CALL_OUT' && mentionsRefs
       ? `${speakerPrefix} RIPS OFFICIATING AFTER ${params.won ? 'WIN' : 'LOSS'}`
       : tone === 'CALL_OUT' && mentionsCoach
         ? isCoach
@@ -3191,8 +3217,13 @@ export function submitPostGamePresser(
                 : `${speakerPrefix} CREDITS TEAMMATES AFTER ${team.shortName} ${params.won ? 'WIN' : 'BATTLE'}`
               : `${speakerPrefix} LOCKED IN: "${quote.slice(0, 38).toUpperCase()}"`;
 
-  const reporterFollowUp =
-    tone === 'CALL_OUT'
+  const reporterFollowUp = wasEjected
+    ? tone === 'HUMBLE'
+      ? `Accountability helped calm the locker room after leaving the team shorthanded, though coaches expect cleaner composure next week.`
+      : tone === 'CALL_OUT' || tone === 'TRASH_TALK'
+        ? `Deflecting after getting tossed didn't land well — teammates and the ${bossTitle} are frustrated with the distraction.`
+        : `Getting tossed hurt team chemistry tonight. All eyes are on how ${team.shortName} responds in practice.`
+    : tone === 'CALL_OUT'
       ? isCoach
         ? `The ${bossTitle} is definitely watching that clip — boosters and beat writers are buzzing.`
         : `The press room just went quiet... that clip is already trending nationwide.`

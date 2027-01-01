@@ -216,9 +216,10 @@ export const OffseasonView: React.FC<OffseasonViewProps> = ({
       benchReps: evalStock.benchReps,
       shuttle: evalStock.shuttle,
       report: evalStock.report,
+      undrafted: evalStock.undrafted,
     };
-    setDraftPickIdx(1);
-    setDraftRoundTab(1);
+    setDraftPickIdx(evalStock.undrafted ? evalStock.overall : 1);
+    setDraftRoundTab(evalStock.undrafted ? 7 : 1);
     setDraftAuto(false);
     setDraftReport(evalStock.report);
     onUpdateSave(next);
@@ -227,21 +228,28 @@ export const OffseasonView: React.FC<OffseasonViewProps> = ({
   const acceptDraftSelection = () => {
     if (!save.draftInfo) return;
     retroAudio.play('starrating');
+    const isUdfa = Boolean(save.draftInfo.undrafted);
     const draftTeam = getTeamByIdForEra(save.draftInfo.teamId, 'NFL');
-    const salary = Math.max(950000, Math.round((8 - save.draftInfo.round) * 1250000));
+    const salary = isUdfa
+      ? 750000
+      : Math.max(950000, Math.round((8 - save.draftInfo.round) * 1250000));
     const next = startNextSeasonSameTeam(save, draftTeam.id, 'NFL');
     next.player.contract = {
       salaryPerYear: salary,
-      tdBonus: 15000 + (8 - save.draftInfo.round) * 4000,
-      yearsLeft: 4,
-      role: save.draftInfo.round <= 2 ? 'Starter' : 'Backup',
+      tdBonus: isUdfa ? 10000 : 15000 + (8 - save.draftInfo.round) * 4000,
+      yearsLeft: isUdfa ? 1 : 4,
+      role: isUdfa ? 'Camp UDFA' : save.draftInfo.round <= 2 ? 'Starter' : 'Backup',
       nilDeals: [],
     };
     next.newsFeed.unshift({
       id: `draft_${Date.now()}`,
       week: 1,
-      headline: `DRAFT: ${draftTeam.name} SELECT ${save.player.position} ${save.player.lastName} (#${save.draftInfo.pick})`,
-      body: `RD ${save.draftInfo.round} PICK #${save.draftInfo.pick}. $${(salary / 1000000).toFixed(2)}M/YR.`,
+      headline: isUdfa
+        ? `UDFA: ${draftTeam.name} SIGN ${save.player.position} ${save.player.lastName}`
+        : `DRAFT: ${draftTeam.name} SELECT ${save.player.position} ${save.player.lastName} (#${save.draftInfo.pick})`,
+      body: isUdfa
+        ? `Undrafted free agent camp deal. $${(salary / 1000).toFixed(0)}K/YR.`
+        : `RD ${save.draftInfo.round} PICK #${save.draftInfo.pick}. $${(salary / 1000000).toFixed(2)}M/YR.`,
     });
     onUpdateSave(next);
   };
@@ -1161,16 +1169,20 @@ export const OffseasonView: React.FC<OffseasonViewProps> = ({
           <div className="bg-[#2E1A39] border-2 border-white shadow-[3px_3px_0_#000] p-5 flex flex-wrap items-center justify-between gap-4">
             <div>
               <div className="text-[11px] text-[#E8C14B]">
-                PRO DRAFT LIVE · PROJ RD {save.draftInfo.round}
+                {save.draftInfo.undrafted
+                  ? 'PRO DRAFT COMPLETE · UNDRAFTED'
+                  : `PRO DRAFT LIVE · PROJ RD ${save.draftInfo.round}`}
               </div>
               <h1 className="text-base sm:text-xl text-white rb-shadow mt-1.5">
-                {isOnTheClockUser
-                  ? 'THE PICK IS IN!'
-                  : `PICK #${draftPickIdx} (RD ${Math.floor((draftPickIdx - 1) / 32) + 1})`}
+                {save.draftInfo.undrafted
+                  ? 'UNDRAFTED FREE AGENT'
+                  : isOnTheClockUser
+                    ? 'THE PICK IS IN!'
+                    : `PICK #${draftPickIdx} (RD ${Math.floor((draftPickIdx - 1) / 32) + 1})`}
               </h1>
             </div>
 
-            {!isOnTheClockUser && (
+            {!isOnTheClockUser && !save.draftInfo.undrafted && (
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
@@ -1214,10 +1226,12 @@ export const OffseasonView: React.FC<OffseasonViewProps> = ({
             )}
           </div>
 
-          {isOnTheClockUser && (
+          {(isOnTheClockUser || save.draftInfo.undrafted) && (
             <div className="bg-[#2E1A39] border-2 border-[#E8C14B] shadow-[3px_3px_0_#000] p-6 flex flex-col items-center text-center gap-4">
               <div className="text-[11px] text-[#E8C14B]">
-                RD {save.draftInfo.round} · PICK #{save.draftInfo.pick} OVERALL
+                {save.draftInfo.undrafted
+                  ? 'UNDRAFTED · CHOOSE YOUR NEXT CHAPTER'
+                  : `RD ${save.draftInfo.round} · PICK #${save.draftInfo.pick} OVERALL`}
               </div>
               <PixelJerseyPreview
                 uniform={getTeamByIdForEra(save.draftInfo.teamId, 'NFL').uniforms.home}
@@ -1233,9 +1247,9 @@ export const OffseasonView: React.FC<OffseasonViewProps> = ({
                   {getTeamByIdForEra(save.draftInfo.teamId, 'NFL').name.toUpperCase()}
                 </h2>
               </div>
-              {draftReport && (
+              {(draftReport || save.draftInfo.report) && (
                 <p className="text-[10px] sm:text-[11px] text-[#4ADE80] max-w-lg leading-relaxed">
-                  {draftReport.toUpperCase()}
+                  {(draftReport || save.draftInfo.report || '').toUpperCase()}
                 </p>
               )}
               {save.combineScore && (
@@ -1253,8 +1267,41 @@ export const OffseasonView: React.FC<OffseasonViewProps> = ({
                 className="rb-pixel-btn bg-[#E8C14B] text-black px-7 py-3.5 text-xs"
                 style={{ textShadow: 'none' }}
               >
-                SIGN ROOKIE DEAL ▶
+                {save.draftInfo.undrafted ? 'SIGN UDFA CAMP DEAL ▶' : 'SIGN ROOKIE DEAL ▶'}
               </button>
+
+              {save.draftInfo.undrafted && (
+                <div className="w-full max-w-lg border-2 border-[#38BDF8] bg-[#041E47] p-4 space-y-2.5 mt-1">
+                  <div className="text-[10px] text-[#38BDF8]">
+                    OR START YOUR COACHING CAREER
+                  </div>
+                  <div className="text-[8px] text-white/85">
+                    STEP ONTO THE SIDELINES NOW — KEEP YOUR CAREER HISTORY AND TAKE OVER AS HEAD COACH.
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        retroAudio.play('starrating');
+                        onUpdateSave(transitionRetiredPlayerToCoach(save, 'HIGH_SCHOOL'));
+                      }}
+                      className="rb-pixel-btn bg-[#4A325A] text-white py-2 text-[9px]"
+                    >
+                      BECOME HS COACH
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        retroAudio.play('starrating');
+                        onUpdateSave(transitionRetiredPlayerToCoach(save, 'COLLEGE'));
+                      }}
+                      className="rb-pixel-btn bg-[#39B44A] text-white py-2 text-[9px]"
+                    >
+                      BECOME COLLEGE COACH
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           )}
 

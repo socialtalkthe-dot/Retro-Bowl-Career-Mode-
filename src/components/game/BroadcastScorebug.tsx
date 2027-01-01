@@ -921,7 +921,7 @@ export const BroadcastScorebug: React.FC<BroadcastScorebugProps> = ({
       {/* 6. CBS NFL — Sleek Crisp White/Metallic Silver Traditional Grid w/ CBS Eye */}
       {activeNet === 'CBS' && (
         <div
-          className="flex items-stretch h-[40px] shadow-[0_4px_14px_rgba(0,0,0,0.75)] overflow-hidden"
+          className="rb-no-text-shadow flex items-stretch h-[40px] shadow-[0_3px_10px_rgba(0,0,0,0.45)] overflow-hidden"
           style={{
             background: 'linear-gradient(180deg, #FFFFFF 0%, #E2E8F0 100%)',
             border: '1px solid #94A3B8',

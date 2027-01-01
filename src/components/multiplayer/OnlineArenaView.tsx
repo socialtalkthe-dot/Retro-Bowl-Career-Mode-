@@ -54,6 +54,12 @@ import { RetroBowlEngineFrame } from '../game/RetroBowlEngineFrame';
 import { TeamLogo } from '../shared/TeamLogo';
 import { PixelPlayArrow, RetroSectionTitle } from '../shared/RetroUi';
 import { buildDefaultFieldConfig } from '../../engine/fieldDesigner';
+import {
+  clearActiveCompetitiveMatch,
+  loadActiveCompetitiveMatch,
+  ResumeLiveMatchState,
+  saveActiveCompetitiveMatch,
+} from '../../services/activeMatchStorage';
 
 const PEER_ROOM_PREFIX = 'rb-career-room-';
 const PEER_QUEUE_SLOTS = [
@@ -166,6 +172,7 @@ interface OnlineArenaViewProps {
   account?: PlayerAccount | null;
   replaysMode?: 'OFF' | 'BIG_PLAYS' | 'ALL';
   onAccountUpdated?: (account: PlayerAccount) => void;
+  onCompetitiveMatchChange?: (guard: { label: string; onForfeit: () => void } | null) => void;
   onOpenRankings: () => void;
   onGoCareerOrExhibition?: () => void;
 }
@@ -188,6 +195,7 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
   account,
   replaysMode = 'BIG_PLAYS',
   onAccountUpdated,
+  onCompetitiveMatchChange,
   onOpenRankings,
   onGoCareerOrExhibition,
 }) => {
@@ -228,12 +236,36 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
   const [fbPlayers, setFbPlayers] = useState<GlobalOnlinePlayer[]>([]);
   const [publicRooms, setPublicRooms] = useState<ServerRoomSummary[]>([]);
   const [fbRooms, setFbRooms] = useState<ServerRoomSummary[]>([]);
-  const [activeRoom, setActiveRoom] = useState<ServerRoomRecord | null>(null);
+  const [activeRoom, setActiveRoom] = useState<ServerRoomRecord | null>(() => {
+    const saved = loadActiveCompetitiveMatch();
+    if (saved?.kind === 'ONLINE' && saved.roomPayload && typeof saved.roomPayload === 'object') {
+      const r = saved.roomPayload as unknown as ServerRoomRecord;
+      if (r.code && r.status === 'LIVE') return r;
+    }
+    return null;
+  });
 
   const [isSearching, setIsSearching] = useState(false);
   const [queueSize, setQueueSize] = useState(0);
   const [noOpponentModal, setNoOpponentModal] = useState(false);
-  const [liveSnapshot, setLiveSnapshot] = useState<RetroBowlSaveSnapshot | null>(null);
+  const [liveSnapshot, setLiveSnapshot] = useState<RetroBowlSaveSnapshot | null>(() => {
+    const saved = loadActiveCompetitiveMatch();
+    if (saved?.kind === 'ONLINE' && saved.snapshot) return saved.snapshot;
+    return null;
+  });
+  const [resumeLiveState, setResumeLiveState] = useState<ResumeLiveMatchState | null>(() => {
+    const saved = loadActiveCompetitiveMatch();
+    if (saved?.kind === 'ONLINE') return saved.liveState ?? null;
+    return null;
+  });
+  const liveScoresRef = useRef<{ my: number; opp: number }>((() => {
+    const saved = loadActiveCompetitiveMatch();
+    if (saved?.kind === 'ONLINE') {
+      return { my: saved.myScore ?? 0, opp: saved.oppScore ?? 0 };
+    }
+    return { my: 0, opp: 0 };
+  })());
+  const onlineForfeitCommittedRef = useRef(false);
   const [chatInput, setChatInput] = useState('');
   const [copied, setCopied] = useState(false);
   const [eloBanner, setEloBanner] = useState<string | null>(null);
@@ -373,6 +405,15 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
         evenTeams: Boolean(room.evenTeams),
         replaysMode,
         onlineRole: isRoomHost ? 'HOST' : 'GUEST',
+      });
+      saveActiveCompetitiveMatch({
+        kind: 'ONLINE',
+        roomCode: room.code,
+        roomPayload: room as unknown as Record<string, unknown>,
+        myScore: room.myScore ?? 0,
+        oppScore: room.oppScore ?? 0,
+        snapshot: prep.snapshot,
+        savedAt: Date.now(),
       });
       setLiveSnapshot(prep.snapshot);
     },
@@ -944,13 +985,17 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
     };
   }, [fbActiveUid, fbRulesMissing]);
 
-  // Clean up Firebase presence & hosted room when leaving Arena view or closing tab
+  // Clean up Firebase presence & waiting lobby when leaving Arena (DO NOT delete live games on reload!)
   useEffect(() => {
     if (!db || !fbActiveUid) return;
     const cleanupSelf = () => {
-      void deleteDoc(doc(db!, 'onlinePresence', fbActiveUid)).catch(() => {});
       const currRoom = activeRoomRef.current;
-      if (currRoom?.code && currRoom.hostClientId === `fb_${fbActiveUid}`) {
+      // Never destroy a live match room during page reload/tab refresh so players can resume
+      if (currRoom && currRoom.status === 'LIVE' && liveSnapshotRef.current) {
+        return;
+      }
+      void deleteDoc(doc(db!, 'onlinePresence', fbActiveUid)).catch(() => {});
+      if (currRoom?.code && currRoom.hostClientId === `fb_${fbActiveUid}` && currRoom.status !== 'LIVE') {
         void deleteDoc(doc(db!, 'lobbies', currRoom.code)).catch(() => {});
       }
     };
@@ -1209,6 +1254,22 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
           setMatchChatMessages(
             m.chatMessages.filter((x) => x && typeof x.text === 'string' && x.text.trim())
           );
+        }
+
+        if (
+          m.status === 'final' &&
+          typeof m.playOutcome === 'string' &&
+          m.playOutcome.startsWith('FORFEIT:') &&
+          liveSnapshotRef.current &&
+          !onlineForfeitCommittedRef.current
+        ) {
+          clearActiveCompetitiveMatch('ONLINE');
+          const winScore = localIsHost ? Number(m.homeScore) || 21 : Number(m.awayScore) || 21;
+          const loseScore = localIsHost ? Number(m.awayScore) || 0 : Number(m.homeScore) || 0;
+          setLiveSnapshot(null);
+          setActiveRoom((prev) => (prev ? { ...prev, status: 'FINAL' } : null));
+          setEloBanner(`OPPONENT FORFEITED — YOU WIN ${winScore}-${loseScore}!`);
+          return;
         }
 
         if (m.status === 'live' && !liveSnapshotRef.current) {
@@ -1499,9 +1560,31 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
         if (type === 'match:final') {
           const h = Number(msg.homeScore) || 0;
           const a = Number(msg.awayScore) || 0;
+          clearActiveCompetitiveMatch('ONLINE');
           setRemoteMatchState((prev) =>
             prev ? { ...prev, status: 'final', homeScore: h, awayScore: a } : prev
           );
+          return;
+        }
+
+        if (type === 'match:forfeit') {
+          clearActiveCompetitiveMatch('ONLINE');
+          const winScore = Number(msg.winnerScore) || 21;
+          const loseScore = Number(msg.loserScore) || 0;
+          setLiveSnapshot(null);
+          setActiveRoom((prev) => (prev ? { ...prev, status: 'FINAL' } : null));
+          setEloBanner(`OPPONENT FORFEITED — YOU WIN ${winScore}-${loseScore}!`);
+          const curr = activeRoomRef.current;
+          if (curr) {
+            void recordOnlineEloToServer({
+              won: true,
+              oppElo: 1000,
+              margin: Math.max(21, winScore - loseScore),
+              favoriteTeamId: role === 'HOST' ? curr.teamAId : curr.teamBId,
+            }).then((res) => {
+              if (res) onAccountUpdated?.(res.account);
+            });
+          }
           return;
         }
 
@@ -2564,7 +2647,8 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
       sendPeerData({ type: 'match:state', state: syncedState });
 
       const peerActive = Boolean(peerConnRef.current?.open);
-      if (db && fbActiveUid && !fbRulesMissing && (!peerActive || now - lastFbHostSyncRef.current >= 260)) {
+      const minFbInterval = peerActive ? 400 : 250;
+      if (db && fbActiveUid && !fbRulesMissing && now - lastFbHostSyncRef.current >= minFbInterval) {
         lastFbHostSyncRef.current = now;
         void updateDoc(doc(db, 'matches', room.code), {
           quarter: syncedState.quarter,
@@ -2729,8 +2813,126 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
     if (!sendWs({ type: 'room:play_outcome', ...outcomePayload })) {
       void postOnlineApi('/api/online/rooms/outcome', outcomePayload);
     }
+    clearActiveCompetitiveMatch('ONLINE');
     setLiveSnapshot(null);
   };
+
+  const handleForfeitOnlineMatch = useCallback(
+    async (myScore: number, oppScore: number) => {
+      const room = activeRoomRef.current;
+      if (!room || onlineForfeitCommittedRef.current) return;
+      onlineForfeitCommittedRef.current = true;
+      clearActiveCompetitiveMatch('ONLINE');
+
+      const isRoomHost = isHostOfRoom(room);
+      const localTeamId = isRoomHost ? room.teamAId : room.teamBId;
+      const winScore = Math.max(21, Math.min(200, Math.round(oppScore)));
+      const loseScore = 0;
+      const homeScore = isRoomHost ? loseScore : winScore;
+      const awayScore = isRoomHost ? winScore : loseScore;
+      const forfeitText = `FORFEIT: ${resolvedPlayerName.slice(0, 32).toUpperCase()} LEFT THE GAME`;
+
+      sendPeerData({
+        type: 'match:forfeit',
+        winnerScore: winScore,
+        loserScore: loseScore,
+        forfeiterName: resolvedPlayerName,
+      });
+
+      if (db && fbActiveUid && room.code && !fbRulesMissing) {
+        void updateDoc(doc(db, 'lobbies', room.code), {
+          status: 'final',
+          homeScore,
+          awayScore,
+          updatedAt: serverTimestamp(),
+        }).catch(() => {});
+        void updateDoc(doc(db, 'matches', room.code), {
+          status: 'final',
+          homeScore,
+          awayScore,
+          playOutcome: forfeitText,
+          updatedAt: serverTimestamp(),
+        }).catch(() => {});
+      }
+
+      const oppMembers = room.members.filter((m) => m.side === 'OPP');
+      const oppElo =
+        oppMembers.length > 0
+          ? Math.round(oppMembers.reduce((s, m) => s + m.elo, 0) / oppMembers.length)
+          : 1000;
+
+      const res = await recordOnlineEloToServer({
+        won: false,
+        oppElo,
+        margin: Math.max(21, winScore - Math.max(0, Math.round(myScore))),
+        favoriteTeamId: localTeamId,
+      });
+      if (res) {
+        onAccountUpdated?.(res.account);
+        setEloBanner(
+          `FORFEIT LOSS (0-${winScore}) · ELO ${res.eloDelta >= 0 ? '+' : ''}${res.eloDelta} (NOW ${res.account.onlineElo})`
+        );
+      } else {
+        if (account || fbActiveUid) {
+          await upsertMyRankingProfile({
+            uid: account?.id || fbActiveUid || fallbackGuestUid,
+            displayName: resolvedPlayerName,
+            region: account?.region ?? 'US',
+            countryCode: account?.countryCode ?? 'US',
+            favoriteTeamId: localTeamId,
+            position: lockedPos,
+            save: activeSave,
+            onlineEloDelta: {
+              won: false,
+              oppElo,
+              margin: Math.max(21, winScore),
+            },
+          });
+        }
+        setEloBanner(`FORFEIT LOSS (0-${winScore}) RECORDED.`);
+      }
+
+      destroyPeerSession();
+      if (!sendWs({ type: 'room:leave' })) {
+        void postOnlineApi('/api/online/rooms/leave');
+      }
+      setActiveRoom(null);
+      setLiveSnapshot(null);
+      setFbChatMessages([]);
+      onlineForfeitCommittedRef.current = false;
+    },
+    [
+      account,
+      activeSave,
+      destroyPeerSession,
+      fallbackGuestUid,
+      fbActiveUid,
+      fbRulesMissing,
+      isHostOfRoom,
+      lockedPos,
+      onAccountUpdated,
+      postOnlineApi,
+      resolvedPlayerName,
+      sendPeerData,
+      sendWs,
+    ]
+  );
+
+  useEffect(() => {
+    if (!onCompetitiveMatchChange) return;
+    if (activeRoom && activeRoom.status === 'LIVE' && liveSnapshot) {
+      onCompetitiveMatchChange({
+        label:
+          'LEAVING THIS ONLINE ARENA GAME COUNTS AS A FORFEIT LOSS (0-21) AND COSTS ELO. RELOAD INSTEAD TO FIX LAG.',
+        onForfeit: () => {
+          void handleForfeitOnlineMatch(liveScoresRef.current.my, liveScoresRef.current.opp);
+        },
+      });
+      return () => onCompetitiveMatchChange(null);
+    }
+    onCompetitiveMatchChange(null);
+    return undefined;
+  }, [activeRoom, handleForfeitOnlineMatch, liveSnapshot, onCompetitiveMatchChange]);
 
   const sendLobbyChatMessage = useCallback(
     (rawText: string) => {
@@ -2836,6 +3038,7 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
         preferredNetwork="AUTO"
         onChangeNetwork={() => {}}
         initialSnapshot={liveSnapshot}
+        resumeLiveState={resumeLiveState ?? undefined}
         onlineMultiplayer={{
           role: isRoomHost ? 'HOST' : 'GUEST',
           roomId: activeRoom.code,
@@ -2848,6 +3051,7 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
           onSendChatMessage: handleSendMatchChat,
         }}
         onLiveScoreChange={(myScore, oppScore) => {
+          liveScoresRef.current = { my: myScore, opp: oppScore };
           if (isRoomHost) {
             const hScore = Math.max(0, Math.min(200, Math.round(myScore)));
             const aScore = Math.max(0, Math.min(200, Math.round(oppScore)));
@@ -2866,9 +3070,31 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
             }
           }
         }}
-        onSyncCompletedMatch={(myScore, oppScore) => void handleSyncOnlineMatch(myScore, oppScore)}
+        forfeitOnExit={true}
+        forfeitLabel="LEAVING THIS ONLINE ARENA GAME COUNTS AS A FORFEIT LOSS (0-21) AND COSTS ELO. RELOAD TO FIX LAG."
+        onLiveSnapshotSave={(snap, myS, oppS, liveStateSnap) => {
+          liveScoresRef.current = { my: myS, opp: oppS };
+          saveActiveCompetitiveMatch({
+            kind: 'ONLINE',
+            roomCode: activeRoom.code,
+            roomPayload: activeRoom as unknown as Record<string, unknown>,
+            myScore: myS,
+            oppScore: oppS,
+            snapshot: snap,
+            liveState: liveStateSnap,
+            savedAt: Date.now(),
+          });
+        }}
+        onForfeit={(myS, oppS) => {
+          setResumeLiveState(null);
+          void handleForfeitOnlineMatch(myS, oppS);
+        }}
+        onSyncCompletedMatch={(myScore, oppScore) => {
+          setResumeLiveState(null);
+          void handleSyncOnlineMatch(myScore, oppScore);
+        }}
         onAbort={() => {
-          handleLeaveRoom();
+          void handleForfeitOnlineMatch(liveScoresRef.current.my, liveScoresRef.current.opp);
         }}
       />
     );

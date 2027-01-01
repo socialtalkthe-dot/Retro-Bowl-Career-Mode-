@@ -273,7 +273,7 @@ service cloud.firestore {
 
     // 4. Rankings Collection
     match /rankings/{uid} {
-      allow get: if isValidId(uid) && (resource == null || existing().isPublic == true || isOwner(uid));
+      allow get: if isValidId(uid) && (isOwner(uid) || resource == null || existing().isPublic == true);
       allow list: if resource.data.isPublic == true && request.query.limit <= 100;
       allow create: if isSignedIn() &&
         isValidId(uid) &&
@@ -285,16 +285,37 @@ service cloud.firestore {
         isValidId(uid) &&
         isOwner(uid) &&
         isValidRankingProfile(incoming()) &&
-        incoming().uid == existing().uid &&
-        incoming().createdAt == existing().createdAt &&
+        (!('uid' in existing()) || incoming().uid == existing().uid) &&
         incoming().updatedAt == request.time &&
-        incoming().diff(existing()).affectedKeys().hasOnly([
-          'displayName', 'region', 'countryCode', 'favoriteTeamId',
-          'onlineElo', 'onlineWins', 'onlineLosses', 'onlineLeague',
-          'legacyScore', 'careerLeague', 'careerTitles', 'careerYards',
-          'careerTDs', 'careerGames', 'position', 'starRating',
-          'isPublic', 'updatedAt'
-        ]);
+        (
+          (
+            ('uid' in existing()) &&
+            ('createdAt' in existing()) &&
+            existing().createdAt is timestamp &&
+            incoming().createdAt == existing().createdAt &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'region', 'countryCode', 'favoriteTeamId',
+              'onlineElo', 'onlineWins', 'onlineLosses', 'onlineLeague',
+              'legacyScore', 'careerLeague', 'careerTitles', 'careerYards',
+              'careerTDs', 'careerGames', 'position', 'starRating',
+              'isPublic', 'updatedAt'
+            ])
+          ) ||
+          (
+            (!('uid' in existing()) || !('createdAt' in existing()) || !(existing().createdAt is timestamp)) &&
+            (
+              (('createdAt' in existing()) && existing().createdAt is timestamp && incoming().createdAt == existing().createdAt) ||
+              ((!('createdAt' in existing()) || !(existing().createdAt is timestamp)) && incoming().createdAt == request.time)
+            ) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'uid', 'displayName', 'region', 'countryCode', 'favoriteTeamId',
+              'onlineElo', 'onlineWins', 'onlineLosses', 'onlineLeague',
+              'legacyScore', 'careerLeague', 'careerTitles', 'careerYards',
+              'careerTDs', 'careerGames', 'position', 'starRating',
+              'isPublic', 'createdAt', 'updatedAt'
+            ])
+          )
+        );
       allow delete: if false;
     }
 
@@ -409,14 +430,17 @@ service cloud.firestore {
             existing().status in ['waiting', 'ready'] &&
             incoming().diff(existing()).affectedKeys().hasOnly(['guestTeam', 'player2Ready', 'countdownEndsAt', 'updatedAt'])
           ) ||
-          // Action C4: Both players ready -> transition lobby to live match, or Host updates live/final scores
+          // Action C4: Both players ready -> transition lobby to live match, Host updates live/final scores, or Guest forfeits a live match
           (
             (
               ((existing().hostUid == request.auth.uid || existing().guestUid == request.auth.uid) &&
                 existing().player1Ready == true &&
                 existing().player2Ready == true &&
                 incoming().status == 'live') ||
-              existing().hostUid == request.auth.uid
+              existing().hostUid == request.auth.uid ||
+              (existing().guestUid == request.auth.uid &&
+                existing().status == 'live' &&
+                incoming().status == 'final')
             ) &&
             incoming().diff(existing()).affectedKeys().hasOnly(['status', 'homeScore', 'awayScore', 'updatedAt'])
           ) ||
@@ -465,6 +489,13 @@ service cloud.firestore {
           (
             existing().guestUid == request.auth.uid &&
             incoming().diff(existing()).affectedKeys().hasOnly(['player2Input', 'updatedAt'])
+          ) ||
+          (
+            existing().guestUid == request.auth.uid &&
+            existing().status == 'live' &&
+            incoming().status == 'final' &&
+            incoming().playOutcome.matches('^FORFEIT:.*$') &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'homeScore', 'awayScore', 'playOutcome', 'updatedAt'])
           ) ||
           (
             (existing().hostUid == request.auth.uid || existing().guestUid == request.auth.uid) &&

@@ -38,6 +38,11 @@ import {
   updateServerAccountProfile,
 } from './services/accountService';
 import { upsertMyRankingProfile } from './services/rankingsService';
+import {
+  loadActiveCompetitiveMatch,
+  loadLastAppMode,
+  saveLastAppMode,
+} from './services/activeMatchStorage';
 import { retroAudio } from './audio/retroAudio';
 
 import {
@@ -96,7 +101,12 @@ export default function App() {
       return null;
     }
   });
-  const [appMode, setAppMode] = useState<AppMode>('CAREER');
+  const [appMode, setAppMode] = useState<AppMode>(() => {
+    const savedMatch = loadActiveCompetitiveMatch();
+    if (savedMatch?.kind === 'ONLINE') return 'ONLINE';
+    if (savedMatch?.kind === 'LEAGUE' || savedMatch?.kind === 'TOURNEY') return 'LEAGUES';
+    return loadLastAppMode() ?? 'CAREER';
+  });
   const [tab, setTab] = useState<NavTab>('HUB');
   const [phoneInitialApp, setPhoneInitialApp] = useState<PhoneAppId>('HOME_GRID');
   const [clubhouseSubTab, setClubhouseSubTab] = useState<'ROSTER' | 'DEPTH_CHART'>('ROSTER');
@@ -107,11 +117,28 @@ export default function App() {
   const [authChecking, setAuthChecking] = useState(true);
   const [showModeSelect, setShowModeSelect] = useState(false);
   const [showOptions, setShowOptions] = useState(false);
+  const [competitiveGuard, setCompetitiveGuard] = useState<{
+    label: string;
+    onForfeit: () => void;
+  } | null>(null);
+  const [pendingNavExit, setPendingNavExit] = useState<(() => void) | null>(null);
   const [retroSettings, setRetroSettings] = useState<AppRetroSettings>(loadRetroSettings);
   const [backupNotice, setBackupNotice] = useState<{ kind: 'ok' | 'err'; text: string } | null>(
     null
   );
   const importInputRef = useRef<HTMLInputElement | null>(null);
+
+  const runWithForfeitGuard = (action: () => void) => {
+    if (competitiveGuard) {
+      setPendingNavExit(() => action);
+      return;
+    }
+    action();
+  };
+
+  useEffect(() => {
+    saveLastAppMode(appMode);
+  }, [appMode]);
 
   const persistSaves = (nextSaves: CareerSave[]) => {
     try {
@@ -205,7 +232,9 @@ export default function App() {
           selectActiveSave(null);
         }
       }
-      setShowModeSelect(true);
+      const hasSavedMatch = Boolean(loadActiveCompetitiveMatch());
+      const lastMode = loadLastAppMode();
+      setShowModeSelect(!hasSavedMatch && !lastMode);
       setAuthChecking(false);
     })();
     return () => {
@@ -466,7 +495,7 @@ export default function App() {
     oppScore: number,
     matchStats: StatLine,
     gameRating: number,
-    matchMeta?: { redRouteCompletions?: number; redRouteInts?: number }
+    matchMeta?: { redRouteCompletions?: number; redRouteInts?: number; wasSimmed?: boolean; simWeight?: number }
   ) => {
     if (!activeSave) return;
     const updated = applyMatchOutcome(activeSave, myScore, oppScore, matchStats, gameRating, matchMeta);
@@ -493,7 +522,7 @@ export default function App() {
     matchStats: StatLine,
     gameRating: number,
     alreadySaved = false,
-    matchMeta?: { redRouteCompletions?: number; redRouteInts?: number }
+    matchMeta?: { redRouteCompletions?: number; redRouteInts?: number; wasSimmed?: boolean; simWeight?: number }
   ) => {
     if (activeSave && !alreadySaved) {
       handleSaveMatchResult(myScore, oppScore, matchStats, gameRating, matchMeta);
@@ -690,11 +719,13 @@ export default function App() {
                 type="button"
                 onClick={() => {
                   retroAudio.play('click');
-                  selectActiveSave(null);
-                  setInMatch(false);
-                  setActiveMatchGame(null);
-                  setTab('HUB');
-                  setAppMode('CAREER');
+                  runWithForfeitGuard(() => {
+                    selectActiveSave(null);
+                    setInMatch(false);
+                    setActiveMatchGame(null);
+                    setTab('HUB');
+                    setAppMode('CAREER');
+                  });
                 }}
                 className="text-[9px] sm:text-[10px] text-[#E8C14B] whitespace-nowrap shrink-0 hover:text-white rb-shadow cursor-pointer"
               >
@@ -707,11 +738,13 @@ export default function App() {
                 type="button"
                 onClick={() => {
                   retroAudio.play('click');
-                  selectActiveSave(null);
-                  setInMatch(false);
-                  setActiveMatchGame(null);
-                  setTab('HUB');
-                  setAppMode('CAREER');
+                  runWithForfeitGuard(() => {
+                    selectActiveSave(null);
+                    setInMatch(false);
+                    setActiveMatchGame(null);
+                    setTab('HUB');
+                    setAppMode('CAREER');
+                  });
                 }}
                 className="rb-pixel-btn bg-[#4A325A] text-white px-2.5 py-1"
               >
@@ -731,7 +764,8 @@ export default function App() {
                   type="button"
                   onClick={() => {
                     retroAudio.play('click');
-                    setAppMode(nav.id);
+                    if (nav.id === appMode) return;
+                    runWithForfeitGuard(() => setAppMode(nav.id));
                   }}
                   className={`rb-pixel-btn px-2.5 py-1 ${
                     appMode === nav.id ? 'bg-[#E8C14B] text-black' : 'bg-[#4A325A] text-white'
@@ -760,7 +794,7 @@ export default function App() {
                 type="button"
                 onClick={() => {
                   retroAudio.play('click');
-                  setShowModeSelect(true);
+                  runWithForfeitGuard(() => setShowModeSelect(true));
                 }}
                 className="rb-pixel-btn bg-[#E8C14B] text-black px-2.5 py-1 font-bold"
                 style={{ textShadow: 'none' }}
@@ -769,7 +803,7 @@ export default function App() {
               </button>
               <button
                 type="button"
-                onClick={handleSignOutAccount}
+                onClick={() => runWithForfeitGuard(handleSignOutAccount)}
                 className="rb-pixel-btn bg-[#B83434] text-white px-2 py-1"
               >
                 EXIT
@@ -780,7 +814,7 @@ export default function App() {
           <div className="md:hidden border-t border-[#715586]/60 px-3 py-1 flex items-center gap-1.5 overflow-x-auto text-[8px]">
             <button
               type="button"
-              onClick={() => setShowModeSelect(true)}
+              onClick={() => runWithForfeitGuard(() => setShowModeSelect(true))}
               className="px-2 py-0.5 border-2 border-white whitespace-nowrap bg-[#E8C14B] text-black font-bold"
             >
               ◀ MODES
@@ -789,11 +823,13 @@ export default function App() {
               type="button"
               onClick={() => {
                 retroAudio.play('click');
-                selectActiveSave(null);
-                setInMatch(false);
-                setActiveMatchGame(null);
-                setTab('HUB');
-                setAppMode('CAREER');
+                runWithForfeitGuard(() => {
+                  selectActiveSave(null);
+                  setInMatch(false);
+                  setActiveMatchGame(null);
+                  setTab('HUB');
+                  setAppMode('CAREER');
+                });
               }}
               className="px-2 py-0.5 border-2 border-white whitespace-nowrap bg-[#4A325A] text-white"
             >
@@ -801,7 +837,9 @@ export default function App() {
             </button>
             <button
               type="button"
-              onClick={() => setAppMode('ONLINE')}
+              onClick={() => {
+                if (appMode !== 'ONLINE') runWithForfeitGuard(() => setAppMode('ONLINE'));
+              }}
               className={`px-2 py-0.5 border-2 border-white whitespace-nowrap ${
                 appMode === 'ONLINE' ? 'bg-[#E8C14B] text-black' : 'bg-[#4A325A] text-white'
               }`}
@@ -810,7 +848,9 @@ export default function App() {
             </button>
             <button
               type="button"
-              onClick={() => setAppMode('EXHIBITION')}
+              onClick={() => {
+                if (appMode !== 'EXHIBITION') runWithForfeitGuard(() => setAppMode('EXHIBITION'));
+              }}
               className={`px-2 py-0.5 border-2 border-white whitespace-nowrap ${
                 appMode === 'EXHIBITION' ? 'bg-[#E8C14B] text-black' : 'bg-[#4A325A] text-white'
               }`}
@@ -819,7 +859,9 @@ export default function App() {
             </button>
             <button
               type="button"
-              onClick={() => setAppMode('LEAGUES')}
+              onClick={() => {
+                if (appMode !== 'LEAGUES') runWithForfeitGuard(() => setAppMode('LEAGUES'));
+              }}
               className={`px-2 py-0.5 border-2 border-white whitespace-nowrap ${
                 appMode === 'LEAGUES' ? 'bg-[#E8C14B] text-black' : 'bg-[#4A325A] text-white'
               }`}
@@ -828,7 +870,9 @@ export default function App() {
             </button>
             <button
               type="button"
-              onClick={() => setAppMode('CUSTOM')}
+              onClick={() => {
+                if (appMode !== 'CUSTOM') runWithForfeitGuard(() => setAppMode('CUSTOM'));
+              }}
               className={`px-2 py-0.5 border-2 border-white whitespace-nowrap ${
                 appMode === 'CUSTOM' ? 'bg-[#E8C14B] text-black' : 'bg-[#4A325A] text-white'
               }`}
@@ -837,7 +881,9 @@ export default function App() {
             </button>
             <button
               type="button"
-              onClick={() => setAppMode('RANKINGS')}
+              onClick={() => {
+                if (appMode !== 'RANKINGS') runWithForfeitGuard(() => setAppMode('RANKINGS'));
+              }}
               className={`px-2 py-0.5 border-2 border-white whitespace-nowrap ${
                 appMode === 'RANKINGS' ? 'bg-[#E8C14B] text-black' : 'bg-[#4A325A] text-white'
               }`}
@@ -870,8 +916,9 @@ export default function App() {
               account={account}
               replaysMode={effectiveSettings.replaysMode}
               onAccountUpdated={setAccount}
-              onOpenRankings={() => setAppMode('RANKINGS')}
-              onGoCareerOrExhibition={() => setAppMode('EXHIBITION')}
+              onCompetitiveMatchChange={setCompetitiveGuard}
+              onOpenRankings={() => runWithForfeitGuard(() => setAppMode('RANKINGS'))}
+              onGoCareerOrExhibition={() => runWithForfeitGuard(() => setAppMode('EXHIBITION'))}
             />
           ) : appMode === 'EXHIBITION' ? (
             <ExhibitionSetupView
@@ -887,9 +934,13 @@ export default function App() {
             <LeaguesTourneysView
               account={account}
               activeSave={activeSave}
+              onAccountUpdated={setAccount}
+              onCompetitiveMatchChange={setCompetitiveGuard}
               onBack={() => {
-                setAppMode('CAREER');
-                setShowModeSelect(true);
+                runWithForfeitGuard(() => {
+                  setAppMode('CAREER');
+                  setShowModeSelect(true);
+                });
               }}
             />
           ) : appMode === 'CUSTOM' ? (
@@ -964,25 +1015,31 @@ export default function App() {
               }}
               onOpenOnlineArena={() => setAppMode('ONLINE')}
               onOpenNonConfScheduler={() => setTab('NON_CONF')}
-              onOpenJobSecurity={() => setTab('JOB_SECURITY')}
+              onOpenJobSecurity={
+                activeSave.careerMode === 'COACH' ? () => setTab('JOB_SECURITY') : undefined
+              }
               onOpenYearbook={() => setTab('HALL_OF_FAME')}
-              onOpenCoachDev={() => setTab('COACH_DEV')}
-              onOpenAvailableStaff={() => setTab('AVAILABLE_STAFF')}
+              onOpenCoachDev={
+                activeSave.careerMode === 'COACH' ? () => setTab('COACH_DEV') : undefined
+              }
+              onOpenAvailableStaff={
+                activeSave.careerMode === 'COACH' ? () => setTab('AVAILABLE_STAFF') : undefined
+              }
             />
-          ) : tab === 'JOB_SECURITY' ? (
+          ) : tab === 'JOB_SECURITY' && activeSave.careerMode === 'COACH' ? (
             <JobSecurityView
               save={activeSave}
               stageBg={stageBg}
               onBack={() => setTab('FRONT_OFFICE')}
             />
-          ) : tab === 'COACH_DEV' ? (
+          ) : tab === 'COACH_DEV' && activeSave.careerMode === 'COACH' ? (
             <CoachDevelopmentView
               save={activeSave}
               stageBg={stageBg}
               onUpdateSave={updateActiveSave}
               onBack={() => setTab('FRONT_OFFICE')}
             />
-          ) : tab === 'AVAILABLE_STAFF' ? (
+          ) : tab === 'AVAILABLE_STAFF' && activeSave.careerMode === 'COACH' ? (
             <AvailableStaffView
               save={activeSave}
               stageBg={stageBg}
@@ -1055,9 +1112,15 @@ export default function App() {
                 setFrontOfficeInitialSection(section);
                 setTab('FRONT_OFFICE');
               }}
-              onOpenJobSecurity={() => setTab('JOB_SECURITY')}
-              onOpenCoachDev={() => setTab('COACH_DEV')}
-              onOpenAvailableStaff={() => setTab('AVAILABLE_STAFF')}
+              onOpenJobSecurity={
+                activeSave.careerMode === 'COACH' ? () => setTab('JOB_SECURITY') : undefined
+              }
+              onOpenCoachDev={
+                activeSave.careerMode === 'COACH' ? () => setTab('COACH_DEV') : undefined
+              }
+              onOpenAvailableStaff={
+                activeSave.careerMode === 'COACH' ? () => setTab('AVAILABLE_STAFF') : undefined
+              }
               onOpenRecruiting={() => {
                 setFrontOfficeInitialSection('PORTAL');
                 setTab('FRONT_OFFICE');
@@ -1108,6 +1171,39 @@ export default function App() {
         }}
         onClose={() => setShowOptions(false)}
       />
+
+      {/* Competitive Match Forfeit Navigation Warning Modal */}
+      {pendingNavExit && competitiveGuard && (
+        <div className="fixed inset-0 z-[80] bg-black/85 flex items-center justify-center p-4">
+          <div className="bg-[#7F1D1D] border-2 border-[#E8C14B] shadow-[4px_4px_0_#000] max-w-md w-full p-5 space-y-4 text-center">
+            <div className="text-xs text-[#E8C14B] rb-shadow">FORFEIT WARNING</div>
+            <div className="text-[9px] text-white leading-relaxed">
+              {competitiveGuard.label}
+            </div>
+            <div className="grid grid-cols-2 gap-3 pt-1">
+              <button
+                type="button"
+                onClick={() => setPendingNavExit(null)}
+                className="rb-pixel-btn py-3 bg-[#39B44A] text-white text-[9px]"
+              >
+                STAY IN GAME
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const navFn = pendingNavExit;
+                  setPendingNavExit(null);
+                  competitiveGuard.onForfeit();
+                  navFn();
+                }}
+                className="rb-pixel-btn py-3 bg-[#C82323] text-[#E8C14B] text-[9px]"
+              >
+                FORFEIT (L)
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Post-game News popup (Around the Nation / Final Score) */}
       {appMode === 'CAREER' && activeSave && !inMatch && !isOffseason && activeSave.pendingNewsPopup && (

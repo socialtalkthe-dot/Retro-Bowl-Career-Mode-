@@ -26,7 +26,7 @@ export function getCollegeFieldPreset(team: LeagueTeam): Partial<CustomFieldConf
   if (idLower.includes('coastal') || nameUpper.includes('COASTAL CAROLINA')) {
     return {
       surface: 'TURF',
-      mowedStripes: true,
+      mowedStripes: false,
       turfPrimary: '#006f71',
       turfSecondary: '#005b5d',
       endzoneBg,
@@ -50,7 +50,7 @@ export function getCollegeFieldPreset(team: LeagueTeam): Partial<CustomFieldConf
 
   return {
     surface: team.roof === 1 ? 'TURF' : 'GRASS',
-    mowedStripes: true,
+    mowedStripes: false,
     turfPrimary: '#2f8236',
     turfSecondary: '#29722f',
     endzoneBg,

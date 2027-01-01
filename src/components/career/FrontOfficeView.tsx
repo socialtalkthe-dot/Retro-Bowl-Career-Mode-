@@ -647,7 +647,7 @@ export const FrontOfficeView: React.FC<FrontOfficeViewProps> = ({
                 <div className="bg-[#39B44A] px-2 pt-1.5 pb-1 flex flex-col items-center relative">
                   <div className="w-full flex items-center justify-between">
                     <span className="text-[8px] text-white rb-shadow">HC</span>
-                    <MoraleFace morale={coachSec} size={15} />
+                    <MoraleFace morale={isCoach ? coachSec : (save.coachTrustGrade ?? save.player.morale)} size={15} />
                   </div>
                   <PixelPortrait
                     skinTone={save.player.skinTone}
@@ -879,7 +879,7 @@ export const FrontOfficeView: React.FC<FrontOfficeViewProps> = ({
             <PixelHomeIcon size={22} />
           </button>
 
-          {onOpenJobSecurity && (
+          {isCoach && onOpenJobSecurity && (
             <button
               type="button"
               onClick={() => {
@@ -905,7 +905,7 @@ export const FrontOfficeView: React.FC<FrontOfficeViewProps> = ({
             </button>
           )}
 
-          {onOpenCoachDev && (
+          {isCoach && onOpenCoachDev && (
             <button
               type="button"
               onClick={() => {
@@ -918,17 +918,19 @@ export const FrontOfficeView: React.FC<FrontOfficeViewProps> = ({
             </button>
           )}
 
-          <button
-            type="button"
-            onClick={() => {
-              retroAudio.play('click');
-              if (onOpenAvailableStaff) onOpenAvailableStaff();
-              else setShowStaffHires(true);
-            }}
-            className="rb-pixel-btn bg-transparent hover:bg-white/10 text-white px-4 py-2.5 text-[9px] leading-tight"
-          >
-            STAFF<br />HIRES
-          </button>
+          {isCoach && (
+            <button
+              type="button"
+              onClick={() => {
+                retroAudio.play('click');
+                if (onOpenAvailableStaff) onOpenAvailableStaff();
+                else setShowStaffHires(true);
+              }}
+              className="rb-pixel-btn bg-transparent hover:bg-white/10 text-white px-4 py-2.5 text-[9px] leading-tight"
+            >
+              STAFF<br />HIRES
+            </button>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">

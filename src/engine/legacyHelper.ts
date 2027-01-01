@@ -23,8 +23,59 @@ export interface CareerLegacyBreakdown {
   legacyScore: number;
   hofPct: number;
   hofVerdict: string;
+  simMultiplier: number;
+  difficultyMultiplier: number;
+  lifeBonus: number;
   trophyCase: LegacyTrophySlot[];
   eraTimeline: LegacyEraNode[];
+}
+
+export function getLegacySimMultiplier(save: CareerSave | null | undefined): number {
+  if (!save) return 1;
+  const totalGames = Math.max(0, Number(save.careerStats?.games) || 0);
+  const simGames = Math.max(0, Math.min(totalGames, Number(save.simulatedGames) || 0));
+  if (totalGames <= 0 || simGames <= 0) return 1;
+  const playedRatio = (totalGames - simGames) / totalGames;
+  // 100% played = 1.0x, 50% simmed = 0.7x, 100% simmed = 0.4x
+  return Math.max(0.4, Math.min(1, Number((0.4 + playedRatio * 0.6).toFixed(3))));
+}
+
+export function getLegacyDifficultyMultiplier(save: CareerSave | null | undefined): number {
+  switch (save?.difficulty) {
+    case 'Easy':
+      return 0.85;
+    case 'Hard':
+      return 1.2;
+    case 'Extreme':
+      return 1.4;
+    case 'Dynamic':
+    case 'Medium':
+    default:
+      return 1.0;
+  }
+}
+
+export function getLegacyLifeBonus(save: CareerSave | null | undefined): number {
+  if (!save) return 0;
+  const p = save.player;
+  const rel = p?.relationships;
+  const avgRel = rel
+    ? ((Number(rel.coach) || 0) +
+        (Number(rel.teammates) || 0) +
+        (Number(rel.fans) || 0) +
+        (Number(rel.agent) || 0) +
+        (Number(rel.gpa) || 0)) /
+      5
+    : 50;
+  const relBonus = avgRel >= 80 ? 80 : avgRel >= 65 ? 40 : avgRel >= 50 ? 15 : 0;
+  const moraleVal = Number(p?.morale) || 0;
+  const moraleBonus = moraleVal >= 85 ? 25 : moraleVal >= 70 ? 10 : 0;
+  const gpaVal = Number(rel?.gpa) || 0;
+  const gpaBonus = gpaVal >= 85 ? 30 : gpaVal >= 70 ? 15 : 0;
+  const achBonus = Math.min(360, (save.achievements?.length || 0) * 18);
+  const itemBonus = Math.min(240, (p?.ownedItemIds?.length || 0) * 12);
+  const nilBonus = Math.min(150, (p?.contract?.nilDeals?.length || 0) * 25);
+  return Math.round(relBonus + moraleBonus + gpaBonus + achBonus + itemBonus + nilBonus);
 }
 
 export function getCareerLegacyBreakdown(save: CareerSave): CareerLegacyBreakdown {
@@ -37,16 +88,19 @@ export function getCareerLegacyBreakdown(save: CareerSave): CareerLegacyBreakdow
   const mvps = Math.round(Number(st.mvpAwards) || 0);
   const games = Math.round(Number(st.games) || 0);
 
-  const legacyScore = Math.round(
+  const simMultiplier = getLegacySimMultiplier(save);
+  const difficultyMultiplier = getLegacyDifficultyMultiplier(save);
+  const lifeBonus = getLegacyLifeBonus(save);
+  const baseScore =
     rings * 450 +
-      mvps * 350 +
-      totalTds * 18 +
-      totalYds * 0.14 +
-      totalDef * 1.4 +
-      totalFg +
-      games * 12 +
-      (save.player.level || 1) * 35
-  );
+    mvps * 350 +
+    totalTds * 18 +
+    totalYds * 0.14 +
+    totalDef * 1.4 +
+    totalFg +
+    games * 12 +
+    (save.player.level || 1) * 35;
+  const legacyScore = Math.round(baseScore * simMultiplier * difficultyMultiplier + lifeBonus);
 
   const hofPct = Math.max(0, Math.min(100, Math.round((legacyScore / 5000) * 100)));
   const hofVerdict =
@@ -132,6 +186,9 @@ export function getCareerLegacyBreakdown(save: CareerSave): CareerLegacyBreakdow
     legacyScore,
     hofPct,
     hofVerdict,
+    simMultiplier,
+    difficultyMultiplier,
+    lifeBonus,
     trophyCase,
     eraTimeline,
   };

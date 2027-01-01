@@ -38,6 +38,37 @@ import { getCustomPlayersForTeam } from '../services/customLeagueService';
 
 export const GM_SAVE_INI_KEY = 'RetroBowl.0.savedata.ini';
 export const GM_CUSTOM_UNIFORMS_KEY = 'RetroBowl.0.uniforms_custom_1.txt';
+
+export function getSplitEndzoneTexts(team: {
+  name?: string;
+  city?: string;
+  mascot?: string;
+  shortName?: string;
+  endzoneText?: string;
+}): { left: string; right: string } {
+  const cleanName = String(team.name || '').trim();
+  const cleanMascot = String(team.mascot || '').trim();
+  let mainPart = '';
+
+  if (cleanName && cleanMascot) {
+    const idx = cleanName.toLowerCase().lastIndexOf(cleanMascot.toLowerCase());
+    if (idx > 0) {
+      mainPart = cleanName.slice(0, idx).trim();
+    }
+  }
+  if (!mainPart && team.city) {
+    mainPart = String(team.city).split(',')[0].trim();
+  }
+  if (!mainPart) {
+    mainPart = cleanName || String(team.shortName || 'HOME');
+  }
+
+  const nickPart = cleanMascot || String(team.endzoneText || team.shortName || mainPart).trim();
+  return {
+    left: mainPart.toUpperCase().slice(0, 16) || 'HOME',
+    right: nickPart.toUpperCase().slice(0, 16) || 'TEAM',
+  };
+}
 export const RB_BRIDGE_CONFIG_KEY = 'rb_retro_bridge_config_v1';
 
 export interface BridgeRosterSlot {
@@ -91,6 +122,10 @@ export interface BridgeConfigPayload {
   homeEndzoneSecondaryHex?: string;
   awayEndzoneText?: string;
   homeEndzoneText?: string;
+  awayEndzoneLeftText?: string;
+  awayEndzoneRightText?: string;
+  homeEndzoneLeftText?: string;
+  homeEndzoneRightText?: string;
   homeConference?: string;
   awayConference?: string;
   homeSubdivision?: string;
@@ -123,6 +158,21 @@ export interface BridgeConfigPayload {
   evenTeams?: boolean;
   replaysMode?: 'OFF' | 'BIG_PLAYS' | 'ALL';
   practiceMode?: 0 | 1 | 2 | 3 | 4;
+  resumeLiveState?: {
+    awayScore: number;
+    homeScore: number;
+    quarter: number;
+    clockSeconds: number;
+    down: number;
+    yardsToGo: number;
+    scrimmage: number;
+    possession: 'home' | 'away';
+    driveDir: 1 | -1;
+    timeoutsLeft: number;
+    audiblesLeft: number;
+    kicking?: number;
+    playerStats?: Record<string, number>;
+  };
   practiceSequence?: 'ALL' | 'PASS' | 'RUSH' | 'KICK' | 'TWO_MIN';
   activeBadges?: string[];
   awayEra?: string;
@@ -1044,10 +1094,10 @@ export function prepareRetroBowlCareerMatch(
                 : 'STATE_FINALS',
         }
       : undefined;
-  const awayEzWord = (awayTeamObj.endzoneText || awayTeamObj.mascot || awayTeamObj.name).toUpperCase().slice(0, 14);
-  const homeEzWord = (mergedCustomField?.endzoneText || homeTeamObj.endzoneText || homeTeamObj.mascot || homeTeamObj.name)
-    .toUpperCase()
-    .slice(0, 14);
+  const awaySplitEz = getSplitEndzoneTexts(awayTeamObj);
+  const homeSplitEz = getSplitEndzoneTexts(homeTeamObj);
+  const awayEzWord = awaySplitEz.right;
+  const homeEzWord = homeSplitEz.right;
 
   const config: BridgeConfigPayload = {
     era,
@@ -1100,6 +1150,10 @@ export function prepareRetroBowlCareerMatch(
         : resolveTeamColors(homeTeamObj).secondaryColor),
     awayEndzoneText: awayEzWord,
     homeEndzoneText: homeEzWord,
+    awayEndzoneLeftText: awaySplitEz.left,
+    awayEndzoneRightText: awaySplitEz.right,
+    homeEndzoneLeftText: homeSplitEz.left,
+    homeEndzoneRightText: homeSplitEz.right,
     homeConference: homeTeamObj.conference,
     awayConference: awayTeamObj.conference,
     homeSubdivision: homeTeamObj.subdivision,
@@ -1356,10 +1410,12 @@ export function prepareRetroBowlExhibitionMatch(params: {
       (homeKit.stripe && homeKit.stripe !== resolveTeamColors(homeTeamObj).endzoneColor
         ? homeKit.stripe
         : resolveTeamColors(homeTeamObj).secondaryColor),
-    awayEndzoneText: (awayTeamObj.endzoneText || awayTeamObj.mascot || awayTeamObj.name).toUpperCase().slice(0, 14),
-    homeEndzoneText: (exCustomField?.endzoneText || homeTeamObj.endzoneText || homeTeamObj.mascot || homeTeamObj.name)
-      .toUpperCase()
-      .slice(0, 14),
+    awayEndzoneText: getSplitEndzoneTexts(awayTeamObj).right,
+    homeEndzoneText: getSplitEndzoneTexts(homeTeamObj).right,
+    awayEndzoneLeftText: getSplitEndzoneTexts(awayTeamObj).left,
+    awayEndzoneRightText: getSplitEndzoneTexts(awayTeamObj).right,
+    homeEndzoneLeftText: getSplitEndzoneTexts(homeTeamObj).left,
+    homeEndzoneRightText: getSplitEndzoneTexts(homeTeamObj).right,
     homeConference: homeTeamObj.conference,
     awayConference: awayTeamObj.conference,
     homeSubdivision: homeTeamObj.subdivision,
@@ -1505,8 +1561,12 @@ export function prepareRetroBowlPracticeDrill(params: {
     homeEndzoneHex: params.customField?.endzoneBg || resolveTeamColors(myTeam).endzoneColor,
     awayEndzoneSecondaryHex: resolveTeamColors(oppTeam).secondaryColor,
     homeEndzoneSecondaryHex: params.customField?.endzoneBorderColor || resolveTeamColors(myTeam).secondaryColor,
-    awayEndzoneText: (oppTeam.endzoneText || oppTeam.mascot || oppTeam.name).toUpperCase().slice(0, 14),
-    homeEndzoneText: (params.customField?.endzoneText || myTeam.endzoneText || myTeam.mascot || myTeam.name).toUpperCase().slice(0, 14),
+    awayEndzoneText: getSplitEndzoneTexts(oppTeam).right,
+    homeEndzoneText: getSplitEndzoneTexts(myTeam).right,
+    awayEndzoneLeftText: getSplitEndzoneTexts(oppTeam).left,
+    awayEndzoneRightText: getSplitEndzoneTexts(oppTeam).right,
+    homeEndzoneLeftText: getSplitEndzoneTexts(myTeam).left,
+    homeEndzoneRightText: getSplitEndzoneTexts(myTeam).right,
     homeConference: myTeam.conference,
     awayConference: oppTeam.conference,
     homeSubdivision: myTeam.subdivision,
@@ -1612,6 +1672,13 @@ export interface LiveMatchTelemetry {
   longestPlay?: number;
   redRouteCompletions?: number;
   redRouteInts?: number;
+  ejected?: boolean;
+  benchedReason?: 'PERFORMANCE' | 'BLOWOUT' | null;
+  skipSyntheticFallback?: boolean;
+  simRestOfGame?: boolean;
+  simFraction?: number;
+  preSimMyScore?: number;
+  preSimOppScore?: number;
 }
 
 export function buildStatLineFromTelemetry(
@@ -1621,6 +1688,42 @@ export function buildStatLineFromTelemetry(
 ): StatLine {
   const stats = emptyStats();
   stats.games = 1;
+  const t = telemetry ?? {};
+  const isFrozenNoMoreStats = Boolean(
+    t.skipSyntheticFallback || t.ejected || t.benchedReason
+  );
+
+  if (isFrozenNoMoreStats) {
+    // Strictly keep stats earned BEFORE ejection/benching — never merge post-exit backup/sim stats
+    stats.passAtt = Math.round(t.passAtt ?? 0);
+    stats.passComp = Math.round(t.passComp ?? 0);
+    stats.passYards = Math.round(t.passYds ?? 0);
+    stats.passTD = Math.round(t.passTd ?? 0);
+    stats.interceptions = Math.round(t.ints ?? 0);
+    stats.receptions = Math.round(t.receptions ?? 0);
+    stats.targets = Math.round(Math.max(t.targets ?? 0, stats.receptions));
+    stats.recYards = Math.round(t.recYds ?? 0);
+    stats.recTD = Math.round(t.recTd ?? 0);
+    stats.rushAtt = Math.round(t.rushAtt ?? 0);
+    stats.rushYards = Math.round(t.rushYds ?? 0);
+    stats.rushTD = Math.round(t.rushTd ?? 0);
+    stats.blocks = Math.round(t.blocks ?? 0);
+    stats.tackles = Math.round(t.tackles ?? 0);
+    stats.sacks = Math.round(t.sacks ?? 0);
+    stats.defInt = Math.round(t.defInts ?? 0);
+    stats.fgAtt = Math.round(t.fgAtt ?? 0);
+    stats.fgMade = Math.round(t.fgMade ?? 0);
+    stats.fgLong = Math.round(t.fgLong ?? 0);
+    stats.xpAtt = Math.round(t.xpAtt ?? 0);
+    stats.xpMade = Math.round(t.xpMade ?? 0);
+    stats.punts = Math.round(t.punts ?? 0);
+    stats.puntYards = Math.round(t.puntYds ?? 0);
+    stats.puntIn20 = Math.round(t.puntIn20 ?? 0);
+    stats.returnYards = Math.round(t.retYds ?? 0);
+    stats.longestPlay = Math.round(t.longestPlay ?? 0);
+    return stats;
+  }
+
   const gmEntries = gmAfter?.rosterEntries ?? [];
   const gmQb = gmEntries.find((r) => r.pos === 1);
   const gmRb = gmEntries.find((r) => r.pos === 2);
@@ -1630,7 +1733,6 @@ export function buildStatLineFromTelemetry(
   const gmDef = gmEntries.filter((r) => [6, 7, 8, 9].includes(r.pos));
   const gmK = gmEntries.find((r) => r.pos === 10 || r.pos === 11);
   const gmKr = gmEntries.find((r) => r.statReturnAttempts > 0 || r.statReturnYards > 0);
-  const t = telemetry ?? {};
 
   stats.passAtt = Math.round(Math.max(t.passAtt ?? 0, gmQb?.statAttempts ?? 0));
   stats.passComp = Math.round(Math.max(t.passComp ?? 0, gmQb?.statComplete ?? 0));
@@ -1697,6 +1799,94 @@ export function buildPositionStatsFromMatchScore(
   const iq = save.player.attributes.footballIq ?? 5;
   const clutch = save.player.attributes.clutch ?? 5;
   const tel = telemetry ?? {};
+
+  // If ejected or benched/pulled for backup mid-game, return ONLY frozen pre-exit stats (never synthesize fake yardage!)
+  if (tel.skipSyntheticFallback || tel.ejected || tel.benchedReason) {
+    const frozen = buildStatLineFromTelemetry(tel, undefined, pos);
+    const baseRating = tel.ejected
+      ? 2
+      : tel.benchedReason === 'PERFORMANCE'
+        ? 3
+        : Math.max(4, Math.min(8, myScore > oppScore ? 7 : 5));
+    return { stats: frozen, gameRating: baseRating };
+  }
+
+  // If the player played early snaps and hit "SIM REST OF GAME" while healthy & active (not benched/ejected),
+  // combine their real played snap stats with proportional simulated stats for the remaining quarters.
+  if (tel.simRestOfGame && (tel.simFraction ?? 0) > 0.05) {
+    const frac = Math.max(0.12, Math.min(1, Number(tel.simFraction) || 0.75));
+    const played = buildStatLineFromTelemetry(tel, gmAfter, pos);
+    const preMy = Math.max(0, Number(tel.preSimMyScore) || 0);
+    const preOpp = Math.max(0, Number(tel.preSimOppScore) || 0);
+    const simMyPts = Math.max(0, myScore - preMy);
+    const simOppPts = Math.max(0, oppScore - preOpp);
+    const fullSim = buildPositionStatsFromMatchScore(
+      save,
+      simMyPts,
+      simOppPts,
+      undefined,
+      undefined
+    );
+    const s = fullSim.stats;
+    const scale = (val: number) => Math.max(0, Math.round((Number(val) || 0) * frac));
+    const simTdsFromPts = Math.floor(simMyPts / 7);
+    const merged: StatLine = {
+      ...played,
+      games: 1,
+      passAtt: played.passAtt + scale(s.passAtt),
+      passComp: played.passComp + scale(s.passComp),
+      passYards: played.passYards + scale(s.passYards),
+      passTD:
+        pos === 'QB'
+          ? played.passTD + Math.min(simTdsFromPts, Math.max(0, Math.round((s.passTD || 0) * frac)))
+          : played.passTD,
+      interceptions: played.interceptions + scale(s.interceptions),
+      receptions: played.receptions + scale(s.receptions),
+      targets: played.targets + scale(s.targets),
+      recYards: played.recYards + scale(s.recYards),
+      recTD:
+        pos === 'WR' || pos === 'TE' || pos === 'RB'
+          ? played.recTD + Math.min(simTdsFromPts, Math.round((s.recTD || 0) * frac))
+          : played.recTD,
+      rushAtt: played.rushAtt + scale(s.rushAtt),
+      rushYards: played.rushYards + scale(s.rushYards),
+      rushTD:
+        pos === 'RB' || pos === 'QB'
+          ? played.rushTD + Math.min(simTdsFromPts, Math.round((s.rushTD || 0) * frac))
+          : played.rushTD,
+      tackles: played.tackles + scale(s.tackles),
+      sacks: played.sacks + scale(s.sacks),
+      defInt: played.defInt + scale(s.defInt),
+      blocks: played.blocks + scale(s.blocks),
+      fgMade: played.fgMade + scale(s.fgMade),
+      fgAtt: played.fgAtt + scale(s.fgAtt),
+      fgLong: Math.max(played.fgLong, s.fgLong),
+      xpMade: played.xpMade + scale(s.xpMade),
+      xpAtt: played.xpAtt + scale(s.xpAtt),
+      punts: (played.punts ?? 0) + scale(s.punts ?? 0),
+      puntYards: (played.puntYards ?? 0) + scale(s.puntYards ?? 0),
+      puntIn20: (played.puntIn20 ?? 0) + scale(s.puntIn20 ?? 0),
+      returnYards: (played.returnYards ?? 0) + scale(s.returnYards ?? 0),
+      longestPlay: Math.max(played.longestPlay, s.longestPlay),
+    };
+    if (merged.passComp > merged.passAtt) merged.passComp = merged.passAtt;
+    if (merged.receptions > merged.targets) merged.targets = merged.receptions;
+    const totalYds = merged.passYards + merged.rushYards + merged.recYards;
+    const totalTds = merged.passTD + merged.rushTD + merged.recTD;
+    const rating = Math.max(
+      1,
+      Math.min(
+        10,
+        Math.round(
+          (myScore > oppScore ? 6.8 : 5.2) +
+            Math.min(2.2, totalTds * 0.65) +
+            Math.min(1.0, totalYds / 220) -
+            merged.interceptions * 0.8
+        )
+      )
+    );
+    return { stats: merged, gameRating: rating };
+  }
 
   // Match Retro Bowl's actual position IDs (1=QB, 2=RB, 3=TE, 4=WR, 5=OL, 6=DL, 7=LB, 8/9=DB, 10=K, 11=P)
   const gmEntries = gmAfter?.rosterEntries ?? [];

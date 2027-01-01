@@ -2574,6 +2574,8 @@ export function applyMatchOutcome(
   matchMeta?: {
     redRouteCompletions?: number;
     redRouteInts?: number;
+    wasSimmed?: boolean;
+    simWeight?: number;
   }
 ): CareerSave {
   const next: CareerSave = JSON.parse(JSON.stringify(save));
@@ -2596,6 +2598,13 @@ export function applyMatchOutcome(
   game.playerTeamScore = safePlayerScore;
   game.opponentScore = safeOppScore;
   game.gameRating = safeRating;
+  if (typeof matchMeta?.simWeight === 'number' && matchMeta.simWeight > 0) {
+    next.simulatedGames = Number(
+      ((Number(next.simulatedGames) || 0) + Math.max(0, Math.min(1, matchMeta.simWeight))).toFixed(3)
+    );
+  } else if (matchMeta?.wasSimmed) {
+    next.simulatedGames = Number(((Number(next.simulatedGames) || 0) + 1).toFixed(3));
+  }
 
   const won = safePlayerScore > safeOppScore;
   const tied = safePlayerScore === safeOppScore;
@@ -4995,6 +5004,7 @@ export function evaluateCollegeDraftStock(
   positionDrillScore: number;
   overallCombineScore: number;
   report: string;
+  undrafted: boolean;
 } {
   const col = save.careerByEra.COLLEGE;
   const games = Math.max(1, col.games);
@@ -5056,8 +5066,10 @@ export function evaluateCollegeDraftStock(
     ? Number(combineInput.shuttleTime.toFixed(2))
     : Math.round((4.36 - save.player.attributes.speed * 0.032) * 100) / 100;
 
-  const report =
-    round === 1
+  const undrafted = gradeScore < 30;
+  const report = undrafted
+    ? `Went undrafted out of ${myTeam.name} · Sign as an NFL camp UDFA or step onto the sidelines as a coach.`
+    : round === 1
       ? `First-round franchise cornerstone out of ${myTeam.shortName} (${myTeam.conference}) · Combine ${overallCombineScore}/100.`
       : round <= 3
         ? `Day 2 starter-grade prospect from ${myTeam.name} · Drill Grade ${positionDrillScore}/100.`
@@ -5074,6 +5086,7 @@ export function evaluateCollegeDraftStock(
     positionDrillScore,
     overallCombineScore,
     report,
+    undrafted,
   };
 }
 

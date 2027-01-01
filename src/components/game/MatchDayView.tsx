@@ -58,7 +58,7 @@ interface MatchDayViewProps {
     oppScore: number,
     matchStats: StatLine,
     gameRating: number,
-    matchMeta?: { redRouteCompletions?: number; redRouteInts?: number }
+    matchMeta?: { redRouteCompletions?: number; redRouteInts?: number; wasSimmed?: boolean; simWeight?: number }
   ) => void;
   onFinishGame: (
     myScore: number,
@@ -66,7 +66,7 @@ interface MatchDayViewProps {
     matchStats: StatLine,
     gameRating: number,
     alreadySaved?: boolean,
-    matchMeta?: { redRouteCompletions?: number; redRouteInts?: number }
+    matchMeta?: { redRouteCompletions?: number; redRouteInts?: number; wasSimmed?: boolean; simWeight?: number }
   ) => void;
   onAbortMatch: () => void;
   onUpdateSave?: (next: CareerSave) => void;
@@ -162,12 +162,16 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
   const [presserQuote, setPresserQuote] = useState<string>('');
   const [presserTone, setPresserTone] = useState<QuoteTone | undefined>(undefined);
   const [presserResult, setPresserResult] = useState<PresserOutcome | null>(null);
+  const [wasEjectedInGame, setWasEjectedInGame] = useState<boolean>(false);
+  const [benchedInGameReason, setBenchedInGameReason] = useState<'PERFORMANCE' | 'BLOWOUT' | null>(null);
   const [finalResult, setFinalResult] = useState<{
     myScore: number;
     oppScore: number;
     stats: StatLine;
     gameRating: number;
     wasSimmed?: boolean;
+    legacyPct?: number;
+    backupNote?: boolean;
   } | null>(null);
 
   const depthString = save.careerMode === 'COACH' ? 1 : (save.depthChartString ?? 1);
@@ -224,6 +228,8 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
     onUpdateSave?.(updatedSave);
     saveFieldPreset(homeTeam.id, customField);
     setIsGarbageTimeLaunch(false);
+    setWasEjectedInGame(false);
+    setBenchedInGameReason(null);
     const prep = prepareRetroBowlCareerMatch(updatedSave, lockedGame);
     setInitialSnapshot(prep.snapshot);
     setStage('ENGINE_LIVE');
@@ -326,9 +332,12 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
     if (offeredGarbageTime) {
       setPendingSimSaved(false);
     } else {
+      const backupSimWeight = isBackupPlayer ? 0.25 : 1;
       onSaveMatchResult(myScore, oppScore, built.stats, built.gameRating, {
         redRouteCompletions: 0,
         redRouteInts: 0,
+        wasSimmed: !isBackupPlayer,
+        simWeight: backupSimWeight,
       });
       setPendingSimSaved(true);
     }
@@ -338,6 +347,8 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
       stats: built.stats,
       gameRating: built.gameRating,
       wasSimmed: true,
+      legacyPct: isBackupPlayer ? 85 : 40,
+      backupNote: isBackupPlayer,
     });
     setStage('POSTGAME');
   };
@@ -383,6 +394,10 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
         longestPlay: directStats.longestPlay,
       } : undefined)
     );
+    const didEject = Boolean(rawTelemetry?.ejected || wasEjectedInGame);
+    const pulledReason = rawTelemetry?.benchedReason ?? benchedInGameReason ?? null;
+    if (didEject) setWasEjectedInGame(true);
+    if (pulledReason) setBenchedInGameReason(pulledReason);
     if (isGarbageTimeLaunch) {
       const tdScored =
         (built.stats.passTD || 0) + (built.stats.rushTD || 0) + (built.stats.recTD || 0) > 0;
@@ -414,13 +429,39 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
       setGarbageTimeEligible(false);
       setIsGarbageTimeLaunch(false);
     }
-    onSaveMatchResult(myScore, oppScore, built.stats, built.gameRating);
+    // Smooth Legacy Points scaling:
+    // - Full game played: 100% (simWeight = 0)
+    // - Played as backup in Q4 garbage time: 100% (simWeight = 0)
+    // - Played some snaps then simmed rest: scales from 50% (few snaps) up to 100% (full game)
+    let partialSimWeight = 0;
+    let earnedLegacyPct = 100;
+    const isPartialSim = Boolean(rawTelemetry?.simRestOfGame && !isGarbageTimeLaunch && !didEject);
+    if (isPartialSim) {
+      const simFrac = Math.max(0.05, Math.min(1, Number(rawTelemetry?.simFraction) || 0.75));
+      const playedFrac = Math.max(0, Math.min(1, 1 - simFrac));
+      // 0+ snaps played starts at 50% legacy and scales smoothly up to 100%
+      earnedLegacyPct = Math.round(Math.max(50, Math.min(100, 50 + playedFrac * 50)));
+      // Convert earned % back into simWeight matching getLegacySimMultiplier (0.4 + (1 - w) * 0.6)
+      partialSimWeight = Math.max(0, Math.min(1, (1 - earnedLegacyPct / 100) / 0.6));
+    }
+    onSaveMatchResult(
+      myScore,
+      oppScore,
+      built.stats,
+      built.gameRating,
+      partialSimWeight > 0
+        ? { wasSimmed: partialSimWeight >= 0.5, simWeight: partialSimWeight }
+        : undefined
+    );
     setPendingSimSaved(true);
     setFinalResult({
       myScore,
       oppScore,
       stats: built.stats,
       gameRating: built.gameRating,
+      wasSimmed: partialSimWeight > 0,
+      legacyPct: earnedLegacyPct,
+      backupNote: isGarbageTimeLaunch,
     });
     setStage('POSTGAME');
   };
@@ -523,6 +564,35 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
             next.life.teamBond = Math.max(0, Math.min(100, (Number(next.life.teamBond) || 60) + conseq.teamBondDelta));
             next.life.hype = Math.max(0, Math.min(100, (Number(next.life.hype) || 50) + conseq.hypeDelta));
           }
+          if (conseq.ejected) {
+            setWasEjectedInGame(true);
+            // Additional team-wide ejection fallout: hurts locker room morale, team bond, and logs a headline
+            next.player.relationships.coach = Math.max(0, (Number(next.player.relationships.coach) || 50) - 8);
+            next.coachTrustGrade = next.player.relationships.coach;
+            if (next.life) {
+              next.life.teamBond = Math.max(0, (Number(next.life.teamBond) || 60) - 6);
+            }
+            if (Array.isArray(next.roster)) {
+              next.roster = next.roster.map((tm) => ({
+                ...tm,
+                morale: Math.max(15, (Number(tm.morale) || 70) - 6),
+              }));
+            }
+            if (typeof next.player.relationships.teammates === 'number') {
+              next.player.relationships.teammates = Math.max(
+                0,
+                next.player.relationships.teammates - 8
+              );
+            }
+            next.newsFeed = next.newsFeed ?? [];
+            next.newsFeed.unshift({
+              id: `eject_${Date.now()}`,
+              week: next.week,
+              headline: `${next.player.lastName.toUpperCase()} EJECTED VS ${oppTeam.shortName.toUpperCase()}`,
+              body: `Tossed from Week ${next.week} after losing composure — team morale and chemistry took a hit.`,
+            });
+            if (next.newsFeed.length > 30) next.newsFeed = next.newsFeed.slice(0, 30);
+          }
           onUpdateSave(next);
         }}
         onSyncCompletedMatch={handleSyncCompletedMatch}
@@ -579,6 +649,8 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
                     onSaveMatchResult(finalResult.myScore, finalResult.oppScore, finalResult.stats, finalResult.gameRating, {
                       redRouteCompletions: 0,
                       redRouteInts: 0,
+                      wasSimmed: !isBackupPlayer,
+                      simWeight: isBackupPlayer ? 0.25 : 1,
                     });
                     setPendingSimSaved(true);
                   }
@@ -758,22 +830,66 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
                   </div>
                 )}
 
+                {wasEjectedInGame && (
+                  <div className="bg-[#450A0A] border-2 border-[#EF4444] p-2.5 text-[9px] text-[#FECACA] text-center shadow-[2px_2px_0_#000]">
+                    EJECTED IN-GAME · STATS FROZEN AT EJECTION · TEAM MORALE &amp; CHEMISTRY HIT
+                  </div>
+                )}
+
+                {!wasEjectedInGame && benchedInGameReason && (
+                  <div className="bg-[#451A03] border-2 border-[#F59E0B] p-2.5 text-[9px] text-[#FDE68A] text-center shadow-[2px_2px_0_#000]">
+                    {benchedInGameReason === 'PERFORMANCE'
+                      ? 'BENCHED FOR BACKUP (POOR PERFORMANCE) · STATS FROZEN WHEN PULLED'
+                      : 'PULLED FOR BACKUP (BLOWOUT) · NO FURTHER STATS COUNTED'}
+                  </div>
+                )}
+
                 {/* FREE-FORM POST-GAME PRESS CONFERENCE (Player & Head Coach tailored) */}
                 <WireBox
                   title={isCoach ? 'HEAD COACH PRESS CONFERENCE' : 'POST-GAME PRESS CONFERENCE'}
-                  rightLabel={presserResult ? `VIRAL ${presserResult.viralScore}` : 'LIVE MIC'}
+                  rightLabel={presserResult ? `VIRAL ${presserResult.viralScore}` : wasEjectedInGame ? 'EJECTION MIC' : 'LIVE MIC'}
                   stageBg="#062B66"
                 >
                   {(() => {
                     const bossLabel = save.era === 'NFL' ? 'OWNER' : 'AD';
-                    const presserQ = isCoach
-                      ? won
-                        ? `Coach, big ${Math.round(finalResult.myScore)}-${Math.round(finalResult.oppScore)} victory over ${oppTeam.shortName}! What clicked for your squad tonight?`
-                        : `Coach, tough ${Math.round(finalResult.myScore)}-${Math.round(finalResult.oppScore)} loss to ${oppTeam.shortName}. What do you tell the fans and the ${bossLabel}?`
-                      : won
-                        ? `Big ${Math.round(finalResult.myScore)}-${Math.round(finalResult.oppScore)} win over ${oppTeam.shortName}! What do you want to tell the fans and the league?`
-                        : `Tough ${Math.round(finalResult.myScore)}-${Math.round(finalResult.oppScore)} loss against ${oppTeam.shortName}. What went wrong out there?`;
-                    const presets: Array<{ tone: QuoteTone; label: string; sample: string }> = isCoach
+                    const presserQ = wasEjectedInGame
+                      ? `You were ejected tonight against ${oppTeam.shortName} and left your teammates shorthanded — what happened out there, and how do you make this right in the locker room?`
+                      : isCoach
+                        ? won
+                          ? `Coach, big ${Math.round(finalResult.myScore)}-${Math.round(finalResult.oppScore)} victory over ${oppTeam.shortName}! What clicked for your squad tonight?`
+                          : `Coach, tough ${Math.round(finalResult.myScore)}-${Math.round(finalResult.oppScore)} loss to ${oppTeam.shortName}. What do you tell the fans and the ${bossLabel}?`
+                        : won
+                          ? `Big ${Math.round(finalResult.myScore)}-${Math.round(finalResult.oppScore)} win over ${oppTeam.shortName}! What do you want to tell the fans and the league?`
+                          : `Tough ${Math.round(finalResult.myScore)}-${Math.round(finalResult.oppScore)} loss against ${oppTeam.shortName}. What went wrong out there?`;
+                    const presets: Array<{ tone: QuoteTone; label: string; sample: string }> = wasEjectedInGame
+                      ? [
+                          {
+                            tone: 'HUMBLE',
+                            label: 'OWN IT',
+                            sample: `I let my emotions get the best of me and let my teammates down. That's on me — I owe them better.`,
+                          },
+                          {
+                            tone: 'CONFIDENT',
+                            label: 'MOVE FORWARD',
+                            sample: `It happened, I'm frustrated, and I'm taking the fine. We'll lock in and respond next week.`,
+                          },
+                          {
+                            tone: 'TRASH_TALK',
+                            label: 'DEFEND IT',
+                            sample: `${oppTeam.shortName} was talking reckless all game. I'm not backing down from anybody.`,
+                          },
+                          {
+                            tone: 'CALL_OUT',
+                            label: 'BLAME REFS',
+                            sample: `That ejection was soft as hell. The officials lost control of the whole game.`,
+                          },
+                          {
+                            tone: 'FUNNY',
+                            label: 'NO COMMENT',
+                            sample: `I'm just here so I don't get fined any more. Next question.`,
+                          },
+                        ]
+                      : isCoach
                       ? [
                           {
                             tone: 'HUMBLE',
@@ -920,6 +1036,7 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
                                 question: presserQ,
                                 quote: presserQuote,
                                 forcedTone: presserTone,
+                                wasEjected: wasEjectedInGame,
                               });
                               onUpdateSave?.(res.nextSave);
                               setPresserResult(res.outcome);
@@ -951,6 +1068,13 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
                         LEVEL UP! ({save.player.skillPoints})
                       </button>
                     )}
+                    {(finalResult.wasSimmed || finalResult.backupNote) && (
+                      <span className="text-[7px] px-2 py-0.5 border border-[#E8C14B] text-[#E8C14B]">
+                        {finalResult.backupNote
+                          ? `BACKUP · ${finalResult.legacyPct ?? 85}% LEGACY PTS`
+                          : `SIMMED · ${finalResult.legacyPct ?? 40}% LEGACY PTS`}
+                      </span>
+                    )}
                   </div>
                   <button
                     type="button"
@@ -960,7 +1084,8 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
                         finalResult.oppScore,
                         finalResult.stats,
                         finalResult.gameRating,
-                        pendingSimSaved
+                        pendingSimSaved,
+                        finalResult.wasSimmed ? { wasSimmed: true } : undefined
                       )
                     }
                     className="rb-pixel-btn bg-[#39B44A] text-white px-6 py-3 text-xs"

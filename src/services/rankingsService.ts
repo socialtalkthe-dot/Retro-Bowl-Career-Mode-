@@ -19,6 +19,11 @@ import {
   OperationType,
 } from '../firebase';
 import { CareerSave, Position } from '../types/career';
+import {
+  getLegacyDifficultyMultiplier,
+  getLegacyLifeBonus,
+  getLegacySimMultiplier,
+} from '../engine/legacyHelper';
 
 export type GlobalRegion = 'US' | 'INTL';
 
@@ -232,13 +237,16 @@ export function calculateLegacyScore(save: CareerSave | null | undefined): numbe
     return acc + (Number.isFinite(w) ? w : 0);
   }, 0);
   const starRating = Math.max(1, Math.min(5, Number(save.player?.starRating) || 3));
+  const simMultiplier = getLegacySimMultiplier(save);
+  const difficultyMultiplier = getLegacyDifficultyMultiplier(save);
+  const lifeBonus = getLegacyLifeBonus(save);
 
   return Math.max(
     0,
     Math.min(
       100000,
       Math.round(
-        yards * 0.45 +
+        (yards * 0.45 +
           tds * 95 +
           defImpact +
           kickImpact +
@@ -247,7 +255,10 @@ export function calculateLegacyScore(save: CareerSave | null | undefined): numbe
           mvpAwards * 1200 +
           eraBonus +
           wins * 140 +
-          starRating * 300
+          starRating * 300) *
+          simMultiplier *
+          difficultyMultiplier +
+          lifeBonus
       )
     )
   );
@@ -318,15 +329,26 @@ export async function upsertRankingToFirestore(profile: RankingProfile): Promise
       : undefined;
   upsertLocalRankingRecord(payload, staleAlias);
 
+  let op: OperationType = OperationType.GET;
   try {
     const snap = await getDoc(docRef);
     if (snap.exists()) {
+      op = OperationType.UPDATE;
+      const existingData = snap.data();
+      const hasValidCreatedAt =
+        existingData?.createdAt != null &&
+        typeof existingData.createdAt === 'object' &&
+        typeof (existingData.createdAt as { toMillis?: unknown }).toMillis === 'function';
+      const hasUidField = typeof existingData?.uid === 'string' && existingData.uid.length > 0;
       const { uid: _uid, ...mutableFields } = payload;
       await updateDoc(docRef, {
         ...mutableFields,
+        ...(hasUidField ? {} : { uid: safeUid }),
+        ...(hasValidCreatedAt ? {} : { createdAt: serverTimestamp() }),
         updatedAt: serverTimestamp(),
       });
     } else {
+      op = OperationType.CREATE;
       await setDoc(docRef, {
         ...payload,
         createdAt: serverTimestamp(),
@@ -335,7 +357,7 @@ export async function upsertRankingToFirestore(profile: RankingProfile): Promise
     }
   } catch (err) {
     try {
-      handleFirestoreError(err, OperationType.WRITE, `rankings/${safeUid}`);
+      handleFirestoreError(err, op, `rankings/${safeUid}`);
     } catch {
       // Logged structured FirestoreErrorInfo without breaking local fallback
     }

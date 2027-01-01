@@ -82,7 +82,7 @@ export function buildDefaultFieldConfig(
 
   return {
     surface: preset?.surface ?? (homeTeam.roof === 1 || homeTeam.era === 'NFL' ? 'TURF' : 'GRASS'),
-    mowedStripes: preset?.mowedStripes ?? true,
+    mowedStripes: preset?.mowedStripes ?? false,
     turfPrimary: preset?.turfPrimary ?? '#2f8236',
     turfSecondary: preset?.turfSecondary ?? '#29722f',
     endzoneBg: preset?.endzoneBg ?? (homeTeam.uniforms.endzone || homeTeam.uniforms.home.shirt),
@@ -105,8 +105,13 @@ export function loadSavedFieldPreset(teamId: string): CustomFieldConfig | null {
   try {
     const raw = localStorage.getItem(CUSTOM_FIELD_STORAGE_KEY);
     if (!raw) return null;
-    const map = JSON.parse(raw) as Record<string, CustomFieldConfig>;
-    return map[teamId] ?? null;
+    const map = JSON.parse(raw) as Record<string, CustomFieldConfig & { _stripesV2?: boolean }>;
+    const found = map[teamId];
+    if (!found) return null;
+    if (!found._stripesV2 && found.mowedStripes) {
+      return { ...found, mowedStripes: false };
+    }
+    return found;
   } catch {
     return null;
   }
@@ -115,8 +120,8 @@ export function loadSavedFieldPreset(teamId: string): CustomFieldConfig | null {
 export function saveFieldPreset(teamId: string, config: CustomFieldConfig): void {
   try {
     const raw = localStorage.getItem(CUSTOM_FIELD_STORAGE_KEY);
-    const map = raw ? (JSON.parse(raw) as Record<string, CustomFieldConfig>) : {};
-    map[teamId] = config;
+    const map = raw ? (JSON.parse(raw) as Record<string, CustomFieldConfig & { _stripesV2?: boolean }>) : {};
+    map[teamId] = { ...config, _stripesV2: true };
     localStorage.setItem(CUSTOM_FIELD_STORAGE_KEY, JSON.stringify(map));
   } catch {
     // Ignore storage issues

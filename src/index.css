@@ -123,6 +123,12 @@
   text-shadow: 2px 2px 0px #000000;
 }
 
+/* Prevent inherited hard 2px pixel shadow from smudging broadcast scorebugs (especially CBS white/silver) */
+.rb-viewport-frame .rb-broadcast-bug,
+.rb-viewport-frame .rb-broadcast-bug * {
+  text-shadow: none;
+}
+
 .rb-viewport-frame .text-black,
 .rb-viewport-frame .text-black *,
 .rb-viewport-frame .rb-btn-gold,

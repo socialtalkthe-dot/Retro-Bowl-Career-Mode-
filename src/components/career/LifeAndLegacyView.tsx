@@ -372,6 +372,17 @@ export const LifeAndLegacyView: React.FC<LifeAndLegacyViewProps> = ({
               <div className="text-[10px] sm:text-[11px] text-[#4ADE80] tracking-wide">
                 VERDICT: {legacyBreakdown.hofVerdict}
               </div>
+              <div className="flex flex-wrap items-center gap-2 pt-1 text-[7px] text-white/80">
+                <span className="border border-white/30 px-1.5 py-0.5">
+                  DIFF {legacyBreakdown.difficultyMultiplier.toFixed(2)}X
+                </span>
+                <span className="border border-white/30 px-1.5 py-0.5">
+                  SIM {Math.round(legacyBreakdown.simMultiplier * 100)}%
+                </span>
+                <span className="border border-[#4ADE80]/50 px-1.5 py-0.5 text-[#4ADE80]">
+                  LIFE +{legacyBreakdown.lifeBonus}
+                </span>
+              </div>
             </div>
 
             <WireBox title="TROPHY CASE">

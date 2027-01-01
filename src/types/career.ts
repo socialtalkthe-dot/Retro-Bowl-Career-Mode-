@@ -791,6 +791,7 @@ export interface CareerSave {
   };
   history: CareerHistoryEntry[];
   trophies: string[];
+  simulatedGames?: number;
   achievements: string[];
   newsFeed: CareerNewsItem[];
   pendingDilemma: DilemmaEvent | null;
@@ -815,6 +816,7 @@ export interface CareerSave {
     benchReps?: number;
     shuttle?: number;
     report?: string;
+    undrafted?: boolean;
   };
   weeklyTrainingDone: boolean;
   weeklyTrainingRepsUsed?: number;

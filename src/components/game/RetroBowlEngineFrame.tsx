@@ -23,9 +23,11 @@ import {
   OnlineMatchPlayer2Input,
   OnlineMatchPlayerNode,
   OnlineSyncedMatchState,
+  RB_BRIDGE_CONFIG_KEY,
   RetroBowlSaveSnapshot,
   snapshotRetroBowlSavedata,
 } from '../../engine/retroBowlBridge';
+import { ResumeLiveMatchState } from '../../services/activeMatchStorage';
 import { serializeOffensivePlayForEngine } from '../../engine/playbookEngine';
 import { BroadcastScorebug, ScorebugData } from './BroadcastScorebug';
 import { PlaybookView } from '../career/PlaybookView';
@@ -98,6 +100,7 @@ interface RetroBowlEngineFrameProps {
   practiceSummaryText?: string;
   onPracticeComplete?: (payload: { sequence: string; xpEarned: number; condGain: number; clutchBonus?: number }) => void;
   initialSnapshot: RetroBowlSaveSnapshot;
+  resumeLiveState?: ResumeLiveMatchState;
   onSyncCompletedMatch: (
     myScore: number,
     oppScore: number,
@@ -106,6 +109,15 @@ interface RetroBowlEngineFrameProps {
     rawTelemetry?: LiveMatchTelemetry
   ) => void;
   onLiveScoreChange?: (myScore: number, oppScore: number) => void;
+  onLiveSnapshotSave?: (
+    snapshot: RetroBowlSaveSnapshot,
+    myScore: number,
+    oppScore: number,
+    liveStateSnap?: ResumeLiveMatchState
+  ) => void;
+  forfeitOnExit?: boolean;
+  forfeitLabel?: string;
+  onForfeit?: (myScore: number, oppScore: number) => void;
   onAbort: () => void;
   onOpenOptions?: () => void;
   onlineMultiplayer?: OnlineMultiplayerFrameConfig;
@@ -206,6 +218,7 @@ const DISGUISE_OPTIONS: DisguiseShell[] = [
 
 export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
   era = 'NFL',
+  title = '',
   eraLabel = '',
   weatherLabel = '',
   myTeam,
@@ -234,8 +247,13 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
   playoffRoundName,
   timeslot,
   initialSnapshot,
+  resumeLiveState,
   onSyncCompletedMatch,
   onLiveScoreChange,
+  onLiveSnapshotSave,
+  forfeitOnExit = false,
+  forfeitLabel,
+  onForfeit,
   onAbort,
   onOpenOptions,
   onlineMultiplayer,
@@ -254,9 +272,22 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
   onRecordRef.current = onSyncCompletedMatch;
   const onLiveScoreChangeRef = useRef(onLiveScoreChange);
   onLiveScoreChangeRef.current = onLiveScoreChange;
+  const onLiveSnapshotSaveRef = useRef(onLiveSnapshotSave);
+  onLiveSnapshotSaveRef.current = onLiveSnapshotSave;
+  const latestScoresRef = useRef<{ my: number; opp: number }>({
+    my: resumeLiveState
+      ? (isHome ? resumeLiveState.homeScore : resumeLiveState.awayScore)
+      : 0,
+    opp: resumeLiveState
+      ? (isHome ? resumeLiveState.awayScore : resumeLiveState.homeScore)
+      : 0,
+  });
   const onlineMpRef = useRef(onlineMultiplayer);
   onlineMpRef.current = onlineMultiplayer;
-  const lastReportedScoreRef = useRef<string>('0-0');
+  const lastReportedScoreRef = useRef<string>(
+    `${latestScoresRef.current.my}-${latestScoresRef.current.opp}`
+  );
+  const lastSavedPlayKeyRef = useRef<string>('');
   const lastRemoteInputSeqRef = useRef<number>(-1);
   const guestKeysRef = useRef({ up: false, down: false, left: false, right: false, action: false, switchBtn: false });
   const guestWasActiveRef = useRef(false);
@@ -273,6 +304,7 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
   const [reloadNonce, setReloadNonce] = useState(1);
   const swRecoveryRef = useRef(0);
   const [isPaused, setIsPaused] = useState(false);
+  const [confirmingForfeit, setConfirmingForfeit] = useState(false);
   const [sidelineWatch, setSidelineWatch] = useState<boolean>(Boolean(initialSidelineWatch));
   const [simPhaseMode, setSimPhaseMode] = useState<'OFFENSE' | 'DEFENSE' | null>(null);
   React.useEffect(() => {
@@ -288,6 +320,11 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
   const [chirpCount, setChirpCount] = useState(0);
   const [chirpStrikes, setChirpStrikes] = useState(0);
   const [isEjected, setIsEjected] = useState(false);
+  const [benchedReason, setBenchedReason] = useState<'PERFORMANCE' | 'BLOWOUT' | null>(null);
+  const ejectedRef = useRef(false);
+  const benchedReasonRef = useRef<'PERFORMANCE' | 'BLOWOUT' | null>(null);
+  const frozenStatsRef = useRef<LiveEngineState['playerStats'] | null>(null);
+  const latestStatsRef = useRef<LiveEngineState['playerStats'] | null>(null);
   const [chirpBanner, setChirpBanner] = useState<{
     text: string;
     spicy: boolean;
@@ -389,59 +426,83 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
   const wasLivePlayRef = useRef<boolean>(false);
   const wasOnDefenseRef = useRef<boolean>(isDefensePos);
   const playClockExpiredSentRef = useRef<boolean>(false);
+  const playClockAccumRef = useRef<number>(0);
+  const playClockLastTickRef = useRef<number>(Date.now());
+  const lastEngineHeartbeatRef = useRef<number>(Date.now());
   const [bufferState, setBufferState] = useState<{ label: string; until: number } | null>(null);
   const [bufferNow, setBufferNow] = useState<number>(() => Date.now());
 
-  const [liveState, setLiveState] = useState<LiveEngineState>({
-    awayScore: 0,
-    homeScore: 0,
-    quarter: 1,
-    clockSeconds: Math.round(quarterMinutes * 60),
-    down: 1,
-    yardsToGo: 10,
-    scrimmage: -15,
-    possession: isHome ? 'home' : 'away',
-    humanTeam: isHome ? 'home' : 'away',
-    driveDir: -1,
-    timeoutsLeft: 3,
-    audiblesLeft: 3,
-    isLivePlay: false,
-    isPreSnapLock: false,
-    bufferSeconds: 0,
-    bufferLabel: '',
-    kicking: 0,
-    defensiveCover: 0,
-    activePlayerPos: position,
-    playerStats: {
-      passComp: 0,
-      passAtt: 0,
-      passYds: 0,
-      passTd: 0,
-      receptions: 0,
-      targets: 0,
-      recYds: 0,
-      recTd: 0,
-      rushAtt: 0,
-      rushYds: 0,
-      rushTd: 0,
-      tds: 0,
-      tackles: 0,
-      sacks: 0,
-      ints: 0,
-      defInts: 0,
-      blocks: 0,
-      fgMade: 0,
-      fgAtt: 0,
-      fgLong: 0,
-      xpMade: 0,
-      xpAtt: 0,
-      punts: 0,
-      puntYds: 0,
-      puntIn20: 0,
-      retYds: 0,
-      longestPlay: 0,
-    },
+  const [liveState, setLiveState] = useState<LiveEngineState>(() => {
+    const r = resumeLiveState;
+    const rs = (r?.playerStats ?? {}) as Partial<LiveEngineState['playerStats']>;
+    return {
+      awayScore: r ? Math.max(0, Math.round(r.awayScore)) : 0,
+      homeScore: r ? Math.max(0, Math.round(r.homeScore)) : 0,
+      quarter: r ? Math.max(1, Math.round(r.quarter)) : 1,
+      clockSeconds: r ? Math.max(0, Math.round(r.clockSeconds)) : Math.round(quarterMinutes * 60),
+      down: r ? Math.max(1, Math.min(4, Math.round(r.down))) : 1,
+      yardsToGo: r ? Math.max(1, Math.round(r.yardsToGo)) : 10,
+      scrimmage: r ? Math.max(-49, Math.min(49, Math.round(r.scrimmage))) : -15,
+      possession: r ? (r.possession === 'home' ? 'home' : 'away') : (isHome ? 'home' : 'away'),
+      humanTeam: isHome ? 'home' : 'away',
+      driveDir: r ? (r.driveDir === 1 ? 1 : -1) : -1,
+      timeoutsLeft: r ? Math.max(0, Math.min(3, Math.round(r.timeoutsLeft))) : 3,
+      audiblesLeft: r ? Math.max(0, Math.round(r.audiblesLeft)) : 3,
+      isLivePlay: false,
+      isPreSnapLock: false,
+      bufferSeconds: 0,
+      bufferLabel: '',
+      kicking: r?.kicking ? Math.round(r.kicking) : 0,
+      defensiveCover: 0,
+      activePlayerPos: position,
+      playerStats: {
+        passComp: Math.round(rs.passComp ?? 0),
+        passAtt: Math.round(rs.passAtt ?? 0),
+        passYds: Math.round(rs.passYds ?? 0),
+        passTd: Math.round(rs.passTd ?? 0),
+        receptions: Math.round(rs.receptions ?? 0),
+        targets: Math.round(rs.targets ?? 0),
+        recYds: Math.round(rs.recYds ?? 0),
+        recTd: Math.round(rs.recTd ?? 0),
+        rushAtt: Math.round(rs.rushAtt ?? 0),
+        rushYds: Math.round(rs.rushYds ?? 0),
+        rushTd: Math.round(rs.rushTd ?? 0),
+        tds: Math.round(rs.tds ?? 0),
+        tackles: Math.round(rs.tackles ?? 0),
+        sacks: Math.round(rs.sacks ?? 0),
+        ints: Math.round(rs.ints ?? 0),
+        defInts: Math.round(rs.defInts ?? 0),
+        blocks: Math.round(rs.blocks ?? 0),
+        fgMade: Math.round(rs.fgMade ?? 0),
+        fgAtt: Math.round(rs.fgAtt ?? 0),
+        fgLong: Math.round(rs.fgLong ?? 0),
+        xpMade: Math.round(rs.xpMade ?? 0),
+        xpAtt: Math.round(rs.xpAtt ?? 0),
+        punts: Math.round(rs.punts ?? 0),
+        puntYds: Math.round(rs.puntYds ?? 0),
+        puntIn20: Math.round(rs.puntIn20 ?? 0),
+        retYds: Math.round(rs.retYds ?? 0),
+        longestPlay: Math.round(rs.longestPlay ?? 0),
+      },
+    };
   });
+  const liveStateRef = useRef<LiveEngineState>(liveState);
+  liveStateRef.current = liveState;
+  React.useLayoutEffect(() => {
+    try {
+      const raw = localStorage.getItem(RB_BRIDGE_CONFIG_KEY);
+      if (!raw) return;
+      const cfg = JSON.parse(raw) as Record<string, unknown>;
+      if (resumeLiveState) {
+        cfg.resumeLiveState = resumeLiveState;
+      } else if ('resumeLiveState' in cfg) {
+        delete cfg.resumeLiveState;
+      }
+      localStorage.setItem(RB_BRIDGE_CONFIG_KEY, JSON.stringify(cfg));
+    } catch {
+      // ignore storage errors
+    }
+  }, [resumeLiveState]);
 
   const playKey = `${liveState.quarter}_${liveState.down}_${liveState.yardsToGo}_${liveState.scrimmage}_${liveState.possession}_${liveState.kicking}`;
 
@@ -453,6 +514,8 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
     setIsReady(false);
     setMotionActive(false);
     playClockExpiredSentRef.current = false;
+    playClockAccumRef.current = 0;
+    playClockLastTickRef.current = Date.now();
     setLivePlayClock(playClockSeconds > 0 ? playClockSeconds : 0);
   }, [playKey, liveState.isLivePlay, playClockSeconds]);
 
@@ -609,9 +672,24 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
     ) {
       return;
     }
+    playClockLastTickRef.current = Date.now();
     const id = window.setInterval(() => {
+      const now = Date.now();
+      const rawDeltaSec = Math.max(0, (now - playClockLastTickRef.current) / 1000);
+      playClockLastTickRef.current = now;
+      // Pause play clock if the game engine iframe is lagging/stalled (no heartbeat for > 1.5s)
+      if (now - lastEngineHeartbeatRef.current > 1500) {
+        return;
+      }
+      // Clamp per-tick delta so lag spikes never skip multiple seconds abruptly
+      const clampedDelta = Math.min(0.45, rawDeltaSec);
+      playClockAccumRef.current += clampedDelta;
+      if (playClockAccumRef.current < 1) return;
+      const wholeSecs = Math.floor(playClockAccumRef.current);
+      playClockAccumRef.current -= wholeSecs;
+
       setLivePlayClock((prev) => {
-        if (prev <= 1) {
+        if (prev <= wholeSecs) {
           if (!playClockExpiredSentRef.current) {
             playClockExpiredSentRef.current = true;
             setIsReady(true);
@@ -619,9 +697,9 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
           }
           return 0;
         }
-        return prev - 1;
+        return prev - wholeSecs;
       });
-    }, 1000);
+    }, 250);
     return () => window.clearInterval(id);
   }, [
     gameLoaded,
@@ -848,13 +926,15 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
           ctx.fillStyle = customField.turfPrimary || '#2f8236';
           ctx.fillRect(0, 0, w, h);
 
-          // Alternating yard stripes
-          for (let yd = 0; yd < 100; yd += 5) {
-            const x0 = sx(300 + yd * 20);
-            const x1 = sx(300 + (yd + 5) * 20);
-            if ((yd / 5) % 2 === 1) {
-              ctx.fillStyle = customField.turfSecondary || '#29722f';
-              ctx.fillRect(x0, sy(132), x1 - x0, sy(468) - sy(132));
+          // Alternating yard stripes (only when explicitly enabled)
+          if (customField.mowedStripes) {
+            for (let yd = 0; yd < 100; yd += 5) {
+              const x0 = sx(300 + yd * 20);
+              const x1 = sx(300 + (yd + 5) * 20);
+              if ((yd / 5) % 2 === 1) {
+                ctx.fillStyle = customField.turfSecondary || '#29722f';
+                ctx.fillRect(x0, sy(132), x1 - x0, sy(468) - sy(132));
+              }
             }
           }
 
@@ -872,7 +952,7 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
           ctx.fillStyle = '#FFFFFF';
-          ctx.fillText(gAwayTeam.shortName.toUpperCase(), 0, 0);
+          ctx.fillText((gAwayTeam.city ? gAwayTeam.city.split(',')[0] : gAwayTeam.shortName).toUpperCase().slice(0, 14), 0, 0);
           ctx.restore();
 
           const rightEzX = sx(2300);
@@ -886,7 +966,7 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
           ctx.fillStyle = '#FFFFFF';
-          ctx.fillText(gHomeTeam.shortName.toUpperCase(), 0, 0);
+          ctx.fillText((gHomeTeam.mascot || gHomeTeam.endzoneText || gHomeTeam.shortName).toUpperCase().slice(0, 14), 0, 0);
           ctx.restore();
 
           // Sidelines & Yard lines
@@ -1142,20 +1222,40 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
     ) => {
       if (hasAutoRecordedRef.current) return;
       hasAutoRecordedRef.current = true;
+      const isFrozen = Boolean(frozenStatsRef.current || ejectedRef.current || benchedReasonRef.current);
+      const effectiveTelemetry: LiveMatchTelemetry | undefined = isFrozen
+        ? {
+            ...(frozenStatsRef.current ?? latestStatsRef.current ?? {}),
+            redRouteCompletions: telemetry?.redRouteCompletions ?? 0,
+            redRouteInts: telemetry?.redRouteInts ?? 0,
+            ejected: ejectedRef.current,
+            benchedReason: benchedReasonRef.current,
+            skipSyntheticFallback: true,
+          }
+        : telemetry;
+      const isSimRest = Boolean(!isFrozen && effectiveTelemetry?.simRestOfGame);
       const hasTelemetry =
-        telemetry &&
-        ((telemetry.passAtt ?? 0) > 0 ||
-          (telemetry.rushAtt ?? 0) > 0 ||
-          (telemetry.receptions ?? 0) > 0 ||
-          (telemetry.tackles ?? 0) > 0 ||
-          (telemetry.blocks ?? 0) > 0 ||
-          (telemetry.fgAtt ?? 0) > 0 ||
-          (telemetry.xpAtt ?? 0) > 0 ||
-          (telemetry.punts ?? 0) > 0);
+        isFrozen ||
+        (!isSimRest &&
+          effectiveTelemetry &&
+          ((effectiveTelemetry.passAtt ?? 0) > 0 ||
+            (effectiveTelemetry.rushAtt ?? 0) > 0 ||
+            (effectiveTelemetry.receptions ?? 0) > 0 ||
+            (effectiveTelemetry.tackles ?? 0) > 0 ||
+            (effectiveTelemetry.blocks ?? 0) > 0 ||
+            (effectiveTelemetry.fgAtt ?? 0) > 0 ||
+            (effectiveTelemetry.xpAtt ?? 0) > 0 ||
+            (effectiveTelemetry.punts ?? 0) > 0));
       const directStats = hasTelemetry
-        ? buildStatLineFromTelemetry(telemetry, snap, position)
+        ? buildStatLineFromTelemetry(effectiveTelemetry, isFrozen ? undefined : snap, position)
         : undefined;
-      onRecordRef.current(Math.round(myScore), Math.round(oppScore), snap, directStats, telemetry);
+      onRecordRef.current(
+        Math.round(myScore),
+        Math.round(oppScore),
+        snap,
+        directStats,
+        effectiveTelemetry
+      );
     },
     [position]
   );
@@ -1248,9 +1348,14 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
       } else if (data.type === 'RB_SIM_PHASE_STATUS') {
         const rawSim = data as unknown as { mode?: 'OFFENSE' | 'DEFENSE' | null; ejected?: boolean };
         setSimPhaseMode(rawSim.mode === 'OFFENSE' || rawSim.mode === 'DEFENSE' ? rawSim.mode : null);
-        if (rawSim.ejected) {
+        if (rawSim.ejected && !ejectedRef.current) {
+          ejectedRef.current = true;
+          if (!frozenStatsRef.current && latestStatsRef.current) {
+            frozenStatsRef.current = { ...latestStatsRef.current };
+          }
           setIsEjected(true);
           setSidelineWatch(true);
+          setSimPhaseMode(null);
         }
       } else if (data.type === 'RB_BADGE_TRIGGERED') {
         const raw = data as unknown as { badgeId?: string; label?: string; detail?: string };
@@ -1368,15 +1473,59 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
           reason: typeof rawFail.reason === 'string' && rawFail.reason ? rawFail.reason : 'DRIVE STOPPED!',
         });
       } else if (data.type === 'RB_LIVE_STATE') {
+        lastEngineHeartbeatRef.current = Date.now();
         setGameLoaded(true);
         const nextAway = typeof data.awayScore === 'number' ? Math.round(data.awayScore) : 0;
         const nextHome = typeof data.homeScore === 'number' ? Math.round(data.homeScore) : 0;
         const myLiveScore = isHome ? nextHome : nextAway;
         const oppLiveScore = isHome ? nextAway : nextHome;
+        latestScoresRef.current = { my: myLiveScore, opp: oppLiveScore };
         const scoreKey = `${myLiveScore}-${oppLiveScore}`;
+        const buildResumeSnapFromData = (): ResumeLiveMatchState => {
+          const cur = liveStateRef.current;
+          return {
+            awayScore: nextAway,
+            homeScore: nextHome,
+            quarter: typeof data.quarter === 'number' ? Math.round(data.quarter) : cur.quarter,
+            clockSeconds: typeof data.clockSeconds === 'number' ? Math.max(0, Math.round(data.clockSeconds)) : cur.clockSeconds,
+            down: typeof data.down === 'number' ? Math.max(1, Math.min(4, Math.round(data.down))) : cur.down,
+            yardsToGo: typeof data.yardsToGo === 'number' ? Math.max(1, Math.round(data.yardsToGo)) : cur.yardsToGo,
+            scrimmage: typeof data.scrimmage === 'number' ? Math.max(-49, Math.min(49, Math.round(data.scrimmage))) : cur.scrimmage,
+            possession: data.possession === 'home' ? 'home' : 'away',
+            driveDir: data.driveDir === 1 ? 1 : -1,
+            timeoutsLeft: typeof data.timeoutsLeft === 'number' ? Math.max(0, Math.round(data.timeoutsLeft)) : cur.timeoutsLeft,
+            audiblesLeft: typeof data.audiblesLeft === 'number' ? Math.max(0, Math.round(data.audiblesLeft)) : cur.audiblesLeft,
+            kicking: typeof data.kicking === 'number' ? Math.round(data.kicking) : cur.kicking,
+            playerStats: { ...(latestStatsRef.current ?? cur.playerStats) } as unknown as Record<string, number>,
+          };
+        };
+        const livePlayKey = `${data.quarter ?? ''}_${data.down ?? ''}_${data.yardsToGo ?? ''}_${data.scrimmage ?? ''}_${data.possession ?? ''}`;
         if (scoreKey !== lastReportedScoreRef.current) {
           lastReportedScoreRef.current = scoreKey;
           onLiveScoreChangeRef.current?.(myLiveScore, oppLiveScore);
+          if (onLiveSnapshotSaveRef.current && !hasAutoRecordedRef.current) {
+            lastSavedPlayKeyRef.current = livePlayKey;
+            onLiveSnapshotSaveRef.current(
+              snapshotRetroBowlSavedata(),
+              myLiveScore,
+              oppLiveScore,
+              buildResumeSnapFromData()
+            );
+          }
+        } else if (
+          onLiveSnapshotSaveRef.current &&
+          !hasAutoRecordedRef.current &&
+          livePlayKey !== lastSavedPlayKeyRef.current &&
+          Number(data.down) >= 1 &&
+          Number(data.down) <= 4
+        ) {
+          lastSavedPlayKeyRef.current = livePlayKey;
+          onLiveSnapshotSaveRef.current(
+            snapshotRetroBowlSavedata(),
+            myLiveScore,
+            oppLiveScore,
+            buildResumeSnapFromData()
+          );
         }
         const rawOnline = data as unknown as {
           ballState?: OnlineMatchBallState | null;
@@ -1388,10 +1537,14 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
           redRouteInts?: number;
         };
         if (typeof rawOnline.defenseAdapted === 'number') {
-          setDefenseAdaptedLevel(rawOnline.defenseAdapted);
+          setDefenseAdaptedLevel((prev) =>
+            prev === rawOnline.defenseAdapted ? prev : (rawOnline.defenseAdapted as number)
+          );
         }
         if (typeof rawOnline.stadiumPulse === 'number' && rawOnline.stadiumPulse > 0) {
-          setLiveStadiumPulse(rawOnline.stadiumPulse);
+          setLiveStadiumPulse((prev) =>
+            prev === rawOnline.stadiumPulse ? prev : (rawOnline.stadiumPulse as number)
+          );
         }
         if (typeof rawOnline.redRouteCompletions === 'number') {
           liveTelemetryRef.current.redRouteCompletions = Math.max(
@@ -1433,30 +1586,11 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
             prev && /KICKOFF|PUNT|FIELD GOAL|FG /i.test(prev) ? null : prev
           );
         }
-        setLiveState((prev) => ({
-          awayScore: nextAway,
-          homeScore: nextHome,
-          quarter: typeof data.quarter === 'number' ? Math.round(data.quarter) : prev.quarter,
-          clockSeconds: typeof data.clockSeconds === 'number' ? Math.round(data.clockSeconds) : prev.clockSeconds,
-          down: typeof data.down === 'number' ? Math.round(data.down) : prev.down,
-          yardsToGo: typeof data.yardsToGo === 'number' ? Math.round(data.yardsToGo) : prev.yardsToGo,
-          scrimmage: typeof data.scrimmage === 'number' ? Math.round(data.scrimmage) : prev.scrimmage,
-          possession: data.possession === 'home' ? 'home' : 'away',
-          humanTeam: data.humanTeam === 'home' ? 'home' : 'away',
-          driveDir: data.driveDir === 1 ? 1 : -1,
-          timeoutsLeft: typeof data.timeoutsLeft === 'number' ? Math.max(0, Math.round(data.timeoutsLeft)) : prev.timeoutsLeft,
-          audiblesLeft: typeof data.audiblesLeft === 'number' ? Math.max(0, Math.round(data.audiblesLeft)) : prev.audiblesLeft,
-          isLivePlay: Boolean(data.isLivePlay),
-          isPreSnapLock: Boolean(data.isPreSnapLock),
-          bufferSeconds: typeof data.bufferSeconds === 'number' ? Math.round(data.bufferSeconds) : 0,
-          bufferLabel: typeof data.bufferLabel === 'string' ? data.bufferLabel : '',
-          kicking: typeof data.kicking === 'number' ? data.kicking : 0,
-          defensiveCover: typeof data.defensiveCover === 'number' ? data.defensiveCover : prev.defensiveCover,
-          activePlayerPos:
-            typeof data.activePlayerPos === 'string' && data.activePlayerPos
-              ? data.activePlayerPos
-              : prev.activePlayerPos,
-          playerStats: rawStats
+        setLiveState((prev) => {
+          const nextQ = typeof data.quarter === 'number' ? Math.round(data.quarter) : prev.quarter;
+          const nextMyScore = isHome ? nextHome : nextAway;
+          const nextOppScore = isHome ? nextAway : nextHome;
+          const incomingStats: LiveEngineState['playerStats'] = rawStats
             ? {
                 passComp: Math.round(rawStats.passComp ?? prev.playerStats.passComp),
                 passAtt: Math.round(rawStats.passAtt ?? prev.playerStats.passAtt),
@@ -1486,8 +1620,141 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
                 retYds: Math.round(rawStats.retYds ?? prev.playerStats.retYds),
                 longestPlay: Math.round(rawStats.longestPlay ?? prev.playerStats.longestPlay),
               }
-            : prev.playerStats,
-        }));
+            : prev.playerStats;
+
+          // Keep live ref updated while player is actively playing (never overwrite frozen stats!)
+          if (!frozenStatsRef.current) {
+            latestStatsRef.current = incomingStats;
+          }
+
+          // Mid-game backup pulling (Player career mode starters only, non-practice, not garbage time launch)
+          const isPlayerStarter =
+            careerMode !== 'COACH' &&
+            !isCpuVsCpu &&
+            !isOnlineGuest &&
+            practiceMode === 0 &&
+            !initialSidelineWatch &&
+            title !== 'Q4 GARBAGE TIME' &&
+            !ejectedRef.current &&
+            !benchedReasonRef.current &&
+            !sidelineWatch;
+          if (isPlayerStarter) {
+            const poorPerfBench =
+              (position === 'QB' && incomingStats.ints >= 3 && nextQ >= 2) ||
+              (position === 'QB' && incomingStats.ints >= 2 && nextQ >= 2 && nextMyScore <= nextOppScore - 17) ||
+              (nextQ >= 3 && nextMyScore <= nextOppScore - 28 && (incomingStats.passAtt + incomingStats.rushAtt + incomingStats.receptions) >= 4);
+            const blowoutBench = nextQ >= 4 && Math.abs(nextMyScore - nextOppScore) >= 24;
+            if (poorPerfBench || blowoutBench) {
+              const reason: 'PERFORMANCE' | 'BLOWOUT' = poorPerfBench ? 'PERFORMANCE' : 'BLOWOUT';
+              benchedReasonRef.current = reason;
+              frozenStatsRef.current = { ...incomingStats };
+              setBenchedReason(reason);
+              setSidelineWatch(true);
+              setSimPhaseMode(null);
+              sendCommandToEngine({ type: 'RB_SET_SIDELINE_WATCH', enabled: true });
+              setChirpBanner({
+                text:
+                  reason === 'PERFORMANCE'
+                    ? 'BENCHED FOR BACKUP · POOR PERFORMANCE'
+                    : 'PULLED FOR BACKUP · BLOWOUT',
+                spicy: reason === 'PERFORMANCE',
+                tone: reason === 'PERFORMANCE' ? 'WARN' : 'NEUTRAL',
+                sub: 'STATS FROZEN — NO FURTHER STATS COUNTED FROM THE SIDELINE.',
+              });
+              window.setTimeout(() => setChirpBanner(null), 5000);
+            }
+          }
+
+          const nextClock = typeof data.clockSeconds === 'number' ? Math.round(data.clockSeconds) : prev.clockSeconds;
+          const nextDown = typeof data.down === 'number' ? Math.round(data.down) : prev.down;
+          const nextYtg = typeof data.yardsToGo === 'number' ? Math.round(data.yardsToGo) : prev.yardsToGo;
+          const nextScrim = typeof data.scrimmage === 'number' ? Math.round(data.scrimmage) : prev.scrimmage;
+          const nextPoss: 'home' | 'away' = data.possession === 'home' ? 'home' : 'away';
+          const nextHuman: 'home' | 'away' = data.humanTeam === 'home' ? 'home' : 'away';
+          const nextDir: 1 | -1 = data.driveDir === 1 ? 1 : -1;
+          const nextTo = typeof data.timeoutsLeft === 'number' ? Math.max(0, Math.round(data.timeoutsLeft)) : prev.timeoutsLeft;
+          const nextAud = typeof data.audiblesLeft === 'number' ? Math.max(0, Math.round(data.audiblesLeft)) : prev.audiblesLeft;
+          const nextLivePlay = Boolean(data.isLivePlay);
+          const nextPreLock = Boolean(data.isPreSnapLock);
+          const nextBufSec = typeof data.bufferSeconds === 'number' ? Math.round(data.bufferSeconds) : 0;
+          const nextBufLabel = typeof data.bufferLabel === 'string' ? data.bufferLabel : '';
+          const nextKick = typeof data.kicking === 'number' ? data.kicking : 0;
+          const nextCov = typeof data.defensiveCover === 'number' ? data.defensiveCover : prev.defensiveCover;
+          const nextActivePos =
+            typeof data.activePlayerPos === 'string' && data.activePlayerPos
+              ? data.activePlayerPos
+              : prev.activePlayerPos;
+          const nextStats = frozenStatsRef.current ?? incomingStats;
+
+          // Avoid wasted full React re-renders when nothing displayed actually changed
+          if (
+            prev.awayScore === nextAway &&
+            prev.homeScore === nextHome &&
+            prev.quarter === nextQ &&
+            prev.clockSeconds === nextClock &&
+            prev.down === nextDown &&
+            prev.yardsToGo === nextYtg &&
+            prev.scrimmage === nextScrim &&
+            prev.possession === nextPoss &&
+            prev.humanTeam === nextHuman &&
+            prev.driveDir === nextDir &&
+            prev.timeoutsLeft === nextTo &&
+            prev.audiblesLeft === nextAud &&
+            prev.isLivePlay === nextLivePlay &&
+            prev.isPreSnapLock === nextPreLock &&
+            prev.bufferSeconds === nextBufSec &&
+            prev.bufferLabel === nextBufLabel &&
+            prev.kicking === nextKick &&
+            prev.defensiveCover === nextCov &&
+            prev.activePlayerPos === nextActivePos &&
+            prev.playerStats.passAtt === nextStats.passAtt &&
+            prev.playerStats.passComp === nextStats.passComp &&
+            prev.playerStats.passYds === nextStats.passYds &&
+            prev.playerStats.passTd === nextStats.passTd &&
+            prev.playerStats.rushAtt === nextStats.rushAtt &&
+            prev.playerStats.rushYds === nextStats.rushYds &&
+            prev.playerStats.rushTd === nextStats.rushTd &&
+            prev.playerStats.receptions === nextStats.receptions &&
+            prev.playerStats.recYds === nextStats.recYds &&
+            prev.playerStats.recTd === nextStats.recTd &&
+            prev.playerStats.ints === nextStats.ints &&
+            prev.playerStats.tackles === nextStats.tackles &&
+            prev.playerStats.sacks === nextStats.sacks &&
+            prev.playerStats.defInts === nextStats.defInts &&
+            prev.playerStats.fgMade === nextStats.fgMade &&
+            prev.playerStats.fgAtt === nextStats.fgAtt &&
+            prev.playerStats.xpMade === nextStats.xpMade &&
+            prev.playerStats.xpAtt === nextStats.xpAtt &&
+            prev.playerStats.punts === nextStats.punts &&
+            prev.playerStats.retYds === nextStats.retYds
+          ) {
+            return prev;
+          }
+
+          return {
+            awayScore: nextAway,
+            homeScore: nextHome,
+            quarter: nextQ,
+            clockSeconds: nextClock,
+            down: nextDown,
+            yardsToGo: nextYtg,
+            scrimmage: nextScrim,
+            possession: nextPoss,
+            humanTeam: nextHuman,
+            driveDir: nextDir,
+            timeoutsLeft: nextTo,
+            audiblesLeft: nextAud,
+            isLivePlay: nextLivePlay,
+            isPreSnapLock: nextPreLock,
+            bufferSeconds: nextBufSec,
+            bufferLabel: nextBufLabel,
+            kicking: nextKick,
+            defensiveCover: nextCov,
+            activePlayerPos: nextActivePos,
+            // Freeze displayed live stats immediately once ejected or pulled for backup
+            playerStats: nextStats,
+          };
+        });
       } else if (
         data.type === 'RB_MATCH_FINISHED' &&
         typeof data.myScore === 'number' &&
@@ -1505,11 +1772,34 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
             oppScore: Math.round(data.oppScore),
           },
         };
+        const rawSimMeta = data as unknown as {
+          simRestOfGame?: boolean;
+          simFraction?: number;
+          preSimMyScore?: number;
+          preSimOppScore?: number;
+        };
         const mergedTelemetry: LiveMatchTelemetry = {
-          ...liveState.playerStats,
+          ...(latestStatsRef.current ?? liveStateRef.current.playerStats),
           redRouteCompletions: liveTelemetryRef.current.redRouteCompletions,
           redRouteInts: liveTelemetryRef.current.redRouteInts,
           ...(data.telemetry ?? {}),
+          ...(rawSimMeta.simRestOfGame
+            ? {
+                simRestOfGame: true,
+                simFraction:
+                  typeof rawSimMeta.simFraction === 'number'
+                    ? rawSimMeta.simFraction
+                    : undefined,
+                preSimMyScore:
+                  typeof rawSimMeta.preSimMyScore === 'number'
+                    ? rawSimMeta.preSimMyScore
+                    : undefined,
+                preSimOppScore:
+                  typeof rawSimMeta.preSimOppScore === 'number'
+                    ? rawSimMeta.preSimOppScore
+                    : undefined,
+              }
+            : {}),
         };
         finalizeMatchResult(data.myScore, data.oppScore, mergedSnap, mergedTelemetry);
       } else if (data.type === 'RB_SAVEDATA_UPDATED') {
@@ -1519,11 +1809,55 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
 
     window.addEventListener('message', onMessage);
     const poll = window.setInterval(checkAndAutoRecord, 900);
+    const persistSnapshot = () => {
+      if (hasAutoRecordedRef.current || !onLiveSnapshotSaveRef.current) return;
+      const cur = liveStateRef.current;
+      onLiveSnapshotSaveRef.current(
+        snapshotRetroBowlSavedata(),
+        latestScoresRef.current.my,
+        latestScoresRef.current.opp,
+        {
+          awayScore: cur.awayScore,
+          homeScore: cur.homeScore,
+          quarter: cur.quarter,
+          clockSeconds: cur.clockSeconds,
+          down: cur.down,
+          yardsToGo: cur.yardsToGo,
+          scrimmage: cur.scrimmage,
+          possession: cur.possession,
+          driveDir: cur.driveDir,
+          timeoutsLeft: cur.timeoutsLeft,
+          audiblesLeft: cur.audiblesLeft,
+          kicking: cur.kicking,
+          playerStats: { ...(latestStatsRef.current ?? cur.playerStats) } as unknown as Record<string, number>,
+        }
+      );
+    };
+    const saveTimer = window.setInterval(persistSnapshot, 4000);
+    window.addEventListener('pagehide', persistSnapshot);
+    window.addEventListener('beforeunload', persistSnapshot);
     return () => {
       window.removeEventListener('message', onMessage);
       window.clearInterval(poll);
+      window.clearInterval(saveTimer);
+      window.removeEventListener('pagehide', persistSnapshot);
+      window.removeEventListener('beforeunload', persistSnapshot);
     };
-  }, [checkAndAutoRecord, finalizeMatchResult, liveState.awayScore, liveState.homeScore, liveState.playerStats, replaysMode]);
+  }, [
+    careerMode,
+    checkAndAutoRecord,
+    finalizeMatchResult,
+    initialSidelineWatch,
+    isCpuVsCpu,
+    isHome,
+    isOnlineGuest,
+    position,
+    practiceMode,
+    replaysMode,
+    sendCommandToEngine,
+    sidelineWatch,
+    title,
+  ]);
 
   const awayTeam = isHome ? oppTeam : myTeam;
   const homeTeam = isHome ? myTeam : oppTeam;
@@ -1605,7 +1939,11 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
     });
     setChirpCount((c) => c + 1);
     setChirpStrikes(evalRes.newStrikes);
-    if (evalRes.ejected) {
+    if (evalRes.ejected && !ejectedRef.current) {
+      ejectedRef.current = true;
+      if (!frozenStatsRef.current) {
+        frozenStatsRef.current = { ...(latestStatsRef.current ?? liveState.playerStats) };
+      }
       setIsEjected(true);
       setSidelineWatch(true);
       setSimPhaseMode(null);
@@ -1946,7 +2284,7 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
               <>
                 <button
                   type="button"
-                  disabled={isEjected}
+                  disabled={isEjected || Boolean(benchedReason)}
                   onClick={() => handleToggleSimPhase('OFFENSE')}
                   title="Sim offensive drive (no player yardage counted)"
                   className={`px-2 py-0.5 border text-[9px] cursor-pointer disabled:opacity-40 ${
@@ -1959,7 +2297,7 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
                 </button>
                 <button
                   type="button"
-                  disabled={isEjected}
+                  disabled={isEjected || Boolean(benchedReason)}
                   onClick={() => handleToggleSimPhase('DEFENSE')}
                   title="Sim defensive drive (no player yardage counted)"
                   className={`px-2 py-0.5 border text-[9px] cursor-pointer disabled:opacity-40 ${
@@ -1972,18 +2310,28 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
                 </button>
                 <button
                   type="button"
-                  disabled={isEjected}
+                  disabled={isEjected || Boolean(benchedReason)}
                   onClick={handleToggleSidelineWatch}
                   title="Toggle full sideline sim/watch (no player yardage counted)"
                   className={`px-2 py-0.5 border text-[9px] cursor-pointer disabled:opacity-40 ${
                     isEjected
                       ? 'bg-[#7F1D1D] border-[#EF4444] text-white'
-                      : sidelineWatch
-                        ? 'bg-[#2855FF] border-[#E8C14B] text-[#E8C14B]'
-                        : 'bg-[#040812]/80 border-white/70 text-white'
+                      : benchedReason
+                        ? 'bg-[#78350F] border-[#F59E0B] text-[#FDE68A]'
+                        : sidelineWatch
+                          ? 'bg-[#2855FF] border-[#E8C14B] text-[#E8C14B]'
+                          : 'bg-[#040812]/80 border-white/70 text-white'
                   }`}
                 >
-                  {isEjected ? 'EJECTED' : sidelineWatch ? 'WATCH' : 'SIM'}
+                  {isEjected
+                    ? 'EJECTED'
+                    : benchedReason === 'PERFORMANCE'
+                      ? 'BENCHED'
+                      : benchedReason === 'BLOWOUT'
+                        ? 'BACKUP'
+                        : sidelineWatch
+                          ? 'WATCH'
+                          : 'SIM'}
                 </button>
               </>
             )}
@@ -2081,7 +2429,7 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
         <iframe
           ref={iframeRef}
           key={reloadNonce}
-          src="/retrobowl/classic.html?v=20261231c"
+          src="/retrobowl/classic.html?v=20270101f"
           title="Retro Bowl"
           tabIndex={0}
           onLoad={() => {
@@ -2775,44 +3123,90 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
             </div>
 
             <div className="space-y-2.5">
-              <button
-                type="button"
-                onClick={() => setIsPaused(false)}
-                className="rb-pixel-btn w-full py-3 bg-[#39B44A] text-[9px] text-white"
-              >
-                RESUME {practiceMode > 0 ? 'DRILL' : 'GAME'} &gt;
-              </button>
+              {confirmingForfeit ? (
+                <div className="bg-[#7F1D1D] border-2 border-[#E8C14B] p-3 space-y-2.5 text-center">
+                  <div className="text-[9px] text-[#E8C14B]">
+                    FORFEIT WARNING
+                  </div>
+                  <div className="text-[8px] text-white leading-relaxed">
+                    {forfeitLabel ||
+                      'LEAVING THIS GAME COUNTS AS A FORFEIT LOSS! RELOAD THE PAGE INSTEAD TO FIX LAG.'}
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => setConfirmingForfeit(false)}
+                      className="rb-pixel-btn py-2.5 bg-[#39B44A] text-[8px] text-white"
+                    >
+                      STAY
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setConfirmingForfeit(false);
+                        setIsPaused(false);
+                        const myS = isHome ? Math.round(liveState.homeScore) : Math.round(liveState.awayScore);
+                        const oppS = isHome ? Math.round(liveState.awayScore) : Math.round(liveState.homeScore);
+                        if (onForfeit) {
+                          onForfeit(myS, oppS);
+                        } else {
+                          onAbort();
+                        }
+                      }}
+                      className="rb-pixel-btn py-2.5 bg-[#C82323] text-[8px] text-[#E8C14B]"
+                    >
+                      FORFEIT (L)
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setIsPaused(false)}
+                    className="rb-pixel-btn w-full py-3 bg-[#39B44A] text-[9px] text-white"
+                  >
+                    RESUME {practiceMode > 0 ? 'DRILL' : 'GAME'} &gt;
+                  </button>
 
-              {practiceMode === 0 && onOpenOptions && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsPaused(false);
-                    onOpenOptions();
-                  }}
-                  className="rb-pixel-btn w-full py-3 bg-[#2855FF] text-[9px] text-white"
-                >
-                  OPTIONS
-                </button>
+                  {practiceMode === 0 && onOpenOptions && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsPaused(false);
+                        onOpenOptions();
+                      }}
+                      className="rb-pixel-btn w-full py-3 bg-[#2855FF] text-[9px] text-white"
+                    >
+                      OPTIONS
+                    </button>
+                  )}
+
+                  {practiceMode === 0 && !forfeitOnExit && (
+                    <button
+                      type="button"
+                      onClick={handleSimRemaining}
+                      className="rb-pixel-btn w-full py-3 bg-[#062B66] text-[9px] text-[#E8C14B]"
+                    >
+                      SIM REST OF GAME
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (forfeitOnExit) {
+                        setConfirmingForfeit(true);
+                      } else {
+                        onAbort();
+                      }
+                    }}
+                    className="rb-pixel-btn w-full py-3 bg-[#C82323] text-[9px] text-white"
+                  >
+                    {forfeitOnExit ? 'FORFEIT & EXIT (L)' : 'EXIT TO HUB'}
+                  </button>
+                </>
               )}
-
-              {practiceMode === 0 && (
-                <button
-                  type="button"
-                  onClick={handleSimRemaining}
-                  className="rb-pixel-btn w-full py-3 bg-[#062B66] text-[9px] text-[#E8C14B]"
-                >
-                  SIM REST OF GAME
-                </button>
-              )}
-
-              <button
-                type="button"
-                onClick={onAbort}
-                className="rb-pixel-btn w-full py-3 bg-[#C82323] text-[9px] text-white"
-              >
-                EXIT TO HUB
-              </button>
             </div>
           </div>
         </div>
