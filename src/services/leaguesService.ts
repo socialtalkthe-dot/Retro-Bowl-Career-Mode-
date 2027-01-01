@@ -1,7 +1,32 @@
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  limit,
+  query,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  where,
+} from 'firebase/firestore';
+import { auth, db, ensureFirebaseAnonymousSession, handleFirestoreError, OperationType } from '../firebase';
 import { Position } from '../types/career';
 import { getTeamsForEra } from '../data/teams';
 
 export type TournamentFormat = 'SINGLE_ELIM' | 'DOUBLE_ELIM' | 'ROUND_ROBIN' | 'SWISS';
+export type LeagueDifficulty = 'Easy' | 'Medium' | 'Hard' | 'Extreme';
+export type LeagueStatus = 'FILLING' | 'ACTIVE' | 'OFFSEASON';
+
+export interface LeagueDivision {
+  id: string;
+  name: string;
+}
+
+export const LEAGUE_DIFFICULTY_OPTIONS: LeagueDifficulty[] = ['Easy', 'Medium', 'Hard', 'Extreme'];
+export const LEAGUE_DEFAULT_DIFFICULTY: LeagueDifficulty = 'Hard';
+export const LEAGUE_SEASON_LENGTH_OPTIONS = [4, 6, 8, 10, 12, 14, 17] as const;
 
 export interface MemberSnapshot {
   teamId: string;
@@ -68,6 +93,7 @@ export interface LeagueMember {
   pointsFor?: number;
   pointsAgainst?: number;
   isCpu?: boolean;
+  divisionId?: string;
   capSpace?: number;
   roster?: LeagueRosterPlayer[];
   snapshot: MemberSnapshot;
@@ -101,7 +127,41 @@ export const LEAGUE_SIZE_OPTIONS = [4, 6, 8, 10, 12, 16, 20, 24, 32] as const;
 
 export function clampLeagueSize(size?: number): number {
   const n = Math.round(Number(size) || 16);
-  return Math.max(2, Math.min(32, n));
+  return Math.max(4, Math.min(32, n));
+}
+
+export function normalizeLeagueDifficulty(diff?: string | null): LeagueDifficulty {
+  const lower = String(diff || '').trim().toLowerCase();
+  if (lower === 'easy') return 'Easy';
+  if (lower === 'medium') return 'Medium';
+  if (lower === 'extreme') return 'Extreme';
+  return 'Hard';
+}
+
+export function createDefaultDivisions(maxMembers: number, requestedCount?: number): LeagueDivision[] {
+  const count = requestedCount
+    ? Math.max(1, Math.min(4, Math.round(requestedCount)))
+    : maxMembers >= 16
+      ? 4
+      : maxMembers >= 6
+        ? 2
+        : 1;
+  const presets = ['NORTH', 'SOUTH', 'EAST', 'WEST'];
+  return presets.slice(0, count).map((name, i) => ({
+    id: `div_${i + 1}`,
+    name,
+  }));
+}
+
+export function assignMemberDivisionsBalanced(
+  members: LeagueMember[],
+  divisions: LeagueDivision[]
+): LeagueMember[] {
+  if (!divisions.length) return members;
+  return members.map((m, idx) => ({
+    ...m,
+    divisionId: divisions[idx % divisions.length].id,
+  }));
 }
 
 export interface CustomLeague {
@@ -111,7 +171,13 @@ export interface CustomLeague {
   creatorId: string;
   creatorHandle: string;
   era: 'HIGH_SCHOOL' | 'COLLEGE' | 'NFL';
-  difficulty?: typeof LEAGUE_FIXED_DIFFICULTY;
+  difficulty: LeagueDifficulty;
+  isPublic: boolean;
+  status: LeagueStatus;
+  season: number;
+  seasonLengthWeeks: number;
+  evenTeams: boolean;
+  divisions: LeagueDivision[];
   stakedElo: number;
   maxMembers: number;
   windowHours: 24 | 48;
@@ -119,12 +185,14 @@ export interface CustomLeague {
   weekWindowEndsAt: number;
   weeklyMatchups: AsyncWeeklyMatchup[];
   members: LeagueMember[];
+  memberUids?: string[];
   allowDrafts?: boolean;
   allowTrades?: boolean;
   allowFreeAgency?: boolean;
   freeAgents?: LeagueRosterPlayer[];
   tradeOffers?: LeagueTradeOffer[];
   draft?: LeagueDraftState;
+  lastChampionHandle?: string;
   createdAt: number;
 }
 
@@ -434,14 +502,40 @@ function settleMatchupByAsyncRules(
   };
 }
 
+function computeSeasonChampion(members: LeagueMember[]): string | undefined {
+  if (!members.length) return undefined;
+  const sorted = [...members].sort((a, b) => {
+    if (b.points !== a.points) return b.points - a.points;
+    if (b.wins !== a.wins) return b.wins - a.wins;
+    const diffA = (a.pointsFor ?? 0) - (a.pointsAgainst ?? 0);
+    const diffB = (b.pointsFor ?? 0) - (b.pointsAgainst ?? 0);
+    if (diffB !== diffA) return diffB - diffA;
+    return (b.pointsFor ?? 0) - (a.pointsFor ?? 0);
+  });
+  return sorted[0]?.handle;
+}
+
 function advanceWeekIfAllDone(
   league: CustomLeague,
   nextMembers: LeagueMember[],
   updatedMatchups: AsyncWeeklyMatchup[]
 ): CustomLeague {
+  if (league.status !== 'ACTIVE') {
+    return { ...league, members: nextMembers, weeklyMatchups: updatedMatchups };
+  }
   const curGames = updatedMatchups.filter((m) => m.week === league.currentWeek);
   const allDone = curGames.length > 0 && curGames.every((m) => Boolean(m.winnerId));
   if (allDone && nextMembers.length >= 2) {
+    const seasonLen = Math.max(4, Math.min(17, league.seasonLengthWeeks || 8));
+    if (league.currentWeek >= seasonLen) {
+      return {
+        ...league,
+        status: 'OFFSEASON',
+        lastChampionHandle: computeSeasonChampion(nextMembers),
+        members: nextMembers,
+        weeklyMatchups: updatedMatchups.slice(-128),
+      };
+    }
     const nextWeek = league.currentWeek + 1;
     const windowMs = (league.windowHours === 24 ? 24 : 48) * 3600 * 1000;
     return {
@@ -472,6 +566,11 @@ export function resolveExpiredLeagueWindows(
     const windowMs = windowHours * 3600 * 1000;
     const currentWeek = lg.currentWeek || 1;
     const endsAt = lg.weekWindowEndsAt || lg.createdAt + windowMs;
+
+    // Never auto-advance or expire windows while league is in FILLING or OFFSEASON
+    if (lg.status !== 'ACTIVE') {
+      return lg;
+    }
 
     if (lg.members.length < 2) {
       if (!lg.weekWindowEndsAt || !lg.weeklyMatchups) {
@@ -510,6 +609,18 @@ export function resolveExpiredLeagueWindows(
       m.week === currentWeek ? settleMatchupByAsyncRules(m, nextMembers, true, true) : m
     );
 
+    const seasonLen = Math.max(4, Math.min(17, lg.seasonLengthWeeks || 8));
+    if (currentWeek >= seasonLen) {
+      return {
+        ...lg,
+        status: 'OFFSEASON' as LeagueStatus,
+        lastChampionHandle: computeSeasonChampion(nextMembers),
+        windowHours,
+        members: nextMembers,
+        weeklyMatchups: settledMatchups.slice(-128),
+      };
+    }
+
     const nextWeek = currentWeek + 1;
     const nextWeekGames = buildWeeklyLeagueMatchups(nextMembers, nextWeek);
     return {
@@ -526,7 +637,7 @@ export function resolveExpiredLeagueWindows(
 }
 
 export function settleCurrentLeagueWeek(league: CustomLeague): CustomLeague {
-  if (league.members.length < 2) return league;
+  if (league.status !== 'ACTIVE' || league.members.length < 2) return league;
   const nextMembers = league.members.map((m) => ({ ...m }));
   const settledMatchups = league.weeklyMatchups.map((m) =>
     m.week === league.currentWeek ? settleMatchupByAsyncRules(m, nextMembers, true, false) : m
@@ -535,15 +646,21 @@ export function settleCurrentLeagueWeek(league: CustomLeague): CustomLeague {
 }
 
 export function addCpuTeamToLeague(league: CustomLeague): CustomLeague {
+  if (league.status === 'ACTIVE') return league;
   if (league.members.length >= league.maxMembers) return league;
   const pool = getTeamsForEra(league.era);
   const usedTeamIds = new Set(league.members.map((m) => m.snapshot.teamId));
   const pick = pool.find((t) => !usedTeamIds.has(t.id)) ?? pool[league.members.length % pool.length];
   if (!pick) return league;
+  const divisions =
+    Array.isArray(league.divisions) && league.divisions.length > 0
+      ? league.divisions
+      : createDefaultDivisions(league.maxMembers);
+  const nextDiv = divisions[league.members.length % divisions.length];
   const cpuMember: LeagueMember = {
-    accountId: `cpu_${pick.id}_${Date.now().toString(36).slice(-4)}`,
+    accountId: `cpu_${pick.id}_${Date.now().toString(36).slice(-4)}_${league.members.length}`,
     handle: pick.shortName,
-    elo: 1000 + Math.round((pick.offense + pick.defense - 10) * 20),
+    elo: 1000,
     wins: 0,
     losses: 0,
     ties: 0,
@@ -551,27 +668,20 @@ export function addCpuTeamToLeague(league: CustomLeague): CustomLeague {
     pointsFor: 0,
     pointsAgainst: 0,
     isCpu: true,
+    divisionId: nextDiv?.id,
     snapshot: buildDefaultMemberSnapshot({
       teamId: pick.id,
       position: 'QB',
-      offenseRating: Math.round((pick.offense || 6) * 10),
-      defenseRating: Math.round((pick.defense || 6) * 10),
+      offenseRating: 85,
+      defenseRating: 85,
     }),
   };
   const nextMembers = [...league.members, cpuMember];
-  const curWeekGames = league.weeklyMatchups.filter((m) => m.week === league.currentWeek);
-  const hasPlayedAny = curWeekGames.some((m) => m.playedByHome || m.playedByAway || (m.winnerId && m.awayId !== 'BYE'));
-  const weeklyMatchups =
-    !hasPlayedAny && nextMembers.length >= 2
-      ? [
-          ...league.weeklyMatchups.filter((m) => m.week !== league.currentWeek),
-          ...buildWeeklyLeagueMatchups(nextMembers, league.currentWeek),
-        ]
-      : league.weeklyMatchups;
   return {
     ...league,
+    divisions,
     members: nextMembers,
-    weeklyMatchups,
+    weeklyMatchups: [],
   };
 }
 
@@ -687,6 +797,58 @@ export function recordAsyncLeagueMatchResult(
   return advanceWeekIfAllDone(league, nextMembers, finalMatchups);
 }
 
+export function normalizeLeague(l: CustomLeague): CustomLeague {
+  const maxMembers = clampLeagueSize(l.maxMembers);
+  const divisions =
+    Array.isArray(l.divisions) && l.divisions.length > 0
+      ? l.divisions.slice(0, 4).map((d, i) => ({
+          id: String(d.id || `div_${i + 1}`),
+          name: String(d.name || `DIV ${i + 1}`).trim().slice(0, 20).toUpperCase(),
+        }))
+      : createDefaultDivisions(maxMembers);
+  const validDivIds = new Set(divisions.map((d) => d.id));
+  const members = (Array.isArray(l.members) ? l.members : [])
+    .filter((m) => !String(m.accountId || '').startsWith('sys_'))
+    .map((m, idx) => ({
+      ...m,
+      divisionId:
+        m.divisionId && validDivIds.has(m.divisionId)
+          ? m.divisionId
+          : divisions[idx % divisions.length].id,
+      snapshot: m.snapshot || buildDefaultMemberSnapshot(),
+    }));
+  const humanUids = Array.from(
+    new Set(
+      [l.creatorId, ...members.filter((m) => !isCpuMember(m)).map((m) => m.accountId)].filter(
+        Boolean
+      )
+    )
+  );
+  const status: LeagueStatus =
+    l.status === 'FILLING' || l.status === 'ACTIVE' || l.status === 'OFFSEASON'
+      ? l.status
+      : Array.isArray(l.weeklyMatchups) && l.weeklyMatchups.length > 0
+        ? 'ACTIVE'
+        : 'FILLING';
+  return {
+    ...l,
+    difficulty: normalizeLeagueDifficulty(l.difficulty),
+    isPublic: typeof l.isPublic === 'boolean' ? l.isPublic : true,
+    status,
+    season: Math.max(1, Math.round(Number(l.season) || 1)),
+    seasonLengthWeeks: Math.max(4, Math.min(17, Math.round(Number(l.seasonLengthWeeks) || 8))),
+    evenTeams: true,
+    divisions,
+    maxMembers,
+    windowHours: (l.windowHours === 24 ? 24 : 48) as 24 | 48,
+    currentWeek: l.currentWeek || 1,
+    weekWindowEndsAt: l.weekWindowEndsAt || l.createdAt + 48 * 3600 * 1000,
+    weeklyMatchups: Array.isArray(l.weeklyMatchups) ? l.weeklyMatchups : [],
+    members,
+    memberUids: humanUids,
+  };
+}
+
 export function loadLeagues(): CustomLeague[] {
   try {
     const raw = localStorage.getItem(LEAGUES_KEY);
@@ -697,21 +859,7 @@ export function loadLeagues(): CustomLeague[] {
     // Strip any legacy starter bot leagues or sys_ members
     const cleaned = parsed
       .filter((l) => l && l.id !== 'lg_starter_1' && l.creatorId !== 'sys_commish')
-      .map((l) => ({
-        ...l,
-        difficulty: LEAGUE_FIXED_DIFFICULTY,
-        maxMembers: clampLeagueSize(l.maxMembers),
-        windowHours: (l.windowHours === 24 ? 24 : 48) as 24 | 48,
-        currentWeek: l.currentWeek || 1,
-        weekWindowEndsAt: l.weekWindowEndsAt || l.createdAt + 48 * 3600 * 1000,
-        weeklyMatchups: Array.isArray(l.weeklyMatchups) ? l.weeklyMatchups : [],
-        members: (Array.isArray(l.members) ? l.members : [])
-          .filter((m) => !String(m.accountId || '').startsWith('sys_'))
-          .map((m) => ({
-            ...m,
-            snapshot: m.snapshot || buildDefaultMemberSnapshot(),
-          })),
-      }))
+      .map((l) => normalizeLeague(l))
       .filter((l) => l.members.length > 0);
 
     const resolved = resolveExpiredLeagueWindows(cleaned);
@@ -1471,3 +1619,603 @@ export function respondToLeagueTrade(
   );
   return { ...ready, members: nextMembers, tradeOffers: nextOffers };
 }
+
+function normalizeActorIds(actorIds: string | string[]): string[] {
+  const arr = Array.isArray(actorIds) ? actorIds : [actorIds];
+  return Array.from(new Set(arr.map((s) => String(s || '').trim()).filter(Boolean)));
+}
+
+export function isLeagueAdmin(league: CustomLeague, actorIds: string | string[]): boolean {
+  const ids = normalizeActorIds(actorIds);
+  if (!ids.length) return false;
+  return ids.includes(league.creatorId);
+}
+
+export function canAdminModifyLeagueStructure(
+  league: CustomLeague,
+  actorIds: string | string[]
+): { ok: boolean; reason?: string } {
+  if (!isLeagueAdmin(league, actorIds)) {
+    return { ok: false, reason: 'ONLY THE LEAGUE ADMIN CAN DO THAT.' };
+  }
+  if (league.status === 'ACTIVE') {
+    return {
+      ok: false,
+      reason: 'LOCKED DURING ACTIVE SEASON. AVAILABLE IN FILLING OR OFFSEASON.',
+    };
+  }
+  return { ok: true };
+}
+
+export function getMemberUidsFromLeague(league: CustomLeague, extraUid?: string): string[] {
+  return Array.from(
+    new Set(
+      [
+        league.creatorId,
+        ...(Array.isArray(league.memberUids) ? league.memberUids : []),
+        ...league.members.filter((m) => !isCpuMember(m)).map((m) => m.accountId),
+        extraUid || '',
+      ]
+        .map((s) => String(s || '').trim())
+        .filter((s) => s.length > 0 && !s.startsWith('cpu_') && s !== 'BYE')
+    )
+  ).slice(0, 64);
+}
+
+export function joinLeagueMember(
+  league: CustomLeague,
+  member: LeagueMember,
+  opts?: { authUid?: string }
+): { league: CustomLeague; ok: boolean; reason?: string } {
+  const normalized = normalizeLeague(league);
+  const alreadyIn = normalized.members.some(
+    (m) => m.accountId === member.accountId || (opts?.authUid && m.accountId === opts.authUid)
+  );
+  if (alreadyIn) {
+    return { league: normalized, ok: false, reason: 'YOU ARE ALREADY IN THIS LEAGUE.' };
+  }
+  if (normalized.status !== 'FILLING') {
+    return {
+      league: normalized,
+      ok: false,
+      reason:
+        normalized.status === 'ACTIVE'
+          ? 'LEAGUE SEASON IS ALREADY IN PROGRESS.'
+          : 'LEAGUE IS IN OFFSEASON. WAIT FOR ADMIN TO REOPEN OR START.',
+    };
+  }
+
+  let nextMembers = [...normalized.members];
+  if (nextMembers.length >= normalized.maxMembers) {
+    const cpuIdx = nextMembers.findIndex((m) => isCpuMember(m));
+    if (cpuIdx < 0) {
+      return { league: normalized, ok: false, reason: 'LEAGUE IS FULL.' };
+    }
+    const replacedDivId = nextMembers[cpuIdx].divisionId || normalized.divisions[0]?.id;
+    nextMembers[cpuIdx] = {
+      ...member,
+      isCpu: false,
+      divisionId: replacedDivId,
+      snapshot: {
+        ...member.snapshot,
+        offenseRating: 85,
+        defenseRating: 85,
+      },
+    };
+  } else {
+    const divisions = normalized.divisions.length
+      ? normalized.divisions
+      : createDefaultDivisions(normalized.maxMembers);
+    const divCounts = new Map<string, number>();
+    divisions.forEach((d) => divCounts.set(d.id, 0));
+    nextMembers.forEach((m) => {
+      if (m.divisionId && divCounts.has(m.divisionId)) {
+        divCounts.set(m.divisionId, (divCounts.get(m.divisionId) ?? 0) + 1);
+      }
+    });
+    const bestDiv =
+      [...divisions].sort((a, b) => (divCounts.get(a.id) ?? 0) - (divCounts.get(b.id) ?? 0))[0] ||
+      divisions[0];
+    nextMembers.push({
+      ...member,
+      isCpu: false,
+      divisionId: bestDiv?.id,
+      snapshot: {
+        ...member.snapshot,
+        offenseRating: 85,
+        defenseRating: 85,
+      },
+    });
+  }
+
+  const humanCount = nextMembers.filter((m) => !isCpuMember(m)).length;
+  const allFilledWithHumans = humanCount >= normalized.maxMembers;
+  const nextMemberUids = getMemberUidsFromLeague(
+    { ...normalized, members: nextMembers },
+    opts?.authUid
+  );
+
+  if (allFilledWithHumans) {
+    const windowMs = (normalized.windowHours === 24 ? 24 : 48) * 3600 * 1000;
+    return {
+      league: {
+        ...normalized,
+        evenTeams: true,
+        status: 'ACTIVE',
+        currentWeek: 1,
+        weekWindowEndsAt: Date.now() + windowMs,
+        members: nextMembers,
+        memberUids: nextMemberUids,
+        weeklyMatchups: buildWeeklyLeagueMatchups(nextMembers, 1),
+      },
+      ok: true,
+    };
+  }
+
+  return {
+    league: {
+      ...normalized,
+      evenTeams: true,
+      members: nextMembers,
+      memberUids: nextMemberUids,
+      weeklyMatchups: [],
+    },
+    ok: true,
+  };
+}
+
+export function startLeagueSeason(
+  league: CustomLeague,
+  actorIds: string | string[],
+  opts?: { fillWithCpu?: boolean }
+): { league: CustomLeague; ok: boolean; reason?: string } {
+  const gate = canAdminModifyLeagueStructure(league, actorIds);
+  if (!gate.ok) return { league, ok: false, reason: gate.reason };
+
+  let next: CustomLeague = normalizeLeague(league);
+  if (opts?.fillWithCpu) {
+    let guard = 0;
+    while (next.members.length < next.maxMembers && guard < 36) {
+      guard += 1;
+      const before = next.members.length;
+      next = addCpuTeamToLeague(next);
+      if (next.members.length === before) break;
+    }
+  }
+
+  if (next.members.length < 2) {
+    return {
+      league: next,
+      ok: false,
+      reason: 'NEED AT LEAST 2 TEAMS (ADD CPU FILLERS OR WAIT FOR PLAYERS).',
+    };
+  }
+
+  const hasFo = Boolean(next.allowDrafts || next.allowTrades || next.allowFreeAgency);
+  const isNextSeason = next.status === 'OFFSEASON';
+  const resetMembers: LeagueMember[] = next.members.map((m) => {
+    const keepGrownRatings = hasFo && Array.isArray(m.roster) && m.roster.length > 0;
+    return {
+      ...m,
+      wins: isNextSeason ? 0 : m.wins,
+      losses: isNextSeason ? 0 : m.losses,
+      ties: isNextSeason ? 0 : m.ties ?? 0,
+      points: isNextSeason ? 0 : m.points,
+      pointsFor: isNextSeason ? 0 : m.pointsFor ?? 0,
+      pointsAgainst: isNextSeason ? 0 : m.pointsAgainst ?? 0,
+      snapshot: {
+        ...m.snapshot,
+        offenseRating: keepGrownRatings ? m.snapshot.offenseRating : 85,
+        defenseRating: keepGrownRatings ? m.snapshot.defenseRating : 85,
+      },
+    };
+  });
+
+  const windowMs = (next.windowHours === 24 ? 24 : 48) * 3600 * 1000;
+  return {
+    league: {
+      ...next,
+      evenTeams: true,
+      status: 'ACTIVE',
+      season: isNextSeason ? (next.season || 1) + 1 : next.season || 1,
+      currentWeek: 1,
+      weekWindowEndsAt: Date.now() + windowMs,
+      members: resetMembers,
+      memberUids: getMemberUidsFromLeague({ ...next, members: resetMembers }),
+      weeklyMatchups: buildWeeklyLeagueMatchups(resetMembers, 1),
+    },
+    ok: true,
+  };
+}
+
+export function updateLeagueSettings(
+  league: CustomLeague,
+  actorIds: string | string[],
+  patch: Partial<{
+    maxMembers: number;
+    difficulty: LeagueDifficulty;
+    isPublic: boolean;
+    windowHours: 24 | 48;
+    seasonLengthWeeks: number;
+    stakedElo: number;
+    allowDrafts: boolean;
+    allowTrades: boolean;
+    allowFreeAgency: boolean;
+  }>
+): { league: CustomLeague; ok: boolean; reason?: string } {
+  const gate = canAdminModifyLeagueStructure(league, actorIds);
+  if (!gate.ok) return { league, ok: false, reason: gate.reason };
+
+  const normalized = normalizeLeague(league);
+  const humanCount = getHumanLeagueMemberCount(normalized);
+  const requestedMax =
+    patch.maxMembers !== undefined ? clampLeagueSize(patch.maxMembers) : normalized.maxMembers;
+
+  if (requestedMax < humanCount) {
+    return {
+      league: normalized,
+      ok: false,
+      reason: `CANNOT SET SIZE BELOW ${humanCount} ACTIVE PLAYERS. KICK PLAYERS FIRST.`,
+    };
+  }
+
+  let nextMembers = [...normalized.members];
+  if (nextMembers.length > requestedMax) {
+    // Trim CPU fillers first from the end
+    while (nextMembers.length > requestedMax) {
+      let removeIdx = -1;
+      for (let i = nextMembers.length - 1; i >= 0; i--) {
+        if (isCpuMember(nextMembers[i])) {
+          removeIdx = i;
+          break;
+        }
+      }
+      if (removeIdx < 0) break;
+      nextMembers.splice(removeIdx, 1);
+    }
+  }
+
+  const nextSeasonLen =
+    patch.seasonLengthWeeks !== undefined
+      ? Math.max(4, Math.min(17, Math.round(Number(patch.seasonLengthWeeks) || 8)))
+      : normalized.seasonLengthWeeks;
+  const nextWindow: 24 | 48 =
+    patch.windowHours === 24 || patch.windowHours === 48
+      ? patch.windowHours
+      : normalized.windowHours;
+  const nextDifficulty =
+    patch.difficulty !== undefined
+      ? normalizeLeagueDifficulty(patch.difficulty)
+      : normalized.difficulty;
+  const nextStaked =
+    patch.stakedElo !== undefined
+      ? Math.max(0, Math.min(100, Math.round(Number(patch.stakedElo) || 0)))
+      : normalized.stakedElo;
+
+  return {
+    league: {
+      ...normalized,
+      maxMembers: requestedMax,
+      difficulty: nextDifficulty,
+      isPublic: typeof patch.isPublic === 'boolean' ? patch.isPublic : normalized.isPublic,
+      windowHours: nextWindow,
+      seasonLengthWeeks: nextSeasonLen,
+      stakedElo: nextStaked,
+      evenTeams: true,
+      allowDrafts:
+        typeof patch.allowDrafts === 'boolean' ? patch.allowDrafts : normalized.allowDrafts,
+      allowTrades:
+        typeof patch.allowTrades === 'boolean' ? patch.allowTrades : normalized.allowTrades,
+      allowFreeAgency:
+        typeof patch.allowFreeAgency === 'boolean'
+          ? patch.allowFreeAgency
+          : normalized.allowFreeAgency,
+      members: nextMembers,
+      memberUids: getMemberUidsFromLeague({ ...normalized, members: nextMembers }),
+    },
+    ok: true,
+  };
+}
+
+export function kickLeagueMember(
+  league: CustomLeague,
+  actorIds: string | string[],
+  targetAccountId: string
+): { league: CustomLeague; ok: boolean; reason?: string } {
+  const gate = canAdminModifyLeagueStructure(league, actorIds);
+  if (!gate.ok) return { league, ok: false, reason: gate.reason };
+  if (targetAccountId === league.creatorId) {
+    return { league, ok: false, reason: 'CANNOT KICK THE LEAGUE ADMIN.' };
+  }
+  const normalized = normalizeLeague(league);
+  const exists = normalized.members.some((m) => m.accountId === targetAccountId);
+  if (!exists) {
+    return { league: normalized, ok: false, reason: 'MEMBER NOT FOUND.' };
+  }
+  const nextMembers = normalized.members.filter((m) => m.accountId !== targetAccountId);
+  return {
+    league: {
+      ...normalized,
+      members: nextMembers,
+      memberUids: getMemberUidsFromLeague({ ...normalized, members: nextMembers }),
+      weeklyMatchups: normalized.status === 'ACTIVE' ? normalized.weeklyMatchups : [],
+    },
+    ok: true,
+  };
+}
+
+export function removeCpuFillerFromLeague(
+  league: CustomLeague,
+  actorIds: string | string[],
+  cpuAccountId: string
+): { league: CustomLeague; ok: boolean; reason?: string } {
+  const gate = canAdminModifyLeagueStructure(league, actorIds);
+  if (!gate.ok) return { league, ok: false, reason: gate.reason };
+  const target = league.members.find((m) => m.accountId === cpuAccountId);
+  if (!target || !isCpuMember(target)) {
+    return { league, ok: false, reason: 'CPU FILLER NOT FOUND.' };
+  }
+  return kickLeagueMember(league, actorIds, cpuAccountId);
+}
+
+export function updateLeagueDivisions(
+  league: CustomLeague,
+  actorIds: string | string[],
+  divisions: LeagueDivision[],
+  memberDivisionMap?: Record<string, string>
+): { league: CustomLeague; ok: boolean; reason?: string } {
+  const gate = canAdminModifyLeagueStructure(league, actorIds);
+  if (!gate.ok) return { league, ok: false, reason: gate.reason };
+
+  const cleanedDivisions = divisions
+    .slice(0, 4)
+    .map((d, i) => ({
+      id: String(d.id || `div_${i + 1}`)
+        .replace(/[^a-zA-Z0-9_-]/g, '_')
+        .slice(0, 24),
+      name:
+        String(d.name || `DIV ${i + 1}`)
+          .trim()
+          .slice(0, 20)
+          .toUpperCase() || `DIV ${i + 1}`,
+    }));
+  if (cleanedDivisions.length === 0) {
+    return { league, ok: false, reason: 'LEAGUE NEEDS AT LEAST 1 DIVISION.' };
+  }
+  const validIds = new Set(cleanedDivisions.map((d) => d.id));
+  const fallbackId = cleanedDivisions[0].id;
+  const nextMembers = league.members.map((m, idx) => {
+    const requested = memberDivisionMap?.[m.accountId] ?? m.divisionId;
+    const divId =
+      requested && validIds.has(requested)
+        ? requested
+        : cleanedDivisions[idx % cleanedDivisions.length]?.id || fallbackId;
+    return { ...m, divisionId: divId };
+  });
+  return {
+    league: {
+      ...league,
+      divisions: cleanedDivisions,
+      members: nextMembers,
+    },
+    ok: true,
+  };
+}
+
+export function autoBalanceLeagueDivisions(
+  league: CustomLeague,
+  actorIds: string | string[]
+): { league: CustomLeague; ok: boolean; reason?: string } {
+  const gate = canAdminModifyLeagueStructure(league, actorIds);
+  if (!gate.ok) return { league, ok: false, reason: gate.reason };
+  const divisions =
+    Array.isArray(league.divisions) && league.divisions.length > 0
+      ? league.divisions
+      : createDefaultDivisions(league.maxMembers);
+  return {
+    league: {
+      ...league,
+      divisions,
+      members: assignMemberDivisionsBalanced(league.members, divisions),
+    },
+    ok: true,
+  };
+}
+
+function stripUndefinedDeep<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return value.map((item) => stripUndefinedDeep(item)) as unknown as T;
+  }
+  if (value && typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (v !== undefined) {
+        out[k] = stripUndefinedDeep(v);
+      }
+    }
+    return out as T;
+  }
+  return value;
+}
+
+function toValidLeagueCode(code: string): string {
+  return String(code || '')
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9_-]/g, '');
+}
+
+function fromFirestoreLeagueDoc(raw: Record<string, unknown>, fallbackCode: string): CustomLeague {
+  const createdAtMs =
+    typeof raw.createdAtMs === 'number'
+      ? raw.createdAtMs
+      : typeof raw.createdAt === 'number'
+        ? raw.createdAt
+        : Date.now();
+  return normalizeLeague({
+    ...(raw as unknown as CustomLeague),
+    id: String(raw.id || `lg_${fallbackCode}`),
+    code: toValidLeagueCode(String(raw.code || fallbackCode)),
+    createdAt: createdAtMs,
+  });
+}
+
+function buildFirestoreLeaguePayload(league: CustomLeague, isCreate: boolean): Record<string, unknown> {
+  const normalized = normalizeLeague(league);
+  const code = toValidLeagueCode(normalized.code);
+  const memberUids = getMemberUidsFromLeague(normalized);
+  const payload = stripUndefinedDeep({
+    id: String(normalized.id || `lg_${code}`).slice(0, 80),
+    code,
+    name: String(normalized.name || 'CUSTOM LEAGUE').trim().slice(0, 48),
+    creatorId: String(normalized.creatorId),
+    creatorHandle: String(normalized.creatorHandle || 'COMMISSIONER').trim().slice(0, 32),
+    era: normalized.era,
+    difficulty: normalized.difficulty,
+    isPublic: Boolean(normalized.isPublic),
+    status: normalized.status,
+    season: Math.max(1, Math.round(normalized.season || 1)),
+    seasonLengthWeeks: Math.max(4, Math.min(17, Math.round(normalized.seasonLengthWeeks || 8))),
+    evenTeams: true,
+    divisions: normalized.divisions.slice(0, 4),
+    stakedElo: Math.max(0, Math.min(100, Math.round(normalized.stakedElo || 0))),
+    maxMembers: clampLeagueSize(normalized.maxMembers),
+    windowHours: normalized.windowHours === 24 ? 24 : 48,
+    currentWeek: Math.max(1, Math.round(normalized.currentWeek || 1)),
+    weekWindowEndsAt: Number(normalized.weekWindowEndsAt || Date.now() + 48 * 3600 * 1000),
+    weeklyMatchups: (normalized.weeklyMatchups || []).slice(-128),
+    members: (normalized.members || []).slice(0, 32),
+    memberUids,
+    allowDrafts: Boolean(normalized.allowDrafts),
+    allowTrades: Boolean(normalized.allowTrades),
+    allowFreeAgency: Boolean(normalized.allowFreeAgency),
+    freeAgents: (normalized.freeAgents || []).slice(0, 30),
+    tradeOffers: (normalized.tradeOffers || []).slice(0, 30),
+    ...(normalized.draft ? { draft: normalized.draft } : {}),
+    ...(normalized.lastChampionHandle ? { lastChampionHandle: normalized.lastChampionHandle.slice(0, 32) } : {}),
+    createdAtMs: Number(normalized.createdAt || Date.now()),
+    ...(isCreate ? { createdAt: serverTimestamp() } : {}),
+    updatedAt: serverTimestamp(),
+  });
+  return payload;
+}
+
+export async function publishOrSyncLeagueToFirestore(
+  league: CustomLeague,
+  forceCreate: boolean = false
+): Promise<{ ok: boolean; error?: string }> {
+  const code = toValidLeagueCode(league.code);
+  if (code.length < 4 || code.length > 32) {
+    return { ok: false, error: 'INVALID LEAGUE CODE.' };
+  }
+  const path = `leagues/${code}`;
+  try {
+    const user = await ensureFirebaseAnonymousSession();
+    if (!user || !db) return { ok: false, error: 'UNAVAILABLE' };
+    const ref = doc(db, 'leagues', code);
+    if (forceCreate) {
+      const createLeague: CustomLeague = {
+        ...league,
+        code,
+        creatorId: user.uid,
+        memberUids: getMemberUidsFromLeague({ ...league, creatorId: user.uid }, user.uid),
+      };
+      await setDoc(ref, buildFirestoreLeaguePayload(createLeague, true));
+      return { ok: true };
+    }
+    const existingSnap = await getDoc(ref);
+    if (!existingSnap.exists()) {
+      const createLeague: CustomLeague = {
+        ...league,
+        code,
+        creatorId: user.uid,
+        memberUids: getMemberUidsFromLeague({ ...league, creatorId: user.uid }, user.uid),
+      };
+      await setDoc(ref, buildFirestoreLeaguePayload(createLeague, true));
+      return { ok: true };
+    }
+    const payload = buildFirestoreLeaguePayload(league, false);
+    // Keep immutable creatorId and createdAt intact on update
+    delete payload.creatorId;
+    delete payload.createdAt;
+    await updateDoc(ref, payload);
+    return { ok: true };
+  } catch (err) {
+    if (auth?.currentUser) {
+      handleFirestoreError(err, forceCreate ? OperationType.CREATE : OperationType.UPDATE, path);
+    }
+    return { ok: false, error: err instanceof Error ? err.message : 'SYNC FAILED' };
+  }
+}
+
+export async function fetchPublicLeaguesFromFirestore(): Promise<CustomLeague[]> {
+  try {
+    const user = await ensureFirebaseAnonymousSession();
+    if (!user || !db) return [];
+    const q = query(collection(db, 'leagues'), where('isPublic', '==', true), limit(50));
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => fromFirestoreLeagueDoc(d.data() as Record<string, unknown>, d.id));
+  } catch {
+    return [];
+  }
+}
+
+export async function fetchMyLeaguesFromFirestore(uid?: string): Promise<CustomLeague[]> {
+  try {
+    const user = await ensureFirebaseAnonymousSession();
+    const targetUid = uid || user?.uid;
+    if (!targetUid || !db) return [];
+    const q = query(
+      collection(db, 'leagues'),
+      where('memberUids', 'array-contains', targetUid),
+      limit(50)
+    );
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => fromFirestoreLeagueDoc(d.data() as Record<string, unknown>, d.id));
+  } catch {
+    return [];
+  }
+}
+
+export async function fetchLeagueByCodeFromFirestore(code: string): Promise<CustomLeague | null> {
+  const cleanCode = toValidLeagueCode(code);
+  if (cleanCode.length < 4 || cleanCode.length > 32) return null;
+  try {
+    const user = await ensureFirebaseAnonymousSession();
+    if (!user || !db) return null;
+    const snap = await getDoc(doc(db, 'leagues', cleanCode));
+    if (!snap.exists()) return null;
+    return fromFirestoreLeagueDoc(snap.data() as Record<string, unknown>, cleanCode);
+  } catch {
+    return null;
+  }
+}
+
+export async function deleteLeagueFromFirestore(code: string): Promise<boolean> {
+  const cleanCode = toValidLeagueCode(code);
+  if (cleanCode.length < 4 || cleanCode.length > 32) return false;
+  try {
+    const user = await ensureFirebaseAnonymousSession();
+    if (!user || !db) return false;
+    await deleteDoc(doc(db, 'leagues', cleanCode));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function mergeLeaguesByCode(
+  local: CustomLeague[],
+  remote: CustomLeague[]
+): CustomLeague[] {
+  const byCode = new Map<string, CustomLeague>();
+  for (const lg of local) {
+    byCode.set(toValidLeagueCode(lg.code), normalizeLeague(lg));
+  }
+  for (const lg of remote) {
+    const key = toValidLeagueCode(lg.code);
+    byCode.set(key, normalizeLeague(lg));
+  }
+  return Array.from(byCode.values()).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+}
+

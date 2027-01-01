@@ -603,6 +603,75 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "OnlineLeagueRecord": {
+      "title": "OnlineLeagueRecord",
+      "description": "Custom async multiplayer league with selectable difficulty, public/private visibility, filling stage, even-team parity, divisions, and admin-only management.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 80 },
+        "code": { "type": "string", "maxLength": 32 },
+        "name": { "type": "string", "maxLength": 48 },
+        "creatorId": { "type": "string", "maxLength": 128 },
+        "creatorHandle": { "type": "string", "maxLength": 32 },
+        "era": { "type": "string", "enum": ["HIGH_SCHOOL", "COLLEGE", "NFL"] },
+        "difficulty": { "type": "string", "enum": ["Easy", "Medium", "Hard", "Extreme"] },
+        "isPublic": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["FILLING", "ACTIVE", "OFFSEASON"] },
+        "season": { "type": "integer", "minimum": 1 },
+        "seasonLengthWeeks": { "type": "integer", "minimum": 4, "maximum": 17 },
+        "evenTeams": { "type": "boolean" },
+        "divisions": { "type": "array" },
+        "stakedElo": { "type": "integer", "minimum": 0, "maximum": 100 },
+        "maxMembers": { "type": "integer", "minimum": 4, "maximum": 32 },
+        "windowHours": { "type": "integer", "enum": [24, 48] },
+        "currentWeek": { "type": "integer", "minimum": 1 },
+        "weekWindowEndsAt": { "type": "number" },
+        "weeklyMatchups": { "type": "array" },
+        "members": { "type": "array" },
+        "memberUids": { "type": "array" },
+        "allowDrafts": { "type": "boolean" },
+        "allowTrades": { "type": "boolean" },
+        "allowFreeAgency": { "type": "boolean" },
+        "freeAgents": { "type": "array" },
+        "tradeOffers": { "type": "array" },
+        "draft": { "type": "object" },
+        "lastChampionHandle": { "type": "string", "maxLength": 32 },
+        "createdAtMs": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "code",
+        "name",
+        "creatorId",
+        "creatorHandle",
+        "era",
+        "difficulty",
+        "isPublic",
+        "status",
+        "season",
+        "seasonLengthWeeks",
+        "evenTeams",
+        "divisions",
+        "stakedElo",
+        "maxMembers",
+        "windowHours",
+        "currentWeek",
+        "weekWindowEndsAt",
+        "weeklyMatchups",
+        "members",
+        "memberUids",
+        "allowDrafts",
+        "allowTrades",
+        "allowFreeAgency",
+        "freeAgents",
+        "tradeOffers",
+        "createdAtMs",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -633,6 +702,10 @@
     "/matches/{roomId}": {
       "schema": { "$ref": "#/entities/LiveMatchRecord" },
       "description": "Live Online Arena match launch and live score synchronization."
+    },
+    "/leagues/{leagueCode}": {
+      "schema": { "$ref": "#/entities/OnlineLeagueRecord" },
+      "description": "Custom leagues with public browser discovery, private invite-code lookup, filling stage, even-team parity, divisions, and admin-only management locked during active seasons."
     }
   }
 }

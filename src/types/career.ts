@@ -556,12 +556,74 @@ export interface CommissionerFixture {
   watchedLive?: boolean;
 }
 
+export type CommissionerRuleCategory =
+  | 'DRAFT'
+  | 'PLAYOFFS'
+  | 'KICKOFF'
+  | 'STRENGTH'
+  | 'FRONT_OFFICE'
+  | 'SCORING'
+  | 'CUSTOM';
+
+export interface CommissionerRuleBallot {
+  teamId: string;
+  teamShortName: string;
+  vote: 'YES' | 'NO';
+  reason: string;
+}
+
+export interface CommissionerRuleProposal {
+  id: string;
+  season: number;
+  week: number;
+  category: CommissionerRuleCategory;
+  title: string;
+  description: string;
+  status: 'PASSED' | 'REJECTED' | 'FORCED';
+  forced: boolean;
+  yesVotes: number;
+  noVotes: number;
+  totalVotes: number;
+  requiredVotes: number;
+  ballots: CommissionerRuleBallot[];
+}
+
+export interface CommissionerPlayoffMatchup {
+  id: string;
+  round: number;
+  roundName: string;
+  awaySeed?: number;
+  homeSeed?: number;
+  awayTeamId: string;
+  homeTeamId: string;
+  awayScore?: number;
+  homeScore?: number;
+  played: boolean;
+  isBye?: boolean;
+  winnerTeamId?: string;
+  network?: BroadcastNetwork;
+  boxScore?: CommissionerGameBoxScore;
+}
+
+export interface CommissionerPlayoffBracket {
+  season: number;
+  era: CareerEra;
+  size: number;
+  roundNames: string[];
+  currentRound: number;
+  matchups: CommissionerPlayoffMatchup[];
+  completed: boolean;
+  championTeamId?: string;
+  championName?: string;
+}
+
 export interface CommissionerRuleChange {
   id: string;
   season: number;
   week: number;
   title: string;
   summary: string;
+  forced?: boolean;
 }
 
 export interface CommissionerConfig {
@@ -571,13 +633,26 @@ export interface CommissionerConfig {
   overtimeMode: 'NFL' | 'COLLEGE' | 'SHOOTOUT';
   pointSpreadsEnabled: boolean;
   playoffTeams?: number;
+  playoffReseedEnabled?: boolean;
+  playoffByeEnabled?: boolean;
   salaryCapEnabled?: boolean;
   transferPortalEnabled?: boolean;
   scoringBoostPct?: number; // -30 to +50 experiment slider
   upsetChaosLevel?: 'LOW' | 'NORMAL' | 'CHAOS';
+  teamStrengthDriftPct?: number; // 0 to 30 semi-random team strength drift
+  frontOfficeInfluencePct?: number; // 0 to 150 how strongly FO/cap moves affect teams
+  draftRounds?: number; // 1 | 3 | 5 | 7
+  draftOrderMode?: 'WORST_FIRST' | 'LOTTERY' | 'SNAKE' | 'RANDOM';
+  draftPickTradingEnabled?: boolean;
+  draftTalentVariance?: 'BALANCED' | 'BOOM_BUST' | 'LOADED';
+  touchbackYardLine?: 20 | 25 | 30 | 35;
+  kickoffFormat?: 'DYNAMIC' | 'CLASSIC' | 'FAIR_CATCH';
+  extraPointRule?: 'STANDARD' | 'LONG_XP' | 'MUST_GO_FOR_2';
   teamOvrOverrides?: Record<string, { offense: number; defense: number }>;
   playerStats?: Record<string, CommissionerPlayerStatLine>;
   completedFixturesHistory?: CommissionerFixture[];
+  playoffBracket?: CommissionerPlayoffBracket;
+  ruleProposals?: CommissionerRuleProposal[];
   rulesLog: CommissionerRuleChange[];
 }
 export type OffensiveSchemeId =

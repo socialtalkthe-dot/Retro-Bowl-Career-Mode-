@@ -556,5 +556,122 @@ service cloud.firestore {
         incoming().createdAt == request.time;
       allow update, delete: if false;
     }
+
+    // 11. Custom Online Leagues (Public Browser / Private Invite Code, Filling Stage, Even Teams, Admin-Only Outside Active Season)
+    function isValidOnlineLeagueDoc(data, leagueCode) {
+      return data.keys().hasAll([
+        'id', 'code', 'name', 'creatorId', 'creatorHandle', 'era', 'difficulty',
+        'isPublic', 'status', 'season', 'seasonLengthWeeks', 'evenTeams',
+        'divisions', 'stakedElo', 'maxMembers', 'windowHours', 'currentWeek',
+        'weekWindowEndsAt', 'weeklyMatchups', 'members', 'memberUids',
+        'allowDrafts', 'allowTrades', 'allowFreeAgency', 'freeAgents',
+        'tradeOffers', 'createdAtMs', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'id', 'code', 'name', 'creatorId', 'creatorHandle', 'era', 'difficulty',
+        'isPublic', 'status', 'season', 'seasonLengthWeeks', 'evenTeams',
+        'divisions', 'stakedElo', 'maxMembers', 'windowHours', 'currentWeek',
+        'weekWindowEndsAt', 'weeklyMatchups', 'members', 'memberUids',
+        'allowDrafts', 'allowTrades', 'allowFreeAgency', 'freeAgents',
+        'tradeOffers', 'draft', 'lastChampionHandle', 'createdAtMs',
+        'createdAt', 'updatedAt'
+      ]) &&
+      data.id is string && data.id.size() >= 1 && data.id.size() <= 80 &&
+      data.code == leagueCode &&
+      isValidRoomCode(data.code) &&
+      data.name is string && data.name.size() >= 1 && data.name.size() <= 48 &&
+      isValidId(data.creatorId) &&
+      data.creatorHandle is string && data.creatorHandle.size() >= 1 && data.creatorHandle.size() <= 32 &&
+      data.era in ['HIGH_SCHOOL', 'COLLEGE', 'NFL'] &&
+      data.difficulty in ['Easy', 'Medium', 'Hard', 'Extreme'] &&
+      data.isPublic is bool &&
+      data.status in ['FILLING', 'ACTIVE', 'OFFSEASON'] &&
+      data.season is int && data.season >= 1 && data.season <= 1000 &&
+      data.seasonLengthWeeks is int && data.seasonLengthWeeks >= 4 && data.seasonLengthWeeks <= 17 &&
+      data.evenTeams == true &&
+      data.divisions is list && data.divisions.size() >= 1 && data.divisions.size() <= 4 &&
+      data.stakedElo is int && data.stakedElo >= 0 && data.stakedElo <= 100 &&
+      data.maxMembers is int && data.maxMembers >= 4 && data.maxMembers <= 32 &&
+      data.windowHours in [24, 48] &&
+      data.currentWeek is int && data.currentWeek >= 1 && data.currentWeek <= 50 &&
+      data.weekWindowEndsAt is number && data.weekWindowEndsAt >= 0 &&
+      data.weeklyMatchups is list && data.weeklyMatchups.size() <= 128 &&
+      data.members is list && data.members.size() >= 1 && data.members.size() <= 32 &&
+      data.memberUids is list && data.memberUids.size() >= 1 && data.memberUids.size() <= 64 &&
+      data.allowDrafts is bool &&
+      data.allowTrades is bool &&
+      data.allowFreeAgency is bool &&
+      data.freeAgents is list && data.freeAgents.size() <= 30 &&
+      data.tradeOffers is list && data.tradeOffers.size() <= 30 &&
+      (!('draft' in data) || data.draft is map) &&
+      (!('lastChampionHandle' in data) || (data.lastChampionHandle is string && data.lastChampionHandle.size() <= 32)) &&
+      data.createdAtMs is number && data.createdAtMs >= 0 &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    match /leagues/{leagueCode} {
+      // Exact code lookup allows joining private leagues with an invite code.
+      allow get: if isSignedIn() && isValidRoomCode(leagueCode);
+      // Listing only exposes public leagues or leagues the user belongs to.
+      allow list: if isSignedIn() &&
+        (resource.data.isPublic == true || request.auth.uid in resource.data.memberUids) &&
+        request.query.limit <= 100;
+      allow create: if isSignedIn() &&
+        isValidRoomCode(leagueCode) &&
+        isValidOnlineLeagueDoc(incoming(), leagueCode) &&
+        incoming().creatorId == request.auth.uid &&
+        (request.auth.uid in incoming().memberUids) &&
+        incoming().status == 'FILLING' &&
+        incoming().evenTeams == true &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isSignedIn() &&
+        isValidRoomCode(leagueCode) &&
+        isValidOnlineLeagueDoc(incoming(), leagueCode) &&
+        incoming().code == existing().code &&
+        incoming().creatorId == existing().creatorId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().createdAtMs == existing().createdAtMs &&
+        incoming().era == existing().era &&
+        incoming().evenTeams == true &&
+        incoming().updatedAt == request.time &&
+        (
+          // Admin management (size, divisions, rules, difficulty, visibility, kicks, start season) strictly outside ACTIVE season
+          (
+            existing().creatorId == request.auth.uid &&
+            existing().status != 'ACTIVE' &&
+            (existing().creatorId in incoming().memberUids)
+          ) ||
+          // Player joining a FILLING league (public or via private invite code)
+          (
+            existing().status == 'FILLING' &&
+            !(request.auth.uid in existing().memberUids) &&
+            (request.auth.uid in incoming().memberUids) &&
+            incoming().memberUids.hasAll(existing().memberUids) &&
+            incoming().memberUids.size() == existing().memberUids.size() + 1 &&
+            incoming().members.size() <= existing().maxMembers &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'members', 'memberUids', 'weeklyMatchups', 'status', 'weekWindowEndsAt', 'updatedAt'
+            ])
+          ) ||
+          // Existing member match/front-office updates (cannot alter rules, size, divisions, difficulty, visibility, or kick members)
+          (
+            (request.auth.uid in existing().memberUids) &&
+            (
+              incoming().status == existing().status ||
+              (existing().status == 'ACTIVE' && incoming().status == 'OFFSEASON')
+            ) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'members', 'weeklyMatchups', 'currentWeek', 'weekWindowEndsAt',
+              'status', 'freeAgents', 'tradeOffers', 'draft', 'lastChampionHandle', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isSignedIn() &&
+        isValidRoomCode(leagueCode) &&
+        existing().creatorId == request.auth.uid &&
+        existing().status != 'ACTIVE';
+    }
   }
 }
