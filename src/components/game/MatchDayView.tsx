@@ -607,8 +607,8 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
     if (garbageTimeEligible && !garbageTimeDone && !isInjuredPlayer && !skipGarbageTimePrompt) {
       return (
         <div
-          className="w-screen h-screen overflow-y-auto flex items-center justify-center p-4 sm:p-6"
-          style={{ backgroundColor: stageBg }}
+          className="w-full h-full overflow-y-auto overflow-x-hidden flex items-center justify-center p-4 sm:p-6"
+          style={{ backgroundColor: stageBg, ['--rb-stage-bg' as string]: stageBg }}
         >
           <div className="w-full max-w-xl bg-[#062B66] border-2 border-[#E8C14B] shadow-[4px_4px_0_#000] p-6 space-y-5 text-center">
             <div className="inline-block bg-[#451A03] border border-[#E8C14B] px-3 py-1 text-[9px] text-[#E8C14B] tracking-wider">
@@ -689,8 +689,8 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
 
     return (
       <div
-        className="w-screen h-screen overflow-y-auto flex items-center justify-center p-4 sm:p-6"
-        style={{ backgroundColor: stageBg }}
+        className="w-full h-full overflow-y-auto overflow-x-hidden flex items-center justify-center p-4 sm:p-6"
+        style={{ backgroundColor: stageBg, ['--rb-stage-bg' as string]: stageBg }}
       >
         <div className="w-full max-w-2xl bg-[#062B66] border-2 border-white shadow-[3px_3px_0_#000] p-5 sm:p-6 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b-2 border-white/30 pb-3">
@@ -1161,8 +1161,8 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
 
   return (
     <div
-      className="w-screen h-screen overflow-y-auto overflow-x-hidden text-white flex flex-col justify-between p-4 sm:p-6 select-none"
-      style={{ backgroundColor: stageBg }}
+      className="w-full h-full overflow-y-auto overflow-x-hidden text-white flex flex-col justify-between p-4 sm:p-6 select-none"
+      style={{ backgroundColor: stageBg, ['--rb-stage-bg' as string]: stageBg }}
     >
       {/* Top Header: WEEK X flanked by team logos */}
       <div className="w-full flex items-center justify-center gap-5 pt-1">

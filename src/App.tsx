@@ -201,10 +201,12 @@ export default function App() {
   }, []);
 
   const activeSave = saves.find((s) => s.id === activeSaveId) ?? null;
-  const stageBg = getStageBgColor(activeSave, appMode);
+  const stageBg = getStageBgColor(activeSave, showModeSelect ? 'OPTIONS' : appMode, tab);
 
   useEffect(() => {
     document.documentElement.style.setProperty('--rb-stage-bg', stageBg);
+    document.documentElement.style.backgroundColor = stageBg;
+    document.body.style.backgroundColor = stageBg;
   }, [stageBg]);
 
   useEffect(() => {
@@ -564,7 +566,7 @@ export default function App() {
 
   if (authChecking) {
     return (
-      <div className="w-screen h-screen bg-[#2855FF] text-white flex items-center justify-center px-4 overflow-hidden">
+      <div className="w-full h-full bg-[#392751] text-white flex items-center justify-center px-4 overflow-hidden">
         <div className="rb-panel px-6 py-5 text-[10px] text-[#E8C14B] rb-shadow">
           LOADING RETRO BOWL...
         </div>
@@ -646,8 +648,8 @@ export default function App() {
   if (isCareerMatchView && activeSave && activeMatchGame) {
     return (
       <div
-        className="rb-stage-screen w-screen h-screen text-white flex flex-col overflow-hidden"
-        style={{ ['--rb-stage-bg' as string]: stageBg }}
+        className="rb-stage-screen w-full h-full text-white flex flex-col overflow-hidden"
+        style={{ ['--rb-stage-bg' as string]: stageBg, backgroundColor: stageBg }}
       >
         <MatchDayView
           save={activeSave}
@@ -694,8 +696,8 @@ export default function App() {
 
   return (
     <div
-      className="rb-stage-screen w-screen h-screen text-white flex flex-col overflow-hidden"
-      style={{ ['--rb-stage-bg' as string]: stageBg }}
+      className="rb-stage-screen w-full h-full text-white flex flex-col overflow-hidden"
+      style={{ ['--rb-stage-bg' as string]: stageBg, backgroundColor: stageBg }}
     >
       <input
         ref={importInputRef}
@@ -708,7 +710,7 @@ export default function App() {
       {/* Edge-to-Edge Fullscreen Retro Bowl Viewport */}
       <div
         className="rb-viewport-frame w-full h-full flex-1 min-h-0 flex flex-col overflow-hidden"
-        style={{ ['--rb-stage-bg' as string]: stageBg }}
+        style={{ ['--rb-stage-bg' as string]: stageBg, backgroundColor: stageBg }}
       >
         {/* Crisp Retro Bowl Top Header Strip (hidden in Career mode so Hub/Creator headers are never clipped) */}
         {appMode !== 'CAREER' && (
@@ -909,7 +911,10 @@ export default function App() {
         )}
 
         {/* Viewport Content Body */}
-        <main className="flex-1 flex flex-col min-h-0 overflow-y-auto">
+        <main
+          className="flex-1 flex flex-col min-h-0 overflow-y-auto overflow-x-hidden"
+          style={{ backgroundColor: stageBg }}
+        >
           {appMode === 'ONLINE' ? (
             <OnlineArenaView
               activeSave={activeSave}
@@ -1142,6 +1147,41 @@ export default function App() {
                   setActiveMatchGame(nextGame);
                   setInMatch(true);
                 }
+              }}
+              onCommitGamecast={(myScore, oppScore, gcStats, gameRating) => {
+                const fullStats: StatLine = {
+                  games: 1,
+                  passAtt: Math.max(10, Math.round((gcStats.passYards ?? 0) / 8)),
+                  passComp: Math.max(6, Math.round((gcStats.passYards ?? 0) / 12)),
+                  passYards: gcStats.passYards ?? 0,
+                  passTD: gcStats.passTD ?? 0,
+                  interceptions: gcStats.interceptions ?? 0,
+                  rushAtt: Math.max(4, Math.round((gcStats.rushYards ?? 0) / 4.5)),
+                  rushYards: gcStats.rushYards ?? 0,
+                  rushTD: gcStats.rushTD ?? 0,
+                  receptions: 0,
+                  targets: 0,
+                  recYards: 0,
+                  recTD: 0,
+                  blocks: 0,
+                  pancakes: 0,
+                  sacksAllowed: 0,
+                  tackles: gcStats.tackles ?? 0,
+                  tfl: 0,
+                  sacks: 0,
+                  defInt: 0,
+                  passDeflections: 0,
+                  forcedFumbles: 0,
+                  fgMade: 0,
+                  fgAtt: 0,
+                  fgLong: 0,
+                  xpMade: 0,
+                  xpAtt: 0,
+                  fumbles: 0,
+                  longestPlay: 0,
+                  mvpAwards: 0,
+                };
+                handleSaveMatchResult(myScore, oppScore, fullStats, gameRating, { wasSimmed: true });
               }}
             />
           )}

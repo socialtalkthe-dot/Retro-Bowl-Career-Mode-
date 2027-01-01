@@ -125,6 +125,9 @@ interface RetroBowlEngineFrameProps {
   playbook?: CustomPlaybookState;
   stadiumPulse?: number;
   initialSidelineWatch?: boolean;
+  refModeEnabled?: boolean;
+  initialRefOpen?: boolean;
+  activeDecreeLabel?: string;
   onUpdatePlaybook?: (next: CustomPlaybookState) => void;
   onTrashTalkConsequence?: (payload: {
     fineAmount: number;
@@ -262,6 +265,9 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
   playbook,
   stadiumPulse = 0,
   initialSidelineWatch = false,
+  refModeEnabled = false,
+  initialRefOpen = false,
+  activeDecreeLabel,
   onUpdatePlaybook,
   onTrashTalkConsequence,
 }) => {
@@ -306,6 +312,8 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
   const [isPaused, setIsPaused] = useState(false);
   const [confirmingForfeit, setConfirmingForfeit] = useState(false);
   const [sidelineWatch, setSidelineWatch] = useState<boolean>(Boolean(initialSidelineWatch));
+  const [refPanelOpen, setRefPanelOpen] = useState<boolean>(Boolean(initialRefOpen));
+  const [lastRefCallMsg, setLastRefCallMsg] = useState<string | null>(null);
   const [simPhaseMode, setSimPhaseMode] = useState<'OFFENSE' | 'DEFENSE' | null>(null);
   React.useEffect(() => {
     setSidelineWatch(Boolean(initialSidelineWatch));
@@ -699,7 +707,7 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
         }
         return prev - wholeSecs;
       });
-    }, 250);
+    }, 100);
     return () => window.clearInterval(id);
   }, [
     gameLoaded,
@@ -1755,6 +1763,15 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
             playerStats: nextStats,
           };
         });
+      } else if (data.type === 'RB_DECREE_TRIGGERED' && typeof (data as { label?: unknown }).label === 'string') {
+        const lbl = String((data as { label?: string }).label || 'COMMISSIONER DECREE ACTIVE');
+        setChirpBanner({
+          text: lbl,
+          spicy: false,
+          tone: 'BOOST',
+          sub: 'ENFORCED BY LEAGUE OFFICE',
+        });
+        window.setTimeout(() => setChirpBanner(null), 2800);
       } else if (
         data.type === 'RB_MATCH_FINISHED' &&
         typeof data.myScore === 'number' &&
@@ -2000,7 +2017,7 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 w-screen h-screen overflow-hidden bg-[#070B14] flex flex-col select-none">
+    <div className="fixed inset-0 w-full h-full overflow-hidden bg-[#070B14] flex flex-col select-none">
       {/* Unobstructed Full-Bleed Stadium Field Stage with Floating Stands Overlay */}
       <div
         className="flex-1 min-h-0 relative w-full bg-[#090D16] overflow-hidden"
@@ -2346,6 +2363,24 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
               </button>
             )}
 
+            {activeDecreeLabel && practiceMode === 0 && (
+              <span className="px-2 py-0.5 bg-[#122B1E] border border-[#4ADE80] text-[8px] text-[#4ADE80] shrink-0">
+                RULE: {activeDecreeLabel}
+              </span>
+            )}
+
+            {refModeEnabled && practiceMode === 0 && (
+              <button
+                type="button"
+                onClick={() => setRefPanelOpen((prev) => !prev)}
+                className={`px-2 py-0.5 border border-white text-[9px] cursor-pointer ${
+                  refPanelOpen ? 'bg-[#E8C14B] text-black' : 'bg-[#111827] text-[#E8C14B]'
+                }`}
+              >
+                REF
+              </button>
+            )}
+
             {onOpenOptions && practiceMode === 0 && (
               <button
                 type="button"
@@ -2365,6 +2400,41 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
             </button>
           </div>
         </div>
+
+        {refModeEnabled && refPanelOpen && gameLoaded && (
+          <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-30 bg-[#0B0F19]/95 border-2 border-[#E8C14B] px-2.5 py-1.5 shadow-[3px_3px_0_#000] flex flex-wrap items-center justify-center gap-1.5 max-w-[96vw]">
+            <span className="text-[7px] text-[#E8C14B] font-bold pr-1">REF MODE</span>
+            {(
+              [
+                { call: 'HOLDING', label: 'HOLD -10', cls: 'bg-[#E8C14B] text-black' },
+                { call: 'FALSE_START', label: 'F.START -5', cls: 'bg-[#E8C14B] text-black' },
+                { call: 'PI', label: 'PI +15/1ST', cls: 'bg-[#FACC15] text-black' },
+                { call: 'ROUGHING', label: 'ROUGH +15', cls: 'bg-[#FACC15] text-black' },
+                { call: 'UNSPORTSMANLIKE', label: 'UNSP +15', cls: 'bg-[#F97316] text-black' },
+                { call: 'AWARD_FIRST_DOWN', label: '1ST DOWN', cls: 'bg-[#39B44A] text-white' },
+                { call: 'RESET_DOWN', label: 'REDO DOWN', cls: 'bg-[#38BDF8] text-black' },
+                { call: 'PICK_UP_FLAG', label: 'PICK UP', cls: 'bg-[#4B5563] text-white' },
+                { call: 'EJECT', label: 'EJECT!', cls: 'bg-[#DC2626] text-white' },
+              ] as const
+            ).map((btn) => (
+              <button
+                key={btn.call}
+                type="button"
+                onClick={() => {
+                  sendCommandToEngine({ type: 'RB_REF_CALL', call: btn.call });
+                  setLastRefCallMsg(`CALLED: ${btn.label}`);
+                  retroAudio.play(btn.call === 'EJECT' ? 'error' : 'click');
+                }}
+                className={`px-1.5 py-0.5 border border-black text-[7px] font-bold cursor-pointer hover:brightness-110 ${btn.cls}`}
+              >
+                {btn.label}
+              </button>
+            ))}
+            {lastRefCallMsg && (
+              <span className="text-[7px] text-[#4ADE80] pl-1">{lastRefCallMsg}</span>
+            )}
+          </div>
+        )}
         {!gameLoaded && (
           <div className="absolute inset-0 z-20 bg-[#2855FF] flex flex-col items-center justify-center gap-3 pointer-events-none">
             <div className="text-sm text-[#E8C14B] rb-shadow">

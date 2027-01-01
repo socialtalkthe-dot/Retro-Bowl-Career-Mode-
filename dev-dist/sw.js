@@ -78,7 +78,7 @@ define(['./workbox-a71ad1c7'], (function (workbox) { 'use strict';
    */
   workbox.precacheAndRoute([{
     "url": "/index.html",
-    "revision": "0.m2p9r3htbpg"
+    "revision": "0.bbt606cfbro"
   }], {
     "ignoreURLParametersMatching": [/^session$/, /^v$/]
   });

@@ -4,6 +4,7 @@ import path from 'path';
 import fs from 'fs';
 import crypto from 'crypto';
 import { WebSocketServer, WebSocket } from 'ws';
+import { GoogleGenAI } from '@google/genai';
 
 type Position = 'QB' | 'RB' | 'WR' | 'TE' | 'OL' | 'DL' | 'LB' | 'CB' | 'S' | 'K';
 type TeamSide = 'MY' | 'OPP';
@@ -260,31 +261,57 @@ function computeSaveLegacyStats(saves: unknown[]): {
       return acc + (Number.isFinite(w) ? w : 0);
     }, 0);
 
-    const legacy = Math.max(
-      0,
-      Math.min(
-        100000,
-        Math.round(
-          yards * 0.45 +
-            tds * 95 +
-            defImpact +
-            kickImpact +
-            olImpact +
-            trophies * 1400 +
-            mvpAwards * 1200 +
-            eraBonus +
-            wins * 140 +
-            starRating * 300
+    let legacy = 0;
+    if (s.careerMode === 'COMMISSIONER') {
+      const cfg = (s.commissionerConfig && typeof s.commissionerConfig === 'object'
+        ? s.commissionerConfig
+        : {}) as Record<string, unknown>;
+      const chCount = history.length;
+      const seasonsGov = Math.max(chCount, Math.max(0, (Number(s.seasonNumber) || 1) - 1));
+      const props = Array.isArray(cfg.ruleProposals) ? cfg.ruleProposals : [];
+      const decs = Array.isArray(cfg.commishDecisions) ? cfg.commishDecisions : [];
+      const watched = Number(cfg.gamesWatchedLive) || 0;
+      const reffed = Number(cfg.gamesReffed) || 0;
+      const revM = Number(cfg.leagueRevenueM) || 0;
+      const approval = Math.max(10, Math.min(100, Number(cfg.approvalRating) || 75));
+      const commPts =
+        chCount * 700 +
+        seasonsGov * 350 +
+        props.length * 160 +
+        decs.filter((d) => d && typeof d === 'object' && (d as { resolved?: boolean }).resolved).length * 165 +
+        watched * 95 +
+        reffed * 145 +
+        Math.min(1800, Math.round(revM * 0.08));
+      legacy = Math.max(0, Math.min(100000, Math.round(commPts * (0.75 + (approval / 100) * 0.45) * 2)));
+    } else {
+      legacy = Math.max(
+        0,
+        Math.min(
+          100000,
+          Math.round(
+            yards * 0.45 +
+              tds * 95 +
+              defImpact +
+              kickImpact +
+              olImpact +
+              trophies * 1400 +
+              mvpAwards * 1200 +
+              eraBonus +
+              wins * 140 +
+              starRating * 300
+          )
         )
-      )
-    );
+      );
+    }
 
     if (legacy >= bestLegacy) {
       bestLegacy = legacy;
       bestTitles = trophies;
       bestYards = Math.round(yards);
       bestTDs = Math.round(tds);
-      bestGames = Math.round(games);
+      bestGames = s.careerMode === 'COMMISSIONER'
+        ? Math.round(history.length * 17 + (Number(s.week) || 1))
+        : Math.round(games);
       if (typeof p.position === 'string' && VALID_POSITIONS.has(p.position as Position)) {
         bestPos = p.position as Position;
       }
@@ -1336,6 +1363,256 @@ async function startServer() {
     const meta = upsertHttpClientMeta(body);
     removeFromMatchmakingQueue(meta.clientId);
     res.json({ ok: true });
+  });
+
+  app.post('/api/commissioner/parse-rule', async (req, res) => {
+    const apiKey = process.env.GEMINI_API_KEY;
+    if (!apiKey) {
+      res.status(503).json({
+        error: 'GEMINI_API_KEY is not configured on the server.',
+      });
+      return;
+    }
+
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    const title = typeof body.title === 'string' ? body.title.trim().slice(0, 120) : '';
+    const description = typeof body.description === 'string' ? body.description.trim().slice(0, 400) : '';
+    const era = typeof body.era === 'string' ? body.era.trim().slice(0, 20) : 'NFL';
+
+    if (!title && !description) {
+      res.status(400).json({ error: 'Provide a rule title or description to interpret.' });
+      return;
+    }
+
+    try {
+      const ai = new GoogleGenAI({
+        apiKey,
+        httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+      });
+
+      const responseSchema = {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          interpretedSummary: { type: 'string' },
+          category: {
+            type: 'string',
+            enum: ['KICKOFF', 'PLAYOFFS', 'DRAFT', 'STRENGTH', 'FRONT_OFFICE', 'SCORING', 'CUSTOM'],
+          },
+          engineNote: { type: 'string' },
+          onFieldRules: {
+            type: 'object',
+            additionalProperties: false,
+            properties: {
+              forceDown: { type: 'integer', nullable: true },
+              forceYardsToGo: { type: 'integer', nullable: true },
+              maxDowns: { type: 'integer', nullable: true },
+              retryOnFail: { type: 'boolean', nullable: true },
+              noTurnovers: { type: 'boolean', nullable: true },
+              noPunts: { type: 'boolean', nullable: true },
+              noFieldGoals: { type: 'boolean', nullable: true },
+              noSacks: { type: 'boolean', nullable: true },
+              alwaysGoForTwo: { type: 'boolean', nullable: true },
+              playStyleBan: { type: 'string', enum: ['NO_PASS', 'NO_RUSH'], nullable: true },
+              redZoneStart: { type: 'boolean', nullable: true },
+              offenseDelta: { type: 'integer', nullable: true },
+              defenseDelta: { type: 'integer', nullable: true },
+              mercyRuleDiff: { type: 'integer', nullable: true },
+              pointsPerTd: { type: 'integer', nullable: true },
+              pointsPerFg: { type: 'integer', nullable: true },
+              startingYardLine: { type: 'integer', nullable: true },
+              summaryLabels: { type: 'array', items: { type: 'string' } },
+            },
+          },
+          configPatch: {
+            type: 'object',
+            additionalProperties: false,
+            properties: {
+              playoffTeams: { type: 'integer', nullable: true },
+              playoffReseedEnabled: { type: 'boolean', nullable: true },
+              playoffByeEnabled: { type: 'boolean', nullable: true },
+              salaryCapEnabled: { type: 'boolean', nullable: true },
+              transferPortalEnabled: { type: 'boolean', nullable: true },
+              touchbackYardLine: { type: 'integer', nullable: true },
+              kickoffFormat: { type: 'string', enum: ['DYNAMIC', 'CLASSIC', 'FAIR_CATCH'], nullable: true },
+              extraPointRule: { type: 'string', enum: ['STANDARD', 'LONG_XP', 'MUST_GO_FOR_2'], nullable: true },
+              scoringBoostPct: { type: 'integer', nullable: true },
+              upsetChaosLevel: { type: 'string', enum: ['LOW', 'NORMAL', 'CHAOS'], nullable: true },
+              teamStrengthDriftPct: { type: 'integer', nullable: true },
+              frontOfficeInfluencePct: { type: 'integer', nullable: true },
+              draftRounds: { type: 'integer', nullable: true },
+              draftOrderMode: { type: 'string', enum: ['WORST_FIRST', 'LOTTERY', 'SNAKE', 'RANDOM'], nullable: true },
+              draftPickTradingEnabled: { type: 'boolean', nullable: true },
+              draftTalentVariance: { type: 'string', enum: ['BALANCED', 'BOOM_BUST', 'LOADED'], nullable: true },
+              lotteryWeightingMode: { type: 'string', enum: ['NBA_FLAT', 'STEEP_BOTTOM', 'BALANCED', 'CUSTOM'], nullable: true },
+              overtimeMode: { type: 'string', enum: ['NFL', 'COLLEGE', 'SHOOTOUT'], nullable: true },
+              injuryRate: { type: 'string', enum: ['LOW', 'NORMAL', 'HIGH'], nullable: true },
+              weatherRate: { type: 'string', enum: ['LOW', 'NORMAL', 'HIGH'], nullable: true },
+            },
+          },
+          savePatch: {
+            type: 'object',
+            additionalProperties: false,
+            properties: {
+              quarterLength: { type: 'number', nullable: true },
+              playClockSeconds: { type: 'integer', nullable: true },
+            },
+          },
+        },
+        required: ['interpretedSummary', 'category', 'onFieldRules', 'configPatch', 'savePatch', 'engineNote'],
+      };
+
+      const interaction = await ai.interactions.create({
+        model: 'gemini-helium',
+        store: false,
+        generation_config: {
+          thinking_level: 'low',
+        },
+        system_instruction:
+          'You translate natural-language football commissioner rules into exact game-engine parameters for a Retro Bowl football league (NFL/College/High School). Only set fields that directly match the user rule; leave unrelated fields null or omitted. For example: "every play is 4th & 6 and retry if you fail" -> forceDown=4, forceYardsToGo=6, retryOnFail=true, noPunts=true. "CFL 3 downs" -> maxDowns=3. "no forward pass / run only" -> playStyleBan="NO_PASS". "no interceptions" -> noTurnovers=true. "TDs worth 10 pts" -> pointsPerTd=10. "red zone every drive" -> redZoneStart=true, startingYardLine=80. Output concise uppercase labels in onFieldRules.summaryLabels.',
+        input: `ERA: ${era}\nRULE TITLE: ${title}\nRULE DESCRIPTION: ${description}`,
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: responseSchema,
+        },
+      });
+
+      const rawText = (interaction.outputs ?? [])
+        .map((part) => ('text' in part && typeof part.text === 'string' ? part.text : ''))
+        .join('')
+        .trim();
+
+      const parsed = JSON.parse(rawText) as Record<string, unknown>;
+      const rawOfr = (parsed.onFieldRules && typeof parsed.onFieldRules === 'object'
+        ? parsed.onFieldRules
+        : {}) as Record<string, unknown>;
+      const rawCfg = (parsed.configPatch && typeof parsed.configPatch === 'object'
+        ? parsed.configPatch
+        : {}) as Record<string, unknown>;
+      const rawSave = (parsed.savePatch && typeof parsed.savePatch === 'object'
+        ? parsed.savePatch
+        : {}) as Record<string, unknown>;
+
+      const cleanOfr: Record<string, unknown> = {};
+      const labels: string[] = Array.isArray(rawOfr.summaryLabels)
+        ? rawOfr.summaryLabels.filter((x): x is string => typeof x === 'string' && x.trim().length > 0).map((s) => s.trim().toUpperCase()).slice(0, 6)
+        : [];
+
+      const clampInt = (val: unknown, min: number, max: number): number | undefined => {
+        if (typeof val !== 'number' || !Number.isFinite(val)) return undefined;
+        return Math.max(min, Math.min(max, Math.round(val)));
+      };
+
+      const fd = clampInt(rawOfr.forceDown, 1, 4);
+      if (fd !== undefined) cleanOfr.forceDown = fd;
+      const ytg = clampInt(rawOfr.forceYardsToGo, 1, 35);
+      if (ytg !== undefined) cleanOfr.forceYardsToGo = ytg;
+      const md = clampInt(rawOfr.maxDowns, 1, 6);
+      if (md !== undefined) cleanOfr.maxDowns = md;
+      if (rawOfr.retryOnFail === true) cleanOfr.retryOnFail = true;
+      if (rawOfr.noTurnovers === true) cleanOfr.noTurnovers = true;
+      if (rawOfr.noPunts === true) cleanOfr.noPunts = true;
+      if (rawOfr.noFieldGoals === true) cleanOfr.noFieldGoals = true;
+      if (rawOfr.noSacks === true) cleanOfr.noSacks = true;
+      if (rawOfr.alwaysGoForTwo === true) cleanOfr.alwaysGoForTwo = true;
+      if (rawOfr.playStyleBan === 'NO_PASS' || rawOfr.playStyleBan === 'NO_RUSH') {
+        cleanOfr.playStyleBan = rawOfr.playStyleBan;
+      }
+      if (rawOfr.redZoneStart === true) cleanOfr.redZoneStart = true;
+      const offD = clampInt(rawOfr.offenseDelta, -4, 4);
+      if (offD !== undefined && offD !== 0) cleanOfr.offenseDelta = offD;
+      const defD = clampInt(rawOfr.defenseDelta, -4, 4);
+      if (defD !== undefined && defD !== 0) cleanOfr.defenseDelta = defD;
+      const mercy = clampInt(rawOfr.mercyRuleDiff, 7, 56);
+      if (mercy !== undefined) cleanOfr.mercyRuleDiff = mercy;
+      const tdP = clampInt(rawOfr.pointsPerTd, 3, 20);
+      if (tdP !== undefined) cleanOfr.pointsPerTd = tdP;
+      const fgP = clampInt(rawOfr.pointsPerFg, 1, 15);
+      if (fgP !== undefined) cleanOfr.pointsPerFg = fgP;
+      const startYd = clampInt(rawOfr.startingYardLine, 10, 80);
+      if (startYd !== undefined) cleanOfr.startingYardLine = startYd;
+      if (labels.length > 0) cleanOfr.summaryLabels = labels;
+
+      const cleanCfg: Record<string, unknown> = {};
+      const po = clampInt(rawCfg.playoffTeams, 4, 16);
+      if (po !== undefined) cleanCfg.playoffTeams = po;
+      if (typeof rawCfg.playoffReseedEnabled === 'boolean') cleanCfg.playoffReseedEnabled = rawCfg.playoffReseedEnabled;
+      if (typeof rawCfg.playoffByeEnabled === 'boolean') cleanCfg.playoffByeEnabled = rawCfg.playoffByeEnabled;
+      if (typeof rawCfg.salaryCapEnabled === 'boolean') cleanCfg.salaryCapEnabled = rawCfg.salaryCapEnabled;
+      if (typeof rawCfg.transferPortalEnabled === 'boolean') cleanCfg.transferPortalEnabled = rawCfg.transferPortalEnabled;
+      const tb = clampInt(rawCfg.touchbackYardLine, 20, 35);
+      if (tb !== undefined) {
+        cleanCfg.touchbackYardLine = [20, 25, 30, 35].reduce((a, b) => (Math.abs(b - tb) < Math.abs(a - tb) ? b : a));
+      }
+      if (rawCfg.kickoffFormat === 'DYNAMIC' || rawCfg.kickoffFormat === 'CLASSIC' || rawCfg.kickoffFormat === 'FAIR_CATCH') {
+        cleanCfg.kickoffFormat = rawCfg.kickoffFormat;
+      }
+      if (rawCfg.extraPointRule === 'STANDARD' || rawCfg.extraPointRule === 'LONG_XP' || rawCfg.extraPointRule === 'MUST_GO_FOR_2') {
+        cleanCfg.extraPointRule = rawCfg.extraPointRule;
+      }
+      const boost = clampInt(rawCfg.scoringBoostPct, -30, 50);
+      if (boost !== undefined) cleanCfg.scoringBoostPct = boost;
+      if (rawCfg.upsetChaosLevel === 'LOW' || rawCfg.upsetChaosLevel === 'NORMAL' || rawCfg.upsetChaosLevel === 'CHAOS') {
+        cleanCfg.upsetChaosLevel = rawCfg.upsetChaosLevel;
+      }
+      const drift = clampInt(rawCfg.teamStrengthDriftPct, 0, 30);
+      if (drift !== undefined) cleanCfg.teamStrengthDriftPct = drift;
+      const fo = clampInt(rawCfg.frontOfficeInfluencePct, 0, 150);
+      if (fo !== undefined) cleanCfg.frontOfficeInfluencePct = fo;
+      const dr = clampInt(rawCfg.draftRounds, 1, 7);
+      if (dr !== undefined) cleanCfg.draftRounds = [1, 3, 5, 7].reduce((a, b) => (Math.abs(b - dr) < Math.abs(a - dr) ? b : a));
+      if (rawCfg.draftOrderMode === 'WORST_FIRST' || rawCfg.draftOrderMode === 'LOTTERY' || rawCfg.draftOrderMode === 'SNAKE' || rawCfg.draftOrderMode === 'RANDOM') {
+        cleanCfg.draftOrderMode = rawCfg.draftOrderMode;
+      }
+      if (typeof rawCfg.draftPickTradingEnabled === 'boolean') cleanCfg.draftPickTradingEnabled = rawCfg.draftPickTradingEnabled;
+      if (rawCfg.draftTalentVariance === 'BALANCED' || rawCfg.draftTalentVariance === 'BOOM_BUST' || rawCfg.draftTalentVariance === 'LOADED') {
+        cleanCfg.draftTalentVariance = rawCfg.draftTalentVariance;
+      }
+      if (rawCfg.lotteryWeightingMode === 'NBA_FLAT' || rawCfg.lotteryWeightingMode === 'STEEP_BOTTOM' || rawCfg.lotteryWeightingMode === 'BALANCED' || rawCfg.lotteryWeightingMode === 'CUSTOM') {
+        cleanCfg.lotteryWeightingMode = rawCfg.lotteryWeightingMode;
+      }
+      if (rawCfg.overtimeMode === 'NFL' || rawCfg.overtimeMode === 'COLLEGE' || rawCfg.overtimeMode === 'SHOOTOUT') {
+        cleanCfg.overtimeMode = rawCfg.overtimeMode;
+      }
+      if (rawCfg.injuryRate === 'LOW' || rawCfg.injuryRate === 'NORMAL' || rawCfg.injuryRate === 'HIGH') {
+        cleanCfg.injuryRate = rawCfg.injuryRate;
+      }
+      if (rawCfg.weatherRate === 'LOW' || rawCfg.weatherRate === 'NORMAL' || rawCfg.weatherRate === 'HIGH') {
+        cleanCfg.weatherRate = rawCfg.weatherRate;
+      }
+      if (Object.keys(cleanOfr).length > 0) {
+        cleanCfg.onFieldRules = cleanOfr;
+      }
+
+      const cleanSave: Record<string, unknown> = {};
+      if (typeof rawSave.quarterLength === 'number' && [2, 2.5, 3].includes(rawSave.quarterLength)) {
+        cleanSave.quarterLength = rawSave.quarterLength;
+      }
+      const pc = clampInt(rawSave.playClockSeconds, 0, 30);
+      if (pc !== undefined && [0, 20, 25, 30].includes(pc)) {
+        cleanSave.playClockSeconds = pc;
+      }
+
+      const validCats = new Set(['KICKOFF', 'PLAYOFFS', 'DRAFT', 'STRENGTH', 'FRONT_OFFICE', 'SCORING', 'CUSTOM']);
+      const category = typeof parsed.category === 'string' && validCats.has(parsed.category) ? parsed.category : 'CUSTOM';
+
+      res.json({
+        ok: true,
+        interpretedSummary:
+          typeof parsed.interpretedSummary === 'string' && parsed.interpretedSummary.trim()
+            ? parsed.interpretedSummary.trim()
+            : 'Rule translated for league engine.',
+        engineNote: typeof parsed.engineNote === 'string' ? parsed.engineNote.trim() : '',
+        category,
+        onFieldRules: cleanOfr,
+        configPatch: cleanCfg,
+        savePatch: cleanSave,
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'AI rule interpreter failed.';
+      res.status(502).json({ error: msg });
+    }
   });
 
   app.use('/api', (_req, res) => {

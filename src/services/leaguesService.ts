@@ -1795,6 +1795,10 @@ export function startLeagueSeason(
   const isNextSeason = next.status === 'OFFSEASON';
   const resetMembers: LeagueMember[] = next.members.map((m) => {
     const keepGrownRatings = hasFo && Array.isArray(m.roster) && m.roster.length > 0;
+    const rawOff = Math.round(Number(m.snapshot.offenseRating) || 85);
+    const rawDef = Math.round(Number(m.snapshot.defenseRating) || 85);
+    const isBalancedSplit =
+      rawOff >= 70 && rawOff <= 100 && rawDef >= 70 && rawDef <= 100 && rawOff + rawDef === 170;
     return {
       ...m,
       wins: isNextSeason ? 0 : m.wins,
@@ -1805,8 +1809,8 @@ export function startLeagueSeason(
       pointsAgainst: isNextSeason ? 0 : m.pointsAgainst ?? 0,
       snapshot: {
         ...m.snapshot,
-        offenseRating: keepGrownRatings ? m.snapshot.offenseRating : 85,
-        defenseRating: keepGrownRatings ? m.snapshot.defenseRating : 85,
+        offenseRating: keepGrownRatings ? rawOff : isBalancedSplit ? rawOff : 85,
+        defenseRating: keepGrownRatings ? rawDef : isBalancedSplit ? rawDef : 85,
       },
     };
   });

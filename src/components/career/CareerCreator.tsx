@@ -464,7 +464,7 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
 
     return (
       <div
-        className="w-full flex-1 text-white flex flex-col justify-between select-none"
+        className="w-full flex-1 min-h-full text-white flex flex-col justify-between select-none"
         style={{ backgroundColor: theme.bg, ['--rb-stage-bg' as string]: theme.bg }}
       >
         <div
@@ -586,7 +586,7 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
   if (screen === 'NEW_SAVE' && showTeamPicker) {
     return (
       <div
-        className="w-full flex-1 bg-[#392751] text-white p-3 sm:p-5 flex flex-col justify-between gap-3"
+        className="w-full flex-1 min-h-full bg-[#392751] text-white p-3 sm:p-5 flex flex-col justify-between gap-3"
         style={{ ['--rb-stage-bg' as string]: '#392751' }}
       >
         <div className="space-y-3">
@@ -838,7 +838,7 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
   if (screen === 'CHOOSE_TYPE') {
     return (
       <div
-        className="w-full flex-1 bg-[#392751] text-white p-4 sm:p-8 flex flex-col items-center justify-center gap-6"
+        className="w-full flex-1 min-h-full bg-[#392751] text-white p-4 sm:p-8 flex flex-col items-center justify-center gap-6"
         style={{ ['--rb-stage-bg' as string]: '#392751' }}
       >
         <div className="max-w-3xl w-full bg-[#2E1A39] border-4 border-white p-6 shadow-[6px_6px_0_#000] space-y-6 text-center">
@@ -920,7 +920,7 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
     return (
       <form
         onSubmit={handleStart}
-        className="w-full flex-1 text-white flex flex-col justify-between select-none"
+        className="w-full flex-1 min-h-full text-white flex flex-col justify-between select-none"
         style={{ backgroundColor: theme.bg, ['--rb-stage-bg' as string]: theme.bg }}
       >
         {/* Top Bar matching MY CAREER */}
@@ -1804,7 +1804,10 @@ export const CareerCreator: React.FC<CareerCreatorProps> = ({
 
   // SCREEN C: AUTHENTIC RETRO BOWL 5-SLOT SAVE SCREEN (Centered #392751 Box on #24142E Frame)
   return (
-    <div className="w-full flex-1 bg-[#24142E] text-white p-3 sm:p-6 flex items-center justify-center">
+    <div
+      className="w-full flex-1 min-h-full bg-[#24142E] text-white p-3 sm:p-6 flex items-center justify-center"
+      style={{ ['--rb-stage-bg' as string]: '#24142E' }}
+    >
       <div
         className="w-full max-w-4xl bg-[#392751] border-4 border-[#9E84B3] shadow-[0_6px_0_#140A1A] p-4 sm:p-6 flex flex-col justify-between gap-4"
         style={{ ['--rb-stage-bg' as string]: '#392751' }}

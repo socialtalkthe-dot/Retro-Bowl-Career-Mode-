@@ -63,7 +63,7 @@ export const AccountGateView: React.FC<AccountGateViewProps> = ({ onAuthenticate
 
   return (
     <div
-      className="w-screen h-screen overflow-y-auto bg-[#392751] text-white flex items-center justify-center px-4 py-6 select-none"
+      className="w-full h-full overflow-y-auto overflow-x-hidden bg-[#392751] text-white flex items-center justify-center px-4 py-6 select-none"
       style={{ ['--rb-stage-bg' as string]: '#392751' }}
     >
       <div className="w-full max-w-md space-y-5">
@@ -257,7 +257,7 @@ export const ModeSelectView: React.FC<ModeSelectViewProps> = ({
 
   return (
     <div
-      className="w-screen h-screen overflow-y-auto bg-[#392751] text-white flex flex-col justify-between select-none"
+      className="w-full h-full overflow-y-auto overflow-x-hidden bg-[#392751] text-white flex flex-col justify-between select-none"
       style={{ ['--rb-stage-bg' as string]: '#392751' }}
     >
       {/* Slim Retro Bowl Utility Strip */}

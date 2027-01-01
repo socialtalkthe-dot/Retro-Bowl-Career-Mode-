@@ -3,6 +3,7 @@ import {
   CareerSave,
   DilemmaChoice,
   PlayerAttributes,
+  StatLine,
 } from '../../types/career';
 import { formatDivisionTitle, getTeamByIdForEra } from '../../data/teams';
 import { getLifestylePerks, NRG_DRINK_PRICE } from '../../data/shopping';
@@ -35,6 +36,7 @@ import {
 } from '../../engine/retroBowlBridge';
 import { buildDefaultFieldConfig } from '../../engine/fieldDesigner';
 import { RetroBowlEngineFrame } from '../game/RetroBowlEngineFrame';
+import { GamecastModal } from '../game/GamecastModal';
 import { ContractNegotiationModal } from './ContractNegotiationModal';
 import { CoachGmModal, CoachGmTab } from './CoachGmModal';
 import { PixelPortrait } from '../shared/PixelPortrait';
@@ -64,6 +66,7 @@ interface CareerHubProps {
   save: CareerSave;
   onUpdateSave: (next: CareerSave) => void;
   onPlayGame: () => void;
+  onCommitGamecast?: (myScore: number, oppScore: number, stats: Partial<StatLine>, gameRating: number) => void;
   onOpenRoster?: () => void;
   onOpenDepthChart?: () => void;
   onOpenStandings?: () => void;
@@ -186,6 +189,7 @@ export const CareerHub: React.FC<CareerHubProps> = ({
   save,
   onUpdateSave,
   onPlayGame,
+  onCommitGamecast,
   onOpenRoster,
   onOpenDepthChart,
   onOpenStandings,
@@ -217,6 +221,7 @@ export const CareerHub: React.FC<CareerHubProps> = ({
   const [showLevelUpModal, setShowLevelUpModal] = useState(false);
   const [showTrainingModal, setShowTrainingModal] = useState(false);
   const [showContractModal, setShowContractModal] = useState(false);
+  const [showGamecast, setShowGamecast] = useState(false);
   const [hubGmTab, setHubGmTab] = useState<CoachGmTab | null>(null);
   const [livePracticeSession, setLivePracticeSession] = useState<{
     drillType: 1 | 2 | 3 | 4;
@@ -861,8 +866,8 @@ export const CareerHub: React.FC<CareerHubProps> = ({
 
   return (
     <div
-      className="flex-1 w-full min-h-0 flex flex-col select-none overflow-y-auto"
-      style={{ backgroundColor: theme.bg }}
+      className="flex-1 w-full min-h-full flex flex-col select-none"
+      style={{ backgroundColor: theme.bg, ['--rb-stage-bg' as string]: theme.bg }}
     >
       {/* Top MY CAREER Header Bar with CC, $Cash, NRG, LVL/SP, and 7 FREE Action Blocks */}
       <div
@@ -1556,22 +1561,37 @@ export const CareerHub: React.FC<CareerHubProps> = ({
               )}
             </div>
 
-            {/* Wide Gold CONTINUE Game Bar */}
-            <button
-              type="button"
-              onClick={onPlayGame}
-              disabled={!nextGame}
-              className="w-full px-5 sm:px-6 py-3 bg-[#E3C884] hover:bg-[#ECD497] border-t-2 border-l-2 border-[#FFF1C4] border-b-2 border-r-2 border-b-[#8A6D2D] border-r-[#8A6D2D] flex items-center justify-between gap-2 cursor-pointer disabled:opacity-50 shrink-0 active:translate-y-[1px]"
-            >
-              <span className="text-lg sm:text-xl text-[#172554] tracking-wider rb-no-text-shadow">
-                CONTINUE
-              </span>
-              <span className="text-xs sm:text-sm text-[#1E3A8A] tracking-wide rb-no-text-shadow truncate">
-                {oppTeam
-                  ? `${nextGame?.isHome ? 'VS' : 'AT'} ${oppTeam.name.toUpperCase()}`
-                  : 'SEASON END'}
-              </span>
-            </button>
+            {/* Wide Gold CONTINUE Game Bar + GAMECAST */}
+            <div className="w-full flex items-stretch gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={onPlayGame}
+                disabled={!nextGame}
+                className="flex-1 px-4 sm:px-6 py-3 bg-[#E3C884] hover:bg-[#ECD497] border-t-2 border-l-2 border-[#FFF1C4] border-b-2 border-r-2 border-b-[#8A6D2D] border-r-[#8A6D2D] flex items-center justify-between gap-2 cursor-pointer disabled:opacity-50 active:translate-y-[1px] min-w-0"
+              >
+                <span className="text-base sm:text-xl text-[#172554] tracking-wider rb-no-text-shadow">
+                  CONTINUE
+                </span>
+                <span className="text-[10px] sm:text-sm text-[#1E3A8A] tracking-wide rb-no-text-shadow truncate">
+                  {oppTeam
+                    ? `${nextGame?.isHome ? 'VS' : 'AT'} ${oppTeam.name.toUpperCase()}`
+                    : 'SEASON END'}
+                </span>
+              </button>
+              {nextGame && oppTeam && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    retroAudio.play('click');
+                    setShowGamecast(true);
+                  }}
+                  className="px-3 sm:px-4 bg-[#2855FF] hover:bg-[#3A68FF] border-t-2 border-l-2 border-[#93C5FD] border-b-2 border-r-2 border-b-[#1E3A8A] border-r-[#1E3A8A] text-white text-[9px] sm:text-[10px] tracking-wider cursor-pointer active:translate-y-[1px] shrink-0"
+                  title="Watch & sim live field Gamecast, coach tendencies, watch defense, or jump in"
+                >
+                  GAMECAST
+                </button>
+              )}
+            </div>
 
             {/* Bottom RECAP Bar */}
             <div
@@ -2062,6 +2082,30 @@ export const CareerHub: React.FC<CareerHubProps> = ({
           onUpdateSave={onUpdateSave}
           onClose={() => {
             setHubGmTab(null);
+          }}
+        />
+      )}
+
+      {showGamecast && nextGame && oppTeam && (
+        <GamecastModal
+          mode={isCoach ? 'COACH' : 'PLAYER'}
+          homeTeam={myTeam}
+          awayTeam={oppTeam}
+          quarterMinutes={save.quarterLength}
+          weekLabel={`WEEK ${save.week}`}
+          networkLabel={safeEra === 'HIGH_SCHOOL' ? 'NFHS' : safeEra === 'COLLEGE' ? 'ESPN' : 'FOX NFL'}
+          onClose={() => setShowGamecast(false)}
+          onJumpIn={() => {
+            setShowGamecast(false);
+            onPlayGame();
+          }}
+          onSaveFinal={(awayPts, homePts, gcStats) => {
+            const won = homePts >= awayPts;
+            const rating = won ? Math.min(10, 7 + Math.round((homePts - awayPts) / 10)) : Math.max(3, 6 - Math.round((awayPts - homePts) / 12));
+            if (onCommitGamecast) {
+              onCommitGamecast(homePts, awayPts, gcStats, rating);
+            }
+            setShowGamecast(false);
           }}
         />
       )}

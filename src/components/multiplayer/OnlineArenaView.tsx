@@ -3171,7 +3171,11 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
         : 0;
 
     return (
-      <div className="max-w-[1160px] mx-auto px-4 py-6 space-y-5" style={{ ['--rb-stage-bg' as string]: '#2855FF' }}>
+      <div
+        className="w-full flex-1 min-h-full bg-[#2855FF] text-white"
+        style={{ ['--rb-stage-bg' as string]: '#2855FF' }}
+      >
+        <div className="max-w-[1160px] mx-auto px-4 py-6 space-y-5">
         {noOpponentDialog}
 
         {eloBanner && (
@@ -3525,12 +3529,17 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
             </form>
           </div>
         </div>
+        </div>
       </div>
     );
   }
 
   return (
-    <div className="max-w-[1160px] mx-auto px-4 py-6 space-y-6" style={{ ['--rb-stage-bg' as string]: '#2855FF' }}>
+    <div
+      className="w-full flex-1 min-h-full bg-[#2855FF] text-white"
+      style={{ ['--rb-stage-bg' as string]: '#2855FF' }}
+    >
+      <div className="max-w-[1160px] mx-auto px-4 py-6 space-y-6">
       {noOpponentDialog}
 
       {eloBanner && (
@@ -4008,6 +4017,7 @@ export const OnlineArenaView: React.FC<OnlineArenaViewProps> = ({
           </div>
         </div>
       </div>
+    </div>
     </div>
   );
 };

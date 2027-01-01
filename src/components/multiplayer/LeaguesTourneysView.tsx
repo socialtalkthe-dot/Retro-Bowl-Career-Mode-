@@ -63,7 +63,9 @@ import {
 import { ensureFirebaseAnonymousSession } from '../../firebase';
 import { getTeamById, getTeamsForEra, NFL_TEAMS } from '../../data/teams';
 import { buildDefaultFieldConfig } from '../../engine/fieldDesigner';
+import { loadCustomTeamRecords } from '../../services/customLeagueService';
 import {
+  EVEN_TEAM_RATING_BUDGET,
   prepareRetroBowlExhibitionMatch,
   RetroBowlSaveSnapshot,
 } from '../../engine/retroBowlBridge';
@@ -163,13 +165,28 @@ export const LeaguesTourneysView: React.FC<LeaguesTourneysViewProps> = ({
     loadLeagues().length > 0 ? 'HUB' : 'MANAGE'
   );
 
-  // Shared team selection for full team control
+  // Shared team selection for full team control (includes user custom teams)
   const [selectedEra, setSelectedEra] = useState<EraType>('NFL');
+  const [customTeamRecords, setCustomTeamRecords] = useState(() => loadCustomTeamRecords());
+  const customTeams = useMemo(() => customTeamRecords.map((r) => r.team), [customTeamRecords]);
   const eraTeams = useMemo(() => getTeamsForEra(selectedEra), [selectedEra]);
   const [selectedTeamId, setSelectedTeamId] = useState<string>(() => {
     const candidate = activeSave?.teamId || account.favoriteTeamId || NFL_TEAMS[0].id;
     return getTeamById(candidate)?.id || NFL_TEAMS[0].id;
   });
+  // Equal-weight rating split (OFF + DEF always equals 170)
+  const [allocOffense, setAllocOffense] = useState<number>(85);
+  const allocDefense = EVEN_TEAM_RATING_BUDGET - allocOffense;
+
+  useEffect(() => {
+    const refreshCustom = () => setCustomTeamRecords(loadCustomTeamRecords());
+    window.addEventListener('focus', refreshCustom);
+    window.addEventListener('rb_team_logos_changed', refreshCustom);
+    return () => {
+      window.removeEventListener('focus', refreshCustom);
+      window.removeEventListener('rb_team_logos_changed', refreshCustom);
+    };
+  }, []);
 
   // League creation / join state
   const [fbUid, setFbUid] = useState<string | null>(null);
@@ -530,26 +547,29 @@ export const LeaguesTourneysView: React.FC<LeaguesTourneysViewProps> = ({
 
   const activeTeam = useMemo(() => {
     const t = getTeamById(selectedTeamId);
-    if (t && t.era === selectedEra) return t;
+    if (t && (t.era === selectedEra || t.id.startsWith('custom_team_'))) return t;
     return eraTeams[0] || NFL_TEAMS[0];
   }, [selectedTeamId, selectedEra, eraTeams]);
 
   const tourEraTeams = useMemo(() => getTeamsForEra(tourEra), [tourEra]);
   const tourSelectedTeam = useMemo(() => {
     const t = getTeamById(selectedTeamId);
-    if (t && t.era === tourEra) return t;
+    if (t && (t.era === tourEra || t.id.startsWith('custom_team_'))) return t;
     return tourEraTeams[0] || NFL_TEAMS[0];
   }, [selectedTeamId, tourEra, tourEraTeams]);
 
   const buildMySnapshot = (era: EraType) => {
     const pool = getTeamsForEra(era);
     const chosen = getTeamById(selectedTeamId);
-    const team = chosen && chosen.era === era ? chosen : pool[0] || NFL_TEAMS[0];
+    const team =
+      chosen && (chosen.era === era || chosen.id.startsWith('custom_team_'))
+        ? chosen
+        : pool[0] || NFL_TEAMS[0];
     return buildDefaultMemberSnapshot({
       teamId: team.id,
       position: 'QB',
-      offenseRating: 85,
-      defenseRating: 85,
+      offenseRating: allocOffense,
+      defenseRating: allocDefense,
     });
   };
 
@@ -854,6 +874,14 @@ export const LeaguesTourneysView: React.FC<LeaguesTourneysViewProps> = ({
       controlMode: 'TEAM_USER',
       playBothSides: true,
       evenTeams: !hasFrontOffice,
+      customRatingsA: {
+        offense: myMember.snapshot.offenseRating,
+        defense: myMember.snapshot.defenseRating,
+      },
+      customRatingsB: {
+        offense: oppMember.snapshot.offenseRating,
+        defense: oppMember.snapshot.defenseRating,
+      },
       opponentTendencies: {
         runRate: oppMember.snapshot.runRate,
         passAggression: oppMember.snapshot.passAggression,
@@ -907,7 +935,10 @@ export const LeaguesTourneysView: React.FC<LeaguesTourneysViewProps> = ({
   const handlePlayBracketMatch = (tour: TournamentEntry) => {
     const pool = getTeamsForEra(tour.era);
     const chosen = getTeamById(selectedTeamId);
-    const myTeam = chosen && chosen.era === tour.era ? chosen : pool[0] || NFL_TEAMS[0];
+    const myTeam =
+      chosen && (chosen.era === tour.era || chosen.id.startsWith('custom_team_'))
+        ? chosen
+        : pool[0] || NFL_TEAMS[0];
     const curUserMatch = tour.matches.find(
       (m) =>
         m.round === tour.currentRound &&
@@ -933,6 +964,8 @@ export const LeaguesTourneysView: React.FC<LeaguesTourneysViewProps> = ({
       controlMode: 'TEAM_USER',
       playBothSides: true,
       evenTeams: Boolean(tour.evenTeams),
+      customRatingsA: { offense: allocOffense, defense: allocDefense },
+      customRatingsB: tour.evenTeams ? { offense: 85, defense: 85 } : undefined,
     });
     liveScoresRef.current = { my: 0, opp: 0 };
     setResumeLiveState(null);
@@ -1183,7 +1216,10 @@ export const LeaguesTourneysView: React.FC<LeaguesTourneysViewProps> = ({
   const adminLocked = activeLeague?.status === 'ACTIVE';
 
   return (
-    <div className="min-h-full w-full bg-[#4A325A] text-white p-3 sm:p-5 select-none">
+    <div
+      className="min-h-full w-full bg-[#4A325A] text-white p-3 sm:p-5 select-none"
+      style={{ ['--rb-stage-bg' as string]: '#4A325A' }}
+    >
       <div className="max-w-6xl mx-auto space-y-4">
         {/* Top Retro Bowl Style Header */}
         <div className="bg-[#2E1A39] border-2 border-white shadow-[3px_3px_0_#000] p-3 sm:p-4 flex flex-wrap items-center justify-between gap-3">
@@ -1396,13 +1432,66 @@ export const LeaguesTourneysView: React.FC<LeaguesTourneysViewProps> = ({
                         onChange={(e) => setSelectedTeamId(e.target.value)}
                         className="w-full bg-[#2E1A39] border-2 border-white px-2.5 py-2 text-[8px] text-[#E8C14B] truncate"
                       >
-                        {eraTeams.map((t) => (
-                          <option key={t.id} value={t.id}>
-                            {t.name.toUpperCase()}
-                          </option>
-                        ))}
+                        {customTeams.length > 0 && (
+                          <optgroup label="★ YOUR CUSTOM TEAMS">
+                            {customTeams.map((t) => (
+                              <option key={t.id} value={t.id}>
+                                ★ {t.name.toUpperCase()} ({t.era === 'HIGH_SCHOOL' ? 'HS' : t.era === 'COLLEGE' ? 'CFB' : 'NFL'})
+                              </option>
+                            ))}
+                          </optgroup>
+                        )}
+                        <optgroup label={`${selectedEra === 'HIGH_SCHOOL' ? 'HIGH SCHOOL' : selectedEra === 'COLLEGE' ? 'COLLEGE' : 'NFL'} TEAMS`}>
+                          {eraTeams.map((t) => (
+                            <option key={t.id} value={t.id}>
+                              {t.name.toUpperCase()}
+                            </option>
+                          ))}
+                        </optgroup>
                       </select>
                     </label>
+                  </div>
+
+                  {/* Equal-Weight OFF / DEF Rating Split Allocator (170-pt Budget) */}
+                  <div className="bg-[#2E1A39] border-2 border-[#E8C14B]/70 p-2.5 space-y-2">
+                    <div className="flex items-center justify-between gap-2 text-[7px]">
+                      <span className="text-[#E8C14B]">EVEN WEIGHT ALLOCATION ({EVEN_TEAM_RATING_BUDGET} PTS TOTAL)</span>
+                      <span className="text-[#4ADE80] tabular-nums">
+                        OFF {allocOffense} / DEF {allocDefense}
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={70}
+                      max={100}
+                      step={5}
+                      value={allocOffense}
+                      onChange={(e) => setAllocOffense(Number(e.target.value))}
+                      className="w-full accent-[#E8C14B]"
+                    />
+                    <div className="flex items-center justify-between gap-1.5 text-[6px]">
+                      <button
+                        type="button"
+                        onClick={() => setAllocOffense(70)}
+                        className="px-2 py-0.5 bg-[#4A325A] border border-white/50 text-white hover:border-[#E8C14B]"
+                      >
+                        DEF 70/100
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setAllocOffense(85)}
+                        className="px-2 py-0.5 bg-[#4A325A] border border-white/50 text-[#E8C14B] hover:border-[#E8C14B]"
+                      >
+                        BALANCED 85/85
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setAllocOffense(100)}
+                        className="px-2 py-0.5 bg-[#4A325A] border border-white/50 text-white hover:border-[#E8C14B]"
+                      >
+                        OFF 100/70
+                      </button>
+                    </div>
                   </div>
 
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
@@ -1549,7 +1638,7 @@ export const LeaguesTourneysView: React.FC<LeaguesTourneysViewProps> = ({
 
                 {/* Join, Public Browser & Your Leagues List */}
                 <div className="lg:col-span-6 space-y-4">
-                  <WireBox title="JOIN BY INVITE CODE (PRIVATE OR PUBLIC)" stageBg="#392751">
+                  <WireBox title="JOIN BY INVITE CODE (PRIVATE OR PUBLIC)" stageBg="#4A325A">
                     <div className="flex gap-2 pt-1">
                       <input
                         type="text"
@@ -2890,11 +2979,22 @@ export const LeaguesTourneysView: React.FC<LeaguesTourneysViewProps> = ({
                       onChange={(e) => setSelectedTeamId(e.target.value)}
                       className="w-full bg-[#2E1A39] border-2 border-white px-2 py-2 text-[8px] text-[#E8C14B] truncate"
                     >
-                      {tourEraTeams.map((t) => (
-                        <option key={t.id} value={t.id}>
-                          {t.shortName}
-                        </option>
-                      ))}
+                      {customTeams.length > 0 && (
+                        <optgroup label="★ CUSTOM">
+                          {customTeams.map((t) => (
+                            <option key={t.id} value={t.id}>
+                              ★ {t.shortName}
+                            </option>
+                          ))}
+                        </optgroup>
+                      )}
+                      <optgroup label={tourEra === 'HIGH_SCHOOL' ? 'HS' : tourEra === 'COLLEGE' ? 'CFB' : 'PRO'}>
+                        {tourEraTeams.map((t) => (
+                          <option key={t.id} value={t.id}>
+                            {t.shortName}
+                          </option>
+                        ))}
+                      </optgroup>
                     </select>
                   </label>
                 </div>
@@ -2907,6 +3007,26 @@ export const LeaguesTourneysView: React.FC<LeaguesTourneysViewProps> = ({
                     onChange={(e) => setTourEvenTeams(e.target.checked)}
                   />
                 </label>
+
+                {tourEvenTeams && (
+                  <div className="bg-[#2E1A39] border-2 border-[#E8C14B]/70 p-2.5 space-y-2">
+                    <div className="flex items-center justify-between gap-2 text-[7px]">
+                      <span className="text-[#E8C14B]">EVEN WEIGHT SPLIT ({EVEN_TEAM_RATING_BUDGET} PTS)</span>
+                      <span className="text-[#4ADE80] tabular-nums">
+                        OFF {allocOffense} / DEF {allocDefense}
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={70}
+                      max={100}
+                      step={5}
+                      value={allocOffense}
+                      onChange={(e) => setAllocOffense(Number(e.target.value))}
+                      className="w-full accent-[#E8C14B]"
+                    />
+                  </div>
+                )}
                 <div className="bg-[#2E1A39] border border-[#38BDF8]/60 px-3 py-2 text-[7px] text-[#38BDF8] leading-relaxed">
                   ANTI-FARM RULE: CPU MATCHES NEVER AWARD ELO. 2+ HUMAN PLAYERS REQUIRED
                   FOR RANKED TOURNAMENT ELO.

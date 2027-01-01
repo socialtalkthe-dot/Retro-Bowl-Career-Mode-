@@ -552,6 +552,8 @@ export interface CommissionerFixture {
   awayScore?: number;
   homeScore?: number;
   network?: BroadcastNetwork;
+  kickoffTime?: string;
+  windowLabel?: string;
   boxScore?: CommissionerGameBoxScore;
   watchedLive?: boolean;
 }
@@ -579,13 +581,18 @@ export interface CommissionerRuleProposal {
   category: CommissionerRuleCategory;
   title: string;
   description: string;
-  status: 'PASSED' | 'REJECTED' | 'FORCED';
+  status: 'PASSED' | 'REJECTED' | 'FORCED' | 'REPEALED';
   forced: boolean;
   yesVotes: number;
   noVotes: number;
   totalVotes: number;
   requiredVotes: number;
   ballots: CommissionerRuleBallot[];
+  appliedEffectSummary?: string;
+  previousConfig?: Partial<CommissionerConfig>;
+  previousSave?: Partial<CareerSave>;
+  repealedAtSeason?: number;
+  repealedAtWeek?: number;
 }
 
 export interface CommissionerPlayoffMatchup {
@@ -626,6 +633,106 @@ export interface CommissionerRuleChange {
   forced?: boolean;
 }
 
+export interface CommissionerOnFieldRules {
+  forceDown?: 1 | 2 | 3 | 4;
+  forceYardsToGo?: number;
+  maxDowns?: number;
+  retryOnFail?: boolean;
+  noTurnovers?: boolean;
+  noPunts?: boolean;
+  noFieldGoals?: boolean;
+  noSacks?: boolean;
+  alwaysGoForTwo?: boolean;
+  playStyleBan?: 'NO_PASS' | 'NO_RUSH' | null;
+  redZoneStart?: boolean;
+  offenseDelta?: number;
+  defenseDelta?: number;
+  mercyRuleDiff?: number;
+  pointsPerTd?: number;
+  pointsPerFg?: number;
+  startingYardLine?: number;
+  summaryLabels?: string[];
+}
+
+export interface CommissionerDraftPick {
+  pickNumber: number;
+  round: number;
+  teamId: string;
+  originalTeamId: string;
+  playerName: string;
+  position: Position;
+  starRating: number;
+  potentialRating: number;
+  impactOff: number;
+  impactDef: number;
+}
+
+export interface CommissionerDraftState {
+  season: number;
+  ranLottery: boolean;
+  lotteryOrderTeamIds: string[];
+  lotteryOddsByTeamId: Record<string, number>;
+  draftExecuted: boolean;
+  picks: CommissionerDraftPick[];
+}
+
+export interface CommissionerFreeAgent {
+  id: string;
+  name: string;
+  position: Position;
+  starRating: number;
+  age: number;
+  askingSalaryM: number;
+  bestFitTeamId?: string;
+  signedByTeamId?: string;
+}
+
+export interface CommissionerTradeProposal {
+  id: string;
+  season: number;
+  week: number;
+  teamAId: string;
+  teamBId: string;
+  teamAGives: string;
+  teamBGives: string;
+  deltaAOff: number;
+  deltaADef: number;
+  deltaBOff: number;
+  deltaBDef: number;
+  status: 'PENDING' | 'APPROVED' | 'VETOED';
+}
+
+export interface CommissionerChatterItem {
+  id: string;
+  season: number;
+  week: number;
+  teamId: string;
+  speaker: string;
+  role: 'COACH' | 'OWNER' | 'PLAYER' | 'INSIDER';
+  text: string;
+  targetTeamId?: string;
+}
+
+export interface CommissionerDecisionItem {
+  id: string;
+  season: number;
+  week: number;
+  title: string;
+  summary: string;
+  teamId: string;
+  secondaryTeamId?: string;
+  resolved: boolean;
+  resolutionText?: string;
+  options: Array<{
+    id: string;
+    label: string;
+    effect: 'FINE_TEAM' | 'SUSPEND_STAR' | 'BOOST_MORALE' | 'APPROVE_DEAL' | 'VETO_DEAL' | 'PENALIZE_PICK' | 'DISMISS';
+    deltaOff?: number;
+    deltaDef?: number;
+    outcomeText: string;
+  }>;
+}
+
 export interface CommissionerConfig {
   injuryRate: 'LOW' | 'NORMAL' | 'HIGH';
   weatherRate: 'LOW' | 'NORMAL' | 'HIGH';
@@ -648,11 +755,29 @@ export interface CommissionerConfig {
   touchbackYardLine?: 20 | 25 | 30 | 35;
   kickoffFormat?: 'DYNAMIC' | 'CLASSIC' | 'FAIR_CATCH';
   extraPointRule?: 'STANDARD' | 'LONG_XP' | 'MUST_GO_FOR_2';
+  onFieldRules?: CommissionerOnFieldRules;
+  teamChatter?: CommissionerChatterItem[];
+  commishDecisions?: CommissionerDecisionItem[];
   teamOvrOverrides?: Record<string, { offense: number; defense: number }>;
   playerStats?: Record<string, CommissionerPlayerStatLine>;
   completedFixturesHistory?: CommissionerFixture[];
   playoffBracket?: CommissionerPlayoffBracket;
   ruleProposals?: CommissionerRuleProposal[];
+  tvPartners?: BroadcastNetwork[];
+  leagueRevenueM?: number;
+  tvDealMultiplier?: number;
+  lotteryTeamCount?: number;
+  lotteryWeightingMode?: 'NBA_FLAT' | 'STEEP_BOTTOM' | 'BALANCED' | 'CUSTOM';
+  customLotteryWeights?: Record<string, number>;
+  draftState?: CommissionerDraftState;
+  freeAgentPool?: CommissionerFreeAgent[];
+  tradeQueue?: CommissionerTradeProposal[];
+  tradeActivityLevel?: 'LOW' | 'NORMAL' | 'FRENZY';
+  faActivityLevel?: 'LOW' | 'NORMAL' | 'FRENZY';
+  gamesWatchedLive?: number;
+  gamesReffed?: number;
+  approvalRating?: number;
+  aiRuleNotes?: string[];
   rulesLog: CommissionerRuleChange[];
 }
 export type OffensiveSchemeId =

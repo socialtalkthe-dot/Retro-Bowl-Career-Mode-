@@ -19,29 +19,60 @@ import {
 } from '../../data/teams';
 import { REAL_ROSTERS_BY_TEAM } from '../../data/realRosters';
 import {
+  actOnCommissionerTrade,
   advanceCommissionerPlayoffRound,
   advanceCommissionerWeek,
   applyRandomTeamStrengthDrift,
   buildCommissionerPlayoffBracket,
+  calcCommissionerMediaDealM,
+  clearCommissionerOnFieldRules,
+  COMMISH_TIMESLOTS_BY_ERA,
   forceCommissionerGameOutcome,
   forceCommissionerRule,
+  formatNetworkLabel,
   generateCommissionerBoxScore,
+  generateCommissionerFreeAgents,
+  generateCommissionerTradeRumors,
+  generateCommissionerWeekChatter,
   generateCommissionerWeekFixtures,
+  getCommissionerActiveTvPartners,
+  getCommissionerDraftLotteryPreview,
+  getCommissionerNetworksForEra,
+  getCommissionerSlotForNetwork,
+  parseCommissionerRuleEffect,
+  proposeCustomCommissionerTrade,
   recordCommissionerLiveGame,
   recordCommissionerPlayoffMatchResult,
+  repealCommissionerRule,
+  resetCommissionerRulesToDefault,
   resetCommissionerTeamStrengths,
+  resolveCommissionerDecision,
+  runCommissionerDraft,
+  runCommissionerDraftLottery,
+  sanitizeCommissionerFixtureNetwork,
+  setCommissionerLotteryWeightingMode,
+  setCommissionerTeamLotteryOdds,
+  signCommissionerFreeAgent,
+  simCommissionerFreeAgencyWave,
   simCommissionerFullSeason,
+  simCommissionerSingleGame,
+  simCommissionerSinglePlayoffMatch,
   simCommissionerWeeks,
+  sortCommissionerFixturesByTime,
   startNextCommissionerSeason,
+  toggleCommissionerTvPartner,
+  updateCommissionerFixtureSchedule,
   updateCommissionerRules,
   voteOnCommissionerRule,
 } from '../../engine/careerEngine';
+import { getCommissionerLegacySummary } from '../../engine/legacyHelper';
 import { buildDefaultFieldConfig } from '../../engine/fieldDesigner';
 import {
   prepareRetroBowlExhibitionMatch,
   RetroBowlSaveSnapshot,
 } from '../../engine/retroBowlBridge';
 import { RetroBowlEngineFrame } from '../game/RetroBowlEngineFrame';
+import { GamecastModal } from '../game/GamecastModal';
 import { TeamLogo } from '../shared/TeamLogo';
 import { PixelPortrait } from '../shared/PixelPortrait';
 import { WireBox } from '../shared/RetroUi';
@@ -55,7 +86,14 @@ interface CommissionerHubViewProps {
   onOpenSaveSlots: () => void;
 }
 
-type CommTab = 'WATCH_GAMES' | 'PLAYOFFS' | 'STANDINGS_STATS' | 'LEAGUE_MEETINGS';
+type CommTab =
+  | 'WATCH_GAMES'
+  | 'PLAYOFFS'
+  | 'TRANSACTIONS'
+  | 'WIRE_DECISIONS'
+  | 'STANDINGS_STATS'
+  | 'LEAGUE_MEETINGS'
+  | 'LEGACY';
 
 const RULE_PRESETS: Array<{
   category: CommissionerRuleCategory;
@@ -64,6 +102,20 @@ const RULE_PRESETS: Array<{
   configPatch?: Partial<NonNullable<CareerSave['commissionerConfig']>>;
   savePatch?: Partial<CareerSave>;
 }> = [
+  {
+    category: 'CUSTOM',
+    title: 'EVERY PLAY IS 4TH & 6 SO IF U DONT GET IT U START AGAIN',
+    description: 'Every snap is 4th & 6. Fail to convert and you restart 4th & 6 at the spot.',
+    configPatch: {
+      onFieldRules: {
+        forceDown: 4,
+        forceYardsToGo: 6,
+        retryOnFail: true,
+        noPunts: true,
+        summaryLabels: ['EVERY PLAY 4TH & 6', 'RETRY ON FAIL', 'NO PUNTS'],
+      },
+    },
+  },
   {
     category: 'KICKOFF',
     title: 'MOVE TOUCHBACK TO 35-YARD LINE',
@@ -116,7 +168,17 @@ export const CommissionerHubView: React.FC<CommissionerHubViewProps> = ({
     fixture: CommissionerFixture;
     snapshot: RetroBowlSaveSnapshot;
     playoffMatchId?: string;
+    openRef?: boolean;
   } | null>(null);
+  const [gamecastTarget, setGamecastTarget] = useState<{
+    fixture: CommissionerFixture;
+    playoffMatchId?: string;
+  } | null>(null);
+  const [lastSimFinalBanner, setLastSimFinalBanner] = useState<{
+    fixture: CommissionerFixture;
+    headline: string;
+  } | null>(null);
+  const [flexFix, setFlexFix] = useState<CommissionerFixture | null>(null);
   const [preferredNetwork, setPreferredNetwork] = useState<BroadcastNetwork>(
     save.preferredNetwork || 'ESPN'
   );
@@ -126,6 +188,13 @@ export const CommissionerHubView: React.FC<CommissionerHubViewProps> = ({
   const [propDesc, setPropDesc] = useState('');
   const [propPendingConfig, setPropPendingConfig] = useState<Partial<NonNullable<CareerSave['commissionerConfig']>> | undefined>(undefined);
   const [propPendingSave, setPropPendingSave] = useState<Partial<CareerSave> | undefined>(undefined);
+  const [aiRuleLoading, setAiRuleLoading] = useState(false);
+  const [aiRuleStatus, setAiRuleStatus] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
+  const [faTargetTeams, setFaTargetTeams] = useState<Record<string, string>>({});
+  const [customTradeTeamA, setCustomTradeTeamA] = useState<string>('');
+  const [customTradeTeamB, setCustomTradeTeamB] = useState<string>('');
+  const [customTradeGivesA, setCustomTradeGivesA] = useState<string>('STAR WR + 3RD RD PICK');
+  const [customTradeGivesB, setCustomTradeGivesB] = useState<string>('1ST RD PICK');
   const [lastVoteBanner, setLastVoteBanner] = useState<CommissionerRuleProposal | null>(null);
   const [expandedProposalId, setExpandedProposalId] = useState<string | null>(null);
 
@@ -146,8 +215,13 @@ export const CommissionerHubView: React.FC<CommissionerHubViewProps> = ({
     rulesLog: [],
   };
   const overrides = cfg.teamOvrOverrides ?? {};
-  const fixtures = save.commissionerFixtures ?? [];
+  const fixtures = useMemo(
+    () => sortCommissionerFixturesByTime(save.commissionerFixtures ?? [], era),
+    [save.commissionerFixtures, era]
+  );
   const completedHistory = cfg.completedFixturesHistory ?? [];
+  const legacySummary = useMemo(() => getCommissionerLegacySummary(save), [save]);
+  const draftPreview = useMemo(() => getCommissionerDraftLotteryPreview(save), [save]);
   const anchorTeam = getTeamByIdForEra(save.teamId, era, save.selectedState);
 
   const eraTeamsPool = useMemo(() => {
@@ -267,12 +341,20 @@ export const CommissionerHubView: React.FC<CommissionerHubViewProps> = ({
       homeT,
       fix.awayScore ?? 0,
       fix.homeScore ?? 0,
-      cfg.scoringBoostPct ?? 0
+      cfg.scoringBoostPct ?? 0,
+      {
+        away: overrides[fix.awayTeamId],
+        home: overrides[fix.homeTeamId],
+      }
     );
     setSelectedBoxScoreFix({ ...fix, boxScore: synth });
   };
 
-  const handleLaunchWatchGame = (fixture: CommissionerFixture, playoffMatchId?: string) => {
+  const handleLaunchWatchGame = (
+    fixture: CommissionerFixture,
+    playoffMatchId?: string,
+    openRef = false
+  ) => {
     retroAudio.play('click');
     const homeTeam = getTeamByIdForEra(fixture.homeTeamId, era, save.selectedState);
     const awayTeam = getTeamByIdForEra(fixture.awayTeamId, era, save.selectedState);
@@ -287,16 +369,21 @@ export const CommissionerHubView: React.FC<CommissionerHubViewProps> = ({
       isHome: true,
       uniformChoice: 'home',
       controlMode: 'CPU_VS_CPU',
-      playBothSides: false,
+      playBothSides: true,
       customField,
+      customRatingsA: overrides[homeTeam.id],
+      customRatingsB: overrides[awayTeam.id],
+      onFieldRules: cfg.onFieldRules,
     });
     if (fixture.network) {
       setPreferredNetwork(fixture.network);
     }
+    setGamecastTarget(null);
     setLiveWatch({
       fixture,
       snapshot: prep.snapshot,
       playoffMatchId,
+      openRef,
     });
   };
 
@@ -318,7 +405,7 @@ export const CommissionerHubView: React.FC<CommissionerHubViewProps> = ({
         isHome
         uniformChoice="home"
         controlMode="CPU_VS_CPU"
-        playBothSides={false}
+        playBothSides={true}
         playerName={`${save.player.firstName} ${save.player.lastName}`}
         jersey={0}
         position="QB"
@@ -335,11 +422,34 @@ export const CommissionerHubView: React.FC<CommissionerHubViewProps> = ({
         onChangeNetwork={setPreferredNetwork}
         week={save.week}
         initialSnapshot={liveWatch.snapshot}
-        initialSidelineWatch
+        initialSidelineWatch={false}
+        refModeEnabled={true}
+        initialRefOpen={Boolean(liveWatch.openRef)}
+        activeDecreeLabel={
+          cfg.onFieldRules?.forceDown
+            ? `${cfg.onFieldRules.forceDown}TH & ${cfg.onFieldRules.forceYardsToGo ?? 10}${cfg.onFieldRules.retryOnFail ? ' · RETRY' : ''}`
+            : cfg.onFieldRules?.maxDowns
+              ? `${cfg.onFieldRules.maxDowns} DOWNS ONLY`
+              : cfg.onFieldRules?.playStyleBan === 'NO_PASS'
+                ? 'RUN ONLY'
+                : cfg.onFieldRules?.playStyleBan === 'NO_RUSH'
+                  ? 'PASS ONLY'
+                  : cfg.onFieldRules?.noTurnovers
+                    ? 'NO TURNOVERS'
+                    : cfg.onFieldRules?.mercyRuleDiff
+                      ? `MERCY ${cfg.onFieldRules.mercyRuleDiff}+`
+                      : cfg.onFieldRules?.noPunts
+                        ? 'NO PUNTS'
+                        : undefined
+        }
         onSyncCompletedMatch={(homePts, awayPts) => {
           const updated = liveWatch.playoffMatchId
-            ? recordCommissionerPlayoffMatchResult(save, liveWatch.playoffMatchId, awayPts, homePts)
-            : recordCommissionerLiveGame(save, liveWatch.fixture.id, awayPts, homePts);
+            ? recordCommissionerPlayoffMatchResult(save, liveWatch.playoffMatchId, awayPts, homePts, {
+                wasReffed: Boolean(liveWatch.openRef),
+              })
+            : recordCommissionerLiveGame(save, liveWatch.fixture.id, awayPts, homePts, {
+                wasReffed: Boolean(liveWatch.openRef),
+              });
           onUpdateSave(updated);
           setLiveWatch(null);
         }}
@@ -347,6 +457,145 @@ export const CommissionerHubView: React.FC<CommissionerHubViewProps> = ({
       />
     );
   }
+
+  const handleAiTranslateRule = async (
+    silentAudio = false
+  ): Promise<{
+    ok: boolean;
+    configPatch?: Partial<NonNullable<CareerSave['commissionerConfig']>>;
+    savePatch?: Partial<CareerSave>;
+    ruleTitle?: string;
+    engineNote?: string;
+  }> => {
+    const text = [propTitle.trim(), propDesc.trim()].filter(Boolean).join(' — ');
+    if (!text) return { ok: false };
+    if (!silentAudio) retroAudio.play('click');
+    setAiRuleLoading(true);
+    setAiRuleStatus(null);
+    try {
+      const resp = await fetch('/api/commissioner/parse-rule', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ruleText: text,
+          category: propCategory,
+          era,
+        }),
+      });
+      const data = await resp.json().catch(() => null);
+      if (!resp.ok || !data?.ok) {
+        setAiRuleStatus({
+          kind: 'err',
+          text: data?.error || `AI RULE TRANSLATOR UNAVAILABLE (${resp.status}).`,
+        });
+        return { ok: false };
+      }
+      const nextConfig: Partial<NonNullable<CareerSave['commissionerConfig']>> = {
+        ...(data.configPatch ?? {}),
+      };
+      if (data.onFieldRules && Object.keys(data.onFieldRules).length > 0) {
+        nextConfig.onFieldRules = {
+          ...(propPendingConfig?.onFieldRules ?? {}),
+          ...data.onFieldRules,
+        };
+      }
+      const resolvedConfig = Object.keys(nextConfig).length > 0 ? nextConfig : undefined;
+      const resolvedSave =
+        data.savePatch && Object.keys(data.savePatch).length > 0 ? data.savePatch : undefined;
+      const resolvedTitle = data.ruleTitle ? String(data.ruleTitle).slice(0, 56) : undefined;
+      const resolvedNote = data.engineNote ? String(data.engineNote).slice(0, 180) : undefined;
+
+      if (resolvedTitle && !propTitle.trim()) {
+        setPropTitle(resolvedTitle);
+      }
+      if (resolvedNote && !propDesc.trim()) {
+        setPropDesc(resolvedNote);
+      }
+      setPropPendingConfig(resolvedConfig);
+      setPropPendingSave(resolvedSave);
+      if (!silentAudio) retroAudio.play('success');
+      setAiRuleStatus({
+        kind: 'ok',
+        text: `ENGINE READY: ${resolvedNote || 'RULE TRANSLATED INTO LIVE ENGINE PARAMETERS.'}`,
+      });
+      return {
+        ok: true,
+        configPatch: resolvedConfig,
+        savePatch: resolvedSave,
+        ruleTitle: resolvedTitle,
+        engineNote: resolvedNote,
+      };
+    } catch {
+      setAiRuleStatus({
+        kind: 'err',
+        text: 'COULD NOT REACH AI RULE TRANSLATOR. CHECK CONNECTION AND RETRY.',
+      });
+      return { ok: false };
+    } finally {
+      setAiRuleLoading(false);
+    }
+  };
+
+  const handleSubmitRuleProposal = async (mode: 'VOTE' | 'FORCE') => {
+    const rawTitle = propTitle.trim();
+    const rawDesc = propDesc.trim();
+    if (!rawTitle && !rawDesc) return;
+
+    let finalConfig = propPendingConfig;
+    let finalSave = propPendingSave;
+    let finalTitle = rawTitle || rawDesc.slice(0, 56);
+    let finalDesc = rawDesc;
+
+    const alreadyMapped =
+      Boolean(finalConfig && Object.keys(finalConfig).length > 0) ||
+      Boolean(finalSave && Object.keys(finalSave).length > 0);
+
+    let translationFailed = false;
+    if (!alreadyMapped) {
+      const translated = await handleAiTranslateRule(true);
+      if (translated.ok) {
+        finalConfig = translated.configPatch;
+        finalSave = translated.savePatch;
+        if (!rawTitle && translated.ruleTitle) finalTitle = translated.ruleTitle;
+        if (!rawDesc && translated.engineNote) finalDesc = translated.engineNote;
+      } else {
+        translationFailed = true;
+      }
+    }
+
+    const res =
+      mode === 'VOTE'
+        ? voteOnCommissionerRule(save, {
+            category: propCategory,
+            title: finalTitle,
+            description: finalDesc,
+            configPatch: finalConfig,
+            savePatch: finalSave,
+          })
+        : forceCommissionerRule(save, {
+            category: propCategory,
+            title: finalTitle,
+            description: finalDesc,
+            configPatch: finalConfig,
+            savePatch: finalSave,
+          });
+
+    onUpdateSave(res.save);
+    setLastVoteBanner(res.proposal);
+    if (mode === 'VOTE') {
+      setExpandedProposalId(res.proposal.id);
+      retroAudio.play(res.proposal.status === 'PASSED' ? 'success' : 'error');
+    } else {
+      retroAudio.play('success');
+    }
+    setPropTitle('');
+    setPropDesc('');
+    setPropPendingConfig(undefined);
+    setPropPendingSave(undefined);
+    if (!translationFailed) {
+      setAiRuleStatus(null);
+    }
+  };
 
   const handleRuleVote = (
     ruleTitle: string,
@@ -389,7 +638,7 @@ export const CommissionerHubView: React.FC<CommissionerHubViewProps> = ({
   return (
     <div
       className="min-h-full w-full bg-[#24142E] text-white p-4 sm:p-6 flex flex-col gap-5 select-none"
-      style={{ ['--rb-stage-bg' as string]: '#392751' }}
+      style={{ ['--rb-stage-bg' as string]: '#24142E' }}
     >
       {/* Top Commissioner Header */}
       <div className="max-w-[1180px] w-full mx-auto bg-[#392751] border-4 border-[#9E84B3] p-4 shadow-[0_6px_0_#140A1A] flex flex-wrap items-center justify-between gap-4">
@@ -411,8 +660,14 @@ export const CommissionerHubView: React.FC<CommissionerHubViewProps> = ({
             <h1 className="text-sm sm:text-xl text-white rb-shadow truncate">
               {save.player.firstName.toUpperCase()} {save.player.lastName.toUpperCase()}
             </h1>
-            <div className="text-[8px] text-[#E8C14B] mt-0.5 tabular-nums">
-              SEASON {save.seasonNumber} · WEEK {save.week}/{save.totalWeeks} · OVERTIME: {cfg.overtimeMode}
+            <div className="text-[8px] text-[#E8C14B] mt-0.5 tabular-nums flex flex-wrap items-center gap-x-2 gap-y-0.5">
+              <span>SEASON {save.seasonNumber} · WEEK {save.week}/{save.totalWeeks}</span>
+              <span>· TV DEAL: ${calcCommissionerMediaDealM(save).toLocaleString()}M/YR</span>
+              <span>· OT: {cfg.overtimeMode}</span>
+              <span className="text-[#4ADE80]">· LEGACY: {legacySummary.legacyScore.toLocaleString()}</span>
+              <span className={legacySummary.approvalRating >= 65 ? 'text-[#38BDF8]' : 'text-[#F87171]'}>
+                · APPROVAL: {legacySummary.approvalRating}%
+              </span>
             </div>
           </div>
         </div>
@@ -452,8 +707,23 @@ export const CommissionerHubView: React.FC<CommissionerHubViewProps> = ({
                 id: 'PLAYOFFS',
                 label: cfg.playoffBracket ? 'PLAYOFFS ★' : 'PLAYOFFS',
               },
+              {
+                id: 'TRANSACTIONS',
+                label:
+                  (cfg.tradeQueue ?? []).filter((tr) => tr.status === 'PENDING').length > 0
+                    ? `DRAFT · FA · TRADES (${(cfg.tradeQueue ?? []).filter((tr) => tr.status === 'PENDING').length})`
+                    : 'DRAFT · FA · TRADES',
+              },
+              {
+                id: 'WIRE_DECISIONS',
+                label:
+                  (cfg.commishDecisions ?? []).filter((d) => !d.resolved).length > 0
+                    ? `WIRE (${(cfg.commishDecisions ?? []).filter((d) => !d.resolved).length})`
+                    : 'WIRE & RULINGS',
+              },
               { id: 'STANDINGS_STATS', label: 'STANDINGS & STATS' },
               { id: 'LEAGUE_MEETINGS', label: 'LEAGUE MEETINGS' },
+              { id: 'LEGACY', label: 'LEGACY & HOF' },
             ] as const
           ).map((t) => (
             <button
@@ -463,12 +733,17 @@ export const CommissionerHubView: React.FC<CommissionerHubViewProps> = ({
                 retroAudio.play('click');
                 setCommTab(t.id);
               }}
-              className={`rb-pixel-btn px-4 py-2 text-[9px] ${
+              className={`rb-pixel-btn px-3.5 py-2 text-[8px] sm:text-[9px] ${
                 commTab === t.id
                   ? 'bg-[#E8C14B] text-[#0B1E46] rb-no-text-shadow'
                   : t.id === 'PLAYOFFS' && cfg.playoffBracket
                     ? 'bg-[#7C3AED] text-white'
-                    : 'bg-[#2E1A39] text-white'
+                    : t.id === 'TRANSACTIONS'
+                      ? 'bg-[#0369A1] text-white'
+                      : t.id === 'WIRE_DECISIONS' &&
+                          (cfg.commishDecisions ?? []).some((d) => !d.resolved)
+                        ? 'bg-[#0F766E] text-white'
+                        : 'bg-[#2E1A39] text-white'
               }`}
             >
               {t.label}
@@ -551,7 +826,7 @@ export const CommissionerHubView: React.FC<CommissionerHubViewProps> = ({
           <div className="lg:col-span-8">
             <WireBox
               title={`WEEK ${save.week} LEAGUE SLATE (${fixtures.length} MATCHUPS)`}
-              stageBg="#392751"
+              stageBg="#24142E"
               className="bg-[#2E1A39]/90 space-y-2.5"
             >
               <div className="flex flex-wrap items-center justify-between gap-2 pb-1 border-b border-white/20">
@@ -575,6 +850,30 @@ export const CommissionerHubView: React.FC<CommissionerHubViewProps> = ({
                 )}
               </div>
 
+              {lastSimFinalBanner && (
+                <div className="border-2 border-[#4ADE80] bg-[#10261A] px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[8px]">
+                  <span className="text-[#4ADE80] font-bold">
+                    {lastSimFinalBanner.headline}
+                  </span>
+                  <div className="flex gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => openFixtureBoxScore(lastSimFinalBanner.fixture)}
+                      className="rb-pixel-btn bg-[#2855FF] text-white px-2.5 py-1 text-[7px]"
+                    >
+                      BOX SCORE
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setLastSimFinalBanner(null)}
+                      className="px-2 py-1 border border-white/40 text-white/80 text-[6px]"
+                    >
+                      OK
+                    </button>
+                  </div>
+                </div>
+              )}
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 {fixtures.map((fix) => {
                   const away = getTeamByIdForEra(fix.awayTeamId, era, save.selectedState);
@@ -586,14 +885,32 @@ export const CommissionerHubView: React.FC<CommissionerHubViewProps> = ({
                       key={fix.id}
                       className={`border-2 p-2.5 space-y-2 ${
                         fix.played
-                          ? 'bg-[#1F1228] border-white/35'
+                          ? 'bg-[#1F1228] border-[#4ADE80]/60'
                           : 'bg-[#392751] border-white shadow-[3px_3px_0_#000]'
                       }`}
                     >
-                      <div className="flex items-center justify-between text-[7px]">
-                        <span className="text-[#38BDF8]">{fix.network || 'ESPN'} BROADCAST</span>
-                        <span className={fix.played ? 'text-[#4ADE80]' : 'text-[#E8C14B]'}>
-                          {fix.played ? 'FINAL' : `WK ${fix.week} · READY`}
+                      <div className="flex items-center justify-between gap-2 text-[7px]">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (!fix.played) {
+                              retroAudio.play('click');
+                              setFlexFix(fix);
+                            }
+                          }}
+                          className={`text-left truncate ${!fix.played ? 'hover:text-[#E8C14B] cursor-pointer' : ''}`}
+                          title={!fix.played ? 'Click to flex TV partner & kickoff time' : ''}
+                        >
+                          <span className="text-[#38BDF8]">
+                            {formatNetworkLabel(sanitizeCommissionerFixtureNetwork(fix.network, era))}
+                          </span>
+                          <span className="text-white/75 ml-1">
+                            · {fix.kickoffTime ?? getCommissionerSlotForNetwork(era, sanitizeCommissionerFixtureNetwork(fix.network, era)).kickoffTime}
+                          </span>
+                          {!fix.played && <span className="text-[#E8C14B] ml-1">[FLEX]</span>}
+                        </button>
+                        <span className={`shrink-0 ${fix.played ? 'text-[#4ADE80] font-bold' : 'text-[#E8C14B]'}`}>
+                          {fix.played ? 'FINAL ✓' : `WK ${fix.week}`}
                         </span>
                       </div>
                       <div className="flex items-center justify-between gap-2 text-[8px]">
@@ -626,29 +943,67 @@ export const CommissionerHubView: React.FC<CommissionerHubViewProps> = ({
                           onClick={() => openFixtureBoxScore(fix)}
                           className="rb-pixel-btn bg-[#2855FF] text-white w-full py-1.5 text-[8px]"
                         >
-                          VIEW BOX SCORE
+                          FINAL · VIEW BOX SCORE
                         </button>
                       ) : (
-                        <div className="grid grid-cols-3 gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => handleLaunchWatchGame(fix)}
-                            className="col-span-2 rb-pixel-btn bg-[#39B44A] text-white py-1.5 text-[8px]"
-                          >
-                            WATCH LIVE ▶
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              retroAudio.play('click');
-                              setForceAwayPts(21);
-                              setForceHomePts(24);
-                              setForceTargetFix(fix);
-                            }}
-                            className="rb-pixel-btn bg-[#E8C14B] text-black py-1.5 text-[7px] rb-no-text-shadow"
-                          >
-                            FORCE
-                          </button>
+                        <div className="space-y-1.5">
+                          <div className="grid grid-cols-3 gap-1">
+                            <button
+                              type="button"
+                              onClick={() => handleLaunchWatchGame(fix, undefined, false)}
+                              className="rb-pixel-btn bg-[#39B44A] text-white py-1.5 text-[7px]"
+                            >
+                              WATCH ▶
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                retroAudio.play('click');
+                                setGamecastTarget({ fixture: fix });
+                              }}
+                              className="rb-pixel-btn bg-[#2855FF] text-white py-1.5 text-[7px]"
+                            >
+                              GAMECAST
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleLaunchWatchGame(fix, undefined, true)}
+                              className="rb-pixel-btn bg-[#F59E0B] text-[#0B1E46] py-1.5 text-[7px] rb-no-text-shadow"
+                            >
+                              REF ▶
+                            </button>
+                          </div>
+                          <div className="grid grid-cols-2 gap-1">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const res = simCommissionerSingleGame(save, fix.id);
+                                onUpdateSave(res.save);
+                                if (res.fixture) {
+                                  retroAudio.play('success');
+                                  setLastSimFinalBanner({
+                                    fixture: res.fixture,
+                                    headline: `FINAL: ${away.shortName} ${res.fixture.awayScore} — ${home.shortName} ${res.fixture.homeScore}`,
+                                  });
+                                }
+                              }}
+                              className="rb-pixel-btn bg-[#7C3AED] text-white py-1 text-[7px]"
+                            >
+                              SIM FINAL
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                retroAudio.play('click');
+                                setForceAwayPts(21);
+                                setForceHomePts(24);
+                                setForceTargetFix(fix);
+                              }}
+                              className="rb-pixel-btn bg-[#E8C14B] text-black py-1 text-[7px] rb-no-text-shadow"
+                            >
+                              FORCE
+                            </button>
+                          </div>
                         </div>
                       )}
                     </div>
@@ -662,7 +1017,7 @@ export const CommissionerHubView: React.FC<CommissionerHubViewProps> = ({
             {completedHistory.length > 0 && (
               <WireBox
                 title={`RECENT FINALS (${completedHistory.length})`}
-                stageBg="#392751"
+                stageBg="#24142E"
                 className="bg-[#2E1A39]/90 space-y-1.5 max-h-60 overflow-y-auto"
               >
                 <div className="text-[7px] text-[#38BDF8] mb-1">CLICK ANY GAME FOR BOX SCORE</div>
@@ -689,7 +1044,7 @@ export const CommissionerHubView: React.FC<CommissionerHubViewProps> = ({
 
             <WireBox
               title="LEAGUE WIRE & NEWS"
-              stageBg="#392751"
+              stageBg="#24142E"
               className="bg-[#2E1A39]/90 space-y-2.5"
             >
               {(save.newsFeed ?? []).slice(0, 6).map((item) => (
@@ -706,7 +1061,7 @@ export const CommissionerHubView: React.FC<CommissionerHubViewProps> = ({
 
             <WireBox
               title="CHAMPIONSHIP HISTORY"
-              stageBg="#392751"
+              stageBg="#24142E"
               className="bg-[#2E1A39]/90 space-y-2"
             >
               {(save.history ?? []).length === 0 ? (
@@ -857,7 +1212,7 @@ export const CommissionerHubView: React.FC<CommissionerHubViewProps> = ({
             {!bracket ? (
               <WireBox
                 title={`PROJECTED PLAYOFF PICTURE (${projectedSeeds.length} SEEDS)`}
-                stageBg="#392751"
+                stageBg="#24142E"
                 className="bg-[#2E1A39]/90 space-y-2.5"
               >
                 <div className="text-[8px] text-white/80">
@@ -953,39 +1308,100 @@ export const CommissionerHubView: React.FC<CommissionerHubViewProps> = ({
                                 )}
 
                                 {!m.isBye && !m.played && aTeam && (
-                                  <div className="grid grid-cols-3 gap-1 pt-1">
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        handleLaunchWatchGame(
-                                          {
-                                            id: m.id,
-                                            week: save.week,
-                                            awayTeamId: m.awayTeamId,
-                                            homeTeamId: m.homeTeamId,
-                                            played: false,
-                                            network: m.network || 'ESPN',
-                                          },
-                                          m.id
-                                        )
-                                      }
-                                      className="col-span-2 rb-pixel-btn bg-[#39B44A] text-white py-1 text-[6px]"
-                                    >
-                                      WATCH ▶
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        retroAudio.play('click');
-                                        setForceTargetPlayoff(m);
-                                        setForceTargetFix(null);
-                                        setForceAwayPts(21);
-                                        setForceHomePts(24);
-                                      }}
-                                      className="rb-pixel-btn bg-[#E8C14B] text-black py-1 text-[6px] rb-no-text-shadow"
-                                    >
-                                      FORCE
-                                    </button>
+                                  <div className="space-y-1 pt-1">
+                                    <div className="grid grid-cols-2 gap-1">
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          handleLaunchWatchGame(
+                                            {
+                                              id: m.id,
+                                              week: save.week,
+                                              awayTeamId: m.awayTeamId,
+                                              homeTeamId: m.homeTeamId,
+                                              played: false,
+                                              network: m.network || 'ESPN',
+                                            },
+                                            m.id,
+                                            false
+                                          )
+                                        }
+                                        className="rb-pixel-btn bg-[#39B44A] text-white py-1 text-[6px]"
+                                      >
+                                        WATCH ▶
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          retroAudio.play('click');
+                                          setGamecastTarget({
+                                            fixture: {
+                                              id: m.id,
+                                              week: save.week,
+                                              awayTeamId: m.awayTeamId,
+                                              homeTeamId: m.homeTeamId,
+                                              played: false,
+                                              network: m.network || 'ESPN',
+                                            },
+                                            playoffMatchId: m.id,
+                                          });
+                                        }}
+                                        className="rb-pixel-btn bg-[#2855FF] text-white py-1 text-[6px]"
+                                      >
+                                        CAST
+                                      </button>
+                                    </div>
+                                    <div className="grid grid-cols-3 gap-1">
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          handleLaunchWatchGame(
+                                            {
+                                              id: m.id,
+                                              week: save.week,
+                                              awayTeamId: m.awayTeamId,
+                                              homeTeamId: m.homeTeamId,
+                                              played: false,
+                                              network: m.network || 'ESPN',
+                                            },
+                                            m.id,
+                                            true
+                                          )
+                                        }
+                                        className="rb-pixel-btn bg-[#F59E0B] text-black py-1 text-[6px] rb-no-text-shadow"
+                                      >
+                                        REF
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          const res = simCommissionerSinglePlayoffMatch(save, m.id);
+                                          onUpdateSave(res.save);
+                                          retroAudio.play('success');
+                                        }}
+                                        className="rb-pixel-btn bg-[#7C3AED] text-white py-1 text-[6px]"
+                                      >
+                                        SIM
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          retroAudio.play('click');
+                                          setForceTargetPlayoff(m);
+                                          setForceTargetFix(null);
+                                          setForceAwayPts(21);
+                                          setForceHomePts(24);
+                                        }}
+                                        className="rb-pixel-btn bg-[#E8C14B] text-black py-1 text-[6px] rb-no-text-shadow"
+                                      >
+                                        FORCE
+                                      </button>
+                                    </div>
+                                  </div>
+                                )}
+                                {!m.isBye && m.played && (
+                                  <div className="text-[6px] text-[#4ADE80] text-center border-t border-white/15 pt-1">
+                                    FINAL ✓
                                   </div>
                                 )}
                               </div>
@@ -1002,13 +1418,143 @@ export const CommissionerHubView: React.FC<CommissionerHubViewProps> = ({
         );
       })()}
 
+      {/* TAB 2B: TEAM CHATTER MONITOR (READ-ONLY) & COMMISSIONER DECISIONS */}
+      {commTab === 'WIRE_DECISIONS' && (
+        <div className="max-w-[1180px] w-full mx-auto grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+          <div className="lg:col-span-6">
+            <WireBox
+              title="TEAM CHATTER MONITOR (READ-ONLY)"
+              stageBg="#24142E"
+              className="bg-[#2E1A39]/90 space-y-3"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/20 pb-2">
+                <span className="text-[7px] text-red-300 border border-red-400/60 bg-[#2E131B] px-2 py-0.5">
+                  MONITOR ONLY · COMMISSIONER CANNOT POST
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    retroAudio.play('click');
+                    const fresh = generateCommissionerWeekChatter(save);
+                    onUpdateSave({
+                      ...save,
+                      commissionerConfig: {
+                        ...cfg,
+                        teamChatter: [...fresh, ...(cfg.teamChatter ?? [])].slice(0, 40),
+                      },
+                    });
+                  }}
+                  className="rb-pixel-btn bg-[#2855FF] text-white px-2.5 py-1 text-[7px]"
+                >
+                  REFRESH WIRE
+                </button>
+              </div>
+              <div className="space-y-2 max-h-[60vh] overflow-y-auto pr-1">
+                {(cfg.teamChatter ?? []).length === 0 ? (
+                  <div className="text-[8px] text-white/70 py-4 text-center">
+                    NO INTERCEPTED CHATTER YET. CLICK &quot;REFRESH WIRE&quot; OR ADVANCE A WEEK.
+                  </div>
+                ) : (
+                  (cfg.teamChatter ?? []).map((item) => {
+                    const tm = getTeamByIdForEra(item.teamId, era, save.selectedState);
+                    return (
+                      <div key={item.id} className="border-2 border-white/20 bg-[#1D0F26] p-2.5 space-y-1">
+                        <div className="flex items-center justify-between gap-2 text-[7px]">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <TeamLogo team={tm} size="xs" />
+                            <span className="text-[#E8C14B] truncate">{item.speaker}</span>
+                          </div>
+                          <span className="text-[#38BDF8] shrink-0">
+                            {item.role} · W{item.week}
+                          </span>
+                        </div>
+                        <div className="text-[8px] text-white/90 normal-case leading-relaxed">
+                          &ldquo;{item.text}&rdquo;
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </WireBox>
+          </div>
+
+          <div className="lg:col-span-6">
+            <WireBox
+              title="COMMISSIONER DECISIONS INBOX"
+              stageBg="#24142E"
+              className="bg-[#2E1A39]/90 space-y-3"
+            >
+              <div className="text-[7px] text-white/75 border-b border-white/20 pb-2">
+                ISSUE RULINGS ON SIDELINE INCIDENTS, TRADE TAMPERING, &amp; INTEGRITY CASES. RULINGS IMMEDIATELY UPDATE TEAM RATINGS &amp; LEAGUE WIRE.
+              </div>
+              <div className="space-y-3 max-h-[60vh] overflow-y-auto pr-1">
+                {(cfg.commishDecisions ?? []).length === 0 ? (
+                  <div className="text-[8px] text-white/70 py-4 text-center">
+                    NO ACTIVE CASES ON YOUR DESK. SIM A WEEK TO RECEIVE NEW OWNER &amp; PLAYER CASES.
+                  </div>
+                ) : (
+                  (cfg.commishDecisions ?? []).map((d) => {
+                    const tm = getTeamByIdForEra(d.teamId, era, save.selectedState);
+                    return (
+                      <div
+                        key={d.id}
+                        className={`border-2 p-3 space-y-2 ${
+                          d.resolved
+                            ? 'bg-[#17111F] border-white/25 opacity-85'
+                            : 'bg-[#2A1B3A] border-[#E8C14B]'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <TeamLogo team={tm} size="xs" />
+                            <span className="text-[8px] text-[#E8C14B] truncate">{d.title}</span>
+                          </div>
+                          <span className="text-[6px] text-[#38BDF8] shrink-0">
+                            S{d.season} W{d.week}
+                          </span>
+                        </div>
+                        <div className="text-[8px] text-white/85 normal-case leading-relaxed">
+                          {d.summary}
+                        </div>
+                        {d.resolved ? (
+                          <div className="text-[7px] text-[#4ADE80] border border-[#4ADE80]/50 bg-[#10261A] px-2 py-1">
+                            RULED: {d.resolutionText}
+                          </div>
+                        ) : (
+                          <div className="flex flex-wrap gap-1.5 pt-1">
+                            {d.options.map((opt) => (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                onClick={() => {
+                                  retroAudio.play('success');
+                                  onUpdateSave(resolveCommissionerDecision(save, d.id, opt.id));
+                                }}
+                                className="rb-pixel-btn bg-[#2855FF] hover:bg-[#3B6AFF] text-white px-2.5 py-1.5 text-[7px]"
+                              >
+                                {opt.label}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </WireBox>
+          </div>
+        </div>
+      )}
+
       {/* TAB 3: STANDINGS, STAT LEADERS & RATING CONTROLS */}
       {commTab === 'STANDINGS_STATS' && (
         <div className="max-w-[1180px] w-full mx-auto grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
           <div className="lg:col-span-7">
             <WireBox
               title="LEAGUE STANDINGS & TEAM OVERRIDE"
-              stageBg="#392751"
+              stageBg="#24142E"
               className="bg-[#2E1A39]/90 space-y-3"
             >
               <div className="flex flex-wrap gap-2">
@@ -1108,7 +1654,7 @@ export const CommissionerHubView: React.FC<CommissionerHubViewProps> = ({
           <div className="lg:col-span-5">
             <WireBox
               title="LIVE STAT LEADERS (REAL PLAYERS)"
-              stageBg="#392751"
+              stageBg="#24142E"
               className="bg-[#2E1A39]/90 space-y-3"
             >
               <div className="grid grid-cols-4 gap-1">
@@ -1166,9 +1712,247 @@ export const CommissionerHubView: React.FC<CommissionerHubViewProps> = ({
       {commTab === 'LEAGUE_MEETINGS' && (
         <div className="max-w-[1180px] w-full mx-auto grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
           <div className="lg:col-span-7 space-y-4">
+            {/* Bring Up New Rule Proposal Box (Top of Screen) */}
+            <WireBox
+              title="BRING UP NEW RULE"
+              stageBg="#24142E"
+              className="bg-[#2E1A39]/90 space-y-3"
+            >
+              <div className="text-[7px] text-white/80">
+                PICK A PRESET OR TYPE ANY CUSTOM RULE. CLICKING HOLD OWNER VOTE OR FORCE RULE AUTOMATICALLY TRANSLATES YOUR RULE INTO THE GAME ENGINE.
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {RULE_PRESETS.map((p) => (
+                  <button
+                    key={p.title}
+                    type="button"
+                    onClick={() => {
+                      retroAudio.play('click');
+                      setPropCategory(p.category);
+                      setPropTitle(p.title);
+                      setPropDesc(p.description);
+                      setPropPendingConfig(p.configPatch);
+                      setPropPendingSave(p.savePatch);
+                      setAiRuleStatus(null);
+                    }}
+                    className="px-2 py-1 border border-[#38BDF8]/60 bg-[#1D0F26] text-[#38BDF8] text-[6px] hover:border-[#E8C14B]"
+                  >
+                    {p.title.slice(0, 22)}
+                  </button>
+                ))}
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                <select
+                  value={propCategory}
+                  onChange={(e) => setPropCategory(e.target.value as CommissionerRuleCategory)}
+                  className="sm:col-span-4 bg-[#1D0F26] border-2 border-white px-2.5 py-1.5 text-[8px] text-[#E8C14B]"
+                >
+                  <option value="KICKOFF">KICKOFF / TOUCHBACK</option>
+                  <option value="PLAYOFFS">PLAYOFFS</option>
+                  <option value="DRAFT">DRAFT</option>
+                  <option value="STRENGTH">STRENGTH / PARITY</option>
+                  <option value="FRONT_OFFICE">FRONT OFFICE / CAP</option>
+                  <option value="SCORING">SCORING / PAT</option>
+                  <option value="CUSTOM">CUSTOM RULE</option>
+                </select>
+                <input
+                  type="text"
+                  maxLength={56}
+                  placeholder="RULE TITLE (E.G. 3 DOWNS ONLY OR 8PT TOUCHDOWNS)"
+                  value={propTitle}
+                  onChange={(e) => {
+                    setPropTitle(e.target.value);
+                    setPropPendingConfig(undefined);
+                    setPropPendingSave(undefined);
+                    setAiRuleStatus(null);
+                  }}
+                  className="sm:col-span-8 bg-[#1D0F26] border-2 border-white px-2.5 py-2 text-[8px] text-white"
+                />
+              </div>
+              <textarea
+                rows={2}
+                maxLength={180}
+                placeholder="DESCRIBE ANY RULE IN PLAIN ENGLISH FOR THE ENGINE..."
+                value={propDesc}
+                onChange={(e) => {
+                  setPropDesc(e.target.value);
+                  setPropPendingConfig(undefined);
+                  setPropPendingSave(undefined);
+                  setAiRuleStatus(null);
+                }}
+                className="w-full bg-[#1D0F26] border-2 border-white px-2.5 py-1.5 text-[8px] text-white resize-none"
+              />
+              {aiRuleStatus && (
+                <div
+                  className={`border px-2 py-1.5 text-[6px] leading-relaxed ${
+                    aiRuleStatus.kind === 'ok'
+                      ? 'border-[#4ADE80]/70 bg-[#122B1E] text-[#4ADE80]'
+                      : 'border-red-400/70 bg-[#2E131B] text-red-200'
+                  }`}
+                >
+                  {aiRuleStatus.text}
+                </div>
+              )}
+              {(propTitle.trim().length > 0 || propDesc.trim().length > 0) && (() => {
+                const hasPreset =
+                  (propPendingConfig && Object.keys(propPendingConfig).length > 0) ||
+                  (propPendingSave && Object.keys(propPendingSave).length > 0);
+                const parsed = hasPreset
+                  ? {
+                      hasRealEffect: true,
+                      summary: `ENGINE MAPPED: ${[
+                        ...(propPendingConfig?.onFieldRules?.summaryLabels ?? []),
+                        ...Object.keys(propPendingConfig ?? {}).filter((k) => k !== 'onFieldRules'),
+                        ...Object.keys(propPendingSave ?? {}),
+                      ]
+                        .join(' · ')
+                        .toUpperCase() || 'ACTIVE RULE'}`,
+                    }
+                  : parseCommissionerRuleEffect(
+                      propTitle || propDesc,
+                      propDesc,
+                      propCategory
+                    );
+                return (
+                  <div
+                    className={`border px-2 py-1 text-[6px] ${
+                      parsed.hasRealEffect
+                        ? 'border-[#4ADE80]/60 bg-[#122B1E] text-[#4ADE80]'
+                        : 'border-[#38BDF8]/60 bg-[#0F1E33] text-[#38BDF8]'
+                    }`}
+                  >
+                    {parsed.hasRealEffect
+                      ? parsed.summary
+                      : 'AUTO-AI TRANSLATION WILL RUN ON SUBMIT TO MAP THIS RULE TO THE ENGINE'}
+                  </div>
+                );
+              })()}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <button
+                  type="button"
+                  disabled={aiRuleLoading || (!propTitle.trim() && !propDesc.trim())}
+                  onClick={() => void handleAiTranslateRule(false)}
+                  className="rb-pixel-btn bg-[#0EA5E9] text-[#0B1E46] py-2 text-[7px] rb-no-text-shadow disabled:opacity-45"
+                >
+                  {aiRuleLoading ? 'AI PARSING...' : 'PREVIEW AI ENGINE'}
+                </button>
+                <button
+                  type="button"
+                  disabled={aiRuleLoading || (!propTitle.trim() && !propDesc.trim())}
+                  onClick={() => void handleSubmitRuleProposal('VOTE')}
+                  className="rb-pixel-btn bg-[#2855FF] text-white py-2 text-[8px] disabled:opacity-45"
+                >
+                  {aiRuleLoading ? 'AI + VOTING...' : 'HOLD OWNER VOTE'}
+                </button>
+                <button
+                  type="button"
+                  disabled={aiRuleLoading || (!propTitle.trim() && !propDesc.trim())}
+                  onClick={() => void handleSubmitRuleProposal('FORCE')}
+                  className="rb-pixel-btn bg-[#C82323] text-white py-2 text-[8px] disabled:opacity-45"
+                >
+                  {aiRuleLoading ? 'AI + FORCING...' : 'FORCE RULE'}
+                </button>
+              </div>
+              {lastVoteBanner && (
+                <div
+                  className={`border-2 p-2 text-[7px] ${
+                    lastVoteBanner.status === 'REJECTED'
+                      ? 'border-red-400 bg-[#2E131B] text-red-200'
+                      : 'border-[#4ADE80] bg-[#122B1E] text-[#4ADE80]'
+                  }`}
+                >
+                  {lastVoteBanner.status}: {lastVoteBanner.title} ({lastVoteBanner.yesVotes}-
+                  {lastVoteBanner.noVotes}
+                  {!lastVoteBanner.forced ? `, NEED ${lastVoteBanner.requiredVotes}` : ' · DECREE'})
+                </div>
+              )}
+            </WireBox>
+
+            {/* TV Partners & Media Revenue Box */}
+            <WireBox
+              title="TV PARTNERS, TIMESLOTS & MEDIA REVENUE"
+              stageBg="#24142E"
+              className="bg-[#182238]/95 border-[#38BDF8] space-y-3"
+            >
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-[8px]">
+                <div className="bg-[#0F172A] border border-white/25 p-2">
+                  <div className="text-[6px] text-white/60">ANNUAL TV DEAL</div>
+                  <div className="text-sm text-[#4ADE80] tabular-nums">
+                    ${calcCommissionerMediaDealM(save).toLocaleString()}M
+                  </div>
+                </div>
+                <div className="bg-[#0F172A] border border-white/25 p-2">
+                  <div className="text-[6px] text-white/60">BANKED REVENUE</div>
+                  <div className="text-sm text-[#E8C14B] tabular-nums">
+                    ${Math.round(cfg.leagueRevenueM ?? 0).toLocaleString()}M
+                  </div>
+                </div>
+                <div className="bg-[#0F172A] border border-white/25 p-2 col-span-2 sm:col-span-1">
+                  <div className="text-[6px] text-white/60">ERA PARTNERS</div>
+                  <div className="text-sm text-[#38BDF8] tabular-nums">
+                    {getCommissionerActiveTvPartners(save).length} / {getCommissionerNetworksForEra(era).length}
+                  </div>
+                </div>
+              </div>
+              <div className="space-y-1">
+                <div className="text-[7px] text-white/80">
+                  SIGN / DROP {era.replace('_', ' ')} BROADCAST PARTNERS (ONLY REAL {era.replace('_', ' ')} NETWORKS):
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {getCommissionerNetworksForEra(era).map((net) => {
+                    const active = getCommissionerActiveTvPartners(save).includes(net);
+                    return (
+                      <button
+                        key={net}
+                        type="button"
+                        onClick={() => {
+                          retroAudio.play('click');
+                          onUpdateSave(toggleCommissionerTvPartner(save, net));
+                        }}
+                        className={`rb-pixel-btn px-2.5 py-1.5 text-[7px] ${
+                          active
+                            ? 'bg-[#38BDF8] text-[#0B1E46] rb-no-text-shadow'
+                            : 'bg-[#111827] text-white/55'
+                        }`}
+                      >
+                        {active ? '✓ ' : '+ '}
+                        {formatNetworkLabel(net)}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+              <label className="block space-y-1 text-[8px]">
+                <div className="flex justify-between">
+                  <span className="text-white">MEDIA RIGHTS MULTIPLIER</span>
+                  <span className="text-[#E8C14B] tabular-nums">
+                    {(cfg.tvDealMultiplier ?? 1).toFixed(2)}X
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={0.75}
+                  max={1.5}
+                  step={0.05}
+                  value={cfg.tvDealMultiplier ?? 1}
+                  onChange={(e) => {
+                    const mult = Number(e.target.value);
+                    onUpdateSave(
+                      updateCommissionerRules(save, {
+                        configPatch: { tvDealMultiplier: mult },
+                        ruleTitle: `TV RIGHTS ESCALATOR: ${mult.toFixed(2)}X`,
+                        ruleSummary: `Broadcast revenue multiplier set to ${mult.toFixed(2)}x.`,
+                      })
+                    );
+                  }}
+                  className="w-full accent-[#38BDF8] cursor-pointer"
+                />
+              </label>
+            </WireBox>
+
             <WireBox
               title="OWNER & COMMISSIONER LEAGUE MEETINGS"
-              stageBg="#392751"
+              stageBg="#24142E"
               className="bg-[#2E1A39]/90 space-y-4"
             >
               <div className="text-[8px] text-[#E8C14B] leading-relaxed">
@@ -1811,136 +2595,87 @@ export const CommissionerHubView: React.FC<CommissionerHubViewProps> = ({
           </div>
 
           <div className="lg:col-span-5 space-y-4">
-            {/* Bring Up New Rule Proposal Box */}
-            <WireBox
-              title="BRING UP NEW RULE (VOTE OR FORCE)"
-              stageBg="#392751"
-              className="bg-[#2E1A39]/90 space-y-3"
-            >
-              <div className="text-[7px] text-white/80">
-                PICK A PRESET OR TYPE ANY CUSTOM RULE. HOLD A REALISTIC TEAM-BY-TEAM VOTE OR FORCE BY DECREE.
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {RULE_PRESETS.map((p) => (
+            {/* Active On-Field Rules Banner */}
+            {cfg.onFieldRules &&
+              (cfg.onFieldRules.forceDown ||
+                cfg.onFieldRules.maxDowns ||
+                cfg.onFieldRules.retryOnFail ||
+                cfg.onFieldRules.noPunts ||
+                cfg.onFieldRules.noFieldGoals ||
+                cfg.onFieldRules.noTurnovers ||
+                cfg.onFieldRules.noSacks ||
+                cfg.onFieldRules.playStyleBan ||
+                cfg.onFieldRules.redZoneStart ||
+                cfg.onFieldRules.offenseDelta ||
+                cfg.onFieldRules.defenseDelta ||
+                cfg.onFieldRules.mercyRuleDiff ||
+                cfg.onFieldRules.alwaysGoForTwo ||
+                cfg.onFieldRules.pointsPerTd ||
+                cfg.onFieldRules.pointsPerFg ||
+                cfg.onFieldRules.startingYardLine) && (
+                <WireBox
+                  title="ACTIVE ON-FIELD RULES (LIVE + GAMECAST)"
+                  stageBg="#24142E"
+                  className="bg-[#122B1E] border-[#4ADE80] space-y-2"
+                >
+                  <div className="flex flex-wrap gap-1.5">
+                    {(cfg.onFieldRules.summaryLabels && cfg.onFieldRules.summaryLabels.length > 0
+                      ? cfg.onFieldRules.summaryLabels
+                      : [
+                          cfg.onFieldRules.forceDown
+                            ? `EVERY PLAY ${cfg.onFieldRules.forceDown}TH & ${cfg.onFieldRules.forceYardsToGo ?? 10}`
+                            : null,
+                          cfg.onFieldRules.maxDowns ? `${cfg.onFieldRules.maxDowns} DOWNS MAX` : null,
+                          cfg.onFieldRules.retryOnFail ? 'RETRY ON FAIL' : null,
+                          cfg.onFieldRules.noPunts ? 'NO PUNTS' : null,
+                          cfg.onFieldRules.noFieldGoals ? 'NO FGs' : null,
+                          cfg.onFieldRules.noTurnovers ? 'NO TURNOVERS' : null,
+                          cfg.onFieldRules.noSacks ? 'NO SACKS' : null,
+                          cfg.onFieldRules.playStyleBan === 'NO_PASS' ? 'RUN ONLY (NO PASS)' : null,
+                          cfg.onFieldRules.playStyleBan === 'NO_RUSH' ? 'PASS ONLY (NO RUN)' : null,
+                          cfg.onFieldRules.redZoneStart ? 'RED ZONE DRIVES' : null,
+                          cfg.onFieldRules.pointsPerTd ? `${cfg.onFieldRules.pointsPerTd}PT TD` : null,
+                          cfg.onFieldRules.pointsPerFg ? `${cfg.onFieldRules.pointsPerFg}PT FG` : null,
+                          cfg.onFieldRules.mercyRuleDiff
+                            ? `MERCY ${cfg.onFieldRules.mercyRuleDiff}+`
+                            : null,
+                          cfg.onFieldRules.startingYardLine
+                            ? `START YD ${cfg.onFieldRules.startingYardLine}`
+                            : null,
+                          cfg.onFieldRules.offenseDelta
+                            ? `OFF ${cfg.onFieldRules.offenseDelta > 0 ? '+' : ''}${cfg.onFieldRules.offenseDelta}`
+                            : null,
+                          cfg.onFieldRules.defenseDelta
+                            ? `DEF ${cfg.onFieldRules.defenseDelta > 0 ? '+' : ''}${cfg.onFieldRules.defenseDelta}`
+                            : null,
+                        ].filter(Boolean)
+                    ).map((lbl) => (
+                      <span
+                        key={String(lbl)}
+                        className="px-2 py-1 bg-[#1A422D] border border-[#4ADE80] text-[#4ADE80] text-[7px]"
+                      >
+                        {lbl}
+                      </span>
+                    ))}
+                  </div>
                   <button
-                    key={p.title}
                     type="button"
                     onClick={() => {
                       retroAudio.play('click');
-                      setPropCategory(p.category);
-                      setPropTitle(p.title);
-                      setPropDesc(p.description);
-                      setPropPendingConfig(p.configPatch);
-                      setPropPendingSave(p.savePatch);
+                      onUpdateSave(clearCommissionerOnFieldRules(save));
                     }}
-                    className="px-2 py-1 border border-[#38BDF8]/60 bg-[#1D0F26] text-[#38BDF8] text-[6px] hover:border-[#E8C14B]"
+                    className="rb-pixel-btn bg-[#7F1D1D] text-white w-full py-1.5 text-[7px]"
                   >
-                    {p.title.slice(0, 22)}
+                    CLEAR ON-FIELD RULES
                   </button>
-                ))}
-              </div>
-              <select
-                value={propCategory}
-                onChange={(e) => setPropCategory(e.target.value as CommissionerRuleCategory)}
-                className="w-full bg-[#1D0F26] border-2 border-white px-2.5 py-1.5 text-[8px] text-[#E8C14B]"
-              >
-                <option value="KICKOFF">CATEGORY: KICKOFF / TOUCHBACK</option>
-                <option value="PLAYOFFS">CATEGORY: PLAYOFFS</option>
-                <option value="DRAFT">CATEGORY: DRAFT</option>
-                <option value="STRENGTH">CATEGORY: TEAM STRENGTH / PARITY</option>
-                <option value="FRONT_OFFICE">CATEGORY: FRONT OFFICE / CAP</option>
-                <option value="SCORING">CATEGORY: SCORING / PAT</option>
-                <option value="CUSTOM">CATEGORY: CUSTOM RULE</option>
-              </select>
-              <input
-                type="text"
-                maxLength={56}
-                placeholder="RULE TITLE (E.G. 4TH DOWN OVERTIME)"
-                value={propTitle}
-                onChange={(e) => {
-                  setPropTitle(e.target.value);
-                  setPropPendingConfig(undefined);
-                  setPropPendingSave(undefined);
-                }}
-                className="w-full bg-[#1D0F26] border-2 border-white px-2.5 py-2 text-[8px] text-white"
-              />
-              <textarea
-                rows={2}
-                maxLength={180}
-                placeholder="DESCRIPTION OF HOW THIS RULE AFFECTS THE LEAGUE..."
-                value={propDesc}
-                onChange={(e) => setPropDesc(e.target.value)}
-                className="w-full bg-[#1D0F26] border-2 border-white px-2.5 py-1.5 text-[8px] text-white resize-none"
-              />
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  disabled={!propTitle.trim()}
-                  onClick={() => {
-                    const res = voteOnCommissionerRule(save, {
-                      category: propCategory,
-                      title: propTitle,
-                      description: propDesc,
-                      configPatch: propPendingConfig,
-                      savePatch: propPendingSave,
-                    });
-                    onUpdateSave(res.save);
-                    setLastVoteBanner(res.proposal);
-                    setExpandedProposalId(res.proposal.id);
-                    retroAudio.play(res.proposal.status === 'PASSED' ? 'success' : 'error');
-                    setPropTitle('');
-                    setPropDesc('');
-                    setPropPendingConfig(undefined);
-                    setPropPendingSave(undefined);
-                  }}
-                  className="rb-pixel-btn bg-[#2855FF] text-white py-2 text-[8px] disabled:opacity-45"
-                >
-                  HOLD OWNER VOTE
-                </button>
-                <button
-                  type="button"
-                  disabled={!propTitle.trim()}
-                  onClick={() => {
-                    const res = forceCommissionerRule(save, {
-                      category: propCategory,
-                      title: propTitle,
-                      description: propDesc,
-                      configPatch: propPendingConfig,
-                      savePatch: propPendingSave,
-                    });
-                    onUpdateSave(res.save);
-                    setLastVoteBanner(res.proposal);
-                    retroAudio.play('success');
-                    setPropTitle('');
-                    setPropDesc('');
-                    setPropPendingConfig(undefined);
-                    setPropPendingSave(undefined);
-                  }}
-                  className="rb-pixel-btn bg-[#C82323] text-white py-2 text-[8px] disabled:opacity-45"
-                >
-                  FORCE RULE
-                </button>
-              </div>
-              {lastVoteBanner && (
-                <div
-                  className={`border-2 p-2 text-[7px] ${
-                    lastVoteBanner.status === 'REJECTED'
-                      ? 'border-red-400 bg-[#2E131B] text-red-200'
-                      : 'border-[#4ADE80] bg-[#122B1E] text-[#4ADE80]'
-                  }`}
-                >
-                  {lastVoteBanner.status}: {lastVoteBanner.title} ({lastVoteBanner.yesVotes}-
-                  {lastVoteBanner.noVotes}
-                  {!lastVoteBanner.forced ? `, NEED ${lastVoteBanner.requiredVotes}` : ' · DECREE'})
-                </div>
+                </WireBox>
               )}
-            </WireBox>
 
             {/* Rule Vote Ballots History */}
             {(cfg.ruleProposals ?? []).length > 0 && (
               <WireBox
                 title="RECENT PROPOSALS & OWNER BALLOTS"
-                stageBg="#392751"
+                stageBg="#24142E"
                 className="bg-[#2E1A39]/90 space-y-2 max-h-64 overflow-y-auto"
               >
                 {(cfg.ruleProposals ?? []).map((pr) => (
@@ -1952,15 +2687,45 @@ export const CommissionerHubView: React.FC<CommissionerHubViewProps> = ({
                             ? 'text-[#4ADE80]'
                             : pr.status === 'FORCED'
                               ? 'text-[#E8C14B]'
-                              : 'text-red-400'
+                              : pr.status === 'REPEALED'
+                                ? 'text-white/50 line-through'
+                                : 'text-red-400'
                         }
                       >
                         {pr.status} · {pr.title}
                       </span>
-                      <span className="tabular-nums text-white/75 shrink-0">
-                        {pr.yesVotes}-{pr.noVotes}
-                      </span>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <span className="tabular-nums text-white/75">
+                          {pr.yesVotes}-{pr.noVotes}
+                        </span>
+                        {(pr.status === 'PASSED' || pr.status === 'FORCED') && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const res = repealCommissionerRule(save, pr.id);
+                              if (res.repealed) {
+                                onUpdateSave(res.save);
+                                setLastVoteBanner(res.repealed);
+                                retroAudio.play('click');
+                              }
+                            }}
+                            className="px-1.5 py-0.5 bg-[#7F1D1D] border border-red-400 text-white text-[6px] hover:bg-[#991B1B]"
+                          >
+                            REPEAL
+                          </button>
+                        )}
+                      </div>
                     </div>
+                    {pr.appliedEffectSummary && (
+                      <div className="text-[6px] text-[#38BDF8]">
+                        {pr.appliedEffectSummary}
+                      </div>
+                    )}
+                    {pr.status === 'REPEALED' && (
+                      <div className="text-[6px] text-white/50">
+                        UNDONE S{pr.repealedAtSeason ?? pr.season} WK {pr.repealedAtWeek ?? pr.week}
+                      </div>
+                    )}
                     {pr.ballots.length > 0 && (
                       <button
                         type="button"
@@ -1995,9 +2760,21 @@ export const CommissionerHubView: React.FC<CommissionerHubViewProps> = ({
 
             <WireBox
               title="MEETING MINUTES & PASSED RULES"
-              stageBg="#392751"
+              stageBg="#24142E"
               className="bg-[#2E1A39]/90 space-y-2.5 max-h-[50vh] overflow-y-auto"
             >
+              <button
+                type="button"
+                onClick={() => {
+                  const next = resetCommissionerRulesToDefault(save);
+                  onUpdateSave(next);
+                  setLastVoteBanner(null);
+                  retroAudio.play('click');
+                }}
+                className="rb-pixel-btn w-full py-1.5 bg-[#4A325A] border-white/70 text-[#E8C14B] text-[7px] hover:bg-[#5E3F72]"
+              >
+                UNDO / RESET ALL RULES TO DEFAULT
+              </button>
               {(cfg.rulesLog ?? []).map((r) => (
                 <div key={r.id} className="border-2 border-white/25 bg-[#1D0F26] p-2.5 space-y-1">
                   <div className="text-[8px] text-[#E8C14B]">
@@ -2008,6 +2785,636 @@ export const CommissionerHubView: React.FC<CommissionerHubViewProps> = ({
                   </div>
                 </div>
               ))}
+            </WireBox>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 4: DRAFT, LOTTERY ODDS, FREE AGENCY & TRADES */}
+      {commTab === 'TRANSACTIONS' && (() => {
+        const faPool =
+          cfg.freeAgentPool && cfg.freeAgentPool.length > 0
+            ? cfg.freeAgentPool
+            : generateCommissionerFreeAgents(save);
+        const unsignedFas = faPool.filter((f) => !f.signedByTeamId);
+        const signedFas = faPool.filter((f) => Boolean(f.signedByTeamId));
+        const tradeList = cfg.tradeQueue ?? [];
+        const teamAId = customTradeTeamA || eraTeamsPool[0]?.id || '';
+        const teamBId = customTradeTeamB || eraTeamsPool[1]?.id || eraTeamsPool[0]?.id || '';
+        const draftState = cfg.draftState;
+
+        return (
+          <div className="max-w-[1180px] w-full mx-auto grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+            {/* LEFT: DRAFT LOTTERY ODDS & DRAFT BOARD */}
+            <div className="lg:col-span-6 space-y-4">
+              <WireBox
+                title="DRAFT LOTTERY & ODDS EDITOR"
+                stageBg="#24142E"
+                className="bg-[#2E1A39]/90 space-y-3"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[7px] text-white/80">
+                  <span>
+                    ORDER: <b className="text-[#E8C14B]">{cfg.draftOrderMode ?? 'WORST_FIRST'}</b> · ROUNDS:{' '}
+                    <b className="text-[#38BDF8]">{cfg.draftRounds ?? 7}</b> · CLASS:{' '}
+                    <b className="text-[#4ADE80]">{cfg.draftTalentVariance ?? 'BALANCED'}</b>
+                  </span>
+                  <span>
+                    PICK TRADING: {cfg.draftPickTradingEnabled !== false ? 'ON' : 'LOCKED'}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-4 gap-1.5">
+                  {(
+                    [
+                      { id: 'BALANCED', label: 'BALANCED' },
+                      { id: 'STEEP_BOTTOM', label: 'STEEP' },
+                      { id: 'NBA_FLAT', label: 'FLAT 14%' },
+                      { id: 'CUSTOM', label: 'CUSTOM' },
+                    ] as const
+                  ).map((preset) => (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => {
+                        retroAudio.play('click');
+                        onUpdateSave(setCommissionerLotteryWeightingMode(save, preset.id));
+                      }}
+                      className={`rb-pixel-btn py-1.5 text-[6px] ${
+                        (cfg.lotteryWeightingMode ?? 'BALANCED') === preset.id
+                          ? 'bg-[#E8C14B] text-[#0B1E46] rb-no-text-shadow'
+                          : 'bg-[#1D0F26] text-white'
+                      }`}
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="space-y-1.5 max-h-64 overflow-y-auto pr-1">
+                  {draftPreview.lotteryTeams.map((lt) => (
+                    <div
+                      key={lt.team.id}
+                      className="border border-white/20 bg-[#1D0F26] px-2.5 py-1.5 flex items-center justify-between gap-2 text-[7px]"
+                    >
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span className="text-white/60 w-4">#{lt.seedRank}</span>
+                        <TeamLogo team={lt.team} size="xs" />
+                        <span className="truncate">{lt.team.shortName}</span>
+                        <span className="text-white/55 text-[6px] tabular-nums">
+                          ({lt.wins}-{lt.losses})
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            retroAudio.play('click');
+                            onUpdateSave(setCommissionerTeamLotteryOdds(save, lt.team.id, lt.weight - 2));
+                          }}
+                          className="px-1.5 py-0.5 border border-white/40 bg-[#2E1A39] text-white"
+                        >
+                          -
+                        </button>
+                        <input
+                          type="range"
+                          min={1}
+                          max={60}
+                          value={lt.weight}
+                          onChange={(e) =>
+                            onUpdateSave(
+                              setCommissionerTeamLotteryOdds(save, lt.team.id, Number(e.target.value))
+                            )
+                          }
+                          className="w-16 accent-[#E8C14B] cursor-pointer"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            retroAudio.play('click');
+                            onUpdateSave(setCommissionerTeamLotteryOdds(save, lt.team.id, lt.weight + 2));
+                          }}
+                          className="px-1.5 py-0.5 border border-white/40 bg-[#2E1A39] text-white"
+                        >
+                          +
+                        </button>
+                        <span className="w-12 text-right text-[#E8C14B] tabular-nums font-bold">
+                          {lt.oddsPct.toFixed(1)}%
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="grid grid-cols-2 gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      retroAudio.play('starrating');
+                      onUpdateSave(runCommissionerDraftLottery(save));
+                    }}
+                    className="rb-pixel-btn bg-[#2855FF] text-white py-2 text-[7px]"
+                  >
+                    RUN DRAFT LOTTERY ▶
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      retroAudio.play('success');
+                      onUpdateSave(runCommissionerDraft(save));
+                    }}
+                    className="rb-pixel-btn bg-[#39B44A] text-[#E8C14B] py-2 text-[7px] rb-no-text-shadow"
+                  >
+                    RUN SEASON DRAFT ▶
+                  </button>
+                </div>
+
+                {draftState?.ranLottery && draftState.lotteryOrderTeamIds.length > 0 && (
+                  <div className="border border-[#38BDF8]/60 bg-[#0F1E33] p-2 space-y-1 text-[7px]">
+                    <div className="text-[#38BDF8] font-bold">
+                      S{draftState.season} LOCKED LOTTERY ORDER (TOP 6):
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {draftState.lotteryOrderTeamIds.slice(0, 6).map((tid, idx) => {
+                        const t = getTeamByIdForEra(tid, era, save.selectedState);
+                        return (
+                          <span
+                            key={tid}
+                            className="px-1.5 py-0.5 bg-[#1D0F26] border border-white/25 text-white"
+                          >
+                            #{idx + 1} {t.shortName}
+                          </span>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </WireBox>
+
+              <WireBox
+                title={
+                  draftState?.draftExecuted
+                    ? `S${draftState.season} DRAFT RESULTS (${draftState.picks.length} PICKS)`
+                    : 'PROJECTED ROUND 1 DRAFT ORDER'
+                }
+                stageBg="#24142E"
+                className="bg-[#2E1A39]/90 space-y-1.5 max-h-72 overflow-y-auto"
+              >
+                {draftState?.draftExecuted && draftState.picks.length > 0
+                  ? draftState.picks.slice(0, 48).map((pk) => {
+                      const t = getTeamByIdForEra(pk.teamId, era, save.selectedState);
+                      return (
+                        <div
+                          key={`pk_${pk.pickNumber}`}
+                          className="border border-white/20 bg-[#1D0F26] px-2.5 py-1.5 flex items-center justify-between gap-2 text-[7px]"
+                        >
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <span className="text-[#E8C14B] w-8 shrink-0">
+                              R{pk.round}#{pk.pickNumber}
+                            </span>
+                            <TeamLogo team={t} size="xs" />
+                            <span className="truncate text-white">
+                              {t.shortName}: <b className="text-[#38BDF8]">{pk.position}</b> {pk.playerName}
+                            </span>
+                          </div>
+                          <span className="text-[#4ADE80] tabular-nums shrink-0">
+                            {pk.starRating}★
+                          </span>
+                        </div>
+                      );
+                    })
+                  : draftPreview.fullDraftOrder.map((slot) => (
+                      <div
+                        key={`ord_${slot.pick}_${slot.team.id}`}
+                        className="border border-white/15 bg-[#1D0F26] px-2.5 py-1 flex items-center justify-between gap-2 text-[7px]"
+                      >
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span className="text-[#E8C14B] w-6">#{slot.pick}</span>
+                          <TeamLogo team={slot.team} size="xs" />
+                          <span className="truncate">{slot.team.name.toUpperCase()}</span>
+                        </div>
+                        <span className="text-white/70 tabular-nums shrink-0">
+                          {slot.wins}-{slot.losses}
+                          {slot.isLottery ? ' · LOT' : ''}
+                        </span>
+                      </div>
+                    ))}
+              </WireBox>
+            </div>
+
+            {/* RIGHT: FREE AGENCY / TRANSFER PORTAL + TRADE DESK */}
+            <div className="lg:col-span-6 space-y-4">
+              <WireBox
+                title={
+                  era === 'COLLEGE'
+                    ? `TRANSFER PORTAL (${unsignedFas.length} OPEN)`
+                    : `FREE AGENCY POOL (${unsignedFas.length} AVAILABLE)`
+                }
+                stageBg="#24142E"
+                className="bg-[#2E1A39]/90 space-y-2.5"
+              >
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      retroAudio.play('success');
+                      onUpdateSave(simCommissionerFreeAgencyWave(save));
+                    }}
+                    className="rb-pixel-btn bg-[#39B44A] text-white px-3 py-1.5 text-[7px]"
+                  >
+                    SIM FA WAVE (TOP 4) ▶
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      retroAudio.play('click');
+                      onUpdateSave({
+                        ...save,
+                        commissionerConfig: {
+                          ...cfg,
+                          freeAgentPool: generateCommissionerFreeAgents(save),
+                        },
+                      });
+                    }}
+                    className="rb-pixel-btn bg-[#2855FF] text-white px-3 py-1.5 text-[7px]"
+                  >
+                    REFRESH POOL
+                  </button>
+                </div>
+
+                <div className="space-y-1.5 max-h-60 overflow-y-auto pr-1">
+                  {faPool.slice(0, 14).map((fa) => {
+                    const selectedTeam =
+                      faTargetTeams[fa.id] || fa.bestFitTeamId || eraTeamsPool[0]?.id || save.teamId;
+                    const signedTeam = fa.signedByTeamId
+                      ? getTeamByIdForEra(fa.signedByTeamId, era, save.selectedState)
+                      : null;
+                    return (
+                      <div
+                        key={fa.id}
+                        className="border border-white/20 bg-[#1D0F26] px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[7px]"
+                      >
+                        <div className="min-w-0">
+                          <div className="text-white truncate">
+                            <b className="text-[#38BDF8] mr-1">{fa.position}</b>
+                            {fa.name.toUpperCase()} · <span className="text-[#E8C14B]">{fa.starRating}★</span>
+                          </div>
+                          <div className="text-[6px] text-white/60">
+                            AGE {fa.age}
+                            {era !== 'HIGH_SCHOOL' ? ` · ASKING $${fa.askingSalaryM}M` : ''}
+                          </div>
+                        </div>
+
+                        {signedTeam ? (
+                          <span className="text-[#4ADE80] border border-[#4ADE80]/50 px-2 py-0.5 text-[6px]">
+                            SIGNED: {signedTeam.shortName}
+                          </span>
+                        ) : (
+                          <div className="flex items-center gap-1 shrink-0">
+                            <select
+                              value={selectedTeam}
+                              onChange={(e) =>
+                                setFaTargetTeams((prev) => ({
+                                  ...prev,
+                                  [fa.id]: e.target.value,
+                                }))
+                              }
+                              className="bg-[#120919] border border-white/40 px-1.5 py-1 text-[6px] text-[#E8C14B]"
+                            >
+                              {eraTeamsPool.slice(0, 36).map((t) => (
+                                <option key={t.id} value={t.id}>
+                                  {t.shortName}
+                                </option>
+                              ))}
+                            </select>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                retroAudio.play('success');
+                                const seeded =
+                                  cfg.freeAgentPool && cfg.freeAgentPool.length > 0
+                                    ? save
+                                    : {
+                                        ...save,
+                                        commissionerConfig: { ...cfg, freeAgentPool: faPool },
+                                      };
+                                onUpdateSave(signCommissionerFreeAgent(seeded, fa.id, selectedTeam));
+                              }}
+                              className="rb-pixel-btn bg-[#E8C14B] text-[#0B1E46] px-2 py-1 text-[6px] rb-no-text-shadow"
+                            >
+                              SIGN ▶
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+                {signedFas.length > 0 && (
+                  <div className="text-[6px] text-[#4ADE80]">
+                    {signedFas.length} SIGNINGS COMPLETED THIS WINDOW
+                  </div>
+                )}
+              </WireBox>
+
+              <WireBox
+                title="LEAGUE TRADE DESK (APPROVE / VETO / FORCE)"
+                stageBg="#24142E"
+                className="bg-[#2E1A39]/90 space-y-3"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      retroAudio.play('click');
+                      onUpdateSave(generateCommissionerTradeRumors(save, 3));
+                    }}
+                    className="rb-pixel-btn bg-[#2855FF] text-white px-3 py-1.5 text-[7px]"
+                  >
+                    FIND TRADE RUMORS ▶
+                  </button>
+                  <span className="text-[6px] text-white/70">
+                    PENDING: {tradeList.filter((t) => t.status === 'PENDING').length}
+                  </span>
+                </div>
+
+                {/* Custom Trade Builder */}
+                <div className="border border-white/25 bg-[#190D22] p-2.5 space-y-2 text-[7px]">
+                  <div className="text-[#E8C14B]">PROPOSE / FORCE CUSTOM TRADE</div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <select
+                      value={teamAId}
+                      onChange={(e) => setCustomTradeTeamA(e.target.value)}
+                      className="bg-[#120919] border border-white/40 px-1.5 py-1 text-[7px] text-white"
+                    >
+                      {eraTeamsPool.slice(0, 36).map((t) => (
+                        <option key={`ta_${t.id}`} value={t.id}>
+                          {t.shortName}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      value={teamBId}
+                      onChange={(e) => setCustomTradeTeamB(e.target.value)}
+                      className="bg-[#120919] border border-white/40 px-1.5 py-1 text-[7px] text-white"
+                    >
+                      {eraTeamsPool.slice(0, 36).map((t) => (
+                        <option key={`tb_${t.id}`} value={t.id}>
+                          {t.shortName}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      type="text"
+                      value={customTradeGivesA}
+                      onChange={(e) => setCustomTradeGivesA(e.target.value)}
+                      placeholder="TEAM A SENDS"
+                      className="bg-[#120919] border border-white/30 px-2 py-1 text-[6px] text-[#38BDF8]"
+                    />
+                    <input
+                      type="text"
+                      value={customTradeGivesB}
+                      onChange={(e) => setCustomTradeGivesB(e.target.value)}
+                      placeholder="TEAM B SENDS"
+                      className="bg-[#120919] border border-white/30 px-2 py-1 text-[6px] text-[#4ADE80]"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    disabled={!teamAId || !teamBId || teamAId === teamBId}
+                    onClick={() => {
+                      retroAudio.play('success');
+                      onUpdateSave(
+                        proposeCustomCommissionerTrade(save, {
+                          teamAId,
+                          teamBId,
+                          teamAGives: customTradeGivesA,
+                          teamBGives: customTradeGivesB,
+                          autoApprove: true,
+                        })
+                      );
+                    }}
+                    className="rb-pixel-btn bg-[#E8C14B] text-[#0B1E46] w-full py-1.5 text-[7px] rb-no-text-shadow disabled:opacity-45"
+                  >
+                    EXECUTE COMMISSIONER TRADE ▶
+                  </button>
+                </div>
+
+                {/* Trade Rumors Queue */}
+                <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
+                  {tradeList.length === 0 ? (
+                    <div className="text-[7px] text-white/65 text-center py-3">
+                      NO ACTIVE TRADES. CLICK &quot;FIND TRADE RUMORS&quot; ABOVE.
+                    </div>
+                  ) : (
+                    tradeList.map((tr) => {
+                      const tA = getTeamByIdForEra(tr.teamAId, era, save.selectedState);
+                      const tB = getTeamByIdForEra(tr.teamBId, era, save.selectedState);
+                      return (
+                        <div
+                          key={tr.id}
+                          className="border border-white/25 bg-[#1D0F26] p-2 space-y-1.5 text-[7px]"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[#E8C14B]">
+                              {tA.shortName} ↔ {tB.shortName}
+                            </span>
+                            <span
+                              className={
+                                tr.status === 'APPROVED'
+                                  ? 'text-[#4ADE80]'
+                                  : tr.status === 'VETOED'
+                                    ? 'text-red-400'
+                                    : 'text-[#38BDF8]'
+                              }
+                            >
+                              {tr.status}
+                            </span>
+                          </div>
+                          <div className="text-[6px] text-white/85">
+                            {tA.shortName} SENDS: <b className="text-[#38BDF8]">{tr.teamAGives}</b> ·{' '}
+                            {tB.shortName} SENDS: <b className="text-[#4ADE80]">{tr.teamBGives}</b>
+                          </div>
+                          {tr.status === 'PENDING' && (
+                            <div className="grid grid-cols-3 gap-1">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  retroAudio.play('success');
+                                  onUpdateSave(actOnCommissionerTrade(save, tr.id, 'APPROVE'));
+                                }}
+                                className="rb-pixel-btn bg-[#39B44A] text-white py-1 text-[6px]"
+                              >
+                                APPROVE
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  retroAudio.play('error');
+                                  onUpdateSave(actOnCommissionerTrade(save, tr.id, 'VETO'));
+                                }}
+                                className="rb-pixel-btn bg-[#C82323] text-white py-1 text-[6px]"
+                              >
+                                VETO
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  retroAudio.play('click');
+                                  onUpdateSave(actOnCommissionerTrade(save, tr.id, 'FORCE_BLOCKBUSTER'));
+                                }}
+                                className="rb-pixel-btn bg-[#7C3AED] text-white py-1 text-[6px]"
+                              >
+                                FORCE DEAL
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              </WireBox>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* TAB 5: COMMISSIONER LEGACY & HOF */}
+      {commTab === 'LEGACY' && (
+        <div className="max-w-[1180px] w-full mx-auto grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+          <div className="lg:col-span-5 space-y-4">
+            <WireBox
+              title="COMMISSIONER HALL OF FAME RESUME"
+              stageBg="#24142E"
+              className="bg-[#2E1A39]/90 space-y-3"
+            >
+              <div className="bg-[#1B0F24] border-2 border-[#E8C14B] p-3 flex items-center justify-between gap-3">
+                <div>
+                  <div className="text-[7px] text-[#38BDF8]">COMMISSIONER LEGACY SCORE</div>
+                  <div className="text-2xl text-[#E8C14B] rb-shadow tabular-nums">
+                    {legacySummary.legacyScore.toLocaleString()}
+                  </div>
+                  <div className="text-[8px] text-[#4ADE80] mt-0.5">{legacySummary.hofVerdict}</div>
+                </div>
+                <div className="text-right">
+                  <div className="text-[7px] text-white/65">HOF TRACK</div>
+                  <div className="text-xl text-white tabular-nums">{legacySummary.hofPct}%</div>
+                </div>
+              </div>
+
+              <div className="space-y-1 text-[7px]">
+                <div className="flex justify-between">
+                  <span className="text-white/80">CANTON COMMISSIONER PROGRESS</span>
+                  <span className="text-[#E8C14B] tabular-nums">{legacySummary.hofPct}%</span>
+                </div>
+                <div className="w-full h-3 bg-[#120918] border border-white/40 overflow-hidden">
+                  <div
+                    className="h-full bg-[#E8C14B]"
+                    style={{ width: `${legacySummary.hofPct}%` }}
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-1 text-[7px]">
+                <div className="flex justify-between">
+                  <span className="text-white/80">OWNER &amp; FAN APPROVAL RATING</span>
+                  <span className="text-[#38BDF8] tabular-nums">{legacySummary.approvalRating}%</span>
+                </div>
+                <div className="w-full h-3 bg-[#120918] border border-white/40 overflow-hidden">
+                  <div
+                    className={`h-full ${
+                      legacySummary.approvalRating >= 65
+                        ? 'bg-[#39B44A]'
+                        : legacySummary.approvalRating >= 40
+                          ? 'bg-[#F59E0B]'
+                          : 'bg-[#EF4444]'
+                    }`}
+                    style={{ width: `${legacySummary.approvalRating}%` }}
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2 text-[7px]">
+                {[
+                  { label: 'SEASONS GOVERNED', val: legacySummary.seasonsGoverned },
+                  { label: 'CHAMPIONS CROWNED', val: legacySummary.championsCrowned },
+                  { label: 'RULES PASSED / FORCED', val: `${legacySummary.rulesPassed} / ${legacySummary.rulesForced}` },
+                  { label: 'WIRE CASES RULED', val: legacySummary.decisionsResolved },
+                  { label: 'LIVE WATCHED / REFFED', val: `${legacySummary.gamesWatchedLive} / ${legacySummary.gamesReffed}` },
+                  { label: 'DRAFTS / LOTTERIES', val: `${legacySummary.draftsRun} / ${legacySummary.lotteriesRun}` },
+                  { label: 'TRADES / FA SIGNED', val: `${legacySummary.tradesHandled} / ${legacySummary.fasSigned}` },
+                  { label: 'BANKED REVENUE', val: `$${legacySummary.totalRevenueM.toLocaleString()}M` },
+                ].map((stat) => (
+                  <div
+                    key={stat.label}
+                    className="border border-white/20 bg-[#1D0F26] px-2.5 py-2"
+                  >
+                    <div className="text-[6px] text-white/60">{stat.label}</div>
+                    <div className="text-[9px] text-[#E8C14B] tabular-nums mt-0.5">{stat.val}</div>
+                  </div>
+                ))}
+              </div>
+            </WireBox>
+          </div>
+
+          <div className="lg:col-span-7 space-y-4">
+            <WireBox
+              title="COMMISSIONER MILESTONE PLAQUES"
+              stageBg="#24142E"
+              className="bg-[#2E1A39]/90"
+            >
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                {legacySummary.trophyCase.map((tr) => (
+                  <div
+                    key={tr.id}
+                    className={`border-2 p-3 space-y-1 ${
+                      tr.earned
+                        ? 'bg-[#122B1E] border-[#E8C14B]'
+                        : 'bg-[#1A0E24] border-white/25 opacity-60'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between text-[6px]">
+                      <span className="text-[#38BDF8]">{tr.eraTag}</span>
+                      <span className={tr.earned ? 'text-[#4ADE80]' : 'text-white/50'}>
+                        {tr.earned ? 'EARNED ★' : 'LOCKED'}
+                      </span>
+                    </div>
+                    <div className="text-[9px] text-[#E8C14B]">{tr.label}</div>
+                    <div className="text-[7px] text-white/80 normal-case">{tr.detail}</div>
+                  </div>
+                ))}
+              </div>
+            </WireBox>
+
+            <WireBox
+              title="SEASON CHAMPION VAULT"
+              stageBg="#24142E"
+              className="bg-[#2E1A39]/90 space-y-2"
+            >
+              {(save.history ?? []).length === 0 ? (
+                <div className="text-[8px] text-white/70 py-3">
+                  FINISH SEASON {save.seasonNumber} PLAYOFFS TO RECORD YOUR FIRST CHAMPIONSHIP ERA IN THE VAULT.
+                </div>
+              ) : (
+                (save.history ?? []).map((h) => {
+                  const t = getTeamByIdForEra(h.teamId || save.teamId, era, save.selectedState);
+                  return (
+                    <div
+                      key={`leg_hist_${h.seasonNumber}`}
+                      className="border border-white/25 bg-[#1D0F26] px-3 py-2 flex items-center justify-between gap-2 text-[8px]"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="text-[#E8C14B] shrink-0">S{h.seasonNumber}</span>
+                        <TeamLogo team={t} size="xs" />
+                        <span className="truncate">{h.teamName.toUpperCase()}</span>
+                      </div>
+                      <span className="text-[#4ADE80] tabular-nums shrink-0">
+                        {h.wins ?? 0}-{h.losses ?? 0} · {(h.awards?.[0] || h.finish || 'CHAMPION').toUpperCase()}
+                      </span>
+                    </div>
+                  );
+                })
+              )}
             </WireBox>
           </div>
         </div>
@@ -2198,6 +3605,158 @@ export const CommissionerHubView: React.FC<CommissionerHubViewProps> = ({
                 >
                   FINALIZE &amp; UPDATE STATS
                 </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+      {/* INTERACTIVE LIVE GAMECAST MODAL */}
+      {gamecastTarget && (() => {
+        const homeT = getTeamByIdForEra(gamecastTarget.fixture.homeTeamId, era, save.selectedState);
+        const awayT = getTeamByIdForEra(gamecastTarget.fixture.awayTeamId, era, save.selectedState);
+        const safeNet = sanitizeCommissionerFixtureNetwork(gamecastTarget.fixture.network, era);
+        return (
+          <GamecastModal
+            mode="COMMISSIONER"
+            homeTeam={homeT}
+            awayTeam={awayT}
+            homeRatings={overrides[homeT.id]}
+            awayRatings={overrides[awayT.id]}
+            quarterMinutes={save.quarterLength}
+            weekLabel={
+              gamecastTarget.playoffMatchId
+                ? 'PLAYOFFS'
+                : `WEEK ${save.week}${gamecastTarget.fixture.kickoffTime ? ` · ${gamecastTarget.fixture.kickoffTime}` : ''}`
+            }
+            onFieldRules={cfg.onFieldRules}
+            scoringBoostPct={cfg.scoringBoostPct ?? 0}
+            networkLabel={formatNetworkLabel(safeNet)}
+            chatterItems={cfg.teamChatter ?? []}
+            onClose={() => setGamecastTarget(null)}
+            onJumpIn={(opts) =>
+              handleLaunchWatchGame(
+                { ...gamecastTarget.fixture, network: safeNet },
+                gamecastTarget.playoffMatchId,
+                Boolean(opts?.openRef)
+              )
+            }
+            onSaveFinal={(awayPts, homePts) => {
+              const updated = gamecastTarget.playoffMatchId
+                ? recordCommissionerPlayoffMatchResult(
+                    save,
+                    gamecastTarget.playoffMatchId,
+                    awayPts,
+                    homePts
+                  )
+                : forceCommissionerGameOutcome(save, gamecastTarget.fixture.id, awayPts, homePts);
+              onUpdateSave(updated);
+              const savedFix = gamecastTarget.playoffMatchId
+                ? null
+                : (updated.commissionerFixtures ?? []).find((f) => f.id === gamecastTarget.fixture.id) ?? null;
+              if (savedFix) {
+                setLastSimFinalBanner({
+                  fixture: savedFix,
+                  headline: `FINAL: ${awayT.shortName} ${awayPts} — ${homeT.shortName} ${homePts}`,
+                });
+              }
+            }}
+          />
+        );
+      })()}
+
+      {/* FLEX TV PARTNER & KICKOFF TIME MODAL */}
+      {flexFix && (() => {
+        const awayT = getTeamByIdForEra(flexFix.awayTeamId, era, save.selectedState);
+        const homeT = getTeamByIdForEra(flexFix.homeTeamId, era, save.selectedState);
+        const curNet = sanitizeCommissionerFixtureNetwork(flexFix.network, era);
+        const slots = COMMISH_TIMESLOTS_BY_ERA[era];
+        return (
+          <div className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-4 select-none">
+            <div className="w-full max-w-md bg-[#1B1330] border-4 border-[#38BDF8] p-4 space-y-4 shadow-[0_8px_0_#000]">
+              <div className="flex items-center justify-between gap-2">
+                <div className="text-[10px] text-[#38BDF8]">FLEX SCHEDULE &amp; TV PARTNER</div>
+                <button
+                  type="button"
+                  onClick={() => setFlexFix(null)}
+                  className="rb-pixel-btn bg-[#4A325A] text-white px-2 py-1 text-[7px]"
+                >
+                  CLOSE
+                </button>
+              </div>
+              <div className="text-[8px] text-[#E8C14B]">
+                {awayT.name.toUpperCase()} @ {homeT.name.toUpperCase()} (WK {flexFix.week})
+              </div>
+              <div className="space-y-1.5">
+                <div className="text-[7px] text-white/75">SELECT KICKOFF WINDOW &amp; TIME:</div>
+                <div className="grid grid-cols-1 gap-1.5">
+                  {slots.map((slot) => {
+                    const selected = flexFix.kickoffTime === slot.kickoffTime;
+                    return (
+                      <button
+                        key={slot.kickoffTime}
+                        type="button"
+                        onClick={() => {
+                          retroAudio.play('success');
+                          const nextNet = getCommissionerActiveTvPartners(save).includes(slot.defaultNetwork)
+                            ? slot.defaultNetwork
+                            : curNet;
+                          const updated = updateCommissionerFixtureSchedule(
+                            save,
+                            flexFix.id,
+                            nextNet,
+                            slot.kickoffTime,
+                            slot.windowLabel
+                          );
+                          onUpdateSave(updated);
+                          const refreshed = (updated.commissionerFixtures ?? []).find((f) => f.id === flexFix.id) ?? null;
+                          setFlexFix(refreshed);
+                        }}
+                        className={`rb-pixel-btn px-3 py-2 text-[7px] flex items-center justify-between ${
+                          selected
+                            ? 'bg-[#E8C14B] text-[#0B1E46] rb-no-text-shadow'
+                            : 'bg-[#120C21] text-white'
+                        }`}
+                      >
+                        <span>{slot.windowLabel} · {slot.kickoffTime}</span>
+                        <span>{formatNetworkLabel(slot.defaultNetwork)}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+              <div className="space-y-1.5">
+                <div className="text-[7px] text-white/75">
+                  TV PARTNER (AUTO-MATCHES TIME — PICK A DIFFERENT WINDOW ABOVE TO OVERRIDE):
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {getCommissionerNetworksForEra(era).map((net) => (
+                    <button
+                      key={net}
+                      type="button"
+                      onClick={() => {
+                        retroAudio.play('click');
+                        const matchedSlot = getCommissionerSlotForNetwork(era, net);
+                        const updated = updateCommissionerFixtureSchedule(
+                          save,
+                          flexFix.id,
+                          net,
+                          matchedSlot.kickoffTime,
+                          matchedSlot.windowLabel
+                        );
+                        onUpdateSave(updated);
+                        const refreshed = (updated.commissionerFixtures ?? []).find((f) => f.id === flexFix.id) ?? null;
+                        setFlexFix(refreshed);
+                      }}
+                      className={`rb-pixel-btn px-2.5 py-1.5 text-[7px] ${
+                        curNet === net
+                          ? 'bg-[#38BDF8] text-[#0B1E46] rb-no-text-shadow'
+                          : 'bg-[#120C21] text-white'
+                      }`}
+                    >
+                      {formatNetworkLabel(net)}
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
           </div>

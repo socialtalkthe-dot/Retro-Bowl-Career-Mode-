@@ -496,7 +496,7 @@ export const CustomLeagueBuilderView: React.FC<CustomLeagueBuilderViewProps> = (
   return (
     <div
       className="min-h-full w-full bg-[#4A325A] text-white p-4 sm:p-6 flex flex-col gap-5 select-none"
-      style={{ ['--rb-stage-bg' as string]: '#392751' }}
+      style={{ ['--rb-stage-bg' as string]: '#4A325A' }}
     >
       <div className="max-w-[1160px] w-full mx-auto flex flex-wrap items-center justify-between gap-3 border-b-2 border-white pb-3">
         <div>
@@ -575,7 +575,7 @@ export const CustomLeagueBuilderView: React.FC<CustomLeagueBuilderViewProps> = (
               <div className="lg:col-span-7 space-y-4">
                 <WireBox
                   title="CUSTOM PLAYER CREATOR"
-                  stageBg="#392751"
+                  stageBg="#4A325A"
                   className="bg-[#2E1A39]/85 space-y-3"
                 >
                   {cpNotice && (
@@ -744,7 +744,7 @@ export const CustomLeagueBuilderView: React.FC<CustomLeagueBuilderViewProps> = (
               <div className="lg:col-span-5 space-y-4">
                 <WireBox
                   title="DESTINATION TEAM / SAVE"
-                  stageBg="#392751"
+                  stageBg="#4A325A"
                   className="bg-[#2E1A39]/85 space-y-3"
                 >
                   <div className="grid grid-cols-3 gap-1.5">
@@ -898,7 +898,7 @@ export const CustomLeagueBuilderView: React.FC<CustomLeagueBuilderViewProps> = (
           <div className="lg:col-span-7 space-y-4">
             <WireBox
               title={editingTeamId ? 'EDIT CUSTOM TEAM' : 'CREATE CUSTOM TEAM'}
-              stageBg="#392751"
+              stageBg="#4A325A"
               className="bg-[#2E1A39]/85 space-y-3"
             >
               {teamNotice && (
@@ -1452,7 +1452,7 @@ export const CustomLeagueBuilderView: React.FC<CustomLeagueBuilderViewProps> = (
 
           {/* Right: Saved Custom Teams Library */}
           <div className="lg:col-span-5 space-y-3">
-            <WireBox title="SAVED CUSTOM TEAMS" stageBg="#392751" className="bg-[#2E1A39]/85 space-y-2.5">
+            <WireBox title="SAVED CUSTOM TEAMS" stageBg="#4A325A" className="bg-[#2E1A39]/85 space-y-2.5">
               {teamRecords.length === 0 ? (
                 <div className="text-[8px] text-white/75 leading-relaxed py-6 text-center">
                   NO CUSTOM TEAMS YET. DESIGN YOUR TEAM ON THE LEFT AND CLICK SAVE!
@@ -1508,7 +1508,7 @@ export const CustomLeagueBuilderView: React.FC<CustomLeagueBuilderViewProps> = (
         <div className="max-w-[1160px] w-full mx-auto grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
           {/* Left: Create Custom League */}
           <div className="lg:col-span-5 space-y-4">
-            <WireBox title="NEW CUSTOM LEAGUE" stageBg="#392751" className="bg-[#2E1A39]/85 space-y-3">
+            <WireBox title="NEW CUSTOM LEAGUE" stageBg="#4A325A" className="bg-[#2E1A39]/85 space-y-3">
               <label className="space-y-1 block">
                 <span className="text-[8px] text-[#E8C14B] block">LEAGUE NAME</span>
                 <input
@@ -1685,7 +1685,7 @@ export const CustomLeagueBuilderView: React.FC<CustomLeagueBuilderViewProps> = (
             {activeLeague ? (
               <WireBox
                 title={`${activeLeague.name} · WK ${Math.min(activeLeague.week, activeLeague.totalWeeks)}/${activeLeague.totalWeeks}`}
-                stageBg="#392751"
+                stageBg="#4A325A"
                 className="bg-[#2E1A39]/85 space-y-4"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-white/30">
@@ -1759,7 +1759,7 @@ export const CustomLeagueBuilderView: React.FC<CustomLeagueBuilderViewProps> = (
                 )}
               </WireBox>
             ) : (
-              <WireBox title="CUSTOM LEAGUE HUB" stageBg="#392751" className="bg-[#2E1A39]/85 py-8 text-center">
+              <WireBox title="CUSTOM LEAGUE HUB" stageBg="#4A325A" className="bg-[#2E1A39]/85 py-8 text-center">
                 <p className="text-[8px] text-white/80 leading-relaxed">
                   SELECT 4 TO 16 TEAMS ON THE LEFT TO GENERATE A CUSTOM SEASON SCHEDULE AND PLAY LIVE GAMES!
                 </p>

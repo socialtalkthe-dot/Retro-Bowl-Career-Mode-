@@ -142,7 +142,7 @@ export const RankingsView: React.FC<RankingsViewProps> = ({
   return (
     <div
       className="min-h-full w-full bg-[#4A325A] text-white p-4 sm:p-6 select-none"
-      style={{ ['--rb-stage-bg' as string]: '#392751' }}
+      style={{ ['--rb-stage-bg' as string]: '#4A325A' }}
     >
       <div className="max-w-[1200px] mx-auto space-y-5">
         {statusMsg && (
@@ -240,7 +240,7 @@ export const RankingsView: React.FC<RankingsViewProps> = ({
           <WireBox
             title="COMPETITOR CARD"
             rightLabel={myRankIndex >= 0 ? `RANK #${myRankIndex + 1}` : undefined}
-            stageBg="#392751"
+            stageBg="#4A325A"
             className="lg:col-span-5 space-y-3"
           >
             <div className="grid grid-cols-2 gap-3 pt-1">
@@ -318,7 +318,7 @@ export const RankingsView: React.FC<RankingsViewProps> = ({
           <WireBox
             title={board === 'ELO' ? 'ELO DIVISIONS' : 'LEGACY DIVISIONS'}
             rightLabel="7 TIERS"
-            stageBg="#392751"
+            stageBg="#4A325A"
             className="lg:col-span-7 flex flex-col justify-between gap-3"
           >
             <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2 pt-1">
@@ -341,7 +341,7 @@ export const RankingsView: React.FC<RankingsViewProps> = ({
         </div>
 
         {/* Board & Filter Table */}
-        <WireBox title="GLOBAL STANDINGS" stageBg="#392751">
+        <WireBox title="GLOBAL STANDINGS" stageBg="#4A325A">
           <div className="bg-[#2E1A39] border-2 border-white p-4 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b-2 border-white pb-3">
               <div className="flex items-center gap-2">

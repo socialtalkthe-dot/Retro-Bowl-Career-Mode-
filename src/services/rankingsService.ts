@@ -20,6 +20,7 @@ import {
 } from '../firebase';
 import { CareerSave, Position } from '../types/career';
 import {
+  getCommissionerLegacySummary,
   getLegacyDifficultyMultiplier,
   getLegacyLifeBonus,
   getLegacySimMultiplier,
@@ -211,6 +212,9 @@ export function calculateNewElo(
 
 export function calculateLegacyScore(save: CareerSave | null | undefined): number {
   if (!save) return 0;
+  if (save.careerMode === 'COMMISSIONER') {
+    return Math.max(0, Math.min(100000, getCommissionerLegacySummary(save).legacyScore * 2));
+  }
   const c = save.careerStats;
   const yards = (Number(c.passYards) || 0) + (Number(c.rushYards) || 0) + (Number(c.recYards) || 0);
   const tds = (Number(c.passTD) || 0) + (Number(c.rushTD) || 0) + (Number(c.recTD) || 0);

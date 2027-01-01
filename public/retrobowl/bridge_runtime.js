@@ -643,6 +643,82 @@
           postToParent({ type: 'RB_SIM_PHASE_STATUS', mode: null, ejected: true, ts: Date.now() });
         }
       } catch (eTt) {}
+    } else if (msg.type === 'RB_REF_CALL') {
+      try {
+        var ctrlRef = yyInst(window, window, OBJ_CONTROLLER);
+        if (ctrlRef) {
+          var rCall = String(msg.call || '').toUpperCase();
+          var isHumOffRef = Number(ctrlRef.gmlpossession) === Number(ctrlRef.gmlhuman_team);
+          if (rCall === 'HOLDING') {
+            triggerStrictPenalty(ctrlRef, {
+              penaltyName: 'HOLDING · REF FLAG',
+              foulSide: 'OFFENSE',
+              yards: 10,
+              automaticFirstDown: false,
+              description: 'COMMISSIONER REFEREE: 10-YD HOLDING PENALTY',
+              isPreSnap: true,
+            });
+          } else if (rCall === 'FALSE_START') {
+            triggerStrictPenalty(ctrlRef, {
+              penaltyName: 'FALSE START · REF FLAG',
+              foulSide: 'OFFENSE',
+              yards: 5,
+              automaticFirstDown: false,
+              description: 'COMMISSIONER REFEREE: 5-YD FALSE START',
+              isPreSnap: true,
+            });
+          } else if (rCall === 'PI') {
+            triggerStrictPenalty(ctrlRef, {
+              penaltyName: 'PASS INTERFERENCE · REF FLAG',
+              foulSide: 'DEFENSE',
+              yards: 15,
+              automaticFirstDown: true,
+              description: 'COMMISSIONER REFEREE: 15-YD PI · AUTOMATIC 1ST DOWN',
+              isPreSnap: true,
+            });
+          } else if (rCall === 'ROUGHING') {
+            triggerStrictPenalty(ctrlRef, {
+              penaltyName: 'ROUGHING THE PASSER · REF FLAG',
+              foulSide: 'DEFENSE',
+              yards: 15,
+              automaticFirstDown: true,
+              description: 'COMMISSIONER REFEREE: 15-YD ROUGHING · AUTO 1ST',
+              isPreSnap: true,
+            });
+          } else if (rCall === 'UNSPORTSMANLIKE') {
+            triggerStrictPenalty(ctrlRef, {
+              penaltyName: 'UNSPORTSMANLIKE · REF FLAG',
+              foulSide: isHumOffRef ? 'OFFENSE' : 'DEFENSE',
+              yards: 15,
+              automaticFirstDown: !isHumOffRef,
+              description: 'COMMISSIONER REFEREE: 15-YD UNSPORTSMANLIKE CONDUCT',
+              isPreSnap: true,
+            });
+          } else if (rCall === 'AWARD_FIRST_DOWN') {
+            ctrlRef.gmldown = 1;
+            ctrlRef.gmlyards = 10;
+            ctrlRef.gmlcomm_txt = 'REFEREE RULING: AUTOMATIC FIRST DOWN AWARDED';
+          } else if (rCall === 'RESET_DOWN') {
+            var cfgRef = readBridgeConfig();
+            var ofRef = cfgRef && cfgRef.onFieldRules;
+            ctrlRef.gmldown = (ofRef && ofRef.forceDown) ? Number(ofRef.forceDown) : 4;
+            ctrlRef.gmlyards = (ofRef && ofRef.forceYardsToGo) ? Number(ofRef.forceYardsToGo) : 6;
+            ctrlRef.gmlcomm_txt = 'REFEREE RULING: REPLAY ' + ctrlRef.gmldown + 'TH & ' + ctrlRef.gmlyards;
+          } else if (rCall === 'PICK_UP_FLAG') {
+            ctrlRef.gmlcomm_txt = 'REFEREE: THERE IS NO FOUL ON THE PLAY. FLAG PICKED UP.';
+          } else if (rCall === 'EJECT') {
+            triggerStrictPenalty(ctrlRef, {
+              penaltyName: 'EJECTION · FLAGRANT FOUL',
+              foulSide: isHumOffRef ? 'OFFENSE' : 'DEFENSE',
+              yards: 15,
+              automaticFirstDown: !isHumOffRef,
+              description: 'COMMISSIONER REFEREE: PLAYER EJECTED FROM GAME',
+              isPreSnap: true,
+            });
+          }
+          postToParent({ type: 'RB_REF_STATUS', call: rCall, ts: Date.now() });
+        }
+      } catch (eRef) {}
     } else if (msg.type === 'RB_SWITCH_PLAYER') {
       bridgeState.switchPlayerRequested = true;
     } else if (msg.type === 'RB_REMOTE_P2_INPUT') {
@@ -4029,6 +4105,33 @@
         }
 
         if (cfg && (!cfg.practiceMode || cfg.practiceMode === 4)) {
+          // Ensure BOTH teams carry their true distinct ratings (never stale/cloned across CPU teams)
+          try {
+            if (_inst.gmlteam_offense && typeof cfg.awayOffense === 'number') {
+              _inst.gmlteam_offense[0] = Math.max(1, Math.min(10, Math.round(cfg.awayOffense)));
+            }
+            if (_inst.gmlteam_defense && typeof cfg.awayDefense === 'number') {
+              _inst.gmlteam_defense[0] = Math.max(1, Math.min(10, Math.round(cfg.awayDefense)));
+            }
+            if (_inst.gmlteam_offense && typeof cfg.homeOffense === 'number') {
+              _inst.gmlteam_offense[1] = Math.max(1, Math.min(10, Math.round(cfg.homeOffense)));
+            }
+            if (_inst.gmlteam_defense && typeof cfg.homeDefense === 'number') {
+              _inst.gmlteam_defense[1] = Math.max(1, Math.min(10, Math.round(cfg.homeDefense)));
+            }
+            var ofrDeltaPre = cfg.onFieldRules;
+            if (ofrDeltaPre) {
+              if (typeof ofrDeltaPre.offenseDelta === 'number' && ofrDeltaPre.offenseDelta !== 0 && _inst.gmlteam_offense) {
+                _inst.gmlteam_offense[0] = Math.max(1, Math.min(10, (Number(_inst.gmlteam_offense[0]) || 6) + Math.round(ofrDeltaPre.offenseDelta)));
+                _inst.gmlteam_offense[1] = Math.max(1, Math.min(10, (Number(_inst.gmlteam_offense[1]) || 6) + Math.round(ofrDeltaPre.offenseDelta)));
+              }
+              if (typeof ofrDeltaPre.defenseDelta === 'number' && ofrDeltaPre.defenseDelta !== 0 && _inst.gmlteam_defense) {
+                _inst.gmlteam_defense[0] = Math.max(1, Math.min(10, (Number(_inst.gmlteam_defense[0]) || 6) + Math.round(ofrDeltaPre.defenseDelta)));
+                _inst.gmlteam_defense[1] = Math.max(1, Math.min(10, (Number(_inst.gmlteam_defense[1]) || 6) + Math.round(ofrDeltaPre.defenseDelta)));
+              }
+            }
+          } catch (eRat) {}
+
           var pos = cfg.position || 'QB';
           var isHumanPoss = Number(_inst.gmlpossession) === Number(_inst.gmlhuman_team);
           if (Number(_inst.gmldown) === 99 && !(pos === 'KR' && !isHumanPoss)) {
@@ -4036,6 +4139,48 @@
             _inst.gmlyards = 10;
             _inst.gmlkicking = 0;
           }
+
+          // Apply live Commissioner on-field decrees (e.g. "every play is 4th & 6", "3 downs", "red zone start", "start @ 40")
+          var ofr = cfg.onFieldRules;
+          if (ofr && Number(_inst.gmldown) >= 1 && Number(_inst.gmldown) <= 5) {
+            if (typeof ofr.maxDowns === 'number' && ofr.maxDowns >= 1 && ofr.maxDowns <= 6 && !ofr.forceDown) {
+              if (Number(_inst.gmldown) > ofr.maxDowns) {
+                if (ofr.retryOnFail) {
+                  _inst.gmldown = 1;
+                  _inst.gmlyards = ofr.forceYardsToGo ? Math.round(ofr.forceYardsToGo) : 10;
+                  if (typeof bridgeState.retryScrimmage === 'number') {
+                    _inst.gmlscrimmage = bridgeState.retryScrimmage;
+                  }
+                } else if (typeof gml_Script_s_change_possession === 'function') {
+                  postToParent({
+                    type: 'RB_DECREE_TRIGGERED',
+                    label: 'DECREE: MAX ' + ofr.maxDowns + ' DOWNS — TURNOVER ON DOWNS',
+                    ts: Date.now(),
+                  });
+                  gml_Script_s_change_possession(_inst, _other);
+                  return;
+                }
+              }
+            }
+            if (typeof ofr.forceDown === 'number' && ofr.forceDown >= 1 && ofr.forceDown <= 4) {
+              _inst.gmldown = Math.round(ofr.forceDown);
+            }
+            if (typeof ofr.forceYardsToGo === 'number' && ofr.forceYardsToGo >= 1 && ofr.forceYardsToGo <= 35) {
+              _inst.gmlyards = Math.round(ofr.forceYardsToGo);
+            }
+            if (ofr.redZoneStart && Number(_inst.gmlsnaps || 0) <= 1 && Number(_inst.gmlscrimmage || 0) < 30) {
+              _inst.gmlscrimmage = 30;
+            }
+            if (typeof ofr.startingYardLine === 'number' && Number(_inst.gmlsnaps || 0) <= 1) {
+              _inst.gmlscrimmage = Math.max(-40, Math.min(40, Math.round(ofr.startingYardLine) - 50));
+            }
+            if (ofr.retryOnFail) {
+              // Track last spot so a failed 4th down resets instead of turning over
+              bridgeState.retryPossTeam = Number(_inst.gmlpossession);
+              bridgeState.retryScrimmage = Number(_inst.gmlscrimmage) || 0;
+            }
+          }
+
           var downNum = Number(_inst.gmldown) || 1;
           var scrim = Number(_inst.gmlscrimmage) || 0;
           var scrimKeyNum = Math.max(-49, Math.min(49, Math.round(scrim)));
@@ -4132,7 +4277,16 @@
           }
 
           if ((cfg.controlMode === 'CPU_VS_CPU' || bridgeState.sidelineWatch) && downNum === 4 && !yyGetBool(argument0) && bridgeState.fourthDownHandledKey !== down4Key) {
+            var ofr4 = cfg.onFieldRules;
+            if (ofr4 && (ofr4.forceDown === 4 || ofr4.retryOnFail || ofr4.noPunts)) {
+              // On-field decree says GO FOR IT / retry on 4th down — skip punt/FG prompt cleanly!
+              bridgeState.fourthDownHandledKey = down4Key;
+              _inst.gmldown = ofr4.forceDown ? Number(ofr4.forceDown) : 4;
+              if (ofr4.forceYardsToGo) _inst.gmlyards = Number(ofr4.forceYardsToGo);
+              return origSetUpPlay.apply(this, [_inst, _other, true]);
+            }
             var cpuAutoChoice4 = chooseSmartAi4thDown(_inst, scrim, ydsToGo4, false);
+            if (ofr4 && ofr4.noFieldGoals && cpuAutoChoice4 === 'FG') cpuAutoChoice4 = 'GO';
             bridgeState.fourthDownPending = true;
             bridgeState.thirdDownPending = false;
             bridgeState.enginePaused = true;
@@ -4284,6 +4438,41 @@
           }
         } catch (e) {}
         return res;
+      };
+    });
+
+    // 3a. Hook s_change_possession: enforce Commissioner onFieldRules.retryOnFail ("if u dont get it u start again")
+    hookGmlScript('gml_Script_s_change_possession', 'kgml_Script_s_change_possession', function (origChangePoss) {
+      return function (_inst, _other) {
+        var cfgCp = readBridgeConfig();
+        var ofrCp = cfgCp && cfgCp.onFieldRules;
+        var curD = Number(_inst && _inst.gmldown) || 0;
+        var prevD = Number(bridgeState.lastEnforcedDown) || 0;
+        var isTurnoverOnDowns = (curD >= 4 && curD !== 99 && curD !== 6) || (prevD >= 4 && curD !== 99 && curD !== 6);
+        if (
+          ofrCp &&
+          ofrCp.retryOnFail &&
+          _inst &&
+          Number(_inst.gmlscored_by) < 0 &&
+          isTurnoverOnDowns
+        ) {
+          var nextD = ofrCp.forceDown ? Math.round(Number(ofrCp.forceDown)) : 4;
+          var nextYtg = ofrCp.forceYardsToGo ? Math.round(Number(ofrCp.forceYardsToGo)) : 6;
+          _inst.gmldown = nextD;
+          _inst.gmlyards = nextYtg;
+          if (typeof bridgeState.retryScrimmage === 'number') {
+            _inst.gmlscrimmage = bridgeState.retryScrimmage;
+          }
+          var msg = 'DECREE: NO CONVERSION — START AGAIN (' + nextD + 'TH & ' + nextYtg + ')';
+          _inst.gmlcomm_txt = msg;
+          postToParent({
+            type: 'RB_DECREE_TRIGGERED',
+            label: msg,
+            ts: Date.now(),
+          });
+          return;
+        }
+        return origChangePoss.apply(this, arguments);
       };
     });
 
@@ -4945,6 +5134,13 @@
         var humanIdx = ctrlPre ? (Number(ctrlPre.gmlhuman_team) || 0) : 0;
         var isHumanPre = ctrlPre ? Number(ctrlPre.gmlpossession) === humanIdx : true;
         var scoreBefore = (ctrlPre && ctrlPre.gmlteam_score) ? Number(ctrlPre.gmlteam_score[humanIdx]) || 0 : 0;
+        var score0PreAct = (ctrlPre && ctrlPre.gmlteam_score) ? Number(ctrlPre.gmlteam_score[0]) || 0 : 0;
+        var score1PreAct = (ctrlPre && ctrlPre.gmlteam_score) ? Number(ctrlPre.gmlteam_score[1]) || 0 : 0;
+        var possPreAct = ctrlPre ? Number(ctrlPre.gmlpossession) || 0 : 0;
+        var dirPreAct = ctrlPre ? Number(ctrlPre.gmldrivedir) || 1 : 1;
+        var scrimPreAct = ctrlPre ? Number(ctrlPre.gmlscrimmage) || 0 : 0;
+        var downPreAct = ctrlPre ? Number(ctrlPre.gmldown) || 1 : 1;
+        var yardsPreAct = ctrlPre ? Number(ctrlPre.gmlyards) || 10 : 10;
 
         bridgeState.customPuntActive = false;
         bridgeState.customKickoffActive = false;
@@ -4999,6 +5195,44 @@
         var res = origActionResult.apply(this, arguments);
 
         try {
+          // Enforce AI/Commissioner scoring overrides (custom TD/FG points) and noTurnovers decree
+          var ofrAct = cfg && cfg.onFieldRules;
+          if (ofrAct && ctrlPre) {
+            if (ofrAct.noTurnovers && (isIntAct || isFumbleAct) && downPreAct >= 1 && downPreAct <= 4) {
+              ctrlPre.gmlpossession = possPreAct;
+              ctrlPre.gmldrivedir = dirPreAct;
+              ctrlPre.gmlscrimmage = scrimPreAct;
+              ctrlPre.gmldown = ofrAct.forceDown ? Math.round(ofrAct.forceDown) : downPreAct;
+              ctrlPre.gmlyards = ofrAct.forceYardsToGo ? Math.round(ofrAct.forceYardsToGo) : yardsPreAct;
+              ctrlPre.gmlscored_by = -4;
+              postToParent({
+                type: 'RB_DECREE_TRIGGERED',
+                label: 'DECREE: NO TURNOVERS — POSSESSION KEPT!',
+                ts: Date.now(),
+              });
+            }
+            if (ctrlPre.gmlteam_score) {
+              if (typeof ofrAct.pointsPerTd === 'number' && ofrAct.pointsPerTd >= 3 && ofrAct.pointsPerTd <= 20) {
+                var wantTdPts = Math.round(ofrAct.pointsPerTd);
+                if (Number(ctrlPre.gmlteam_score[0]) - score0PreAct === 6) {
+                  ctrlPre.gmlteam_score[0] = score0PreAct + wantTdPts;
+                }
+                if (Number(ctrlPre.gmlteam_score[1]) - score1PreAct === 6) {
+                  ctrlPre.gmlteam_score[1] = score1PreAct + wantTdPts;
+                }
+              }
+              if (typeof ofrAct.pointsPerFg === 'number' && ofrAct.pointsPerFg >= 1 && ofrAct.pointsPerFg <= 15) {
+                var wantFgPts = Math.round(ofrAct.pointsPerFg);
+                if (Number(ctrlPre.gmlteam_score[0]) - score0PreAct === 3) {
+                  ctrlPre.gmlteam_score[0] = score0PreAct + wantFgPts;
+                }
+                if (Number(ctrlPre.gmlteam_score[1]) - score1PreAct === 3) {
+                  ctrlPre.gmlteam_score[1] = score1PreAct + wantFgPts;
+                }
+              }
+            }
+          }
+
           var mastAct = yyInst(_inst, _other, OBJ_MASTER);
           var isKickDrillAct = Boolean((cfg && Number(cfg.practiceMode) === 1) || (mastAct && Number(mastAct.gmlgamepractice) === 1));
           if (!isKickDrillAct && ctrlPre && (downBefore === 99 || kickingBefore > 0 || !yyGetBool(ctrlPre.gmlkicking))) {
@@ -5716,6 +5950,54 @@
             var remS = Math.round((cfg.quarterMinutes - wholeM) * 60);
             _inst.gmlminutes = wholeM;
             _inst.gmlseconds = remS;
+          }
+        }
+
+        // Enforce active Commissioner on-field decrees continuously (so engine resets can't overwrite 4th & 6)
+        if (cfg && cfg.onFieldRules) {
+          var ofrStep = cfg.onFieldRules;
+          var dStep = Number(_inst.gmldown) || 0;
+          if (dStep >= 1 && dStep <= 4) {
+            if (typeof ofrStep.forceDown === 'number' && ofrStep.forceDown >= 1 && ofrStep.forceDown <= 4) {
+              var wantD = Math.round(ofrStep.forceDown);
+              if (dStep !== wantD) {
+                _inst.gmldown = wantD;
+                dStep = wantD;
+              }
+            }
+            if (typeof ofrStep.forceYardsToGo === 'number' && ofrStep.forceYardsToGo >= 1 && ofrStep.forceYardsToGo <= 35) {
+              var wantY = Math.round(ofrStep.forceYardsToGo);
+              if (Math.round(Number(_inst.gmlyards) || 0) !== wantY) {
+                _inst.gmlyards = wantY;
+              }
+            }
+            bridgeState.lastEnforcedDown = dStep;
+            if (ofrStep.retryOnFail && Number(_inst.gmlstate) === 2) {
+              bridgeState.retryPossTeam = Number(_inst.gmlpossession);
+              bridgeState.retryScrimmage = Number(_inst.gmlscrimmage) || 0;
+            }
+          }
+          // Mercy rule auto-finish check
+          if (
+            typeof ofrStep.mercyRuleDiff === 'number' &&
+            ofrStep.mercyRuleDiff >= 7 &&
+            _inst.gmlteam_score &&
+            !bridgeState.mercyEnded &&
+            Number(_inst.gmlstate) !== 2
+          ) {
+            var s0 = Number(_inst.gmlteam_score[0]) || 0;
+            var s1 = Number(_inst.gmlteam_score[1]) || 0;
+            if (Math.abs(s0 - s1) >= ofrStep.mercyRuleDiff) {
+              bridgeState.mercyEnded = true;
+              _inst.gmlquarter = 4;
+              _inst.gmlminutes = 0;
+              _inst.gmlseconds = 0;
+              postToParent({
+                type: 'RB_DECREE_TRIGGERED',
+                label: 'DECREE: MERCY RULE (' + ofrStep.mercyRuleDiff + '+ PT LEAD) — GAME OVER',
+                ts: Date.now(),
+              });
+            }
           }
         }
 
@@ -6971,8 +7253,8 @@
             }
           }
 
-          // Stream Live Telemetry to React BroadcastScorebug & Top-Right Stat Ticker (~80ms in Online Host, ~120ms solo)
-          var livePushInterval = cfg && cfg.onlineRole === 'HOST' ? 80 : 120;
+          // Stream Live Telemetry to React BroadcastScorebug & Top-Right Stat Ticker (~45ms solo/commish for zero clock lag, ~65ms Online Host)
+          var livePushInterval = cfg && cfg.onlineRole === 'HOST' ? 65 : 45;
           if (now - bridgeState.lastLivePush > livePushInterval) {
             bridgeState.lastLivePush = now;
             var awayS = _inst.gmlteam_score ? Number(_inst.gmlteam_score[0]) || 0 : 0;
@@ -7147,7 +7429,7 @@
               awayScore: Math.round(awayS),
               homeScore: Math.round(homeS),
               quarter: Number(_inst.gmlquarter) || 1,
-              clockSeconds: Math.max(0, Math.round(mins * 60 + secs)),
+              clockSeconds: Math.max(0, Math.floor(mins * 60 + secs + 0.05)),
               down: Number(_inst.gmldown) || 1,
               yardsToGo: Math.max(1, Math.round(Number(_inst.gmlyards) || 10)),
               scrimmage: Math.round(Number(_inst.gmlscrimmage) || 0),
@@ -7340,10 +7622,14 @@
       };
     });
 
-    // 5c. Hook s_can_throw + s_qb_run + s_throw_ball for balanced QB Throw on the Run
+    // 5c. Hook s_can_throw + s_qb_run + s_throw_ball for balanced QB Throw on the Run & playStyleBan enforcement
     hookGmlScript('gml_Script_s_can_throw', 'kgml_Script_s_can_throw', function (origCanThrow) {
       return function (_inst, _other) {
         try {
+          var cfgCT = readBridgeConfig();
+          if (cfgCT && cfgCT.onFieldRules && cfgCT.onFieldRules.playStyleBan === 'NO_PASS') {
+            return false;
+          }
           var bObjCT = global.gmlmaster_ball;
           if (bObjCT && typeof instance_exists === 'function' && yyGetBool(instance_exists(bObjCT))) {
             var bCT = yyInst(_inst, _other, bObjCT);
@@ -7365,6 +7651,18 @@
         return origCanThrow.apply(this, arguments);
       };
     });
+
+    if (typeof gml_Script_s_qb_run === 'function') {
+      hookGmlScript('gml_Script_s_qb_run', 'kgml_Script_s_qb_run', function (origQbRun) {
+        return function (_inst, _other) {
+          var cfgQR = readBridgeConfig();
+          if (cfgQR && cfgQR.onFieldRules && cfgQR.onFieldRules.playStyleBan === 'NO_RUSH') {
+            return false;
+          }
+          return origQbRun.apply(this, arguments);
+        };
+      });
+    }
 
     hookGmlScript('gml_Script_s_throw_ball', 'kgml_Script_s_throw_ball', function (origThrowBall) {
       return function (_inst, _other) {

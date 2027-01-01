@@ -156,6 +156,15 @@ export interface BridgeConfigPayload {
   playBothSides?: boolean;
   manualRbControl?: boolean;
   evenTeams?: boolean;
+  awayOffense?: number;
+  awayDefense?: number;
+  homeOffense?: number;
+  homeDefense?: number;
+  onFieldRules?: CareerSave['commissionerConfig'] extends infer C
+    ? C extends { onFieldRules?: infer R }
+      ? R
+      : never
+    : never;
   replaysMode?: 'OFF' | 'BIG_PLAYS' | 'ALL';
   practiceMode?: 0 | 1 | 2 | 3 | 4;
   resumeLiveState?: {
@@ -329,7 +338,8 @@ function buildLeague32Teams(
   era: 'HIGH_SCHOOL' | 'COLLEGE' | 'NFL',
   selectedState?: string,
   evenTeams?: boolean,
-  allowCrossTierFiller = false
+  allowCrossTierFiller = false,
+  preservePairRatings = false
 ): LeagueTeam[] {
   const sourcePool =
     era === 'HIGH_SCHOOL'
@@ -354,10 +364,10 @@ function buildLeague32Teams(
   const normalizeTeam = (t: LeagueTeam): LeagueTeam =>
     evenTeams ? { ...t, ovr: 85, offense: 8, defense: 9 } : t;
 
-  const unique: LeagueTeam[] = [normalizeTeam(myTeam)];
+  const unique: LeagueTeam[] = [preservePairRatings ? myTeam : normalizeTeam(myTeam)];
   const seen = new Set<string>([myTeam.id]);
   if (!seen.has(oppTeam.id)) {
-    unique.push(normalizeTeam(oppTeam));
+    unique.push(preservePairRatings ? oppTeam : normalizeTeam(oppTeam));
     seen.add(oppTeam.id);
   }
   for (const t of sourcePool) {
@@ -821,17 +831,66 @@ export function getCrossTierEffectivePower(team: LeagueTeam): number {
   }
 }
 
+export const EVEN_TEAM_RATING_BUDGET = 170;
+
+export function normalizeBalancedRatingSplit(
+  offense: number,
+  defense?: number
+): { offense: number; defense: number } {
+  const clampedOff = Math.max(70, Math.min(100, Math.round(Number(offense) || 85)));
+  // Always keep total budget at EVEN_TEAM_RATING_BUDGET (170), default 85/85
+  const defFromBudget = EVEN_TEAM_RATING_BUDGET - clampedOff;
+  const finalDef =
+    typeof defense === 'number' && Math.round(clampedOff + defense) === EVEN_TEAM_RATING_BUDGET
+      ? Math.max(70, Math.min(100, Math.round(defense)))
+      : Math.max(70, Math.min(100, defFromBudget));
+  return { offense: EVEN_TEAM_RATING_BUDGET - finalDef, defense: finalDef };
+}
+
+function balancedSplitToEngineStars(split: { offense: number; defense: number }): {
+  offStars: number;
+  defStars: number;
+} {
+  const offStars = Math.max(7, Math.min(10, Math.round(split.offense / 10)));
+  const defStars = Math.max(7, Math.min(10, 17 - offStars));
+  return { offStars, defStars };
+}
+
 function applyCrossTierTeamScaling(
   team: LeagueTeam,
   opponent: LeagueTeam,
-  evenTeams: boolean
+  evenTeams: boolean,
+  customRatings?: { offense: number; defense: number }
 ): { team: LeagueTeam; attrScale: number; effectivePower: number } {
   if (evenTeams) {
+    if (customRatings) {
+      const balanced = normalizeBalancedRatingSplit(customRatings.offense, customRatings.defense);
+      const { offStars, defStars } = balancedSplitToEngineStars(balanced);
+      return {
+        team: { ...team, ovr: 85, offense: offStars, defense: defStars },
+        attrScale: 1,
+        effectivePower: 85,
+      };
+    }
     return {
       team: { ...team, ovr: 85, offense: 8, defense: 9 },
       attrScale: 1,
       effectivePower: 85,
     };
+  }
+  if (customRatings) {
+    const rawOff = Number(customRatings.offense) || 85;
+    const rawDef = Number(customRatings.defense) || 85;
+    const offStars = Math.max(1, Math.min(10, Math.round(rawOff <= 10 ? rawOff : rawOff / 10)));
+    const defStars = Math.max(1, Math.min(10, Math.round(rawDef <= 10 ? rawDef : rawDef / 10)));
+    const ovr = Math.max(
+      40,
+      Math.min(
+        99,
+        Math.round(rawOff <= 10 && rawDef <= 10 ? 35 + ((offStars + defStars) / 2) * 6.4 : (rawOff + rawDef) / 2)
+      )
+    );
+    team = { ...team, ovr, offense: offStars, defense: defStars };
   }
   const tierA = getTeamPowerTier(team);
   const tierB = getTeamPowerTier(opponent);
@@ -1301,6 +1360,9 @@ export function prepareRetroBowlExhibitionMatch(params: {
   controlMode?: 'PLAYER_LOCK' | 'TEAM_USER' | 'HUMAN_VS_HUMAN' | 'CPU_VS_CPU';
   playBothSides?: boolean;
   evenTeams?: boolean;
+  customRatingsA?: { offense: number; defense: number };
+  customRatingsB?: { offense: number; defense: number };
+  onFieldRules?: BridgeConfigPayload['onFieldRules'];
   replaysMode?: 'OFF' | 'BIG_PLAYS' | 'ALL';
   onlineRole?: 'HOST' | 'GUEST';
   opponentTendencies?: {
@@ -1312,14 +1374,15 @@ export function prepareRetroBowlExhibitionMatch(params: {
   const rawTeamA = getTeamById(params.teamAId);
   const rawTeamB = getTeamById(params.teamBId);
   const evenTeams = Boolean(params.evenTeams);
-  const scaledA = applyCrossTierTeamScaling(rawTeamA, rawTeamB, evenTeams);
-  const scaledB = applyCrossTierTeamScaling(rawTeamB, rawTeamA, evenTeams);
+  const scaledA = applyCrossTierTeamScaling(rawTeamA, rawTeamB, evenTeams, params.customRatingsA);
+  const scaledB = applyCrossTierTeamScaling(rawTeamB, rawTeamA, evenTeams, params.customRatingsB);
   const teamA = scaledA.team;
   const teamB = scaledB.team;
   const era = teamA.era;
   const uni = params.uniformChoice ?? 'home';
   const isHome = params.isHome ?? true;
-  const teams32 = buildLeague32Teams(teamA, teamB, era, undefined, evenTeams, true);
+  const preservePair = Boolean(params.customRatingsA || params.customRatingsB);
+  const teams32 = buildLeague32Teams(teamA, teamB, era, undefined, evenTeams, true, preservePair);
   const uniformsDefaultTxt = buildRetroBowlUniformsTxt(teams32);
   const teamsTxt = buildRetroBowlTeamsTxt(teams32, uni);
   const gmPos = mapPositionToGm(params.position);
@@ -1456,6 +1519,11 @@ export function prepareRetroBowlExhibitionMatch(params: {
     controlMode,
     playBothSides,
     evenTeams,
+    awayOffense: Math.max(1, Math.min(10, Math.round(awayTeamObj.offense))),
+    awayDefense: Math.max(1, Math.min(10, Math.round(awayTeamObj.defense))),
+    homeOffense: Math.max(1, Math.min(10, Math.round(homeTeamObj.offense))),
+    homeDefense: Math.max(1, Math.min(10, Math.round(homeTeamObj.defense))),
+    onFieldRules: params.onFieldRules,
     replaysMode: params.replaysMode ?? 'BIG_PLAYS',
     practiceMode: 0,
     activeBadges,

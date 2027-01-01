@@ -1,6 +1,6 @@
 import React from 'react';
 import { CareerSave } from '../../types/career';
-import { getTeamById } from '../../data/teams';
+import { getTeamByIdForEra } from '../../data/teams';
 
 /**
  * Ensures any school primary color has high contrast under crisp white wireframe borders.
@@ -13,19 +13,27 @@ function ensureLegibleStageHex(hex: string | undefined, fallback = '#2855FF'): s
   const g = parseInt(clean.slice(2, 4), 16);
   const b = parseInt(clean.slice(4, 6), 16);
   const luma = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
-  if (luma <= 0.54) return `#${clean.toUpperCase()}`;
-  const scale = 0.45 / Math.max(0.1, luma);
-  const dr = Math.max(10, Math.round(r * scale));
+  if (luma <= 0.48) return `#${clean.toUpperCase()}`;
+  const scale = 0.42 / Math.max(0.1, luma);
+  const dr = Math.max(12, Math.round(r * scale));
   const dg = Math.max(10, Math.round(g * scale));
-  const db = Math.max(18, Math.round(b * scale));
+  const db = Math.max(14, Math.round(b * scale));
   return `#${dr.toString(16).padStart(2, '0')}${dg.toString(16).padStart(2, '0')}${db.toString(16).padStart(2, '0')}`.toUpperCase();
 }
 
-export function getStageBgColor(save: CareerSave | null, viewMode: string): string {
-  if (!save) return '#392751';
-  const royalTabs = ['EXHIBITION', 'ONLINE', 'LEAGUES', 'RANKINGS', 'OPTIONS', 'CUSTOM'];
-  if (royalTabs.includes(viewMode)) return '#392751';
-  const team = getTeamById(save.teamId);
+export function getStageBgColor(
+  save: CareerSave | null,
+  viewMode: string,
+  careerTab?: string
+): string {
+  if (viewMode === 'ONLINE') return '#2855FF';
+  if (['EXHIBITION', 'LEAGUES', 'CUSTOM', 'RANKINGS'].includes(viewMode)) return '#4A325A';
+  if (viewMode === 'OPTIONS') return '#392751';
+  if (!save) return '#24142E';
+  if (careerTab === 'PHONE') return '#3A2347';
+  if (save.careerMode === 'COMMISSIONER') return '#24142E';
+  const safeEra = save.era === 'RETIRED' ? 'NFL' : save.era;
+  const team = getTeamByIdForEra(save.teamId, safeEra, save.selectedState);
   return ensureLegibleStageHex(team.uniforms?.home?.shirt || team.uniforms?.endzone, '#392751');
 }
 

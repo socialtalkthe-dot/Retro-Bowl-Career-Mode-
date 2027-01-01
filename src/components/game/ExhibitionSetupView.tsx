@@ -365,7 +365,10 @@ export const ExhibitionSetupView: React.FC<ExhibitionSetupViewProps> = ({
   }
 
   return (
-    <div className="min-h-full w-full bg-[#4A325A] text-white p-4 sm:p-6 flex flex-col justify-between select-none">
+    <div
+      className="min-h-full w-full bg-[#4A325A] text-white p-4 sm:p-6 flex flex-col justify-between select-none"
+      style={{ ['--rb-stage-bg' as string]: '#4A325A' }}
+    >
       <div className="max-w-5xl w-full mx-auto flex items-center justify-between border-b-2 border-white pb-3">
         <div>
           <div className="text-[9px] text-[#E8C14B]">
@@ -435,7 +438,7 @@ export const ExhibitionSetupView: React.FC<ExhibitionSetupViewProps> = ({
           return (
             <WireBox
               title={`FINAL: ${awayTeam.shortName} ${lastBoxScore.myScore} - ${lastBoxScore.oppScore} ${homeTeam.shortName}`}
-              stageBg="#392751"
+              stageBg="#4A325A"
             >
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1 text-center">
                 {tiles.map((t) => (
@@ -456,7 +459,7 @@ export const ExhibitionSetupView: React.FC<ExhibitionSetupViewProps> = ({
               ? `CROSS-MODE MATCHUP: ${awayTeam.era} AT ${homeTeam.era}`
               : 'MATCHUP PREVIEW'
           }
-          stageBg="#392751"
+          stageBg="#4A325A"
         >
           <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-start p-2">
             {/* AWAY SIDE */}
@@ -846,7 +849,7 @@ export const ExhibitionSetupView: React.FC<ExhibitionSetupViewProps> = ({
 
         {/* Control Mode + Difficulty Selector */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          <WireBox title="CONTROL MODE" stageBg="#392751">
+          <WireBox title="CONTROL MODE" stageBg="#4A325A">
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
               {(
                 [
@@ -873,7 +876,7 @@ export const ExhibitionSetupView: React.FC<ExhibitionSetupViewProps> = ({
             </div>
           </WireBox>
 
-          <WireBox title="DIFFICULTY" stageBg="#392751">
+          <WireBox title="DIFFICULTY" stageBg="#4A325A">
             <div className="grid grid-cols-5 gap-1.5 pt-1">
               {DIFFICULTIES.map((diff) => (
                 <button
@@ -895,7 +898,7 @@ export const ExhibitionSetupView: React.FC<ExhibitionSetupViewProps> = ({
         <WireBox
           title="POSITION LOCK (12)"
           rightLabel={controlMode === 'PLAYER_LOCK' ? `LOCKED: ${position}` : 'CLICK POS FOR PLAYER LOCK'}
-          stageBg="#392751"
+          stageBg="#4A325A"
         >
           <div className="grid grid-cols-4 sm:grid-cols-6 md:grid-cols-12 gap-1.5 pt-1">
             {POSITIONS.map((p) => (
