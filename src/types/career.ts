@@ -574,6 +574,27 @@ export interface CommissionerRuleBallot {
   reason: string;
 }
 
+export interface CommissionerRuleStrategyPlan {
+  summary: string;
+  favorsStyle: 'PASS' | 'RUN' | 'DEFENSE' | 'BALANCED' | 'AGGRESSIVE';
+  contenderMove: string;
+  rebuilderMove: string;
+  offenseShift: number;
+  defenseShift: number;
+  coachAdjustments: string[];
+  ruleTitle?: string;
+}
+
+export interface CommissionerTeamStrategy {
+  teamId: string;
+  stance: 'PASS_HEAVY' | 'RUN_HEAVY' | 'DEFENSE_FIRST' | 'AGGRESSIVE_4TH' | 'TEMPO_SPREAD' | 'BALANCED';
+  ruleTitle: string;
+  offAdj: number;
+  defAdj: number;
+  aggroBoost: number;
+  summary: string;
+}
+
 export interface CommissionerRuleProposal {
   id: string;
   season: number;
@@ -589,6 +610,7 @@ export interface CommissionerRuleProposal {
   requiredVotes: number;
   ballots: CommissionerRuleBallot[];
   appliedEffectSummary?: string;
+  strategyPlan?: CommissionerRuleStrategyPlan;
   previousConfig?: Partial<CommissionerConfig>;
   previousSave?: Partial<CareerSave>;
   repealedAtSeason?: number;
@@ -599,6 +621,7 @@ export interface CommissionerPlayoffMatchup {
   id: string;
   round: number;
   roundName: string;
+  conference?: string;
   awaySeed?: number;
   homeSeed?: number;
   awayTeamId: string;
@@ -733,8 +756,65 @@ export interface CommissionerDecisionItem {
   }>;
 }
 
+export interface CommissionerRosterPlayer {
+  id: string;
+  name: string;
+  position: string;
+  jersey: number;
+  rating: number;
+  potential: number;
+  age: number;
+  injuredWeeks?: number;
+  injuryLabel?: string;
+  isRookie?: boolean;
+  draftRound?: number;
+  draftPick?: number;
+  trajectory?: 'BOOM' | 'NORMAL' | 'BUST';
+  lastDelta?: number;
+  devTag?: 'BREAKOUT' | 'RISING' | 'STEADY' | 'DECLINE' | 'BUST';
+  yearsPro?: number;
+}
+
+export interface CommissionerInjuryEvent {
+  id: string;
+  week: number;
+  season: number;
+  teamId: string;
+  playerName: string;
+  position: string;
+  injuryLabel: string;
+  weeksOut: number;
+  backupName?: string;
+}
+
+export interface CommissionerRetiredPlayer {
+  id: string;
+  season: number;
+  teamId: string;
+  playerName: string;
+  position: string;
+  age: number;
+  finalRating: number;
+  peakNote: 'HOF TRACK' | 'STARTER' | 'VETERAN';
+}
+
+export interface CommissionerProgressionEntry {
+  id: string;
+  season: number;
+  teamId: string;
+  playerName: string;
+  position: string;
+  age: number;
+  oldRating: number;
+  newRating: number;
+  delta: number;
+  tag: 'BREAKOUT' | 'RISING' | 'STEADY' | 'DECLINE' | 'BUST';
+  isRookie?: boolean;
+}
+
 export interface CommissionerConfig {
   injuryRate: 'LOW' | 'NORMAL' | 'HIGH';
+  injuryRatePct?: number; // 0 (off) to 200 (double); default 100 (realistic NFL rate)
   weatherRate: 'LOW' | 'NORMAL' | 'HIGH';
   capMultiplier: number;
   overtimeMode: 'NFL' | 'COLLEGE' | 'SHOOTOUT';
@@ -760,6 +840,12 @@ export interface CommissionerConfig {
   commishDecisions?: CommissionerDecisionItem[];
   teamOvrOverrides?: Record<string, { offense: number; defense: number }>;
   playerStats?: Record<string, CommissionerPlayerStatLine>;
+  rosters?: Record<string, CommissionerRosterPlayer[]>;
+  injuryLog?: CommissionerInjuryEvent[];
+  retiredPlayersLog?: CommissionerRetiredPlayer[];
+  progressionReport?: CommissionerProgressionEntry[];
+  seasonPhase?: 'REGULAR_SEASON' | 'PLAYOFFS' | 'OFFSEASON';
+  offseasonProcessedSeason?: number;
   completedFixturesHistory?: CommissionerFixture[];
   playoffBracket?: CommissionerPlayoffBracket;
   ruleProposals?: CommissionerRuleProposal[];
@@ -778,6 +864,8 @@ export interface CommissionerConfig {
   gamesReffed?: number;
   approvalRating?: number;
   aiRuleNotes?: string[];
+  teamStrategies?: Record<string, CommissionerTeamStrategy>;
+  activeRuleStrategies?: CommissionerRuleStrategyPlan[];
   rulesLog: CommissionerRuleChange[];
 }
 export type OffensiveSchemeId =

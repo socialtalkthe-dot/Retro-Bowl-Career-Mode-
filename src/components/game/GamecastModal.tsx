@@ -236,8 +236,11 @@ export const GamecastModal: React.FC<GamecastModalProps> = ({
   ]);
 
   const resetDriveFor = useCallback(
-    (nextPoss: 'HOME' | 'AWAY') => {
-      const start = initialBallFor(nextPoss);
+    (nextPoss: 'HOME' | 'AWAY', spotOverride?: number) => {
+      const start =
+        typeof spotOverride === 'number'
+          ? Math.max(5, Math.min(95, Math.round(spotOverride)))
+          : initialBallFor(nextPoss);
       const d = forcedDown ?? 1;
       const ytg = forcedYtg ?? 10;
       setPoss(nextPoss);
@@ -265,8 +268,10 @@ export const GamecastModal: React.FC<GamecastModalProps> = ({
       const dir = curPoss === 'AWAY' ? 1 : -1;
       const ydsToGoal = curPoss === 'AWAY' ? 100 - st.ballYd : st.ballYd;
 
-      // Clock tick
-      const clockBurn = Math.max(8, Math.min(28, 10 + Math.floor(Math.random() * 14)));
+      // Clock tick (scaled to quarter length so 2-3 min quarters fit multiple brisk drives)
+      const baseRunoffMin = qLenSec <= 180 ? Math.max(4, Math.round(qLenSec * 0.025)) : Math.max(8, Math.round(qLenSec * 0.02));
+      const baseRunoffSpread = qLenSec <= 180 ? 5 : 10;
+      const clockBurn = Math.max(3, Math.min(28, baseRunoffMin + Math.floor(Math.random() * baseRunoffSpread)));
       let nextClock = st.clockSec - clockBurn;
       let nextQuarter = st.quarter;
 
@@ -351,11 +356,11 @@ export const GamecastModal: React.FC<GamecastModalProps> = ({
       setQuarter(nextQuarter);
       setClockSec(Math.max(0, nextClock));
 
-      // Handle 4th / max-down punt or FG if allowed
+      // Handle 4th / max-down punt or FG if allowed (close dead zone & avoid endless 4th-down tries)
       const isFourth = st.down >= maxDownsRule;
       if (isFourth && !retryOnFail && !forcedDown) {
-        if (!noFieldGoals && ydsToGoal <= 42 && Math.random() < 0.72) {
-          const good = Math.random() < 0.78 - ydsToGoal * 0.005;
+        if (!noFieldGoals && ydsToGoal <= 45 && (st.dist >= 2 || Math.random() < 0.72) && Math.random() < 0.92) {
+          const good = Math.random() < 0.8 - ydsToGoal * 0.005;
           if (good) {
             const nxt = resetDriveFor(oppPoss);
             if (curPoss === 'HOME') setHomeScore((s) => s + fgPts);
@@ -403,7 +408,7 @@ export const GamecastModal: React.FC<GamecastModalProps> = ({
           ]);
           return;
         }
-        if (!noPunts && ydsToGoal > 45 && Math.random() < 0.75) {
+        if (!noPunts && ydsToGoal > 45 && (st.dist >= 3 || Math.random() < 0.65) && Math.random() < 0.92) {
           const puntLen = 36 + Math.floor(Math.random() * 18);
           const landed = Math.max(10, Math.min(90, st.ballYd + dir * puntLen));
           setPoss(oppPoss);
@@ -524,6 +529,13 @@ export const GamecastModal: React.FC<GamecastModalProps> = ({
       const gain = Math.max(-6, Math.min(ydsToGoal, rawGain));
       const nextYd = Math.max(0, Math.min(100, st.ballYd + dir * gain));
 
+      // Refund clock runoff slightly on incomplete passes (stopped clock)
+      if (isPass && gain === 0 && nextClock > 0) {
+        const incBurn = Math.min(clockBurn, qLenSec <= 180 ? 3 : 5);
+        nextClock = Math.min(qLenSec, st.clockSec - incBurn);
+        setClockSec(Math.max(0, nextClock));
+      }
+
       if (curPoss === 'HOME') {
         setStats((s) => ({
           ...s,
@@ -605,7 +617,7 @@ export const GamecastModal: React.FC<GamecastModalProps> = ({
       }
 
       // Not converted
-      if (st.down >= maxDownsRule || (forcedDown === 4 && retryOnFail)) {
+      if (st.down >= maxDownsRule || forcedDown === 4) {
         if (retryOnFail) {
           const resetD = forcedDown ?? 4;
           const resetYtg = forcedYtg ?? 6;
@@ -632,8 +644,8 @@ export const GamecastModal: React.FC<GamecastModalProps> = ({
           ]);
           return;
         }
-        // Turnover on downs
-        const nxt = resetDriveFor(oppPoss);
+        // Turnover on downs — opposing team takes over at the spot
+        const nxt = resetDriveFor(oppPoss, nextYd);
         setPlays((prev) => [
           {
             id: `tod_${Date.now()}_${Math.random()}`,
@@ -644,7 +656,7 @@ export const GamecastModal: React.FC<GamecastModalProps> = ({
             toYd: nxt.start,
             kind: 'INT',
             yards: gain,
-            text: `TURNOVER ON DOWNS! ${defNames.def} stops ${offTeam.shortName} short (${gain >= 0 ? `+${gain}` : gain} yds).`,
+            text: `TURNOVER ON DOWNS! ${defNames.def} stops ${offTeam.shortName} short (${gain >= 0 ? `+${gain}` : gain} yds). ${defTeam.shortName} takes over!`,
             downBefore: st.down,
             distBefore: st.dist,
             isDefenseHighlight: true,
@@ -710,7 +722,7 @@ export const GamecastModal: React.FC<GamecastModalProps> = ({
   // Auto-tick loop when playing
   useEffect(() => {
     if (!isPlaying || finished) return;
-    const ms = speed === 4 ? 320 : speed === 2 ? 700 : 1450;
+    const ms = speed === 4 ? 220 : speed === 2 ? 500 : 950;
     const id = window.setInterval(() => stepPlay(false), ms);
     return () => window.clearInterval(id);
   }, [isPlaying, finished, speed, stepPlay]);
@@ -722,7 +734,7 @@ export const GamecastModal: React.FC<GamecastModalProps> = ({
     let curAway = stateRef.current.awayScore;
     let curHome = stateRef.current.homeScore;
     let q = stateRef.current.quarter;
-    while (safety < 120 && !stateRef.current.finished) {
+    while (safety < 260 && !stateRef.current.finished) {
       stepPlay(true);
       safety++;
       if (stateRef.current.quarter > 5) break;

@@ -274,6 +274,7 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const guestCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const hasAutoRecordedRef = useRef(false);
+  const simFallbackTimerRef = useRef<number | null>(null);
   const onRecordRef = useRef(onSyncCompletedMatch);
   onRecordRef.current = onSyncCompletedMatch;
   const onLiveScoreChangeRef = useRef(onLiveScoreChange);
@@ -652,7 +653,7 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
     const timer = window.setTimeout(() => {
       setFourthDownPrompt(null);
       sendCommandToEngine({ type: 'RB_CHOOSE_4TH_DOWN', choice });
-    }, 1000);
+    }, 450);
     return () => window.clearTimeout(timer);
   }, [fourthDownPrompt, sendCommandToEngine]);
 
@@ -662,7 +663,7 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
     const timer = window.setTimeout(() => {
       setConversionPrompt(null);
       sendCommandToEngine({ type: 'RB_CHOOSE_CONVERSION', points: pts });
-    }, 1000);
+    }, 450);
     return () => window.clearTimeout(timer);
   }, [conversionPrompt, sendCommandToEngine]);
 
@@ -1170,9 +1171,61 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
     sendCommandToEngine({ type: 'RB_CHOOSE_4TH_DOWN', choice });
   };
 
+  useEffect(() => {
+    return () => {
+      if (simFallbackTimerRef.current !== null) {
+        window.clearTimeout(simFallbackTimerRef.current);
+        simFallbackTimerRef.current = null;
+      }
+    };
+  }, []);
+
   const handleSimRemaining = () => {
     setIsPaused(false);
     sendCommandToEngine({ type: 'RB_SIM_REMAINING' });
+    if (simFallbackTimerRef.current !== null) {
+      window.clearTimeout(simFallbackTimerRef.current);
+    }
+    simFallbackTimerRef.current = window.setTimeout(() => {
+      simFallbackTimerRef.current = null;
+      if (hasAutoRecordedRef.current) return;
+      const cur = liveStateRef.current;
+      const preMy = Math.round(latestScoresRef.current.my || (isHome ? cur.homeScore : cur.awayScore) || 0);
+      const preOpp = Math.round(latestScoresRef.current.opp || (isHome ? cur.awayScore : cur.homeScore) || 0);
+      const curQ = Math.max(1, Math.min(4, Number(cur.quarter) || 1));
+      const curFrac = Math.min(1, Math.max(0.1, (Number(cur.clockSeconds) || 0) / 150));
+      const qLeft = 4 - curQ + curFrac;
+      const myOff = myTeam.offense ?? 6;
+      const myDef = myTeam.defense ?? 6;
+      const oppOff = oppTeam.offense ?? 6;
+      const oppDef = oppTeam.defense ?? 6;
+      let myS = preMy;
+      let oppS = preOpp;
+      const drivesEach = Math.max(2, Math.round(qLeft * 2.6));
+      for (let i = 0; i < drivesEach; i++) {
+        const myTd = Math.max(0.12, Math.min(0.42, 0.24 + (myOff - oppDef) * 0.025));
+        const myFg = Math.max(0.1, Math.min(0.28, 0.19 + (myOff - oppDef) * 0.01));
+        const r1 = Math.random();
+        if (r1 < myTd) myS += Math.random() < 0.92 ? 7 : 6;
+        else if (r1 < myTd + myFg) myS += 3;
+
+        const oppTd = Math.max(0.12, Math.min(0.42, 0.24 + (oppOff - myDef) * 0.025));
+        const oppFg = Math.max(0.1, Math.min(0.28, 0.19 + (oppOff - myDef) * 0.01));
+        const r2 = Math.random();
+        if (r2 < oppTd) oppS += Math.random() < 0.92 ? 7 : 6;
+        else if (r2 < oppTd + oppFg) oppS += 3;
+      }
+      if (myS === oppS) {
+        if (Math.random() < 0.5) myS += 3;
+        else oppS += 3;
+      }
+      finalizeMatchResult(myS, oppS, snapshotRetroBowlSavedata(), {
+        simRestOfGame: true,
+        simFraction: Math.max(0.05, Math.min(1, qLeft / 4)),
+        preSimMyScore: preMy,
+        preSimOppScore: preOpp,
+      });
+    }, 450);
   };
 
   const handleResolvePenalty = (accept: boolean) => {
@@ -2388,6 +2441,17 @@ export const RetroBowlEngineFrame: React.FC<RetroBowlEngineFrameProps> = ({
                 className="px-2 py-0.5 bg-[#2855FF] border border-white text-[9px] text-white cursor-pointer"
               >
                 OPT
+              </button>
+            )}
+
+            {isCpuVsCpu && practiceMode === 0 && !forfeitOnExit && (
+              <button
+                type="button"
+                onClick={handleSimRemaining}
+                className="px-2 py-0.5 bg-[#E8C14B] border border-white text-[9px] text-[#0B1E46] font-bold cursor-pointer"
+                style={{ textShadow: 'none' }}
+              >
+                SIM
               </button>
             )}
 

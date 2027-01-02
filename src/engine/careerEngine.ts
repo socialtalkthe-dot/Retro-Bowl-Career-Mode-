@@ -16,14 +16,20 @@ import {
   CommissionerGameBoxScore,
   CommissionerChatterItem,
   CommissionerDecisionItem,
+  CommissionerInjuryEvent,
   CommissionerOnFieldRules,
   CommissionerPlayerBoxLine,
   CommissionerPlayerStatLine,
   CommissionerPlayoffBracket,
   CommissionerPlayoffMatchup,
+  CommissionerProgressionEntry,
+  CommissionerRetiredPlayer,
+  CommissionerRosterPlayer,
   CommissionerRuleBallot,
   CommissionerRuleCategory,
   CommissionerRuleProposal,
+  CommissionerRuleStrategyPlan,
+  CommissionerTeamStrategy,
   CommissionerTradeProposal,
   Coordinator,
   DuoChemistryEntry,
@@ -5498,6 +5504,7 @@ export function sanitizeCareerSave(save: CareerSave): CareerSave {
 export function createDefaultCommissionerConfig(era: CareerEra): CommissionerConfig {
   return {
     injuryRate: 'NORMAL',
+    injuryRatePct: 100,
     weatherRate: 'NORMAL',
     capMultiplier: 1.0,
     overtimeMode: era === 'COLLEGE' ? 'COLLEGE' : 'NFL',
@@ -5854,21 +5861,211 @@ const COMMISH_FALLBACK_LAST = [
   'Sanders', 'Coleman', 'Howard', 'Jenkins', 'Wright', 'Bell', 'Turner', 'Ward',
 ];
 
-function getCommishRosterSlots(team: LeagueTeam): Array<{ id: string; name: string; pos: string; rating: number }> {
+const COMMISH_INJURY_LABELS = [
+  'HAMSTRING',
+  'ANKLE SPRAIN',
+  'CONCUSSION',
+  'SHOULDER',
+  'RIBS',
+  'CALF STRAIN',
+  'KNEE SPRAIN',
+  'GROIN',
+  'FOOT SPRAIN',
+];
+const COMMISH_SEVERE_INJURY_LABELS = ['TORN ACL', 'BROKEN COLLARBONE', 'HIGH ANKLE', 'TORN PECTORAL', 'ACHILLES'];
+
+export function normalizeRosterPos(pos: string): string {
+  const p = (pos || '').toUpperCase();
+  if (p === 'CB' || p === 'S' || p === 'FS' || p === 'SS') return 'DB';
+  if (p === 'EDGE' || p === 'DT' || p === 'DE' || p === 'NT') return 'DL';
+  if (p === 'MLB' || p === 'OLB' || p === 'ILB') return 'LB';
+  if (p === 'OT' || p === 'OG' || p === 'C' || p === 'LT' || p === 'RT' || p === 'LG' || p === 'RG') return 'OL';
+  return p || 'WR';
+}
+
+const ROSTER_POS_ORDER = ['QB', 'RB', 'WR', 'TE', 'OL', 'DL', 'LB', 'DB', 'K', 'P'];
+
+export function sortTeamRosterDepthChart(list: CommissionerRosterPlayer[]): CommissionerRosterPlayer[] {
+  return [...list].sort((a, b) => {
+    const ia = ROSTER_POS_ORDER.indexOf(normalizeRosterPos(a.position));
+    const ib = ROSTER_POS_ORDER.indexOf(normalizeRosterPos(b.position));
+    if (ia !== ib) return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+    // Healthy players first on depth chart, then highest star rating
+    const injA = (a.injuredWeeks ?? 0) > 0 ? 1 : 0;
+    const injB = (b.injuredWeeks ?? 0) > 0 ? 1 : 0;
+    if (injA !== injB) return injA - injB;
+    return b.rating - a.rating;
+  });
+}
+
+function hydrateTeamRosterFromSource(team: LeagueTeam): CommissionerRosterPlayer[] {
   const real = (REAL_ROSTERS_BY_TEAM[team.id] ?? []).filter(
     (p) => p && p.f && p.l && p.f !== 'TBD' && p.l !== 'TBD'
   );
-  const used = new Set<string>();
-  const pick = (pos: string, fallbackIdx: number): { id: string; name: string; pos: string; rating: number } => {
-    const found = real.find((p) => p.p === pos && !used.has(`${p.f} ${p.l}`));
-    if (found) {
-      const fullName = `${found.f} ${found.l}`;
-      used.add(fullName);
+  if (real.length > 0) {
+    const list: CommissionerRosterPlayer[] = real.map((p, idx) => {
+      const pos = normalizeRosterPos(p.p);
+      const fullName = `${p.f} ${p.l}`;
+      const age = p.a && p.a >= 18 ? p.a : team.era === 'COLLEGE' ? 19 + (idx % 4) : 24 + (idx % 7);
+      const rating = Math.round(Math.max(1.0, Math.min(5.0, p.r || 3)) * 10) / 10;
+      const potential = Math.round(Math.max(rating, Math.min(5.0, p.pr || rating)) * 10) / 10;
       return {
         id: `cpstat_${team.id}_${pos}_${fullName.replace(/[^a-zA-Z0-9]/g, '').toLowerCase()}`,
         name: fullName,
-        pos,
-        rating: Math.max(1.5, Math.min(5, found.r || 3)),
+        position: pos,
+        jersey: p.j || ((idx * 7 + 3) % 95) + 1,
+        rating,
+        potential,
+        age,
+        yearsPro: Math.max(0, age - 22),
+      };
+    });
+    return sortTeamRosterDepthChart(list);
+  }
+  const slots = ['QB', 'QB', 'RB', 'RB', 'WR', 'WR', 'WR', 'TE', 'OL', 'OL', 'DL', 'DL', 'LB', 'LB', 'DB', 'DB', 'K'];
+  const baseStr = Math.max(2, Math.min(4.5, (team.offense + team.defense) / 4));
+  const seedBase = team.id.split('').reduce((s, c) => s + c.charCodeAt(0), 0);
+  const generated = slots.map((pos, idx) => {
+    const isStarter = idx === slots.indexOf(pos);
+    const seed = seedBase + idx * 13;
+    const f = COMMISH_FALLBACK_FIRST[seed % COMMISH_FALLBACK_FIRST.length];
+    const l = COMMISH_FALLBACK_LAST[(seed * 3 + idx * 7) % COMMISH_FALLBACK_LAST.length];
+    const rating = Math.round(Math.max(1.5, Math.min(4.8, baseStr + (isStarter ? 0.2 : -0.8))) * 10) / 10;
+    return {
+      id: `cpstat_${team.id}_${pos}_${idx}`,
+      name: `${f} ${l}`,
+      position: pos,
+      jersey: ((idx * 9 + 4) % 95) + 1,
+      rating,
+      potential: Math.min(5.0, Math.round((rating + 0.3) * 10) / 10),
+      age: team.era === 'COLLEGE' ? 19 + (idx % 4) : 23 + (idx % 8),
+      yearsPro: Math.max(0, idx % 6),
+    };
+  });
+  return sortTeamRosterDepthChart(generated);
+}
+
+export function ensureCommissionerRosters(
+  save: CareerSave
+): Record<string, CommissionerRosterPlayer[]> {
+  const existing = save.commissionerConfig?.rosters ?? {};
+  const pool = getCommissionerPool(save);
+  const rosters: Record<string, CommissionerRosterPlayer[]> = { ...existing };
+  for (const team of pool) {
+    if (!rosters[team.id] || rosters[team.id].length === 0) {
+      rosters[team.id] = hydrateTeamRosterFromSource(team);
+    }
+  }
+  return rosters;
+}
+
+function getEffectiveInjuryRatePct(cfg: CommissionerConfig): number {
+  if (typeof cfg.injuryRatePct === 'number' && Number.isFinite(cfg.injuryRatePct)) {
+    return Math.max(0, Math.min(200, Math.round(cfg.injuryRatePct)));
+  }
+  return cfg.injuryRate === 'LOW' ? 50 : cfg.injuryRate === 'HIGH' ? 165 : 100;
+}
+
+function processCommissionerWeeklyInjuries(
+  save: CareerSave,
+  rosters: Record<string, CommissionerRosterPlayer[]>,
+  cfg: CommissionerConfig
+): {
+  rosters: Record<string, CommissionerRosterPlayer[]>;
+  newEvents: CommissionerInjuryEvent[];
+} {
+  const nextRosters: Record<string, CommissionerRosterPlayer[]> = {};
+  const newEvents: CommissionerInjuryEvent[] = [];
+  const ratePct = getEffectiveInjuryRatePct(cfg);
+  const rateMult = ratePct / 100;
+  // Realistic default (100%): ~21% chance per team per week of 1 player getting hurt
+  // (~3.5 injuries per team over 17 weeks, ~8-11 players currently sidelined league-wide)
+  const weeklyTeamProb = Math.min(0.75, 0.21 * rateMult);
+
+  for (const [teamId, players] of Object.entries(rosters)) {
+    const healed = players.map((p) => {
+      const rem = p.injuredWeeks ?? 0;
+      if (rem <= 0) return p;
+      const nextRem = rem - 1;
+      return nextRem <= 0
+        ? { ...p, injuredWeeks: 0, injuryLabel: undefined }
+        : { ...p, injuredWeeks: nextRem };
+    });
+
+    if (ratePct > 0 && Math.random() < weeklyTeamProb) {
+      const eligible = healed.filter((p) => (p.injuredWeeks ?? 0) <= 0 && p.position !== 'P' && p.position !== 'K');
+      if (eligible.length > 0) {
+        // Weight slightly toward starters (higher rating) since they take more snaps
+        const totalW = eligible.reduce((s, p) => s + (p.rating * p.rating), 0);
+        let roll = Math.random() * totalW;
+        let victim = eligible[0];
+        for (const cand of eligible) {
+          roll -= cand.rating * cand.rating;
+          if (roll <= 0) {
+            victim = cand;
+            break;
+          }
+        }
+        const severeRoll = Math.random();
+        const isSevere = severeRoll < 0.1;
+        const isModerate = !isSevere && severeRoll < 0.34;
+        const weeksOut = isSevere
+          ? 7 + Math.floor(Math.random() * 6)
+          : isModerate
+            ? 3 + Math.floor(Math.random() * 3)
+            : 1 + Math.floor(Math.random() * 2);
+        const label = isSevere
+          ? COMMISH_SEVERE_INJURY_LABELS[Math.floor(Math.random() * COMMISH_SEVERE_INJURY_LABELS.length)]
+          : COMMISH_INJURY_LABELS[Math.floor(Math.random() * COMMISH_INJURY_LABELS.length)];
+        const vIdx = healed.findIndex((p) => p.id === victim.id);
+        if (vIdx >= 0) {
+          healed[vIdx] = { ...healed[vIdx], injuredWeeks: weeksOut, injuryLabel: label };
+          const backup = healed
+            .filter((p) => p.id !== victim.id && p.position === victim.position && (p.injuredWeeks ?? 0) <= 0)
+            .sort((a, b) => b.rating - a.rating)[0];
+          newEvents.push({
+            id: `inj_s${save.seasonNumber}_w${save.week}_${teamId}_${victim.id}_${Math.random().toString(36).slice(2, 5)}`,
+            week: save.week,
+            season: save.seasonNumber,
+            teamId,
+            playerName: victim.name,
+            position: victim.position,
+            injuryLabel: label,
+            weeksOut,
+            backupName: backup?.name,
+          });
+        }
+      }
+    }
+
+    nextRosters[teamId] = sortTeamRosterDepthChart(healed);
+  }
+
+  return { rosters: nextRosters, newEvents };
+}
+
+function getCommishRosterSlots(
+  team: LeagueTeam,
+  roster?: CommissionerRosterPlayer[]
+): Array<{ id: string; name: string; pos: string; rating: number }> {
+  const source: CommissionerRosterPlayer[] =
+    roster && roster.length > 0 ? roster : hydrateTeamRosterFromSource(team);
+  const used = new Set<string>();
+  const pick = (pos: string, fallbackIdx: number): { id: string; name: string; pos: string; rating: number } => {
+    const norm = normalizeRosterPos(pos);
+    const matching = source.filter(
+      (p) => normalizeRosterPos(p.position) === norm && !used.has(p.id)
+    );
+    // Prefer healthy highest-rated starter; if all at position are injured, still pick highest-rated
+    const healthy = matching.filter((p) => (p.injuredWeeks ?? 0) <= 0).sort((a, b) => b.rating - a.rating);
+    const found = healthy[0] ?? [...matching].sort((a, b) => b.rating - a.rating)[0];
+    if (found) {
+      used.add(found.id);
+      return {
+        id: found.id,
+        name: found.name,
+        pos: norm,
+        rating: Math.max(1.2, Math.min(5, found.rating || 3)),
       };
     }
     const seed = team.id.split('').reduce((s, c) => s + c.charCodeAt(0), 0) + fallbackIdx * 13;
@@ -5876,9 +6073,9 @@ function getCommishRosterSlots(team: LeagueTeam): Array<{ id: string; name: stri
     const l = COMMISH_FALLBACK_LAST[(seed * 3 + fallbackIdx * 7) % COMMISH_FALLBACK_LAST.length];
     const fullName = `${f} ${l}`;
     return {
-      id: `cpstat_${team.id}_${pos}_${fallbackIdx}`,
+      id: `cpstat_${team.id}_${norm}_${fallbackIdx}`,
       name: fullName,
-      pos,
+      pos: norm,
       rating: Math.max(2, Math.min(4.5, ((team.offense + team.defense) / 4) - (fallbackIdx % 2) * 0.4)),
     };
   };
@@ -5925,14 +6122,17 @@ function buildTeamBoxLines(
   team: LeagueTeam,
   pts: number,
   oppPts: number,
-  scoringBoostPct: number
+  scoringBoostPct: number,
+  onFieldRules?: CommissionerOnFieldRules,
+  strategy?: CommissionerTeamStrategy,
+  roster?: CommissionerRosterPlayer[]
 ): {
   players: CommissionerPlayerBoxLine[];
   totalYds: number;
   turnovers: number;
   tds: Array<{ label: string; kind: 'PASS' | 'RUSH' }>;
 } {
-  const slots = getCommishRosterSlots(team);
+  const slots = getCommishRosterSlots(team, roster);
   const qb = slots[0];
   const rb = slots[1];
   const wr1 = slots[2];
@@ -5943,38 +6143,107 @@ function buildTeamBoxLines(
   const db = slots[7];
 
   const boostMult = 1 + scoringBoostPct / 150;
-  const totalTds = Math.floor(pts / 7);
-  const passTds = Math.max(0, Math.round(totalTds * (0.52 + Math.random() * 0.25)));
-  const rushTds = Math.max(0, totalTds - passTds);
+  const tdDiv = onFieldRules?.pointsPerTd ? Math.max(4, onFieldRules.pointsPerTd) : 7;
+  const totalTds = Math.floor(pts / tdDiv);
 
-  const passYds = Math.max(
-    90,
-    Math.round((145 + qb.rating * 24 + pts * 4.4 + (Math.random() - 0.35) * 90) * boostMult)
-  );
-  const passAtt = Math.max(18, Math.round(22 + passYds / 14 + (Math.random() - 0.5) * 8));
-  const passComp = Math.min(passAtt, Math.max(10, Math.round(passAtt * (0.58 + qb.rating * 0.025 + (Math.random() - 0.5) * 0.08))));
-  const passInt = Math.random() < (oppPts > pts ? 0.55 : 0.28) ? (Math.random() < 0.22 ? 2 : 1) : 0;
+  const playBan = onFieldRules?.playStyleBan ?? null;
+  const stance = strategy?.stance ?? 'BALANCED';
+  const passBias =
+    playBan === 'NO_PASS'
+      ? 0
+      : playBan === 'NO_RUSH'
+        ? 1
+        : stance === 'PASS_HEAVY' || stance === 'TEMPO_SPREAD'
+          ? 0.72
+          : stance === 'RUN_HEAVY'
+            ? 0.36
+            : stance === 'AGGRESSIVE_4TH'
+              ? 0.62
+              : stance === 'DEFENSE_FIRST'
+                ? 0.46
+                : 0.52 + Math.random() * 0.25;
 
-  const rushYds = Math.max(
-    35,
-    Math.round((55 + rb.rating * 15 + pts * 1.9 + (Math.random() - 0.4) * 55) * boostMult)
-  );
-  const rushAtt = Math.max(12, Math.round(14 + rushYds / 6.5));
-  const qbRushYds = Math.round(Math.random() * 34);
-  const rbRushYds = Math.max(18, rushYds - qbRushYds);
+  const passTds =
+    playBan === 'NO_PASS'
+      ? 0
+      : playBan === 'NO_RUSH'
+        ? totalTds
+        : Math.max(0, Math.min(totalTds, Math.round(totalTds * passBias)));
+  const rushTds = playBan === 'NO_RUSH' ? 0 : Math.max(0, totalTds - passTds);
+
+  const passScale =
+    playBan === 'NO_PASS'
+      ? 0
+      : playBan === 'NO_RUSH'
+        ? 1.24
+        : stance === 'PASS_HEAVY' || stance === 'TEMPO_SPREAD'
+          ? 1.12
+          : stance === 'RUN_HEAVY'
+            ? 0.82
+            : 1;
+  const rushScale =
+    playBan === 'NO_RUSH'
+      ? 0
+      : playBan === 'NO_PASS'
+        ? 1.65
+        : stance === 'RUN_HEAVY'
+          ? 1.24
+          : stance === 'PASS_HEAVY'
+            ? 0.84
+            : 1;
+  const offStratMult = 1 + (strategy?.offAdj ?? 0) * 0.025;
+  const defStratMult = 1 + (strategy?.defAdj ?? 0) * 0.06;
+
+  // Realistic NFL/College per-game calibration (avg QB ~3,400–3,800 yds/season, elite ~4,500–5,200 yds)
+  const passYds =
+    playBan === 'NO_PASS'
+      ? 0
+      : Math.max(
+          75,
+          Math.round((82 + qb.rating * 18 + pts * 3.1 + (Math.random() - 0.45) * 76) * boostMult * passScale * offStratMult)
+        );
+  const passAtt =
+    playBan === 'NO_PASS'
+      ? 0
+      : Math.max(16, Math.round((16 + passYds / 16.5 + (Math.random() - 0.5) * 6) * (playBan === 'NO_RUSH' ? 1.15 : 1)));
+  const passComp =
+    playBan === 'NO_PASS'
+      ? 0
+      : Math.min(passAtt, Math.max(8, Math.round(passAtt * (0.56 + qb.rating * 0.025 + (Math.random() - 0.5) * 0.07))));
+  const noTo = Boolean(onFieldRules?.noTurnovers);
+  const aggroIntBump = stance === 'AGGRESSIVE_4TH' ? 0.1 : 0;
+  const passInt =
+    noTo || playBan === 'NO_PASS'
+      ? 0
+      : Math.random() < (oppPts > pts ? 0.52 : 0.26) + aggroIntBump
+        ? Math.random() < 0.2
+          ? 2
+          : 1
+        : 0;
+
+  // Realistic rushing calibration (avg RB ~1,100–1,350 yds/season, elite ~1,550–1,950 yds)
+  const rushYds =
+    playBan === 'NO_RUSH'
+      ? 0
+      : Math.max(
+          30,
+          Math.round((36 + rb.rating * 10 + pts * 1.1 + (Math.random() - 0.45) * 42) * boostMult * rushScale * offStratMult)
+        );
+  const rushAtt = playBan === 'NO_RUSH' ? 0 : Math.max(8, Math.round(6 + rushYds / 8.5));
+  const qbRushYds = playBan === 'NO_RUSH' ? 0 : Math.round(Math.random() * (playBan === 'NO_PASS' ? 32 : 20));
+  const rbRushYds = playBan === 'NO_RUSH' ? 0 : Math.max(18, rushYds - qbRushYds);
 
   const wr1Share = 0.38 + Math.random() * 0.14;
   const wr2Share = 0.24 + Math.random() * 0.1;
   const teShare = Math.max(0.12, 1 - wr1Share - wr2Share - 0.1);
 
-  const wr1Yds = Math.round(passYds * wr1Share);
-  const wr2Yds = Math.round(passYds * wr2Share);
-  const teYds = Math.round(passYds * teShare);
-  const wr1Rec = Math.max(2, Math.round(passComp * wr1Share));
-  const wr2Rec = Math.max(1, Math.round(passComp * wr2Share));
-  const teRec = Math.max(1, Math.round(passComp * teShare));
+  const wr1Yds = playBan === 'NO_PASS' ? 0 : Math.round(passYds * wr1Share);
+  const wr2Yds = playBan === 'NO_PASS' ? 0 : Math.round(passYds * wr2Share);
+  const teYds = playBan === 'NO_PASS' ? 0 : Math.round(passYds * teShare);
+  const wr1Rec = playBan === 'NO_PASS' ? 0 : Math.max(2, Math.round(passComp * wr1Share));
+  const wr2Rec = playBan === 'NO_PASS' ? 0 : Math.max(1, Math.round(passComp * wr2Share));
+  const teRec = playBan === 'NO_PASS' ? 0 : Math.max(1, Math.round(passComp * teShare));
 
-  const recTdTargets = [wr1, wr2, te];
   const wr1Td = passTds > 0 ? Math.min(passTds, Math.ceil(passTds * 0.5)) : 0;
   const remTdAfterWr1 = Math.max(0, passTds - wr1Td);
   const wr2Td = remTdAfterWr1 > 0 && Math.random() < 0.6 ? 1 : 0;
@@ -5991,7 +6260,9 @@ function buildTeamBoxLines(
     const dist = 2 + Math.floor(Math.random() * 24);
     tds.push({ label: `${team.shortName} TD — ${runner.name} ${dist} yd rush`, kind: 'RUSH' });
   }
-  void recTdTargets;
+
+  const noSacks = Boolean(onFieldRules?.noSacks);
+  const sackMult = noSacks ? 0 : stance === 'DEFENSE_FIRST' ? 1.45 : defStratMult;
 
   const players: CommissionerPlayerBoxLine[] = [
     {
@@ -6003,7 +6274,7 @@ function buildTeamBoxLines(
       passYds,
       passTd: passTds,
       passInt,
-      rushAtt: Math.max(1, Math.round(Math.random() * 5)),
+      rushAtt: playBan === 'NO_RUSH' ? 0 : Math.max(1, Math.round(Math.random() * 5)),
       rushYds: qbRushYds,
       rushTd: 0,
     },
@@ -6014,8 +6285,8 @@ function buildTeamBoxLines(
       rushAtt,
       rushYds: rbRushYds,
       rushTd: rushTds,
-      rec: Math.max(0, passComp - wr1Rec - wr2Rec - teRec),
-      recYds: Math.max(0, passYds - wr1Yds - wr2Yds - teYds),
+      rec: playBan === 'NO_PASS' ? 0 : Math.max(0, passComp - wr1Rec - wr2Rec - teRec),
+      recYds: playBan === 'NO_PASS' ? 0 : Math.max(0, passYds - wr1Yds - wr2Yds - teYds),
       recTd: 0,
     },
     {
@@ -6046,29 +6317,29 @@ function buildTeamBoxLines(
       id: dl.id,
       name: dl.name,
       position: 'DL',
-      tackles: 3 + Math.floor(Math.random() * 5),
-      sacks: Math.random() < 0.55 ? (Math.random() < 0.25 ? 2 : 1) : 0,
+      tackles: Math.max(1, Math.round((3 + Math.floor(Math.random() * 5)) * defStratMult)),
+      sacks: noSacks ? 0 : Math.random() < 0.55 * sackMult ? (Math.random() < 0.25 ? 2 : 1) : 0,
     },
     {
       id: lb.id,
       name: lb.name,
       position: 'LB',
-      tackles: 5 + Math.floor(Math.random() * 7),
-      sacks: Math.random() < 0.35 ? 1 : 0,
+      tackles: Math.max(2, Math.round((5 + Math.floor(Math.random() * 7)) * defStratMult)),
+      sacks: noSacks ? 0 : Math.random() < 0.35 * sackMult ? 1 : 0,
     },
     {
       id: db.id,
       name: db.name,
       position: 'DB',
-      tackles: 3 + Math.floor(Math.random() * 5),
-      defInt: Math.random() < 0.28 ? 1 : 0,
+      tackles: Math.max(1, Math.round((3 + Math.floor(Math.random() * 5)) * defStratMult)),
+      defInt: noTo ? 0 : Math.random() < (stance === 'DEFENSE_FIRST' ? 0.38 : 0.28) ? 1 : 0,
     },
   ];
 
   return {
     players,
     totalYds: passYds + rushYds,
-    turnovers: passInt + (Math.random() < 0.25 ? 1 : 0),
+    turnovers: noTo ? 0 : passInt + (Math.random() < 0.25 ? 1 : 0),
     tds,
   };
 }
@@ -6082,6 +6353,13 @@ export function generateCommissionerBoxScore(
   overrides?: {
     away?: { offense: number; defense: number };
     home?: { offense: number; defense: number };
+  },
+  opts?: {
+    onFieldRules?: CommissionerOnFieldRules;
+    awayStrategy?: CommissionerTeamStrategy;
+    homeStrategy?: CommissionerTeamStrategy;
+    awayRoster?: CommissionerRosterPlayer[];
+    homeRoster?: CommissionerRosterPlayer[];
   }
 ): CommissionerGameBoxScore {
   const effAway = overrides?.away
@@ -6090,8 +6368,8 @@ export function generateCommissionerBoxScore(
   const effHome = overrides?.home
     ? { ...homeTeam, offense: overrides.home.offense, defense: overrides.home.defense }
     : homeTeam;
-  const awayBox = buildTeamBoxLines(effAway, awayPts, homePts, scoringBoostPct);
-  const homeBox = buildTeamBoxLines(effHome, homePts, awayPts, scoringBoostPct);
+  const awayBox = buildTeamBoxLines(effAway, awayPts, homePts, scoringBoostPct, opts?.onFieldRules, opts?.awayStrategy, opts?.awayRoster);
+  const homeBox = buildTeamBoxLines(effHome, homePts, awayPts, scoringBoostPct, opts?.onFieldRules, opts?.homeStrategy, opts?.homeRoster);
   const awayQ = splitScoreIntoQuarters(awayPts);
   const homeQ = splitScoreIntoQuarters(homePts);
 
@@ -6211,6 +6489,12 @@ export function recordCommissionerLiveGame(
   const boxScore = generateCommissionerBoxScore(awayT, homeT, aPts, hPts, cfg.scoringBoostPct ?? 0, {
     away: ov[fix.awayTeamId],
     home: ov[fix.homeTeamId],
+  }, {
+    onFieldRules: cfg.onFieldRules,
+    awayStrategy: cfg.teamStrategies?.[fix.awayTeamId],
+    homeStrategy: cfg.teamStrategies?.[fix.homeTeamId],
+    awayRoster: cfg.rosters?.[fix.awayTeamId],
+    homeRoster: cfg.rosters?.[fix.homeTeamId],
   });
 
   fix.played = true;
@@ -6264,6 +6548,12 @@ export function forceCommissionerGameOutcome(
   const boxScore = generateCommissionerBoxScore(awayT, homeT, aPts, hPts, cfg.scoringBoostPct ?? 0, {
     away: ov[fix.awayTeamId],
     home: ov[fix.homeTeamId],
+  }, {
+    onFieldRules: cfg.onFieldRules,
+    awayStrategy: cfg.teamStrategies?.[fix.awayTeamId],
+    homeStrategy: cfg.teamStrategies?.[fix.homeTeamId],
+    awayRoster: cfg.rosters?.[fix.awayTeamId],
+    homeRoster: cfg.rosters?.[fix.homeTeamId],
   });
 
   fix.played = true;
@@ -6290,6 +6580,9 @@ export function forceCommissionerGameOutcome(
   return next;
 }
 
+// Symmetric bell-curve noise in [-1, 1] centered at 0 for realistic "Any Given Sunday" parity
+const bellRand = () => Math.random() + Math.random() - 1;
+
 export function simCommissionerSingleGame(
   save: CareerSave,
   fixtureId: string
@@ -6301,17 +6594,21 @@ export function simCommissionerSingleGame(
   const overrides = cfg.teamOvrOverrides ?? {};
   const aTeam = getTeamByIdForEra(fix.awayTeamId, targetEra, save.selectedState);
   const hTeam = getTeamByIdForEra(fix.homeTeamId, targetEra, save.selectedState);
-  const aOff = overrides[fix.awayTeamId]?.offense ?? aTeam.offense ?? 6;
-  const aDef = overrides[fix.awayTeamId]?.defense ?? aTeam.defense ?? 6;
-  const hOff = overrides[fix.homeTeamId]?.offense ?? hTeam.offense ?? 6;
-  const hDef = overrides[fix.homeTeamId]?.defense ?? hTeam.defense ?? 6;
+  const aStrat = cfg.teamStrategies?.[fix.awayTeamId];
+  const hStrat = cfg.teamStrategies?.[fix.homeTeamId];
+  const aOff = (overrides[fix.awayTeamId]?.offense ?? aTeam.offense ?? 6) + (aStrat?.offAdj ?? 0);
+  const aDef = (overrides[fix.awayTeamId]?.defense ?? aTeam.defense ?? 6) + (aStrat?.defAdj ?? 0);
+  const hOff = (overrides[fix.homeTeamId]?.offense ?? hTeam.offense ?? 6) + (hStrat?.offAdj ?? 0);
+  const hDef = (overrides[fix.homeTeamId]?.defense ?? hTeam.defense ?? 6) + (hStrat?.defAdj ?? 0);
 
   const scoringBoostPct = cfg.scoringBoostPct ?? 0;
   const chaos = cfg.upsetChaosLevel ?? 'NORMAL';
-  const chaosSwing = chaos === 'CHAOS' ? 28 : chaos === 'LOW' ? 9 : 16;
+  const stratAggroSwing = ((aStrat?.aggroBoost ?? 0) + (hStrat?.aggroBoost ?? 0)) * 1.4;
+  const chaosSwing = (chaos === 'CHAOS' ? 22 : chaos === 'LOW' ? 9 : 16) + stratAggroSwing;
   const foInfluence = Math.max(0, Math.min(150, cfg.frontOfficeInfluencePct ?? 100)) / 100;
   const strWeight =
-    (chaos === 'CHAOS' ? 0.65 : cfg.salaryCapEnabled === false ? 1.85 : 1.4) * foInfluence;
+    (chaos === 'CHAOS' ? 0.55 : cfg.salaryCapEnabled === false ? 1.4 : chaos === 'LOW' ? 1.3 : 0.92) *
+    foInfluence;
   const touchbackBonus = ((cfg.touchbackYardLine ?? 25) - 25) * 0.22;
   const kickoffBonus = cfg.kickoffFormat === 'DYNAMIC' ? 1.2 : cfg.kickoffFormat === 'FAIR_CATCH' ? -0.6 : 0;
   const xpBoost = cfg.extraPointRule === 'MUST_GO_FOR_2' ? 1.04 : cfg.extraPointRule === 'LONG_XP' ? 0.96 : 1;
@@ -6322,7 +6619,7 @@ export function simCommissionerSingleGame(
   const offShift = (ofrSim.offenseDelta ?? 0) - (ofrSim.defenseDelta ?? 0);
   const scoreScale = Math.max(0.65, (1 + scoringBoostPct / 100) * xpBoost * tdMult);
   const base =
-    (targetEra === 'NFL' ? 12 : targetEra === 'COLLEGE' ? 14 : 11) +
+    (targetEra === 'NFL' ? 21 : targetEra === 'COLLEGE' ? 24 : 19) +
     touchbackBonus +
     kickoffBonus +
     rzBonus +
@@ -6331,11 +6628,11 @@ export function simCommissionerSingleGame(
 
   let aPts = Math.max(
     0,
-    Math.min(84, Math.round((base + (aOff - hDef) * strWeight + aOff * 0.9 + (Math.random() - 0.4) * chaosSwing) * scoreScale))
+    Math.min(84, Math.round((base + (aOff - hDef) * strWeight + (aOff - 6) * 0.25 + bellRand() * chaosSwing) * scoreScale))
   );
   let hPts = Math.max(
     0,
-    Math.min(84, Math.round((base + 2 + (hOff - aDef) * strWeight + hOff * 0.9 + (Math.random() - 0.4) * chaosSwing) * scoreScale))
+    Math.min(84, Math.round((base + 1.2 + (hOff - aDef) * strWeight + (hOff - 6) * 0.25 + bellRand() * chaosSwing) * scoreScale))
   );
   if (cfg.overtimeMode === 'SHOOTOUT' && Math.abs(aPts - hPts) <= 7) {
     aPts += 7;
@@ -6379,16 +6676,21 @@ export function simCommissionerSinglePlayoffMatch(
   const ov = cfg.teamOvrOverrides ?? {};
   const aTeam = getTeamByIdForEra(target.awayTeamId, era, save.selectedState);
   const hTeam = getTeamByIdForEra(target.homeTeamId, era, save.selectedState);
-  const aOff = ov[target.awayTeamId]?.offense ?? aTeam.offense ?? 6;
-  const aDef = ov[target.awayTeamId]?.defense ?? aTeam.defense ?? 6;
-  const hOff = ov[target.homeTeamId]?.offense ?? hTeam.offense ?? 6;
-  const hDef = ov[target.homeTeamId]?.defense ?? hTeam.defense ?? 6;
+  const aStrat = cfg.teamStrategies?.[target.awayTeamId];
+  const hStrat = cfg.teamStrategies?.[target.homeTeamId];
+  const aOff = (ov[target.awayTeamId]?.offense ?? aTeam.offense ?? 6) + (aStrat?.offAdj ?? 0);
+  const aDef = (ov[target.awayTeamId]?.defense ?? aTeam.defense ?? 6) + (aStrat?.defAdj ?? 0);
+  const hOff = (ov[target.homeTeamId]?.offense ?? hTeam.offense ?? 6) + (hStrat?.offAdj ?? 0);
+  const hDef = (ov[target.homeTeamId]?.defense ?? hTeam.defense ?? 6) + (hStrat?.defAdj ?? 0);
   const foInfluence = Math.max(0, Math.min(150, cfg.frontOfficeInfluencePct ?? 100)) / 100;
-  const scoreScale = Math.max(0.65, 1 + (cfg.scoringBoostPct ?? 0) / 100);
-  const base = era === 'COLLEGE' ? 16 : era === 'NFL' ? 14 : 13;
-  let aPts = Math.max(3, Math.min(68, Math.round((base + (aOff - hDef) * 1.2 * foInfluence + aOff * 0.9 + (Math.random() - 0.35) * 16) * scoreScale)));
-  let hPts = Math.max(3, Math.min(68, Math.round((base + 1.5 + (hOff - aDef) * 1.2 * foInfluence + hOff * 0.9 + (Math.random() - 0.35) * 16) * scoreScale)));
-  if (aPts === hPts) hPts += 3;
+  const ofrPo = cfg.onFieldRules ?? {};
+  const tdMultPo = ofrPo.pointsPerTd ? Math.max(0.5, ofrPo.pointsPerTd / 6) : 1;
+  const scoreScale = Math.max(0.65, (1 + (cfg.scoringBoostPct ?? 0) / 100) * tdMultPo);
+  const base = (era === 'COLLEGE' ? 24 : era === 'NFL' ? 21 : 19) + (ofrPo.redZoneStart ? 4.5 : 0);
+  const swing = 15 + ((aStrat?.aggroBoost ?? 0) + (hStrat?.aggroBoost ?? 0)) * 1.4;
+  let aPts = Math.max(3, Math.min(72, Math.round((base + (aOff - hDef) * 0.95 * foInfluence + (aOff - 6) * 0.25 + bellRand() * swing) * scoreScale)));
+  let hPts = Math.max(3, Math.min(72, Math.round((base + 1.2 + (hOff - aDef) * 0.95 * foInfluence + (hOff - 6) * 0.25 + bellRand() * swing) * scoreScale)));
+  if (aPts === hPts) hPts += ofrPo.pointsPerFg ?? 3;
   const next = recordCommissionerPlayoffMatchResult(save, matchupId, aPts, hPts);
   const updatedMatch = next.commissionerConfig?.playoffBracket?.matchups.find((m) => m.id === matchupId) ?? null;
   return { save: next, matchup: updatedMatch };
@@ -6401,10 +6703,11 @@ export function advanceCommissionerWeek(save: CareerSave): CareerSave {
   const overrides = cfg.teamOvrOverrides ?? {};
   const scoringBoostPct = cfg.scoringBoostPct ?? 0;
   const chaos = cfg.upsetChaosLevel ?? 'NORMAL';
-  const chaosSwing = chaos === 'CHAOS' ? 28 : chaos === 'LOW' ? 9 : 16;
+  const chaosSwing = chaos === 'CHAOS' ? 22 : chaos === 'LOW' ? 9 : 16;
   const foInfluence = Math.max(0, Math.min(150, cfg.frontOfficeInfluencePct ?? 100)) / 100;
   const strWeight =
-    (chaos === 'CHAOS' ? 0.65 : cfg.salaryCapEnabled === false ? 1.85 : 1.4) * foInfluence;
+    (chaos === 'CHAOS' ? 0.55 : cfg.salaryCapEnabled === false ? 1.4 : chaos === 'LOW' ? 1.3 : 0.92) *
+    foInfluence;
   const touchbackBonus = ((cfg.touchbackYardLine ?? 25) - 25) * 0.22;
   const kickoffBonus = cfg.kickoffFormat === 'DYNAMIC' ? 1.2 : cfg.kickoffFormat === 'FAIR_CATCH' ? -0.6 : 0;
   const xpBoost = cfg.extraPointRule === 'MUST_GO_FOR_2' ? 1.04 : cfg.extraPointRule === 'LONG_XP' ? 0.96 : 1;
@@ -6420,9 +6723,10 @@ export function advanceCommissionerWeek(save: CareerSave): CareerSave {
   const getEffStr = (tid: string) => {
     const t = getTeamByIdForEra(tid, targetEra, next.selectedState);
     const ov = overrides[tid];
+    const strat = cfg.teamStrategies?.[tid];
     return {
-      off: ov?.offense ?? t.offense ?? 6,
-      def: ov?.defense ?? t.defense ?? 6,
+      off: (ov?.offense ?? t.offense ?? 6) + (strat?.offAdj ?? 0),
+      def: (ov?.defense ?? t.defense ?? 6) + (strat?.defAdj ?? 0),
     };
   };
 
@@ -6440,14 +6744,14 @@ export function advanceCommissionerWeek(save: CareerSave): CareerSave {
     const aStr = getEffStr(fix.awayTeamId);
     const hStr = getEffStr(fix.homeTeamId);
     const base =
-      (targetEra === 'NFL' ? 12 : targetEra === 'COLLEGE' ? 14 : 11) +
+      (targetEra === 'NFL' ? 21 : targetEra === 'COLLEGE' ? 24 : 19) +
       touchbackBonus +
       kickoffBonus +
       rzBonusWk +
       styleBonusWk +
       offShiftWk * 1.4;
-    let aPts = Math.max(0, Math.min(84, Math.round((base + (aStr.off - hStr.def) * strWeight + aStr.off * 0.9 + (Math.random() - 0.4) * chaosSwing) * scoreScale)));
-    let hPts = Math.max(0, Math.min(84, Math.round((base + 2 + (hStr.off - aStr.def) * strWeight + hStr.off * 0.9 + (Math.random() - 0.4) * chaosSwing) * scoreScale)));
+    let aPts = Math.max(0, Math.min(84, Math.round((base + (aStr.off - hStr.def) * strWeight + (aStr.off - 6) * 0.25 + bellRand() * chaosSwing) * scoreScale)));
+    let hPts = Math.max(0, Math.min(84, Math.round((base + 1.2 + (hStr.off - aStr.def) * strWeight + (hStr.off - 6) * 0.25 + bellRand() * chaosSwing) * scoreScale)));
     if (cfg.overtimeMode === 'SHOOTOUT' && Math.abs(aPts - hPts) <= 7) {
       aPts += 7;
       hPts += 7;
@@ -6461,6 +6765,12 @@ export function advanceCommissionerWeek(save: CareerSave): CareerSave {
     const boxScore = generateCommissionerBoxScore(aTeam, hTeam, aPts, hPts, scoringBoostPct, {
       away: overrides[fix.awayTeamId],
       home: overrides[fix.homeTeamId],
+    }, {
+      onFieldRules: cfg.onFieldRules,
+      awayStrategy: cfg.teamStrategies?.[fix.awayTeamId],
+      homeStrategy: cfg.teamStrategies?.[fix.homeTeamId],
+      awayRoster: cfg.rosters?.[fix.awayTeamId],
+      homeRoster: cfg.rosters?.[fix.homeTeamId],
     });
     fix.played = true;
     fix.awayScore = aPts;
@@ -6484,13 +6794,13 @@ export function advanceCommissionerWeek(save: CareerSave): CareerSave {
     const bTeam = getTeamByIdForEra(bId, targetEra, next.selectedState);
     const aStr = getEffStr(aId);
     const bStr = getEffStr(bId);
-    const base = targetEra === 'NFL' ? 12 : targetEra === 'COLLEGE' ? 14 : 11;
+    const base = targetEra === 'NFL' ? 21 : targetEra === 'COLLEGE' ? 24 : 19;
     const aPtsRaw = Math.max(
       0,
       Math.min(
         72,
         Math.round(
-          (base + (aStr.off - bStr.def) * strWeight + aStr.off * 0.9 + (Math.random() - 0.4) * chaosSwing) *
+          (base + (aStr.off - bStr.def) * strWeight + (aStr.off - 6) * 0.25 + bellRand() * chaosSwing) *
             scoreScale
         )
       )
@@ -6500,7 +6810,7 @@ export function advanceCommissionerWeek(save: CareerSave): CareerSave {
       Math.min(
         72,
         Math.round(
-          (base + (bStr.off - aStr.def) * (strWeight * 0.9) + bStr.off * 0.8 + (Math.random() - 0.4) * chaosSwing) *
+          (base + 1.2 + (bStr.off - aStr.def) * strWeight + (bStr.off - 6) * 0.25 + bellRand() * chaosSwing) *
             scoreScale
         )
       )
@@ -6517,9 +6827,19 @@ export function advanceCommissionerWeek(save: CareerSave): CareerSave {
     const bgBox = generateCommissionerBoxScore(aTeam, bTeam, aPts, bPts, scoringBoostPct, {
       away: { offense: aStr.off, defense: aStr.def },
       home: { offense: bStr.off, defense: bStr.def },
+    }, {
+      onFieldRules: cfg.onFieldRules,
+      awayStrategy: cfg.teamStrategies?.[aId],
+      homeStrategy: cfg.teamStrategies?.[bId],
+      awayRoster: cfg.rosters?.[aId],
+      homeRoster: cfg.rosters?.[bId],
     });
     playerStats = accumulateBoxScoreStats(playerStats, bgBox, aId, bId);
   }
+
+  // Hydrate persistent rosters & run weekly injury/recovery simulation
+  const baseRosters = ensureCommissionerRosters({ ...next, commissionerConfig: cfg });
+  const injuryResult = processCommissionerWeeklyInjuries(next, baseRosters, cfg);
 
   next.standings = standings;
   const freshChatter = generateCommissionerWeekChatter(next, standings);
@@ -6527,6 +6847,8 @@ export function advanceCommissionerWeek(save: CareerSave): CareerSave {
   const weeklyRevM = Math.round(calcCommissionerMediaDealM(next) / Math.max(1, next.totalWeeks || 17));
   next.commissionerConfig = {
     ...cfg,
+    rosters: injuryResult.rosters,
+    injuryLog: [...injuryResult.newEvents, ...(cfg.injuryLog ?? [])].slice(0, 60),
     playerStats,
     leagueRevenueM: Math.round((cfg.leagueRevenueM ?? 0) + weeklyRevM),
     teamChatter: [...freshChatter, ...(cfg.teamChatter ?? [])].slice(0, 40),
@@ -6680,6 +7002,135 @@ function getPlayoffRoundNames(era: CareerEra, totalRounds: number): string[] {
   return names.slice(Math.max(0, names.length - totalRounds));
 }
 
+export interface CommissionerConferenceSeedEntry {
+  team: LeagueTeam;
+  seed: number;
+  isDivisionWinner: boolean;
+  isWildCard: boolean;
+  divisionLabel: string;
+}
+
+export function getCommissionerConferenceSeeding(
+  save: CareerSave,
+  teamsPerConf = 7
+): Record<string, { divWinners: CommissionerConferenceSeedEntry[]; wildCards: CommissionerConferenceSeedEntry[]; inTheHunt: CommissionerConferenceSeedEntry[]; allSeeds: CommissionerConferenceSeedEntry[] }> {
+  const pool = getRankedStandingsTeams(save);
+  const targetEra = save.era === 'RETIRED' ? 'NFL' : save.era;
+  const result: Record<string, { divWinners: CommissionerConferenceSeedEntry[]; wildCards: CommissionerConferenceSeedEntry[]; inTheHunt: CommissionerConferenceSeedEntry[]; allSeeds: CommissionerConferenceSeedEntry[] }> = {};
+
+  if (targetEra === 'NFL') {
+    for (const conf of ['AFC', 'NFC']) {
+      const confTeams = pool.filter((t) => t.conference === conf);
+      const divMap = new Map<string, LeagueTeam[]>();
+      for (const t of confTeams) {
+        const divKey = t.division || conf;
+        const arr = divMap.get(divKey) ?? [];
+        arr.push(t);
+        divMap.set(divKey, arr);
+      }
+      const winnerIds = new Set<string>();
+      const divWinnerTeams: LeagueTeam[] = [];
+      for (const teamsInDiv of divMap.values()) {
+        if (teamsInDiv[0]) {
+          divWinnerTeams.push(teamsInDiv[0]);
+          winnerIds.add(teamsInDiv[0].id);
+        }
+      }
+      // Sort division winners by overall ranked order (wins, point diff, ovr)
+      const orderIdx = new Map(confTeams.map((t, i) => [t.id, i]));
+      divWinnerTeams.sort((a, b) => (orderIdx.get(a.id) ?? 99) - (orderIdx.get(b.id) ?? 99));
+
+      const nonWinners = confTeams.filter((t) => !winnerIds.has(t.id));
+      const wcCount = Math.max(0, teamsPerConf - divWinnerTeams.length);
+      const wcTeams = nonWinners.slice(0, wcCount);
+      const huntTeams = nonWinners.slice(wcCount);
+
+      const divWinners: CommissionerConferenceSeedEntry[] = divWinnerTeams.map((team, idx) => ({
+        team,
+        seed: idx + 1,
+        isDivisionWinner: true,
+        isWildCard: false,
+        divisionLabel: team.division || conf,
+      }));
+      const wildCards: CommissionerConferenceSeedEntry[] = wcTeams.map((team, idx) => ({
+        team,
+        seed: divWinnerTeams.length + idx + 1,
+        isDivisionWinner: false,
+        isWildCard: true,
+        divisionLabel: team.division || conf,
+      }));
+      const inTheHunt: CommissionerConferenceSeedEntry[] = huntTeams.map((team, idx) => ({
+        team,
+        seed: divWinnerTeams.length + wcTeams.length + idx + 1,
+        isDivisionWinner: false,
+        isWildCard: false,
+        divisionLabel: team.division || conf,
+      }));
+      result[conf] = {
+        divWinners,
+        wildCards,
+        inTheHunt,
+        allSeeds: [...divWinners, ...wildCards],
+      };
+    }
+    return result;
+  }
+
+  // College / High School: group by conference champions + at-large
+  const confMap = new Map<string, LeagueTeam[]>();
+  for (const t of pool) {
+    const c = t.conference || 'IND';
+    const arr = confMap.get(c) ?? [];
+    arr.push(t);
+    confMap.set(c, arr);
+  }
+  const orderIdx = new Map(pool.map((t, i) => [t.id, i]));
+  const champs: LeagueTeam[] = [];
+  const champIds = new Set<string>();
+  for (const teamsInConf of confMap.values()) {
+    if (teamsInConf[0]) {
+      champs.push(teamsInConf[0]);
+      champIds.add(teamsInConf[0].id);
+    }
+  }
+  champs.sort((a, b) => (orderIdx.get(a.id) ?? 99) - (orderIdx.get(b.id) ?? 99));
+  const atLarge = pool.filter((t) => !champIds.has(t.id));
+  const autoBids = champs.slice(0, Math.min(5, teamsPerConf));
+  const autoIds = new Set(autoBids.map((t) => t.id));
+  const remaining = pool.filter((t) => !autoIds.has(t.id));
+  const wcTeams = remaining.slice(0, Math.max(0, teamsPerConf - autoBids.length));
+  const huntTeams = remaining.slice(Math.max(0, teamsPerConf - autoBids.length));
+  void atLarge;
+  const divWinners = autoBids.map((team, idx) => ({
+    team,
+    seed: idx + 1,
+    isDivisionWinner: true,
+    isWildCard: false,
+    divisionLabel: team.conference,
+  }));
+  const wildCards = wcTeams.map((team, idx) => ({
+    team,
+    seed: autoBids.length + idx + 1,
+    isDivisionWinner: false,
+    isWildCard: true,
+    divisionLabel: team.conference,
+  }));
+  const inTheHunt = huntTeams.map((team, idx) => ({
+    team,
+    seed: autoBids.length + wcTeams.length + idx + 1,
+    isDivisionWinner: false,
+    isWildCard: false,
+    divisionLabel: team.conference,
+  }));
+  result.OVERALL = {
+    divWinners,
+    wildCards,
+    inTheHunt,
+    allSeeds: [...divWinners, ...wildCards],
+  };
+  return result;
+}
+
 export function buildCommissionerPlayoffBracket(save: CareerSave): CommissionerPlayoffBracket {
   const targetEra = save.era === 'RETIRED' ? 'NFL' : save.era;
   const cfg = save.commissionerConfig ?? createDefaultCommissionerConfig(targetEra);
@@ -6692,9 +7143,7 @@ export function buildCommissionerPlayoffBracket(save: CareerSave): CommissionerP
   );
   desired = Math.min(desired, pool.length >= 4 ? Math.max(4, pool.length) : pool.length);
   const useByes = cfg.playoffByeEnabled !== false && (desired === 6 || desired === 12 || desired === 14);
-  const field = pool.slice(0, desired);
 
-  // Pair seeds cleanly
   const matchups: CommissionerPlayoffMatchup[] = [];
   let totalRounds = 2;
   if (desired === 4) totalRounds = 2;
@@ -6704,8 +7153,138 @@ export function buildCommissionerPlayoffBracket(save: CareerSave): CommissionerP
   const roundNames = getPlayoffRoundNames(targetEra, totalRounds);
   const r1Name = roundNames[0] || 'ROUND 1';
 
+  // NFL: True AFC & NFC conference bracket seeded by Division Winners (#1–#4) then Wild Cards (#5+)
+  if (targetEra === 'NFL' && desired >= 4 && desired % 2 === 0) {
+    const perConf = desired / 2;
+    const confSeeds = getCommissionerConferenceSeeding(save, perConf);
+    let mCounter = 0;
+    for (const conf of ['AFC', 'NFC'] as const) {
+      const seeds = confSeeds[conf]?.allSeeds ?? [];
+      if (seeds.length < perConf) continue;
+      if (perConf === 7 && useByes) {
+        // #1 seed bye; #2 vs #7, #3 vs #6, #4 vs #5
+        matchups.push({
+          id: `po_s${save.seasonNumber}_r1_${conf}_bye_1`,
+          round: 1,
+          roundName: r1Name,
+          conference: conf,
+          homeSeed: 1,
+          homeTeamId: seeds[0].team.id,
+          awayTeamId: 'BYE',
+          played: true,
+          isBye: true,
+          winnerTeamId: seeds[0].team.id,
+        });
+        for (let i = 0; i < 3; i++) {
+          const hi = seeds[1 + i];
+          const lo = seeds[6 - i];
+          matchups.push({
+            id: `po_s${save.seasonNumber}_r1_${conf}_m${i + 1}`,
+            round: 1,
+            roundName: r1Name,
+            conference: conf,
+            homeSeed: hi.seed,
+            awaySeed: lo.seed,
+            homeTeamId: hi.team.id,
+            awayTeamId: lo.team.id,
+            played: false,
+            network: sanitizeCommissionerFixtureNetwork(undefined, targetEra, mCounter++),
+          });
+        }
+      } else if (perConf === 6 && useByes) {
+        // #1 and #2 byes; #3 vs #6, #4 vs #5
+        for (let b = 0; b < 2; b++) {
+          matchups.push({
+            id: `po_s${save.seasonNumber}_r1_${conf}_bye_${b + 1}`,
+            round: 1,
+            roundName: r1Name,
+            conference: conf,
+            homeSeed: b + 1,
+            homeTeamId: seeds[b].team.id,
+            awayTeamId: 'BYE',
+            played: true,
+            isBye: true,
+            winnerTeamId: seeds[b].team.id,
+          });
+        }
+        for (let i = 0; i < 2; i++) {
+          const hi = seeds[2 + i];
+          const lo = seeds[5 - i];
+          matchups.push({
+            id: `po_s${save.seasonNumber}_r1_${conf}_m${i + 1}`,
+            round: 1,
+            roundName: r1Name,
+            conference: conf,
+            homeSeed: hi.seed,
+            awaySeed: lo.seed,
+            homeTeamId: hi.team.id,
+            awayTeamId: lo.team.id,
+            played: false,
+            network: sanitizeCommissionerFixtureNetwork(undefined, targetEra, mCounter++),
+          });
+        }
+      } else if (perConf === 3 && useByes) {
+        matchups.push({
+          id: `po_s${save.seasonNumber}_r1_${conf}_bye_1`,
+          round: 1,
+          roundName: r1Name,
+          conference: conf,
+          homeSeed: 1,
+          homeTeamId: seeds[0].team.id,
+          awayTeamId: 'BYE',
+          played: true,
+          isBye: true,
+          winnerTeamId: seeds[0].team.id,
+        });
+        matchups.push({
+          id: `po_s${save.seasonNumber}_r1_${conf}_m1`,
+          round: 1,
+          roundName: r1Name,
+          conference: conf,
+          homeSeed: 2,
+          awaySeed: 3,
+          homeTeamId: seeds[1].team.id,
+          awayTeamId: seeds[2].team.id,
+          played: false,
+          network: sanitizeCommissionerFixtureNetwork(undefined, targetEra, mCounter++),
+        });
+      } else {
+        const pairCount = Math.floor(seeds.length / 2);
+        for (let i = 0; i < pairCount; i++) {
+          const hi = seeds[i];
+          const lo = seeds[seeds.length - 1 - i];
+          matchups.push({
+            id: `po_s${save.seasonNumber}_r1_${conf}_m${i + 1}`,
+            round: 1,
+            roundName: r1Name,
+            conference: conf,
+            homeSeed: hi.seed,
+            awaySeed: lo.seed,
+            homeTeamId: hi.team.id,
+            awayTeamId: lo.team.id,
+            played: false,
+            network: sanitizeCommissionerFixtureNetwork(undefined, targetEra, mCounter++),
+          });
+        }
+      }
+    }
+    return {
+      season: save.seasonNumber,
+      era: targetEra,
+      size: desired,
+      roundNames,
+      currentRound: 1,
+      matchups,
+      completed: false,
+    };
+  }
+
+  // College / High School: Conference Champions auto-bids + At-Large seeding
+  const field =
+    getCommissionerConferenceSeeding(save, desired).OVERALL?.allSeeds.map((e) => e.team) ??
+    pool.slice(0, desired);
+
   if (desired === 14 && useByes && field.length >= 14) {
-    // 2 top seeds get first-round byes (classic NFL 14-team style across combined field)
     for (let i = 0; i < 2; i++) {
       matchups.push({
         id: `po_s${save.seasonNumber}_r1_bye_${i + 1}`,
@@ -6719,7 +7298,7 @@ export function buildCommissionerPlayoffBracket(save: CareerSave): CommissionerP
         winnerTeamId: field[i].id,
       });
     }
-    const rest = field.slice(2); // 12 teams -> 6 matchups
+    const rest = field.slice(2);
     for (let i = 0; i < 6; i++) {
       const hi = rest[i];
       const lo = rest[rest.length - 1 - i];
@@ -6736,7 +7315,6 @@ export function buildCommissionerPlayoffBracket(save: CareerSave): CommissionerP
       });
     }
   } else if (desired === 12 && useByes && field.length >= 12) {
-    // Top 4 get first-round byes (classic 12-team CFP)
     for (let i = 0; i < 4; i++) {
       matchups.push({
         id: `po_s${save.seasonNumber}_r1_bye_${i + 1}`,
@@ -6750,7 +7328,7 @@ export function buildCommissionerPlayoffBracket(save: CareerSave): CommissionerP
         winnerTeamId: field[i].id,
       });
     }
-    const rest = field.slice(4); // 8 teams -> 4 matchups
+    const rest = field.slice(4);
     for (let i = 0; i < 4; i++) {
       const hi = rest[i];
       const lo = rest[rest.length - 1 - i];
@@ -6795,7 +7373,6 @@ export function buildCommissionerPlayoffBracket(save: CareerSave): CommissionerP
       });
     }
   } else {
-    // Power-of-two style direct seeding
     const pairCount = Math.floor(field.length / 2);
     for (let i = 0; i < pairCount; i++) {
       const hi = field[i];
@@ -6842,7 +7419,7 @@ function finalizePlayoffRoundIfReady(
   const winners = curGames.map((m) => {
     const seed =
       m.winnerTeamId === m.homeTeamId ? m.homeSeed ?? 99 : m.awaySeed ?? 99;
-    return { teamId: m.winnerTeamId!, seed };
+    return { teamId: m.winnerTeamId!, seed, conference: m.conference };
   });
 
   if (winners.length <= 1) {
@@ -6886,40 +7463,107 @@ function finalizePlayoffRoundIfReady(
 
   const nextRound = curRound + 1;
   const rName = bracket.roundNames[nextRound - 1] || `ROUND ${nextRound}`;
-  const ordered =
-    cfg.playoffReseedEnabled !== false
-      ? [...winners].sort((a, b) => a.seed - b.seed)
-      : winners;
   const nextMatches: CommissionerPlayoffMatchup[] = [];
-  const pairs = Math.floor(ordered.length / 2);
-  for (let i = 0; i < pairs; i++) {
-    const hi = ordered[i];
-    const lo = ordered[ordered.length - 1 - i];
-    nextMatches.push({
-      id: `po_s${bracket.season}_r${nextRound}_m${i + 1}`,
-      round: nextRound,
-      roundName: rName,
-      homeSeed: hi.seed,
-      awaySeed: lo.seed,
-      homeTeamId: hi.teamId,
-      awayTeamId: lo.teamId,
-      played: false,
-      network: sanitizeCommissionerFixtureNetwork(undefined, bracket.era, nextRound + i),
-    });
-  }
-  if (ordered.length % 2 === 1) {
-    const bye = ordered[pairs];
-    nextMatches.push({
-      id: `po_s${bracket.season}_r${nextRound}_bye`,
-      round: nextRound,
-      roundName: rName,
-      homeSeed: bye.seed,
-      homeTeamId: bye.teamId,
-      awayTeamId: 'BYE',
-      played: true,
-      isBye: true,
-      winnerTeamId: bye.teamId,
-    });
+  const hasConfSides =
+    bracket.era === 'NFL' &&
+    winners.some((w) => w.conference === 'AFC') &&
+    winners.some((w) => w.conference === 'NFC');
+
+  if (hasConfSides) {
+    const afcWinners = winners.filter((w) => w.conference === 'AFC');
+    const nfcWinners = winners.filter((w) => w.conference === 'NFC');
+    if (afcWinners.length === 1 && nfcWinners.length === 1) {
+      // RETRO BOWL: AFC Champion vs NFC Champion!
+      const afcChamp = afcWinners[0];
+      const nfcChamp = nfcWinners[0];
+      nextMatches.push({
+        id: `po_s${bracket.season}_r${nextRound}_rb`,
+        round: nextRound,
+        roundName: rName,
+        conference: 'RETRO BOWL',
+        homeSeed: afcChamp.seed,
+        awaySeed: nfcChamp.seed,
+        homeTeamId: afcChamp.teamId,
+        awayTeamId: nfcChamp.teamId,
+        played: false,
+        network: sanitizeCommissionerFixtureNetwork(undefined, bracket.era, nextRound),
+      });
+    } else {
+      let mIdx = 0;
+      for (const [conf, list] of [['AFC', afcWinners], ['NFC', nfcWinners]] as const) {
+        const orderedConf =
+          cfg.playoffReseedEnabled !== false
+            ? [...list].sort((a, b) => a.seed - b.seed)
+            : list;
+        const pairs = Math.floor(orderedConf.length / 2);
+        for (let i = 0; i < pairs; i++) {
+          const hi = orderedConf[i];
+          const lo = orderedConf[orderedConf.length - 1 - i];
+          nextMatches.push({
+            id: `po_s${bracket.season}_r${nextRound}_${conf}_m${i + 1}`,
+            round: nextRound,
+            roundName: rName,
+            conference: conf,
+            homeSeed: hi.seed,
+            awaySeed: lo.seed,
+            homeTeamId: hi.teamId,
+            awayTeamId: lo.teamId,
+            played: false,
+            network: sanitizeCommissionerFixtureNetwork(undefined, bracket.era, nextRound + mIdx++),
+          });
+        }
+        if (orderedConf.length % 2 === 1) {
+          const bye = orderedConf[pairs];
+          nextMatches.push({
+            id: `po_s${bracket.season}_r${nextRound}_${conf}_bye`,
+            round: nextRound,
+            roundName: rName,
+            conference: conf,
+            homeSeed: bye.seed,
+            homeTeamId: bye.teamId,
+            awayTeamId: 'BYE',
+            played: true,
+            isBye: true,
+            winnerTeamId: bye.teamId,
+          });
+        }
+      }
+    }
+  } else {
+    const ordered =
+      cfg.playoffReseedEnabled !== false
+        ? [...winners].sort((a, b) => a.seed - b.seed)
+        : winners;
+    const pairs = Math.floor(ordered.length / 2);
+    for (let i = 0; i < pairs; i++) {
+      const hi = ordered[i];
+      const lo = ordered[ordered.length - 1 - i];
+      nextMatches.push({
+        id: `po_s${bracket.season}_r${nextRound}_m${i + 1}`,
+        round: nextRound,
+        roundName: rName,
+        homeSeed: hi.seed,
+        awaySeed: lo.seed,
+        homeTeamId: hi.teamId,
+        awayTeamId: lo.teamId,
+        played: false,
+        network: sanitizeCommissionerFixtureNetwork(undefined, bracket.era, nextRound + i),
+      });
+    }
+    if (ordered.length % 2 === 1) {
+      const bye = ordered[pairs];
+      nextMatches.push({
+        id: `po_s${bracket.season}_r${nextRound}_bye`,
+        round: nextRound,
+        roundName: rName,
+        homeSeed: bye.seed,
+        homeTeamId: bye.teamId,
+        awayTeamId: 'BYE',
+        played: true,
+        isBye: true,
+        winnerTeamId: bye.teamId,
+      });
+    }
   }
   bracket.currentRound = nextRound;
   bracket.matchups = [...bracket.matchups, ...nextMatches];
@@ -6960,6 +7604,13 @@ export function recordCommissionerPlayoffMatchResult(
     {
       away: ov[target.awayTeamId],
       home: ov[target.homeTeamId],
+    },
+    {
+      onFieldRules: cfg.onFieldRules,
+      awayStrategy: cfg.teamStrategies?.[target.awayTeamId],
+      homeStrategy: cfg.teamStrategies?.[target.homeTeamId],
+      awayRoster: cfg.rosters?.[target.awayTeamId],
+      homeRoster: cfg.rosters?.[target.homeTeamId],
     }
   );
   const nextStats = accumulateBoxScoreStats(
@@ -7004,9 +7655,9 @@ export function advanceCommissionerPlayoffRound(save: CareerSave): CareerSave {
 
   const overrides = cfg.teamOvrOverrides ?? {};
   const chaos = cfg.upsetChaosLevel ?? 'NORMAL';
-  const chaosSwing = chaos === 'CHAOS' ? 24 : chaos === 'LOW' ? 8 : 14;
+  const chaosSwing = chaos === 'CHAOS' ? 22 : chaos === 'LOW' ? 9 : 15;
   const foInfluence = Math.max(0, Math.min(150, cfg.frontOfficeInfluencePct ?? 100)) / 100;
-  const strWeight = (chaos === 'CHAOS' ? 0.7 : 1.45) * foInfluence;
+  const strWeight = (chaos === 'CHAOS' ? 0.55 : chaos === 'LOW' ? 1.3 : 0.95) * foInfluence;
   const touchbackBonus = ((cfg.touchbackYardLine ?? 25) - 25) * 0.22;
   const scoreScale = 1 + (cfg.scoringBoostPct ?? 0) / 100;
   let nextStats = { ...(cfg.playerStats ?? {}) };
@@ -7016,18 +7667,20 @@ export function advanceCommissionerPlayoffRound(save: CareerSave): CareerSave {
     if (m.round !== bracket.currentRound || m.played || m.isBye) continue;
     const aT = getTeamByIdForEra(m.awayTeamId, bracket.era, save.selectedState);
     const hT = getTeamByIdForEra(m.homeTeamId, bracket.era, save.selectedState);
-    const aOff = overrides[aT.id]?.offense ?? aT.offense;
-    const aDef = overrides[aT.id]?.defense ?? aT.defense;
-    const hOff = overrides[hT.id]?.offense ?? hT.offense;
-    const hDef = overrides[hT.id]?.defense ?? hT.defense;
-    const base = (bracket.era === 'NFL' ? 12 : 14) + touchbackBonus;
+    const aStratPo = cfg.teamStrategies?.[aT.id];
+    const hStratPo = cfg.teamStrategies?.[hT.id];
+    const aOff = (overrides[aT.id]?.offense ?? aT.offense) + (aStratPo?.offAdj ?? 0);
+    const aDef = (overrides[aT.id]?.defense ?? aT.defense) + (aStratPo?.defAdj ?? 0);
+    const hOff = (overrides[hT.id]?.offense ?? hT.offense) + (hStratPo?.offAdj ?? 0);
+    const hDef = (overrides[hT.id]?.defense ?? hT.defense) + (hStratPo?.defAdj ?? 0);
+    const base = (bracket.era === 'NFL' ? 21 : bracket.era === 'COLLEGE' ? 24 : 19) + touchbackBonus;
     let aPts = Math.max(
       3,
-      Math.min(64, Math.round((base + (aOff - hDef) * strWeight + aOff * 0.8 + (Math.random() - 0.4) * chaosSwing) * scoreScale))
+      Math.min(64, Math.round((base + (aOff - hDef) * strWeight + (aOff - 6) * 0.25 + bellRand() * chaosSwing) * scoreScale))
     );
     let hPts = Math.max(
       3,
-      Math.min(64, Math.round((base + 1.5 + (hOff - aDef) * strWeight + hOff * 0.8 + (Math.random() - 0.4) * chaosSwing) * scoreScale))
+      Math.min(64, Math.round((base + 1.2 + (hOff - aDef) * strWeight + (hOff - 6) * 0.25 + bellRand() * chaosSwing) * scoreScale))
     );
     if (aPts === hPts) {
       if (hOff + hDef + Math.random() * 4 >= aOff + aDef) hPts += 3;
@@ -7037,7 +7690,24 @@ export function advanceCommissionerPlayoffRound(save: CareerSave): CareerSave {
     m.awayScore = aPts;
     m.homeScore = hPts;
     m.winnerTeamId = hPts >= aPts ? m.homeTeamId : m.awayTeamId;
-    m.boxScore = generateCommissionerBoxScore(aT, hT, aPts, hPts, cfg.scoringBoostPct ?? 0);
+    m.boxScore = generateCommissionerBoxScore(
+      aT,
+      hT,
+      aPts,
+      hPts,
+      cfg.scoringBoostPct ?? 0,
+      {
+        away: overrides[aT.id],
+        home: overrides[hT.id],
+      },
+      {
+        onFieldRules: cfg.onFieldRules,
+        awayStrategy: aStratPo,
+        homeStrategy: hStratPo,
+        awayRoster: cfg.rosters?.[aT.id],
+        homeRoster: cfg.rosters?.[hT.id],
+      }
+    );
     nextStats = accumulateBoxScoreStats(nextStats, m.boxScore, m.awayTeamId, m.homeTeamId);
     newlyCompleted.push({
       id: m.id,
@@ -7101,12 +7771,198 @@ export function resetCommissionerTeamStrengths(save: CareerSave): CareerSave {
   });
 }
 
-export function startNextCommissionerSeason(save: CareerSave): CareerSave {
+export function enterCommissionerOffseason(save: CareerSave): CareerSave {
   let next: CareerSave = JSON.parse(JSON.stringify(save));
   const cfg = next.commissionerConfig ?? createDefaultCommissionerConfig(next.era);
+  if (cfg.offseasonProcessedSeason === next.seasonNumber && cfg.seasonPhase === 'OFFSEASON') {
+    return next;
+  }
+
   if ((cfg.teamStrengthDriftPct ?? 0) > 0) {
     next = applyRandomTeamStrengthDrift(next);
   }
+  const latestCfg = next.commissionerConfig ?? cfg;
+  const currentRosters = ensureCommissionerRosters(next);
+  const nextRosters: Record<string, CommissionerRosterPlayer[]> = {};
+  const newRetired: CommissionerRetiredPlayer[] = [];
+  const newProgression: CommissionerProgressionEntry[] = [];
+  const retiringSeason = next.seasonNumber;
+  const nextSeasonNum = next.seasonNumber + 1;
+
+  for (const [teamId, players] of Object.entries(currentRosters)) {
+    const survivors: CommissionerRosterPlayer[] = [];
+    const qbCount = players.filter((p) => normalizeRosterPos(p.position) === 'QB').length;
+    let qbRetireGuard = qbCount;
+
+    for (const p of players) {
+      const nextAge = (p.age ?? 25) + 1;
+      const pos = normalizeRosterPos(p.position);
+      const oldRating = p.rating;
+
+      // Realistic NFL retirement odds by position & age
+      let retireChance = 0;
+      if (pos === 'QB') {
+        if (nextAge >= 42) retireChance = 0.85;
+        else if (nextAge >= 40) retireChance = 0.55;
+        else if (nextAge >= 38) retireChance = 0.3;
+        else if (nextAge >= 36) retireChance = 0.12;
+      } else if (pos === 'RB') {
+        if (nextAge >= 34) retireChance = 0.78;
+        else if (nextAge >= 32) retireChance = 0.42;
+        else if (nextAge >= 30) retireChance = 0.15;
+      } else if (pos === 'K' || pos === 'P') {
+        if (nextAge >= 41) retireChance = 0.65;
+        else if (nextAge >= 38) retireChance = 0.25;
+      } else if (pos === 'WR' || pos === 'TE' || pos === 'DB') {
+        if (nextAge >= 36) retireChance = 0.75;
+        else if (nextAge >= 34) retireChance = 0.4;
+        else if (nextAge >= 32) retireChance = 0.14;
+      } else {
+        if (nextAge >= 37) retireChance = 0.75;
+        else if (nextAge >= 35) retireChance = 0.42;
+        else if (nextAge >= 33) retireChance = 0.15;
+      }
+      if (oldRating <= 1.8 && nextAge >= 29) retireChance = Math.max(retireChance, 0.28);
+
+      const canRetire = pos !== 'QB' || qbRetireGuard > 1;
+      if (canRetire && retireChance > 0 && Math.random() < retireChance) {
+        if (pos === 'QB') qbRetireGuard -= 1;
+        newRetired.push({
+          id: `ret_s${retiringSeason}_${teamId}_${p.id}`,
+          season: retiringSeason,
+          teamId,
+          playerName: p.name,
+          position: pos,
+          age: nextAge - 1,
+          finalRating: oldRating,
+          peakNote: oldRating >= 4.2 ? 'HOF TRACK' : oldRating >= 3.2 ? 'STARTER' : 'VETERAN',
+        });
+        continue;
+      }
+
+      // Progression, Boom/Bust rookies, Prime steady, and Veteran decline
+      let delta = 0;
+      let tag: CommissionerProgressionEntry['tag'] = 'STEADY';
+      if (nextAge <= 25 || p.isRookie) {
+        const traj = p.trajectory ?? (Math.random() < 0.16 ? 'BUST' : Math.random() < 0.18 ? 'BOOM' : 'NORMAL');
+        if (traj === 'BUST') {
+          delta = -(0.2 + Math.random() * 0.5);
+          tag = 'BUST';
+        } else if (traj === 'BOOM') {
+          delta = 0.4 + Math.random() * 0.5;
+          tag = 'BREAKOUT';
+        } else {
+          const potGap = Math.max(0, (p.potential ?? oldRating) - oldRating);
+          delta = potGap > 0.2 ? 0.1 + Math.random() * 0.35 : (Math.random() - 0.3) * 0.3;
+          tag = delta >= 0.4 ? 'BREAKOUT' : delta >= 0.1 ? 'RISING' : delta <= -0.2 ? 'DECLINE' : 'STEADY';
+        }
+      } else if (nextAge <= 28) {
+        delta = (Math.random() - 0.45) * 0.4;
+        tag = delta >= 0.15 ? 'RISING' : delta <= -0.15 ? 'DECLINE' : 'STEADY';
+      } else if (nextAge <= 31) {
+        delta = -(Math.random() * 0.45) + 0.05;
+        tag = delta <= -0.2 ? 'DECLINE' : 'STEADY';
+      } else {
+        delta = -(0.15 + Math.random() * 0.5);
+        tag = 'DECLINE';
+      }
+
+      const newRating = Math.round(Math.max(1.0, Math.min(5.0, oldRating + delta)) * 10) / 10;
+      const actualDelta = Math.round((newRating - oldRating) * 10) / 10;
+      const nextPot = Math.max(newRating, Math.round(((p.potential ?? newRating) - (nextAge >= 29 ? 0.2 : 0)) * 10) / 10);
+
+      survivors.push({
+        ...p,
+        age: nextAge,
+        yearsPro: (p.yearsPro ?? 0) + 1,
+        rating: newRating,
+        potential: nextPot,
+        injuredWeeks: 0,
+        injuryLabel: undefined,
+        isRookie: false,
+        lastDelta: actualDelta,
+        devTag: tag,
+      });
+
+      if (tag === 'BREAKOUT' || tag === 'BUST' || Math.abs(actualDelta) >= 0.3) {
+        newProgression.push({
+          id: `prog_s${nextSeasonNum}_${teamId}_${p.id}`,
+          season: nextSeasonNum,
+          teamId,
+          playerName: p.name,
+          position: pos,
+          age: nextAge,
+          oldRating,
+          newRating,
+          delta: actualDelta,
+          tag,
+          isRookie: Boolean(p.isRookie),
+        });
+      }
+    }
+
+    // Backfill core starters if retirements left a position empty
+    for (const corePos of ['QB', 'RB', 'WR', 'TE', 'DL', 'LB', 'DB']) {
+      if (!survivors.some((p) => normalizeRosterPos(p.position) === corePos)) {
+        const repRating = Math.round((2.0 + Math.random() * 0.8) * 10) / 10;
+        survivors.push({
+          id: `rep_s${nextSeasonNum}_${teamId}_${corePos}_${Math.random().toString(36).slice(2, 6)}`,
+          name: randomName(),
+          position: corePos,
+          jersey: Math.floor(Math.random() * 88) + 2,
+          rating: repRating,
+          potential: Math.min(4.2, Math.round((repRating + 0.6) * 10) / 10),
+          age: 22 + Math.floor(Math.random() * 3),
+          isRookie: true,
+          yearsPro: 0,
+          trajectory: Math.random() < 0.2 ? 'BOOM' : Math.random() < 0.2 ? 'BUST' : 'NORMAL',
+        });
+      }
+    }
+
+    nextRosters[teamId] = sortTeamRosterDepthChart(survivors);
+  }
+
+  const sortedProg = newProgression
+    .sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta))
+    .slice(0, 80);
+  const breakoutCt = sortedProg.filter((x) => x.tag === 'BREAKOUT').length;
+  const bustCt = sortedProg.filter((x) => x.tag === 'BUST').length;
+
+  next.commissionerConfig = {
+    ...latestCfg,
+    seasonPhase: 'OFFSEASON',
+    offseasonProcessedSeason: next.seasonNumber,
+    rosters: nextRosters,
+    retiredPlayersLog: [...newRetired, ...(latestCfg.retiredPlayersLog ?? [])].slice(0, 120),
+    progressionReport: sortedProg,
+    injuryLog: [],
+    draftState: latestCfg.draftState?.season === next.seasonNumber ? latestCfg.draftState : undefined,
+    freeAgentPool: generateCommissionerFreeAgents(next),
+  };
+
+  next.newsFeed = [
+    {
+      id: `news_comm_offseason_${next.seasonNumber}_${Date.now()}`,
+      week: next.week,
+      headline: `SEASON ${next.seasonNumber} OFFSEASON & DRAFT STAGE OPEN!`,
+      body: `${newRetired.length} retired · ${breakoutCt} breakouts · ${bustCt} busts. Review retirements, sign free agents, and run the Rookie Draft before kicking off Season ${nextSeasonNum}!`,
+    },
+    ...(next.newsFeed || []).slice(0, 24),
+  ];
+  next.updatedAt = Date.now();
+  return next;
+}
+
+export function startNextCommissionerSeason(save: CareerSave): CareerSave {
+  const baseCfg = save.commissionerConfig ?? createDefaultCommissionerConfig(save.era);
+  // Ensure retirements/progression/aging run once even if user skips directly to next season
+  let next: CareerSave =
+    baseCfg.offseasonProcessedSeason === save.seasonNumber
+      ? JSON.parse(JSON.stringify(save))
+      : enterCommissionerOffseason(save);
+  const cfg = next.commissionerConfig ?? createDefaultCommissionerConfig(next.era);
+
   const freshStandings: Record<string, StandingsRow> = {};
   for (const id of Object.keys(next.standings || {})) {
     freshStandings[id] = {
@@ -7126,13 +7982,16 @@ export function startNextCommissionerSeason(save: CareerSave): CareerSave {
   next.week = 1;
   next.standings = freshStandings;
   next.commissionerConfig = {
-    ...(next.commissionerConfig ?? cfg),
+    ...cfg,
+    seasonPhase: 'REGULAR_SEASON',
+    offseasonProcessedSeason: undefined,
+    injuryLog: [],
     playerStats: {},
     completedFixturesHistory: [],
     playoffBracket: undefined,
     draftState: undefined,
-    freeAgentPool: generateCommissionerFreeAgents(next),
     tradeQueue: [],
+    freeAgentPool: generateCommissionerFreeAgents(next),
     approvalRating: Math.min(100, (cfg.approvalRating ?? 75) + 2),
   };
   next.commissionerFixtures = generateCommissionerWeekFixtures(next, 1);
@@ -7141,7 +8000,7 @@ export function startNextCommissionerSeason(save: CareerSave): CareerSave {
       id: `news_comm_new_season_${next.seasonNumber}_${Date.now()}`,
       week: 1,
       headline: `SEASON ${next.seasonNumber} KICKS OFF!`,
-      body: `Fresh standings, free agent market, draft lottery odds, and Week 1 slate generated.`,
+      body: `Drafted rookies integrated, standings reset, and Week 1 slate ready!`,
     },
     ...(next.newsFeed || []).slice(0, 24),
   ];
@@ -7355,8 +8214,12 @@ export function parseCommissionerRuleEffect(
     }
   }
 
-  // Retry / start again / no turnover on failed down
-  if (/start\s+again|try\s+again|redo\s+(?:the\s+)?(?:play|drive|down)|retry|unlimited\s+(?:tries|downs|attempts)|dont\s+get\s+it|don't\s+get\s+it|never\s+turn(?:over)?|no\s+turnover/.test(text)) {
+  // Explicit turnover on downs when short overrides retry; otherwise allow explicit retry rules
+  if (/(?:turnover|to)\s+on\s+downs?|turn(?:s)?\s+(?:it\s+)?over|short\s+(?:is|means|=)?\s*(?:a\s+)?(?:turnover|to)\b|no\s+retry/.test(text)) {
+    onField.retryOnFail = false;
+    labels.push('TURNOVER ON DOWNS');
+    effects.push('ON-FIELD: TO ON DOWNS');
+  } else if (/start\s+again|try\s+again|redo\s+(?:the\s+)?(?:play|drive|down)|retry|unlimited\s+(?:tries|downs|attempts)|dont\s+get\s+it|don't\s+get\s+it|never\s+turn(?:over)?|no\s+turnover/.test(text)) {
     onField.retryOnFail = true;
     labels.push('RETRY ON FAIL');
     effects.push('ON-FIELD: RETRY ON FAIL');
@@ -7494,6 +8357,186 @@ function captureRollbackSnapshot(
   return { previousConfig, previousSave };
 }
 
+function buildFallbackStrategyPlan(
+  title: string,
+  category: CommissionerRuleCategory,
+  onFieldRules?: CommissionerOnFieldRules
+): CommissionerRuleStrategyPlan {
+  if (onFieldRules?.playStyleBan === 'NO_PASS') {
+    return {
+      ruleTitle: title.toUpperCase(),
+      favorsStyle: 'RUN',
+      offenseShift: -1,
+      defenseShift: 1,
+      summary: 'Teams are pivoting to heavy personnel, power run sets, and stacked boxes.',
+      contenderMove: 'Adding extra blockers and leaning on bell-cow rushers.',
+      rebuilderMove: 'Stacking the box and gambling on run blitzes.',
+      coachAdjustments: ['Heavy 2-TE packages up across the league.', 'Defenses selling out against inside gaps.'],
+    };
+  }
+  if (onFieldRules?.playStyleBan === 'NO_RUSH' || onFieldRules?.noTurnovers || (onFieldRules?.maxDowns && onFieldRules.maxDowns <= 3)) {
+    return {
+      ruleTitle: title.toUpperCase(),
+      favorsStyle: 'PASS',
+      offenseShift: 1,
+      defenseShift: -1,
+      summary: 'Playbooks are spreading wide with aggressive vertical passing and tempo.',
+      contenderMove: 'Targeting mismatch WRs and stretching the seam.',
+      rebuilderMove: 'Dialing up deep shots and nickel coverage shells.',
+      coachAdjustments: ['Shotgun spread rates climbing sharply.', 'DB depth prioritized in defensive rotations.'],
+    };
+  }
+  if (onFieldRules?.forceDown === 4 || onFieldRules?.noPunts || onFieldRules?.noFieldGoals || onFieldRules?.redZoneStart || (onFieldRules?.pointsPerTd && onFieldRules.pointsPerTd >= 8)) {
+    return {
+      ruleTitle: title.toUpperCase(),
+      favorsStyle: 'AGGRESSIVE',
+      offenseShift: 1,
+      defenseShift: 0,
+      summary: 'Coaches are embracing ultra-aggressive play-calling and high-leverage concepts.',
+      contenderMove: 'Scripts emphasize quick-hitting conversion plays.',
+      rebuilderMove: 'Going all-in on chunk plays and variance.',
+      coachAdjustments: ['Short-yardage playbook expansion.', 'Red-zone disguise packages added league-wide.'],
+    };
+  }
+  if (category === 'SCORING' || category === 'KICKOFF') {
+    return {
+      ruleTitle: title.toUpperCase(),
+      favorsStyle: 'AGGRESSIVE',
+      offenseShift: 1,
+      defenseShift: 0,
+      summary: 'Staffs are reshaping field-position strategy and early-down aggression.',
+      contenderMove: 'Chasing explosive drives off shifted starting spots.',
+      rebuilderMove: 'Using trick looks and tempo to steal possessions.',
+      coachAdjustments: ['Special teams and drive-start scripts revised.'],
+    };
+  }
+  return {
+    ruleTitle: title.toUpperCase(),
+    favorsStyle: 'BALANCED',
+    offenseShift: 0,
+    defenseShift: 0,
+    summary: `Coaches are adjusting rosters and weekly gameplans around ${title.toUpperCase()}.`,
+    contenderMove: 'Fine-tuning depth and matchup efficiency.',
+    rebuilderMove: 'Experimenting with scheme tweaks to close the gap.',
+    coachAdjustments: ['League-wide film review focused on exploiting the new rule.'],
+  };
+}
+
+export function applyTeamStrategiesForRule(
+  save: CareerSave,
+  proposalTitle: string,
+  category: CommissionerRuleCategory,
+  onFieldRules?: CommissionerOnFieldRules,
+  providedPlan?: CommissionerRuleStrategyPlan
+): {
+  strategyPlan: CommissionerRuleStrategyPlan;
+  teamStrategies: Record<string, CommissionerTeamStrategy>;
+  activeRuleStrategies: CommissionerRuleStrategyPlan[];
+  chatterAdditions: CommissionerChatterItem[];
+} {
+  const cfg = save.commissionerConfig ?? createDefaultCommissionerConfig(save.era);
+  const ranked = getRankedStandingsTeams(save);
+  const total = Math.max(1, ranked.length);
+  const cleanTitle = proposalTitle.trim().toUpperCase();
+  const basePlan = providedPlan ?? buildFallbackStrategyPlan(cleanTitle, category, onFieldRules);
+  const strategyPlan: CommissionerRuleStrategyPlan = {
+    ...basePlan,
+    ruleTitle: cleanTitle,
+  };
+
+  const nextStrategies: Record<string, CommissionerTeamStrategy> = { ...(cfg.teamStrategies ?? {}) };
+  const targetEra = save.era === 'RETIRED' ? 'NFL' : save.era;
+  const overrides = cfg.teamOvrOverrides ?? {};
+
+  ranked.forEach((team, idx) => {
+    const isContender = idx < Math.max(1, Math.floor(total * 0.35));
+    const isRebuilder = idx >= Math.floor(total * 0.65);
+    const effOff = overrides[team.id]?.offense ?? team.offense ?? 6;
+    const effDef = overrides[team.id]?.defense ?? team.defense ?? 6;
+    const offHeavy = effOff >= effDef;
+
+    let stance: CommissionerTeamStrategy['stance'] = 'BALANCED';
+    let offAdj = 0;
+    let defAdj = 0;
+    let aggroBoost = 0;
+
+    if (onFieldRules?.playStyleBan === 'NO_PASS' || strategyPlan.favorsStyle === 'RUN') {
+      stance = offHeavy || isContender ? 'RUN_HEAVY' : 'DEFENSE_FIRST';
+      offAdj = stance === 'RUN_HEAVY' ? 0.55 : -0.15;
+      defAdj = stance === 'DEFENSE_FIRST' ? 0.65 : 0.15;
+    } else if (onFieldRules?.playStyleBan === 'NO_RUSH' || strategyPlan.favorsStyle === 'PASS') {
+      stance = offHeavy ? 'PASS_HEAVY' : 'TEMPO_SPREAD';
+      offAdj = offHeavy ? 0.65 : 0.35;
+      defAdj = offHeavy ? -0.15 : 0.25;
+      aggroBoost = 1;
+    } else if (strategyPlan.favorsStyle === 'AGGRESSIVE') {
+      stance = isRebuilder ? 'AGGRESSIVE_4TH' : offHeavy ? 'TEMPO_SPREAD' : 'AGGRESSIVE_4TH';
+      offAdj = isContender ? 0.45 : 0.25;
+      defAdj = isRebuilder ? -0.15 : 0.15;
+      aggroBoost = isRebuilder ? 2 : 1;
+    } else if (strategyPlan.favorsStyle === 'DEFENSE') {
+      stance = 'DEFENSE_FIRST';
+      offAdj = -0.15;
+      defAdj = 0.65;
+    } else {
+      stance = offHeavy ? 'PASS_HEAVY' : 'DEFENSE_FIRST';
+      offAdj = Math.max(-0.5, Math.min(0.6, strategyPlan.offenseShift * 0.25 + (offHeavy ? 0.2 : -0.1)));
+      defAdj = Math.max(-0.5, Math.min(0.6, strategyPlan.defenseShift * 0.25 + (offHeavy ? -0.1 : 0.2)));
+    }
+
+    const coachTip =
+      strategyPlan.coachAdjustments.length > 0
+        ? strategyPlan.coachAdjustments[idx % strategyPlan.coachAdjustments.length]
+        : isContender
+          ? strategyPlan.contenderMove
+          : isRebuilder
+            ? strategyPlan.rebuilderMove
+            : strategyPlan.summary;
+
+    const summary = isContender
+      ? strategyPlan.contenderMove || coachTip
+      : isRebuilder
+        ? strategyPlan.rebuilderMove || coachTip
+        : coachTip;
+
+    nextStrategies[team.id] = {
+      teamId: team.id,
+      stance,
+      ruleTitle: cleanTitle,
+      offAdj: Number(offAdj.toFixed(2)),
+      defAdj: Number(defAdj.toFixed(2)),
+      aggroBoost,
+      summary: summary.slice(0, 110),
+    };
+  });
+
+  const sampleIndices = [0, Math.floor(total / 2), Math.max(0, total - 1)].filter(
+    (v, i, arr) => ranked[v] && arr.indexOf(v) === i
+  );
+  const chatterAdditions: CommissionerChatterItem[] = sampleIndices.map((idx, cIdx) => {
+    const t = getTeamByIdForEra(ranked[idx].id, targetEra, save.selectedState);
+    const strat = nextStrategies[t.id];
+    const stanceLabel = strat ? strat.stance.replace(/_/g, ' ') : 'BALANCED';
+    return {
+      id: `chatter_rule_${Date.now().toString(36)}_${cIdx}`,
+      season: save.seasonNumber,
+      week: save.week,
+      teamId: t.id,
+      speaker: `${t.shortName} HEAD COACH`,
+      role: 'COACH',
+      text: `New ${cleanTitle} rule is live — shifting to ${stanceLabel}. ${strat?.summary ?? strategyPlan.summary}`,
+    };
+  });
+
+  const prevPlans = (cfg.activeRuleStrategies ?? []).filter((p) => p.ruleTitle !== cleanTitle);
+  return {
+    strategyPlan,
+    teamStrategies: nextStrategies,
+    activeRuleStrategies: [strategyPlan, ...prevPlans].slice(0, 8),
+    chatterAdditions,
+  };
+}
+
 export function voteOnCommissionerRule(
   save: CareerSave,
   params: {
@@ -7502,6 +8545,7 @@ export function voteOnCommissionerRule(
     description: string;
     savePatch?: Partial<CareerSave>;
     configPatch?: Partial<CommissionerConfig>;
+    strategyPlan?: CommissionerRuleStrategyPlan;
     requiredPct?: number; // default 0.6 (or 0.75 for NFL owners)
   }
 ): { save: CareerSave; proposal: CommissionerRuleProposal } {
@@ -7581,6 +8625,15 @@ export function voteOnCommissionerRule(
   const yesVotes = ballots.filter((b) => b.vote === 'YES').length;
   const noVotes = totalVotes - yesVotes;
   const passed = yesVotes >= requiredVotes;
+  const strategyResult = passed
+    ? applyTeamStrategiesForRule(
+        save,
+        params.title,
+        params.category,
+        mergedOnField ?? cfg.onFieldRules,
+        params.strategyPlan
+      )
+    : null;
   const rollback = passed
     ? captureRollbackSnapshot(save, cfg, effectiveConfigPatch, effectiveSavePatch)
     : {};
@@ -7600,6 +8653,7 @@ export function voteOnCommissionerRule(
     requiredVotes,
     ballots,
     appliedEffectSummary: passed ? appliedEffectSummary : undefined,
+    strategyPlan: strategyResult?.strategyPlan,
     previousConfig: rollback.previousConfig,
     previousSave: rollback.previousSave,
   };
@@ -7608,10 +8662,17 @@ export function voteOnCommissionerRule(
     savePatch: passed ? effectiveSavePatch : undefined,
     configPatch: {
       ...(passed ? effectiveConfigPatch ?? {} : {}),
+      ...(strategyResult
+        ? {
+            teamStrategies: strategyResult.teamStrategies,
+            activeRuleStrategies: strategyResult.activeRuleStrategies,
+            teamChatter: [...strategyResult.chatterAdditions, ...(cfg.teamChatter ?? [])].slice(0, 40),
+          }
+        : {}),
       ruleProposals: [proposal, ...(cfg.ruleProposals ?? [])].slice(0, 25),
     },
     ruleTitle: `${proposal.status}: ${proposal.title} (${yesVotes}-${noVotes})`,
-    ruleSummary: `${proposal.description} ${passed && appliedEffectSummary ? `${appliedEffectSummary}. ` : ''}Vote threshold: ${requiredVotes}/${totalVotes}.`,
+    ruleSummary: `${proposal.description} ${passed && appliedEffectSummary ? `${appliedEffectSummary}. ` : ''}${strategyResult ? `Teams adapting: ${strategyResult.strategyPlan.summary} ` : ''}Vote threshold: ${requiredVotes}/${totalVotes}.`,
   });
 
   return { save: nextSave, proposal };
@@ -7625,6 +8686,7 @@ export function forceCommissionerRule(
     description: string;
     savePatch?: Partial<CareerSave>;
     configPatch?: Partial<CommissionerConfig>;
+    strategyPlan?: CommissionerRuleStrategyPlan;
   }
 ): { save: CareerSave; proposal: CommissionerRuleProposal } {
   const cfg = save.commissionerConfig ?? createDefaultCommissionerConfig(save.era);
@@ -7659,6 +8721,13 @@ export function forceCommissionerRule(
   const appliedEffectSummary = hasExplicitPatch
     ? `APPLIED: ${mergedForceOnField?.summaryLabels?.join(' · ') || Object.keys(params.configPatch ?? {}).join(', ').toUpperCase() || 'RULE UPDATE'}`
     : parsed?.summary;
+  const strategyResult = applyTeamStrategiesForRule(
+    save,
+    params.title,
+    params.category,
+    mergedForceOnField ?? cfg.onFieldRules,
+    params.strategyPlan
+  );
   const rollback = captureRollbackSnapshot(save, cfg, effectiveConfigPatch, effectiveSavePatch);
 
   const proposal: CommissionerRuleProposal = {
@@ -7676,6 +8745,7 @@ export function forceCommissionerRule(
     requiredVotes: 1,
     ballots: [],
     appliedEffectSummary,
+    strategyPlan: strategyResult.strategyPlan,
     previousConfig: rollback.previousConfig,
     previousSave: rollback.previousSave,
   };
@@ -7685,11 +8755,14 @@ export function forceCommissionerRule(
     savePatch: effectiveSavePatch,
     configPatch: {
       ...(effectiveConfigPatch ?? {}),
+      teamStrategies: strategyResult.teamStrategies,
+      activeRuleStrategies: strategyResult.activeRuleStrategies,
+      teamChatter: [...strategyResult.chatterAdditions, ...(cfg.teamChatter ?? [])].slice(0, 40),
       approvalRating: Math.max(10, prevApprovalForce - 3),
       ruleProposals: [proposal, ...(cfg.ruleProposals ?? [])].slice(0, 25),
     },
     ruleTitle: `DECREE: ${proposal.title}`,
-    ruleSummary: `Forced by Commissioner without owner vote. ${appliedEffectSummary ?? proposal.description}`,
+    ruleSummary: `Forced by Commissioner without owner vote. ${appliedEffectSummary ?? proposal.description} Teams adapting: ${strategyResult.strategyPlan.summary}`,
   });
 
   return { save: nextSave, proposal };
@@ -7717,15 +8790,23 @@ export function repealCommissionerRule(
       : p
   );
 
+  const nextStrategies: Record<string, CommissionerTeamStrategy> = {};
+  for (const [tid, st] of Object.entries(cfg.teamStrategies ?? {})) {
+    if (st.ruleTitle !== target.title) nextStrategies[tid] = st;
+  }
+  const nextActivePlans = (cfg.activeRuleStrategies ?? []).filter((p) => p.ruleTitle !== target.title);
+
   const nextSave = updateCommissionerRules(save, {
     savePatch: target.previousSave,
     configPatch: {
       ...(target.previousConfig ?? {}),
+      teamStrategies: nextStrategies,
+      activeRuleStrategies: nextActivePlans,
       ruleProposals: updatedProposals,
     },
     ruleTitle: `REPEALED: ${target.title}`,
     ruleSummary: target.previousConfig || target.previousSave
-      ? `Rule undone and previous league settings restored.`
+      ? `Rule undone, team adaptations reverted, and previous league settings restored.`
       : `Flavor rule repealed from the active rulebook.`,
   });
 
@@ -7767,6 +8848,8 @@ export function resetCommissionerRulesToDefault(save: CareerSave): CareerSave {
       kickoffFormat: defaults.kickoffFormat,
       extraPointRule: defaults.extraPointRule,
       onFieldRules: {},
+      teamStrategies: {},
+      activeRuleStrategies: [],
       ruleProposals: nextProposals,
     },
     ruleTitle: 'ALL RULES RESET TO DEFAULT',
@@ -7960,9 +9043,9 @@ export function resolveCommissionerDecision(
 
 export function clearCommissionerOnFieldRules(save: CareerSave): CareerSave {
   return updateCommissionerRules(save, {
-    configPatch: { onFieldRules: {} },
+    configPatch: { onFieldRules: {}, teamStrategies: {}, activeRuleStrategies: [] },
     ruleTitle: 'ON-FIELD RULES CLEARED',
-    ruleSummary: 'Cleared all active custom on-field rules (downs, retry, no-punt, mercy).',
+    ruleSummary: 'Cleared all active custom on-field rules and reset AI team strategy adaptations.',
   });
 }
 
@@ -8307,6 +9390,7 @@ export function runCommissionerDraft(save: CareerSave): CareerSave {
   const positions: Position[] = ['QB', 'WR', 'RB', 'TE', 'OL', 'DL', 'LB', 'CB', 'S'];
   const variance = cfg.draftTalentVariance ?? 'BALANCED';
   const isSnake = cfg.draftOrderMode === 'SNAKE';
+  const nextRosters = ensureCommissionerRosters(save);
   const picks: CommissionerDraftPick[] = [];
   const nextOv = { ...(cfg.teamOvrOverrides ?? {}) };
   let pickNo = 1;
@@ -8316,17 +9400,17 @@ export function runCommissionerDraft(save: CareerSave): CareerSave {
     for (const entry of order) {
       const pos = positions[(pickNo + rd) % positions.length];
       const baseStars = Math.max(
-        2.5,
+        2.2,
         Math.min(
           5.0,
-          5.0 -
-            (rd - 1) * 0.75 -
+          4.8 -
+            (rd - 1) * 0.7 -
             (pickNo % 16) * 0.08 +
-            (variance === 'LOADED' ? 0.45 : variance === 'BOOM_BUST' ? (Math.random() - 0.45) * 1.1 : 0)
+            (variance === 'LOADED' ? 0.45 : variance === 'BOOM_BUST' ? (Math.random() - 0.45) * 1.15 : (Math.random() - 0.5) * 0.4)
         )
       );
       const stars = Math.round(baseStars * 10) / 10;
-      const pot = Math.min(5.0, Math.round((stars + 0.5 + Math.random() * 0.6) * 10) / 10);
+      const pot = Math.min(5.0, Math.round((stars + 0.4 + Math.random() * 0.7) * 10) / 10);
       const isOff = pos === 'QB' || pos === 'WR' || pos === 'RB' || pos === 'TE' || pos === 'OL';
       const impact = stars >= 4.2 ? 1 : 0;
       if (impact > 0 && rd === 1) {
@@ -8337,12 +9421,50 @@ export function runCommissionerDraft(save: CareerSave): CareerSave {
           defense: !isOff ? Math.min(10, curDef + 1) : curDef,
         };
       }
+      const pName = randomName();
+      const trajRoll = Math.random();
+      const trajectory: CommissionerRosterPlayer['trajectory'] =
+        variance === 'LOADED'
+          ? trajRoll < 0.35
+            ? 'BOOM'
+            : trajRoll < 0.45
+              ? 'BUST'
+              : 'NORMAL'
+          : variance === 'BOOM_BUST'
+            ? trajRoll < 0.3
+              ? 'BOOM'
+              : trajRoll < 0.62
+                ? 'BUST'
+                : 'NORMAL'
+            : trajRoll < 0.18
+              ? 'BOOM'
+              : trajRoll < 0.36
+                ? 'BUST'
+                : 'NORMAL';
+      const rookiePlayer: CommissionerRosterPlayer = {
+        id: `drk_s${save.seasonNumber}_p${pickNo}_${entry.team.id}`,
+        name: pName,
+        position: normalizeRosterPos(pos),
+        jersey: ((pickNo * 5 + rd * 3) % 88) + 1,
+        rating: stars,
+        potential: pot,
+        age: 21 + (pickNo % 3),
+        isRookie: true,
+        draftRound: rd,
+        draftPick: pickNo,
+        trajectory,
+        yearsPro: 0,
+      };
+      nextRosters[entry.team.id] = sortTeamRosterDepthChart([
+        ...(nextRosters[entry.team.id] ?? []),
+        rookiePlayer,
+      ]);
       picks.push({
         pickNumber: pickNo,
         round: rd,
         teamId: entry.team.id,
         originalTeamId: entry.team.id,
-        playerName: randomName(),
+        playerName: pName,
         position: pos,
         starRating: stars,
         potentialRating: pot,
@@ -8369,13 +9491,14 @@ export function runCommissionerDraft(save: CareerSave): CareerSave {
   return updateCommissionerRules(save, {
     configPatch: {
       teamOvrOverrides: nextOv,
+      rosters: nextRosters,
       draftState,
       approvalRating: Math.min(100, (cfg.approvalRating ?? 75) + 3),
     },
     ruleTitle: `SEASON ${save.seasonNumber} DRAFT COMPLETE (${picks.length} PICKS)`,
     ruleSummary: firstPick && firstTeam
-      ? `#1 Pick: ${firstTeam.shortName} drafted ${firstPick.position} ${firstPick.playerName} (${firstPick.starRating}★).`
-      : 'Rookie draft executed across the league.',
+      ? `#1 Pick: ${firstTeam.shortName} drafted ${firstPick.position} ${firstPick.playerName} (${firstPick.starRating}★). Added to team rosters!`
+      : 'Rookie draft executed and added to team rosters.',
   });
 }
 

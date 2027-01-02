@@ -1008,8 +1008,9 @@
       } catch (e) {}
     } else if (msg.type === 'RB_SIM_REMAINING') {
       try {
-        var OBJ_CTRL_S = YYASSET_REF(0x0000002B);
-        if (typeof GetWithArray === 'function') {
+        var didPostSim = false;
+        var OBJ_CTRL_S = typeof YYASSET_REF === 'function' ? YYASSET_REF(0x0000002B) : null;
+        if (OBJ_CTRL_S && typeof GetWithArray === 'function') {
           var sArr = GetWithArray(OBJ_CTRL_S);
           for (var sk in sArr) {
             if (Object.prototype.hasOwnProperty.call(sArr, sk) && sArr[sk]) {
@@ -1030,7 +1031,6 @@
               var homeOff = c.gmlteam_offense ? Number(c.gmlteam_offense[1]) || 6 : 6;
               var homeDef = c.gmlteam_defense ? Number(c.gmlteam_defense[1]) || 6 : 6;
 
-              // Simulate realistic remaining possessions (~2.6 drives per team per quarter)
               var drivesEach = Math.max(1, Math.round(qLeft * 2.6));
               for (var di = 0; di < drivesEach; di++) {
                 var aTdChance = Math.max(0.12, Math.min(0.42, 0.24 + (awayOff - homeDef) * 0.025));
@@ -1051,23 +1051,47 @@
               }
               var myScore = humanIdx === 1 ? homeS : awayS;
               var oppScore = humanIdx === 1 ? awayS : homeS;
-              if (!bridgeState.postedFinish) {
-                bridgeState.postedFinish = true;
-                postToParent({
-                  type: 'RB_MATCH_FINISHED',
-                  myScore: Math.round(myScore),
-                  oppScore: Math.round(oppScore),
-                  simRestOfGame: true,
-                  simFraction: Math.max(0.05, Math.min(1, qLeft / 4)),
-                  preSimMyScore: Math.round(preSimMyScore),
-                  preSimOppScore: Math.round(preSimOppScore),
-                  rosterEntries: [],
-                  ts: Date.now(),
-                });
-              }
+              bridgeState.postedFinish = true;
+              didPostSim = true;
+              postToParent({
+                type: 'RB_MATCH_FINISHED',
+                myScore: Math.round(myScore),
+                oppScore: Math.round(oppScore),
+                simRestOfGame: true,
+                simFraction: Math.max(0.05, Math.min(1, qLeft / 4)),
+                preSimMyScore: Math.round(preSimMyScore),
+                preSimOppScore: Math.round(preSimOppScore),
+                rosterEntries: [],
+                ts: Date.now(),
+              });
               break;
             }
           }
+        }
+        if (!didPostSim) {
+          var fbMy = 0;
+          var fbOpp = 0;
+          for (var fbi = 0; fbi < 10; fbi++) {
+            var r1 = Math.random();
+            if (r1 < 0.26) fbMy += Math.random() < 0.9 ? 7 : 6;
+            else if (r1 < 0.45) fbMy += 3;
+            var r2 = Math.random();
+            if (r2 < 0.26) fbOpp += Math.random() < 0.9 ? 7 : 6;
+            else if (r2 < 0.45) fbOpp += 3;
+          }
+          if (fbMy === fbOpp) fbMy += 3;
+          bridgeState.postedFinish = true;
+          postToParent({
+            type: 'RB_MATCH_FINISHED',
+            myScore: Math.round(fbMy),
+            oppScore: Math.round(fbOpp),
+            simRestOfGame: true,
+            simFraction: 1,
+            preSimMyScore: 0,
+            preSimOppScore: 0,
+            rosterEntries: [],
+            ts: Date.now(),
+          });
         }
       } catch (e) {}
     } else if (msg.type === 'RB_SELECT_OFFENSIVE_PLAY') {
@@ -4162,10 +4186,33 @@
                 }
               }
             }
-            if (typeof ofr.forceDown === 'number' && ofr.forceDown >= 1 && ofr.forceDown <= 4) {
+            // If gmldown reached 5 (failed 4th down / short on 4th & X), do NOT overwrite it back to 4 for the same team!
+            if (Number(_inst.gmldown) >= 5 && ofr.forceDown === 4) {
+              var ytg4Fail = typeof ofr.forceYardsToGo === 'number' && ofr.forceYardsToGo >= 1 && ofr.forceYardsToGo <= 35
+                ? Math.round(ofr.forceYardsToGo)
+                : 6;
+              if (ofr.retryOnFail) {
+                _inst.gmldown = 4;
+                _inst.gmlyards = ytg4Fail;
+                if (typeof bridgeState.retryScrimmage === 'number') {
+                  _inst.gmlscrimmage = bridgeState.retryScrimmage;
+                }
+              } else if (typeof gml_Script_s_change_possession === 'function') {
+                postToParent({
+                  type: 'RB_DECREE_TRIGGERED',
+                  label: 'DECREE: SHORT ON 4TH & ' + ytg4Fail + ' — TURNOVER ON DOWNS',
+                  ts: Date.now(),
+                });
+                gml_Script_s_change_possession(_inst, _other);
+                _inst.gmldown = 4;
+                _inst.gmlyards = ytg4Fail;
+                return;
+              }
+            }
+            if (typeof ofr.forceDown === 'number' && ofr.forceDown >= 1 && ofr.forceDown <= 4 && Number(_inst.gmldown) <= 4) {
               _inst.gmldown = Math.round(ofr.forceDown);
             }
-            if (typeof ofr.forceYardsToGo === 'number' && ofr.forceYardsToGo >= 1 && ofr.forceYardsToGo <= 35) {
+            if (typeof ofr.forceYardsToGo === 'number' && ofr.forceYardsToGo >= 1 && ofr.forceYardsToGo <= 35 && Number(_inst.gmldown) <= 4) {
               _inst.gmlyards = Math.round(ofr.forceYardsToGo);
             }
             if (ofr.redZoneStart && Number(_inst.gmlsnaps || 0) <= 1 && Number(_inst.gmlscrimmage || 0) < 30) {
